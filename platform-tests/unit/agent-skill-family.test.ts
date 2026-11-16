@@ -59,14 +59,16 @@ describe("agent skill family", () => {
     expect(builder).toMatch(/const forgeSkillNames = \[\s*"agent-router",\s*"forge",?\s*\]/);
     expect(builder).not.toContain('"create-agent"');
 
-    const promptConfig = readFileSync(
-      path.join(repoRoot, "runtime", "src", "agents", "prompt-config", "config.ts"), "utf8");
+    // main's hints are its agent profile's, in the profile table.
+    const profiles = readFileSync(
+      path.join(repoRoot, "runtime", "src", "agents", "agent-profiles", "table.ts"), "utf8");
     // main no longer hints agent-router: nano-main-router (force-loaded) names
     // it, and a hint only exists where nothing force-loaded names the skill
     // (6d96d6291); since 84fe30ecb main's own list is the common hints alone.
     // The forge force-load above is the one home that matters.
-    expect(promptConfig).toMatch(/main: \[\.\.\.COMMON_HINTS\]/);
-    expect(promptConfig).not.toMatch(/main: \[[^\]]*"agent-router"/);
+    const mainProfile = profiles.slice(profiles.indexOf("  main: {"), profiles.indexOf("  coordinator: {"));
+    expect(mainProfile).toMatch(/hintedSkills: \[\.\.\.COMMON_HINTS\]/);
+    expect(mainProfile).not.toContain('"agent-router"');
   });
 
   it("retires every old name so installed copies get pruned", () => {

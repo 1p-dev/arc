@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
+import { RETIRED_SPEECH_KEYS, RETIRED_VOICE_KEYS_NOTE } from "./retired-voice-keys.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
 import { ApprovalsSchema } from "./zod-schema.approvals.js";
@@ -10,7 +11,7 @@ import { HookMappingSchema, HooksGmailSchema, InternalHooksSchema } from "./zod-
 import { PluginInstallRecordShape } from "./zod-schema.installs.js";
 import { ChannelsSchema } from "./zod-schema.providers.js";
 import { sensitive } from "./zod-schema.sensitive.js";
-import { CommandsSchema, MessagesSchema, SessionSchema, SessionSendPolicySchema } from "./zod-schema.session.js";
+import { CommandsSchema, MessagesSchema, SessionSchema } from "./zod-schema.session.js";
 import { SignedRequestsSchema } from "./zod-schema.signed-requests.js";
 
 const BrowserSnapshotDefaultsSchema = z
@@ -33,52 +34,6 @@ const NodeHostSchema = z
   .strict()
   .optional();
 
-const MemoryQmdPathSchema = z
-  .object({
-    path: z.string(),
-    name: z.string().optional(),
-    pattern: z.string().optional(),
-  })
-  .strict();
-
-const MemoryQmdSessionSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    exportDir: z.string().optional(),
-    retentionDays: z.number().int().nonnegative().optional(),
-  })
-  .strict();
-
-const MemoryQmdUpdateSchema = z
-  .object({
-    interval: z.string().optional(),
-    debounceMs: z.number().int().nonnegative().optional(),
-    onBoot: z.boolean().optional(),
-    waitForBootSync: z.boolean().optional(),
-    embedInterval: z.string().optional(),
-    commandTimeoutMs: z.number().int().nonnegative().optional(),
-    updateTimeoutMs: z.number().int().nonnegative().optional(),
-    embedTimeoutMs: z.number().int().nonnegative().optional(),
-  })
-  .strict();
-
-const MemoryQmdLimitsSchema = z
-  .object({
-    maxResults: z.number().int().positive().optional(),
-    maxSnippetChars: z.number().int().positive().optional(),
-    maxInjectedChars: z.number().int().positive().optional(),
-    timeoutMs: z.number().int().nonnegative().optional(),
-  })
-  .strict();
-
-const MemoryQmdMcporterSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    serverName: z.string().optional(),
-    startDaemon: z.boolean().optional(),
-  })
-  .strict();
-
 const LoggingLevelSchema = z.union([
   z.literal("silent"),
   z.literal("fatal"),
@@ -89,25 +44,9 @@ const LoggingLevelSchema = z.union([
   z.literal("trace"),
 ]);
 
-const MemoryQmdSchema = z
-  .object({
-    command: z.string().optional(),
-    mcporter: MemoryQmdMcporterSchema.optional(),
-    searchMode: z.union([z.literal("query"), z.literal("search"), z.literal("vsearch")]).optional(),
-    includeDefaultMemory: z.boolean().optional(),
-    paths: z.array(MemoryQmdPathSchema).optional(),
-    sessions: MemoryQmdSessionSchema.optional(),
-    update: MemoryQmdUpdateSchema.optional(),
-    limits: MemoryQmdLimitsSchema.optional(),
-    scope: SessionSendPolicySchema.optional(),
-  })
-  .strict();
-
 const MemorySchema = z
   .object({
-    backend: z.union([z.literal("builtin"), z.literal("qmd")]).optional(),
     citations: z.union([z.literal("auto"), z.literal("on"), z.literal("off")]).optional(),
-    qmd: MemoryQmdSchema.optional(),
   })
   .strict()
   .optional();
@@ -158,15 +97,29 @@ const PluginEntrySchema = z
   })
   .strict();
 
+// Talk speaks on the provider's connection: a provider entry's apiKey and
+// baseUrl are retired and removed on load (retired-voice-keys.ts). The entry
+// takes other keys of a provider's own, so the two are refused by name, at
+// their own path: a boot that must drop one drops that key, never the entry.
 const TalkProviderEntrySchema = z
   .object({
     voiceId: z.string().optional(),
     voiceAliases: z.record(z.string(), z.string()).optional(),
     modelId: z.string().optional(),
     outputFormat: z.string().optional(),
-    apiKey: SecretInputSchema.optional().register(sensitive),
   })
-  .catchall(z.unknown());
+  .catchall(z.unknown())
+  .superRefine((entry, ctx) => {
+    for (const key of RETIRED_SPEECH_KEYS) {
+      if (Object.hasOwn(entry, key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `talk.providers.*.${key} was retired (${RETIRED_VOICE_KEYS_NOTE}).`,
+        });
+      }
+    }
+  });
 
 const TalkSchema = z
   .object({
@@ -176,7 +129,6 @@ const TalkSchema = z
     voiceAliases: z.record(z.string(), z.string()).optional(),
     modelId: z.string().optional(),
     outputFormat: z.string().optional(),
-    apiKey: SecretInputSchema.optional().register(sensitive),
     interruptOnSpeech: z.boolean().optional(),
     silenceTimeoutMs: z.number().int().positive().optional(),
   })
@@ -940,6 +892,12 @@ export const PlayerOneSchema = z
               })
               .strict()
               .optional(),
+          })
+          .strict()
+          .optional(),
+        apiKeys: z
+          .object({
+            seatKeys: z.boolean().optional(),
           })
           .strict()
           .optional(),

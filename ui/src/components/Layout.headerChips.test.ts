@@ -14,15 +14,20 @@ import {
   buildHeaderChips,
   buildHeaderStatusTabs,
   cooldownForChip,
-  formatHeaderChipValue,
   formatRemaining,
   headerChipAlertStateKey,
   headerChipHasAlert,
-  headerChipMeterPercents,
   headerStatusFreshness,
   resolveHeaderProviderAlert,
   sortHeaderChipsByProviderOrder,
 } from "./shell/provider-status/header-chips";
+import {
+  backIn,
+  headerChipTileState,
+  tileCaptionText,
+  tileStateWords,
+  tileValueText,
+} from "./shell/provider-status/tile-state";
 import {
   firstDegradedProviderTabValue,
   providerStatusTabClassName,
@@ -110,7 +115,8 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
       provider: null,
       percents: [],
     });
-    expect(formatHeaderChipValue(chip)).toBe("·");
+    // Waiting for its first reading, in words: never a "·" placeholder.
+    expect(tileValueText(headerChipTileState(chip, null))).toBe("Not read yet");
   });
 
   it("does not invent a subscription usage panel for an API-key account", () => {
@@ -234,9 +240,9 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
 
     expect(chips.map((chip) => chip.family)).toEqual(["Kimi Code", "Kimi API"]);
     expect(chips[0]?.percents).toEqual([32, 61]);
-    expect(formatHeaderChipValue(chips[0])).toBe("32/61");
+    expect(headerChipTileState(chips[0]!, null)).toEqual({ kind: "meter", percent: 61, label: "Week" });
     expect(chips[1]?.percents).toEqual([]);
-    expect(formatHeaderChipValue(chips[1])).toBe("$12.50");
+    expect(headerChipTileState(chips[1]!, null)).toEqual({ kind: "balance", amount: "$12.50" });
   });
 
   it("keeps Kimi Code quota primary when extra-usage balance is also available", () => {
@@ -257,7 +263,7 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
       grokTokens: null,
     });
 
-    expect(formatHeaderChipValue(chip)).toBe("18/44");
+    expect(headerChipTileState(chip!, null)).toEqual({ kind: "meter", percent: 44, label: "Week" });
   });
 
   it("drops stale Kimi usage once the provider account list says it was removed", () => {
@@ -319,8 +325,7 @@ describe("consolidated header status", () => {
     const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
     const tabs = buildHeaderStatusTabs(chips);
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["Claude 1", "D2", "Grok"]);
-    expect(tabs.map((tab) => tab.shortLabel)).toEqual(["#1", "D2", null]);
+    expect(tabs.map((tab) => tab.label)).toEqual(["primary@example.com", "D2", "Grok"]);
     expect(tabs.map((tab) => tab.chip.key)).toEqual([
       "anthropic:default",
       "anthropic:work",
@@ -390,11 +395,12 @@ describe("consolidated header status", () => {
     }
   });
 
-  it("names a tile only when its family has more than one account (B61)", () => {
+  it("names every tile by the one rule, numbering nameless accounts of a repeated family", () => {
     const providers = [
       claudeSnap({ profileId: "anthropic:default" }),
       claudeSnap({ profileId: "anthropic:work" }),
       claudeSnap({ profileId: "anthropic:other" }),
+      claudeSnap({ profileId: "anthropic:fourth" }),
       { ...claudeSnap({ profileId: "openai-codex:default" }), provider: "openai-codex", displayName: "Codex" },
     ];
     const accounts: ProviderAccountsMap = {
@@ -403,6 +409,7 @@ describe("consolidated header status", () => {
         "anthropic:default": { provider: "anthropic", profileSource: "oauth", customName: "D1", fetchedAt: 0 },
         "anthropic:work": { provider: "anthropic", profileSource: "oauth", customName: "  work  ", fetchedAt: 0 },
         "anthropic:other": { provider: "anthropic", profileSource: "oauth", email: "third@example.com", fetchedAt: 0 },
+        "anthropic:fourth": { provider: "anthropic", profileSource: "oauth", fetchedAt: 0 },
         "openai-codex:default": { provider: "openai-codex", profileSource: "oauth", customName: "Personal", fetchedAt: 0 },
       },
       providerIds: ["anthropic", "openai-codex"],
@@ -413,25 +420,101 @@ describe("consolidated header status", () => {
     );
     const byKey = Object.fromEntries(tabs.map((tab) => [tab.chip.key, tab]));
 
-    // Repeated family: the account's own name, else "#N" (never a bare
-    // number, which beside the Claude logo reads as a model).
-    expect(byKey["anthropic:default"]?.shortLabel).toBe("D1");
-    expect(byKey["anthropic:work"]?.shortLabel).toBe("work");
-    expect(byKey["anthropic:other"]?.shortLabel).toBe("#3");
-    // A single-account family shows its logo alone, even with a custom name.
-    expect(byKey["openai-codex:default"]?.shortLabel).toBeNull();
-    // The full name stays in the title the tile carries.
+    // The account's name, else its email, else the provider's, numbered where the family repeats.
+    expect(byKey["anthropic:default"]?.label).toBe("D1");
+    expect(byKey["anthropic:work"]?.label).toBe("work");
+    expect(byKey["anthropic:other"]?.label).toBe("third@example.com");
+    expect(byKey["anthropic:fourth"]?.label).toBe("Claude 4");
+    // A single-account family is named too: its tile no longer leans on the logo alone.
+    expect(byKey["openai-codex:default"]?.label).toBe("Personal");
+    // The provider and the account stay together in the title the tile carries.
     expect(byKey["anthropic:other"]?.title).toBe("Claude: third@example.com");
   });
 
-  it("draws one meter bar per usage window, and none for anything else (B61)", () => {
-    const [windows] = buildHeaderChips({
+  it("carries the one account of a token-counted provider, so an xAI sign-in names its tile", () => {
+    const [grok] = buildHeaderChips({
+      providers: [],
+      accounts: {
+        byProvider: {},
+        byProfile: { "xai:supergrok": { provider: "xai", profileSource: "oauth", email: "ada@example.com", fetchedAt: 0 } },
+        providerIds: ["xai"],
+      },
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+    expect(grok?.family).toBe("Grok");
+    expect(grok?.profileId).toBe("xai:supergrok");
+    expect(buildHeaderStatusTabs([grok!])[0]?.label).toBe("ada@example.com");
+  });
+
+  it("turns the Grok tile into each xAI sign-in's meter once it has a usage reading, leaving the API key no tile", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "xai:default": { provider: "xai", profileSource: "oauth", email: "ada@example.com", fetchedAt: 0 },
+        "xai:api-key": { provider: "xai", profileSource: "api_key", fetchedAt: 0 },
+      },
+      providerIds: ["xai"],
+    };
+    const busy = { hour: z(), day: { totalTokens: 31_000, sessionCount: 2 }, week: z() };
+
+    // Before the first reading: the one token-count tile, as before.
+    const [counted] = buildHeaderChips({ providers: [], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(counted).toMatchObject({ family: "Grok", countsTokens: true });
+    expect(tileValueText(headerChipTileState(counted!, null))).toBe("31k tokens");
+
+    // A first read that failed is no reading: the working account keeps its token tile.
+    const failed: ProviderUsageSnapshot = {
+      provider: "xai",
+      displayName: "xAI",
+      profileId: "xai:default",
+      windows: [],
+      error: "HTTP 403",
+      observedAt: Date.now(),
+    };
+    const [stillCounted] = buildHeaderChips({ providers: [failed], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(stillCounted).toMatchObject({ family: "Grok", countsTokens: true, provider: null });
+
+    const snapshot: ProviderUsageSnapshot = {
+      provider: "xai",
+      displayName: "xAI",
+      profileId: "xai:default",
+      windows: [{ label: "Week", usedPercent: 64, resetAt: Date.now() + 86_400_000 }],
+      lastSuccessAt: Date.now(),
+    };
+    const chips = buildHeaderChips({ providers: [snapshot], accounts, ollamaTokens: null, grokTokens: busy });
+    expect(chips).toHaveLength(1);
+    const [meter] = chips;
+    expect(meter).toMatchObject({ family: "Grok", profileId: "xai:default", provider: snapshot, max: 64 });
+    expect(meter?.countsTokens).toBeUndefined();
+    expect(headerChipTileState(meter!, null)).toEqual({ kind: "meter", percent: 64, label: "Week" });
+    expect(buildHeaderStatusTabs([meter!])[0]?.label).toBe("ada@example.com");
+
+    // The sign-in switched off while the key serves: the provider's token tile comes back.
+    const signInOff: ProviderAccountsMap = {
+      ...accounts,
+      byProfile: {
+        ...accounts.byProfile,
+        "xai:default": { ...accounts.byProfile["xai:default"]!, disabled: { until: null, setAt: 0 } },
+      },
+    };
+    const [keyOnly] = buildHeaderChips({ providers: [snapshot], accounts: signInOff, ollamaTokens: null, grokTokens: busy });
+    expect(keyOnly).toMatchObject({ family: "Grok", countsTokens: true, profileId: "xai:api-key" });
+  });
+
+  // What a tile says (2026-11-14, Frank: "a proper redesign of this"): one state in words per account, never the
+  // slash-joined figures ("4/56/22") or the "·" the tiles used to carry.
+  const cooldown = (until: number) => ({ profileId: "anthropic:default", provider: "anthropic", label: "default", until, reason: "rate-limit" });
+
+  it("gives a tile the most-used limit as one percentage and one meter, not the figures of every window", () => {
+    const [chip] = buildHeaderChips({
       providers: [
         claudeSnap({
           windows: [
-            { label: "5h", usedPercent: 13 },
-            { label: "Week", usedPercent: 96 },
-            { label: "Sonnet Week", usedPercent: 100 },
+            { label: "5h", usedPercent: 4 },
+            { label: "Week", usedPercent: 56 },
+            { label: "Fable 5", usedPercent: 22 },
+            { label: "Opus week", usedPercent: 71.6 },
           ],
         }),
       ],
@@ -439,75 +522,84 @@ describe("consolidated header status", () => {
       ollamaTokens: null,
       grokTokens: null,
     });
-    expect(formatHeaderChipValue(windows!)).toBe("13/96/100");
-    expect(headerChipMeterPercents(windows!)).toEqual([13, 96, 100]);
+    const state = headerChipTileState(chip!, null);
+    // All four windows count, not only the three the alert reads.
+    expect(state).toEqual({ kind: "meter", percent: 72, label: "Opus week" });
+    expect(tileValueText(state)).toBe("72%");
+    expect(tileStateWords(state, 0)).toBe("72% of Opus week used");
+    expect(tileValueText(state)).not.toContain("/");
+  });
 
-    const [balance] = buildHeaderChips({
-      providers: [
-        claudeSnap({
-          provider: "kimi",
-          displayName: "Kimi Code",
-          windows: [],
-          balance: { label: "Available balance", amount: "0", currency: "USD" },
-        }),
-      ],
+  it("says Paused with when it is back, the time counting down from the cooldown", () => {
+    const [chip] = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default", windows: [{ label: "Week", usedPercent: 100 }] })],
       accounts: null,
       ollamaTokens: null,
       grokTokens: null,
     });
-    expect(headerChipMeterPercents(balance!)).toBeNull();
+    const now = 1_000_000;
+    const until = now + (42 * 3600 + 5 * 60) * 1000;
+    const state = headerChipTileState(chip!, cooldown(until));
+    expect(state).toEqual({ kind: "paused", until });
+    expect(tileValueText(state)).toBe("Paused");
+    expect(tileCaptionText(state, now)).toBe("back in 1d 18h");
+    expect(tileStateWords(state, now)).toBe("paused, back in 1d 18h");
+    // Run out between reads: never "back in any moment".
+    expect(backIn(0)).toBe("back any moment");
+  });
 
-    const tokens = { hour: z(), day: { totalTokens: 31_000, sessionCount: 2 }, week: z() };
-    const grok = buildHeaderChips({
-      providers: [],
-      accounts: { byProvider: {}, byProfile: {}, providerIds: ["xai"] },
+  it("says Idle for an account that has used nothing and a token count with nothing in the last day", () => {
+    const [unused] = buildHeaderChips({
+      providers: [claudeSnap({ windows: [{ label: "5h", usedPercent: 0 }, { label: "Week", usedPercent: 0 }] })],
+      accounts: null,
       ollamaTokens: null,
-      grokTokens: tokens,
-    }).find((chip) => chip.family === "Grok");
-    expect(grok).toBeDefined();
-    expect(headerChipMeterPercents(grok!)).toBeNull();
+      grokTokens: null,
+    });
+    expect(tileValueText(headerChipTileState(unused!, null))).toBe("Idle");
 
+    const idle = { hour: z(), day: z(), week: z() };
+    const busy = { hour: z(), day: { totalTokens: 31_000, sessionCount: 2 }, week: z() };
+    const base = { byProvider: {}, byProfile: {}, providerIds: ["xai"] };
+    const [quiet] = buildHeaderChips({ providers: [], accounts: base, ollamaTokens: null, grokTokens: idle });
+    expect(headerChipTileState(quiet!, null)).toEqual({ kind: "idle" });
+    const [counted] = buildHeaderChips({ providers: [], accounts: base, ollamaTokens: null, grokTokens: busy });
+    const state = headerChipTileState(counted!, null);
+    expect(tileValueText(state)).toBe("31k tokens");
+    expect(tileCaptionText(state, 0)).toBe("last 24 hours");
+  });
+
+  it("says Signed out, and a problem by the account's own title, ahead of any usage", () => {
     const [signedOut] = buildHeaderChips({
       providers: [claudeSnap({ error: "Signed out", windows: [{ label: "5h", usedPercent: 40 }] })],
       accounts: null,
       ollamaTokens: null,
       grokTokens: null,
     });
-    expect(formatHeaderChipValue(signedOut!)).toBe("–");
-    expect(headerChipMeterPercents(signedOut!)).toBeNull();
-  });
+    expect(tileValueText(headerChipTileState(signedOut!, null))).toBe("Signed out");
 
-  it("formats the original compact meter values for provider tabs", () => {
     const [chip] = buildHeaderChips({
-      providers: [
-        claudeSnap({
-          profileId: "anthropic:default",
-          windows: [
-            { label: "5h", usedPercent: 100 },
-            { label: "Week", usedPercent: 40 },
-            { label: "Sonnet Week", usedPercent: 20 },
-          ],
-        }),
-      ],
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
       accounts: null,
       ollamaTokens: null,
       grokTokens: null,
     });
-
-    expect(chip.percents).toEqual([100, 40, 20]);
-    expect(formatHeaderChipValue(chip)).toBe("100/40/20");
-    expect(
-      formatHeaderChipValue({
-        ...chip,
-        provider: null,
-        percents: [0, 0],
-        tokenUsage: {
-          hour: z(),
-          day: { totalTokens: 9_400_000, sessionCount: 2 },
-          week: { totalTokens: 9_400_000, sessionCount: 2 },
-        },
-      }),
-    ).toBe("9.4M");
+    const issue: ProviderAccountIssue = {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      reason: "billing",
+      severity: "error",
+      title: "API key rejected",
+      message: "The provider refused the key.",
+      action: "reconnect",
+      actionLabel: "Reconnect",
+      attention: true,
+      credentialType: "oauth",
+      source: "oauth_refresh",
+    };
+    const state = headerChipTileState(chip!, null, issue);
+    expect(tileValueText(state)).toBe("API key rejected");
+    expect(tileStateWords(state, 0)).toBe("API key rejected");
   });
 
   it("aggregates provider errors, cooldowns, and red-level usage as alerts", () => {
@@ -896,7 +988,7 @@ describe("header chips: the operator's own offs are decluttered", () => {
 });
 
 /**
- * The header's tabs were built in a fixed sequence while the Providers page
+ * The header's tabs were built in a fixed sequence while the Accounts page
  * sorts by the operator's saved `providerOrder`, so the two lists disagreed
  * about which provider comes first -- including which one the fallback engine
  * actually tries first.
@@ -923,7 +1015,7 @@ describe("header chips follow the operator's provider order", () => {
     const sorted = sortHeaderChipsByProviderOrder(chips, ["moonshot", "openai-codex"]);
 
     // moonshot and openai-codex are ranked; anthropic is not, so it follows
-    // them -- the same rule the Providers page applies to the same list.
+    // them -- the same rule the Accounts page applies to the same list.
     expect(sorted.map((c) => c.family)).toEqual(["Kimi API", "ChatGPT", "Claude"]);
   });
 
@@ -966,7 +1058,7 @@ describe("header chips follow the operator's provider order", () => {
       chip("ChatGPT", "openai-codex"),
     ];
 
-    // The operator dragged `default` above `work` on the Providers page, which
+    // The operator dragged `default` above `work` on the Accounts page, which
     // is also the order the fallback engine tries them. Providers were already
     // right; the accounts under one provider kept their build order and so
     // disagreed with the page directly below.

@@ -7,6 +7,7 @@ import {
   SECRET_PROVIDER_ALIAS_PATTERN,
 } from "../../../secrets/ref-contract.js";
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, type GatewayClientId } from "../client-info.js";
@@ -84,6 +85,9 @@ export const InputProvenanceSchema = Type.Object(
     remoteAuthor: Type.Optional(RemoteAuthorSchema),
     localAuthor: Type.Optional(HostedChatLocalAuthorSchema),
     flow: Type.Optional(FlowInputSourceSchema),
+    // Where the message came from, set once where it entered
+    // (`sessions/message-origin.ts`); a hop copies its sender's.
+    origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
   },
   { additionalProperties: false },
 );
@@ -112,6 +116,25 @@ export const TeamChatRecordSchema = Type.Object(
         {
           id: NonEmptyString,
           hop: Type.Integer({ minimum: 1 }),
+          // Accepted, and no longer read: a mark an older build put on a
+          // chain, which a queued row may still carry when its dispatch is
+          // validated against this schema. Where a message came from now
+          // rides its provenance (`origin`).
+          deviceDenial: Type.Optional(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    // The team `teammate` start puts the new chat in, on its first message
+    // (`sessions/team-chat.ts`, `TeamChatTeamPlace`). Declared for the reason
+    // `remoteAuthor` is: the durable queue's in-process dispatch is validated
+    // against this schema.
+    team: Type.Optional(
+      Type.Object(
+        {
+          id: NonEmptyString,
+          name: NonEmptyString,
+          role: Type.Optional(NonEmptyString),
         },
         { additionalProperties: false },
       ),

@@ -79,6 +79,77 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
+  it("hands the answer to a teammate's message to the reply hook, and writes no entry for it", () => {
+    const deliverReply = vi.fn(async (_text: string) => undefined);
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "team-run-1",
+      parentSessionKey: "agent:main:main",
+      childSessionKey: "agent:claude:acp:child-1",
+      agentId: "claude",
+      emitStartNotice: false,
+      streamProgress: false,
+      deliverReply,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({ runId: "team-run-1", stream: "assistant", data: { delta: "The branch is rebased." } });
+    emitAgentEvent({
+      runId: "team-run-1",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
+
+    expect(deliverReply).toHaveBeenCalledWith("The branch is rebased.");
+    expect(collectedTexts()).toEqual([]);
+    relay.dispose();
+  });
+
+  it("writes the entry the reply hook asks for when the answer was not delivered", async () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "team-run-4",
+      parentSessionKey: "agent:main:main",
+      childSessionKey: "agent:claude:acp:child-1",
+      agentId: "claude",
+      emitStartNotice: false,
+      streamProgress: false,
+      deliverReply: async () => "The answer could not be delivered.",
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({ runId: "team-run-4", stream: "assistant", data: { delta: "Done." } });
+    emitAgentEvent({ runId: "team-run-4", stream: "lifecycle", data: { phase: "end" } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(collectedTexts()).toEqual(["The answer could not be delivered."]);
+    relay.dispose();
+  });
+
+  it("keeps a failed turn and a turn with no answer as entries when it answers a teammate", () => {
+    const deliverReply = vi.fn(async (_text: string) => undefined);
+    const start = (runId: string) =>
+      startAcpSpawnParentStreamRelay({
+        runId,
+        parentSessionKey: "agent:main:main",
+        childSessionKey: "agent:claude:acp:child-1",
+        agentId: "claude",
+        emitStartNotice: false,
+        streamProgress: false,
+        deliverReply,
+        deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+      });
+    start("team-run-2");
+    start("team-run-3");
+
+    emitAgentEvent({ runId: "team-run-2", stream: "lifecycle", data: { phase: "end" } });
+    emitAgentEvent({ runId: "team-run-3", stream: "lifecycle", data: { phase: "error", error: "boom" } });
+
+    expect(deliverReply).not.toHaveBeenCalled();
+    expect(collectedTexts()).toEqual([
+      "claude finished your team chat message without a written reply.",
+      "claude run failed: boom",
+    ]);
+  });
+
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {
     // Direct typing into the child chat starts its own run on the SAME child
     // session. The spawn relay is scoped to the spawn task's runId, so a

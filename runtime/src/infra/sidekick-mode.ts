@@ -39,6 +39,8 @@ import {
   type SidekickSurfaceTool,
   type SidekickTool,
 } from "./sidekick-contract.js";
+import { oneLine } from "./sidekick-line-text.js";
+import { isSidekickLinuxPlatform, SIDEKICK_LINUX_SHELL_NEEDS } from "./sidekick-linux-wording.js";
 
 export {
   SIDEKICK_MODE_CAP_PREFIX,
@@ -254,18 +256,24 @@ export function sidekickCapsAdmitShell(caps: readonly string[] | undefined): boo
  * can take: tick Run commands where they are, or move to Full access. Naming
  * only the second sends somebody who is already in Change things to a switch
  * they do not need.
+ *
+ * A Linux node has no ticks and no connection page, so it gets the sentence its
+ * own service says instead (`sidekick-linux-wording.ts`). Any other platform,
+ * or none declared, keeps the desktop words.
  */
-export function sidekickModeRefusalMessage(computer: string, mode: SidekickMode): string {
-  return `Sidekick on ${computer} is in ${sidekickModeLabel(mode)}; shell commands need Run commands ticked or Full access`;
+export function sidekickModeRefusalMessage(computer: string, mode: SidekickMode, platform?: string): string {
+  const needs = isSidekickLinuxPlatform(platform)
+    ? SIDEKICK_LINUX_SHELL_NEEDS
+    : "shell commands need Run commands ticked or Full access";
+  return `Sidekick on ${computer} is in ${sidekickModeLabel(mode)}; ${needs}`;
 }
 
 /** One granted folder: the name the person gave it and what they granted on it. */
 export type SidekickFileGrant = { name: string; access: SidekickFileAccess };
 
-/** A folder name on one line, so a companion cannot break the line it sits in. */
+/** A folder name on one line, so a companion cannot break or forge the line it sits in. */
 function grantName(value: string): string {
-  const collapsed = value.replace(/\s+/g, " ").trim();
-  return collapsed.length > 40 ? collapsed.slice(0, 40).trimEnd() : collapsed;
+  return oneLine(value, 40);
 }
 
 /**

@@ -3,6 +3,7 @@
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
+import { CREATABLE_AGENT_PROFILE_LIST } from "../../agent-profiles/choice.js";
 
 export const WorkspaceRefInput = {
   type: "object",
@@ -809,9 +810,25 @@ export const WorkspaceCloudHistoryInput = {
 
 // --- Agent provisioning ---
 
+// What a creator makes a new agent start lean with, the same for agent_create
+// and agent_forge; checked in agents/agent-profiles/choice.ts.
+const NEW_AGENT_PROFILE_PARAM = {
+  type: "string",
+  description: `A lean profile for the new agent to start with, which decides its tool group and skills: ${CREATABLE_AGENT_PROFILE_LIST}. worker suits an agent that works in the background; coding is for background coding work, with almost no base prompt, the file and shell tools loaded and no web-interface tools; both take tools.deny. public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles.`,
+} as const;
+
+const NEW_AGENT_TOOLS_PARAM = {
+  type: "object",
+  description:
+    "Tools to take from the profile, by exact name, so the agent starts with fewer. Nothing can be added here. Needs profile; not for a sandboxed agent, whose tools are its jail's.",
+  properties: {
+    deny: { type: "array", items: { type: "string" } },
+  },
+} as const;
+
 export const AgentCreateInput = {
   type: "object",
-  required: ["agentId", "name", "domain"],
+  required: ["agentId", "name"],
   properties: {
     agentId: {
       type: "string",
@@ -831,7 +848,7 @@ export const AgentCreateInput = {
     domain: {
       type: "string",
       description:
-        "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed.",
+        "Domain this agent specialises in, e.g. code, research, creative. Used for AGENTS.md and Engram seed. Needed, except with profile coding, where it defaults to coding.",
     },
     description: {
       type: "string",
@@ -879,6 +896,8 @@ export const AgentCreateInput = {
       description:
         "Agent id authorised to mutate this agent's tools/skills/prompt/workspaces. Sandboxed agents cannot self-modify; edits go through the owner. Defaults to 'main'.",
     },
+    profile: NEW_AGENT_PROFILE_PARAM,
+    tools: NEW_AGENT_TOOLS_PARAM,
   },
 } as const;
 
@@ -935,6 +954,8 @@ export const AgentForgeInput = {
     },
     emoji: { type: "string", description: "Identity emoji. Defaults to the pack's or a domain emoji." },
     owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
+    profile: NEW_AGENT_PROFILE_PARAM,
+    tools: NEW_AGENT_TOOLS_PARAM,
     knowledge: {
       type: "array",
       description:
@@ -1037,7 +1058,7 @@ export const WorkspaceWriteFileInput = {
     temp: {
       type: "boolean",
       description:
-        "Write to the default workspace's tmp/ folder instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> in the default workspace.",
+        "Write a scratch file to the tmp/ folder of this chat's workspace (the current project's workspace, else your own) instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> there.",
     },
   },
 } as const;
@@ -1178,13 +1199,13 @@ export const ShareInput = {
     share: {
       type: "string",
       description:
-        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it) or of a public link.",
+        "Every action but list, create and ask: the share's id from list (or its name when only one share has it). Leave it out in a chat with one live share. rotate and end also take the id of this chat's invite (list shows it), of a public link, or of a read-only copy of this chat (list shows it).",
     },
     documents: {
       type: "array",
       items: { type: "string" },
       description:
-        "create and add: the files to share, each the id of a file tab open in this chat or that tab's workspace path.",
+        "create and add: the files to share, each the id of a file tab open in this chat or that tab's workspace path. create may name none: the share starts empty and the agents work in the chat until files are added.",
     },
     name: { type: "string", description: "create: the share's name, one line. update: a new name." },
     expiresInDays: {
@@ -1196,9 +1217,20 @@ export const ShareInput = {
     noExpiry: { type: "boolean", description: "create and update: true for a share with no end date." },
     kind: {
       type: "string",
-      enum: ["files", "agent"],
+      enum: ["files", "agent", "readonly"],
       description:
-        "create: files (the default) shares this chat's file tabs; agent opens a sandboxed agent to anyone with its address.",
+        "create: files (the default) lets other installations' agents work with you in this chat on the file tabs you name; agent opens a sandboxed agent to anyone with its address; readonly suggests a read-only copy of this chat that anyone with its link can read.",
+    },
+    live: {
+      type: "boolean",
+      description:
+        "create with kind readonly: true to suggest a Live copy that follows the chat after each turn, not a snapshot. The operator decides on the card.",
+    },
+    operatorLabel: {
+      type: "string",
+      enum: ["name", "operator"],
+      description:
+        "create with kind readonly: name shows the operator's display name, operator shows them as Operator.",
     },
     agent: { type: "string", description: "create with kind agent: the id of the sandboxed agent to open." },
     terms: {

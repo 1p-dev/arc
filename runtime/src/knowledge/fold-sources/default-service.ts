@@ -1,3 +1,4 @@
+import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
 import {
   createFoldSourcesService,
   type FoldSourcesService,
@@ -26,6 +27,7 @@ function toRecord(source: {
     throw new Error(`manual_fold_source_identity_missing:${source.id}`);
   }
   const credentialRef = optionalFoldSourceCredentialRef(source.config.credentialRef);
+  const memory = memoryConnectionOf(source.config);
   return {
     id: source.id,
     displayName: source.name,
@@ -35,6 +37,9 @@ function toRecord(source: {
     ...(typeof source.config.provider === "string" ? { provider: source.config.provider } : {}),
     ...(typeof source.config.rootPath === "string" ? { rootPath: source.config.rootPath } : {}),
     ...(credentialRef ? { credentialRef } : {}),
+    ...(source.config.backend === "fold-spaces" ? { backend: "fold-spaces" as const } : {}),
+    ...(typeof source.config.controlUrl === "string" ? { controlUrl: source.config.controlUrl } : {}),
+    ...(memory ? { memory } : {}),
     custom: source.isManual === true,
     updatedAt: source.updatedAt,
   };
@@ -54,6 +59,16 @@ function storeInput(source: ManualFoldSourceWrite) {
       ...(source.provider ? { provider: source.provider } : {}),
       ...(source.rootPath ? { rootPath: source.rootPath } : {}),
       ...(source.credentialRef ? { credentialRef: source.credentialRef } : {}),
+      // What the source backend resolver reads for a Fold Space
+      // (`foldSpaceSourceConfig`): the backend, the space and its addresses.
+      ...(source.backend === "fold-spaces"
+        ? {
+            backend: source.backend,
+            space: source.foldProjectId,
+            queryUrl: source.endpointUrl,
+            ...(source.controlUrl ? { controlUrl: source.controlUrl } : {}),
+          }
+        : {}),
     },
   };
 }
@@ -131,8 +146,14 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async deleteManualSource(id) {
-      const { deleteManualFoldSource } = await import("../../context-sources/store.js");
+      const { deleteManualFoldSource, getFoldSource } = await import("../../context-sources/store.js");
       deleteManualFoldSource(id);
+      if (!getFoldSource(id)) {
+        // A source nobody discovered is removed outright, and a pass-on or
+        // inherited-access setting goes with the source it was for.
+        const { deleteKnowledgeSettingsForItem } = await import("../../projects/knowledge-settings.js");
+        deleteKnowledgeSettingsForItem("source", id);
+      }
     },
 
     async isResourceDerivedSource(sourceId) {
@@ -198,6 +219,14 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       }
       const { FoldClient } = await import("../fold-client.js");
       return new FoldClient(endpointUrl, credential.token).getProject(projectRef);
+    },
+
+    async probeFoldSpace(input) {
+      const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
+      const { createFoldSpacesClient } = await import("../fold-spaces/client.js");
+      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, (credential) =>
+        createFoldSpacesClient({ queryUrl: input.queryUrl, token: async () => credential }).getSpace(input.space),
+      );
     },
 
     async emitUpdated(projectIds, payload) {

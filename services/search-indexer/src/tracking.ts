@@ -761,6 +761,42 @@ export async function deleteSessionMessageRowsOutsideLineage(params: {
   }
 }
 
+/**
+ * Delete the message rows of a seq window this read went through whole that it
+ * did not build: a row the indexer no longer emits (a system entry the gateway
+ * now marks unsearchable) or a chunk a shortened message no longer has. The
+ * lineage and seq-range delete above cannot see these, since they keep the
+ * chat's lineage and sit inside its range; index version 6 recorded itself on
+ * mai with 23,093 such rows left in place. Rows outside the window were not
+ * read, so they stay.
+ */
+export async function deleteSessionMessageRowsNotEmitted(params: {
+  db: Database;
+  scopeKey: string;
+  lineage: string;
+  afterSeq: number;
+  throughSeq: number;
+  emitted: ReadonlySet<string>;
+}): Promise<number> {
+  if (params.throughSeq <= params.afterSeq) return 0;
+  const docIds = params.db
+    .prepare(
+      `SELECT doc_id
+       FROM search_documents
+       WHERE scope_key = ?
+         AND type = 'session_message'
+         AND lineage = ?
+         AND seq > ?
+         AND seq <= ?`,
+    )
+    .all(params.scopeKey, params.lineage, params.afterSeq, params.throughSeq)
+    .map((row) => String(row.doc_id))
+    .filter((docId) => !params.emitted.has(docId));
+  if (docIds.length === 0) return 0;
+  await deleteDocumentIdsInBatches({ db: params.db, docIds, label: "session-not-emitted" });
+  return docIds.length;
+}
+
 export async function deleteScopeRowsByType(params: {
   db: Database;
   scopeKey: string;

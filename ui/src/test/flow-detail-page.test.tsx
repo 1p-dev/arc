@@ -250,6 +250,8 @@ describe("A flow's own page", () => {
   it("shows project membership on Projects, and hides that tab without projects", () => {
     const { unmount } = renderPage("/manage/flows/flow/ws-a/Refund%20check/projects");
     expect(screen.getByText("Projects of ws-a::Refund check")).toBeInTheDocument();
+    // The tab brings its own heading and its own card, so the page wraps it in no second one.
+    expect(screen.getByText("Projects of ws-a::Refund check").closest(".shadow-surface")).toBeNull();
     unmount();
     state.projectsEnabled = false;
     renderPage("/manage/flows/flow/ws-a/Refund%20check");

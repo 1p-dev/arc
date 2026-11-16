@@ -92,6 +92,10 @@ Route OpenCode work through the ACP runtime (`coding-router` → `acp-router`,
 `agentId: "opencode"`) — it applies the runtime's isolation, streaming and permission
 policy. The acpx adapter command (`opencode acp`) is built in.
 
+## On another machine
+
+On a server in `machines`, OpenCode signs in to nothing: it is pointed at this installation's LLM endpoint with a key made for your seat there (`machines-ssh` has how to add the server, take the seat, have the key made and start a command there). That needs the operator's switch **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run OpenCode on that machine you need a key for your seat there, and ask them to turn the switch on; it lets agents make a key that works only while they hold a seat, and for a day at most. Do not look for another key. Its setup there is not written yet: it would use an OpenAI-compatible provider at `$P1_ENDPOINT/proxy/openai/v1`, with `$P1_SEAT_KEY` as its key.
+
 ## Do not
 
 - **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.

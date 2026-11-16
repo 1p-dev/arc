@@ -14,13 +14,11 @@ export interface VoiceSettings {
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
-  sttCredentialId: string;
   ttsProvider: string;
   ttsModel: string;
   ttsVoiceId: string;
   ttsInstructions: string;
   ttsSpeed: number;
-  ttsCredentialId: string;
   /** Chunked streaming mode for the chat mic: emits audio every N seconds without stop/restart UX. */
   streamingEnabled: boolean;
   /** Chunk duration in seconds when streaming is enabled. */
@@ -56,13 +54,11 @@ export const defaultVoiceSettings: VoiceSettings = {
   sttProvider: FIRST_RUN_VOICE_PROVIDER,
   sttModel: "",
   sttLanguage: "en",
-  sttCredentialId: "",
   ttsProvider: FIRST_RUN_VOICE_PROVIDER,
   ttsModel: "",
   ttsVoiceId: defaultVoiceFor(FIRST_RUN_VOICE_PROVIDER) ?? "",
   ttsInstructions: "",
   ttsSpeed: 1.0,
-  ttsCredentialId: "",
   streamingEnabled: false,
   streamingChunkSec: 5,
   vadEnabled: false,

@@ -26,11 +26,13 @@ Call `oc_agents_list` for the roster of agents in this Project -- one line each.
 | Memory: add, hydrate, re-index | `agent-memory-setup` |
 | Channels: connect or disconnect | `comms-router`, then the channel's own skill |
 | The name/avatar people see on a channel | the provider, not Player One -- see `agent-manage-sandboxed` |
-| Team membership, rosters, org chart | `team-management` |
+| Team membership and its role there | `team-manage` |
 | Identity (`name`, `title`, avatar) | `site_admin` update_agent; avatar via `avatar-pool` |
 | Capability profile / routing card | `agent_profile_update` -- routing only, never behaviour |
 | Repurpose or rebuild wholesale | `reforge-agent` |
 | Retire it | `agent-delete` |
+
+A skill list saved for an agent replaces its role's or profile's own skills and always keeps their nano and security skills, so a coding agent's `coding-best-practices` comes off, or makes way for the operator's own coding rules, when its list is saved without it or with theirs (the agent page's Skills, or `skills.forceLoaded` in its `prompt-config.json`).
 
 `agentId` is the one field that never changes: it is baked into session keys,
 URLs and logs. Everything else is editable.
@@ -52,4 +54,4 @@ Corrections it should carry forward are best given to the agent to record.
 - `agent-router` -- the entry point; routes creation, verification and retirement.
 - `agent-create-worker` -- the build path this manages the aftermath of.
 - `agent-manage-sandboxed` -- the same territory for a jailed customer-facing agent.
-- `reforge-agent`, `team-management`, `tool-author`, `vault-use`, `comms-router`.
+- `reforge-agent`, `team-manage`, `tool-author`, `vault-use`, `comms-router`.

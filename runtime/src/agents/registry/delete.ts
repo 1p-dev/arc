@@ -10,15 +10,20 @@
  * The REGISTRATION prune (agent.json + tombstone + agents.list) is the step
  * that defines success and always commits first. Only after it is durable do
  * the best-effort workspace, remote, sandbox and database cleanup steps run.
+ *
+ * What is STORED about the agent (its catalogue rows, profile row, team
+ * memberships, the five plugin-state sections, its exec approvals and its
+ * card) is not listed here:
+ * it is removed by the one removal every delete shares, `agent-record/remove.ts`.
  */
 
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { playerOneStatePath, isWithin, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { isWithin, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
-import { deleteLinksForEntity } from "../../projects/store.js";
+import { removeAgentRecord } from "../agent-record/remove.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { trashAgentData } from "./trash-agent-data.js";
@@ -41,45 +46,6 @@ export interface TeardownReport {
   /** Set when the config file was written but the live snapshot refresh failed
    *  (soft success per config-write.ts — the deletion IS durable). */
   softConfigWarning?: string;
-}
-
-/**
- * The rows a deleted agent leaves in the catalogues, removed: its workspace
- * rows (through their owner, `forgetAgentWorkspaces`: mount points, sync
- * baseline and log (#467), project links, a Fold detach, the published
- * deletion), its applied updates, its tags, its PROJECT MEMBERSHIPS and global
- * links, its contact card (which held its name), and its legacy context
- * defaults.
- *
- * THE ONE REMOVAL FOR BOTH DELETES: this teardown's step 6 and the
- * `agents.delete` RPC. The RPC removed only the workspace row (D10), so a
- * project still listed and counted the deleted agent (#875), and a re-created
- * agent of the same id inherited its memberships and tags.
- *
- * `db` is the orchestration store the caller opened. The modules are imported
- * dynamically to match this file's deferred-db idiom: agent teardown must not
- * drag them in when the registration prune is all that runs. A throw is the
- * caller's to report.
- */
-export async function forgetDeletedAgentRows(
-  db: DatabaseSync,
-  agentId: string,
-): Promise<{ legacyDefaultCount: number }> {
-  const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
-  forgetAgentWorkspaces(agentId);
-  db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
-  db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
-  deleteLinksForEntity("agent", agentId);
-  // Its contact card, which held its name: an agent re-created under the same
-  // id is named afresh, not after its predecessor.
-  const { deleteAgentCard } = await import("../../flowdown/runtime/agent-card.js");
-  deleteAgentCard(agentId);
-  // What it recorded for its owner (1p.db), so an agent re-created under the
-  // same id does not show its owner a predecessor's visitors.
-  const { forgetSandboxSuggestions } = await import("../sandbox/suggestions/store.js");
-  forgetSandboxSuggestions(agentId);
-  const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
-  return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
 }
 
 export async function teardownAgentRegistration(params: {
@@ -387,15 +353,16 @@ export async function teardownAgentRegistration(params: {
     record("memory_space_registrations", false, String(err));
   }
 
-  if (!db) {
-    record("plugin_db_rows", false, "plugin database unavailable after commit");
-  } else {
-    try {
-      const legacyCleanup = await forgetDeletedAgentRows(db, agentId);
-      record("plugin_db_rows", true, `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`);
-    } catch (err) {
-      record("plugin_db_rows", false, String(err));
-    }
+  // 6a) Everything stored about the agent, through the one removal every
+  //    delete shares: its catalogue rows, its profile row, its team
+  //    memberships, its entries in the five plugin-state sections, its permission mode and always-allow list,
+  //    and its card with the cached copy. One step
+  //    in this report for each place, named `stored_<place>`. Called with or
+  //    without the plugin database: without it the places in that database
+  //    fail by name and every other place still goes. After the Memory Space
+  //    step, which needs the workspace rows this removes.
+  for (const step of (await removeAgentRecord(agentId, { store: db })).steps) {
+    record(`stored_${step.place}`, step.ok, step.note);
   }
 
   // 6b) Every share that names this id, before the id can be re-used
@@ -417,38 +384,18 @@ export async function teardownAgentRegistration(params: {
     record("shares", false, String(err));
   }
 
-  // 7) Persisted profile.json. Disk is the only source of truth now -- there
-  //    is no in-memory registry to unregister from -- but drop the runtime's
-  //    cached copy too so a recreated agent on the same id cannot inherit the
-  //    dead agent's role, domain and strengths.
-  try {
-    const { clearAgentProfileCache } = await import("../agent-registry.js");
-    await fs.unlink(playerOneStatePath("agents", agentId, "profile.json")).catch(() => {});
-    clearAgentProfileCache(agentId);
-    record("registry_and_profile", true);
-  } catch (err) {
-    record("registry_and_profile", false, String(err));
-  }
-
-  // 8) preloadSkills entry in plugin-state.json.
-  try {
-    const pluginStatePath = playerOneStatePath("extensions", "team-orchestration", "plugin-state.json");
-    const raw = await fs.readFile(pluginStatePath, "utf-8");
-    const state = JSON.parse(raw);
-    if (state.preloadSkills?.[agentId]) {
-      delete state.preloadSkills[agentId];
-      await fs.writeFile(pluginStatePath, JSON.stringify(state, null, 2) + "\n", "utf-8");
-    }
-    record("preload_skills", true);
-  } catch {
-    record("preload_skills", true, "no plugin-state entry");
-  }
-
-  // 9) Optional data trash (the RPC/UI path). `trashAgentData` is the one
+  // 7) Optional data trash (the RPC/UI path). `trashAgentData` is the one
   //    implementation, shared with the gateway RPC and the CLI command.
   if (trashData) {
     try {
-      const report = await trashAgentData({ agentId, workspaceDir: agentWorkspace });
+      // A configured `agentDir` outside the state directory goes too, as the
+      // `agents.delete` RPC and the CLI's own delete take it; one inside the
+      // state directory or the workspace has moved with its parent.
+      const report = await trashAgentData({
+        agentId,
+        workspaceDir: agentWorkspace,
+        extraDirs: [typeof agentEntry.agentDir === "string" ? agentEntry.agentDir : undefined],
+      });
       record(
         "trash_data",
         report.failed.length === 0,

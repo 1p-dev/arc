@@ -125,7 +125,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { A2A_REPLY_WATCH_DEADLINE_MS } from "../../src/a2a/conversation/reply-source.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {

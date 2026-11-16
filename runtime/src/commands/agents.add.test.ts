@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { baseConfigSnapshot, createTestRuntime } from "./test-runtime-config-helpers.js";
 
@@ -45,10 +47,27 @@ vi.mock("./auth-choice.js", async (importOriginal) => ({
   warnIfModelConfigLooksOff: transactionMocks.warnIfModelConfigLooksOff,
 }));
 
+import { readAgentProfileRow, recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { pluginStateFilePath } from "../agents/agent-record/plugin-state-file.js";
+import { getAgentTitle, loadAgentTitleCache, setAgentTitle } from "../agents/registry/title.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+} from "../agents/tools/registry/agent-tool-config.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { WizardCancelledError } from "../wizard/prompts.js";
 import { agentsAddCommand, agentsDeleteCommand } from "./agents.js";
 
 const runtime = createTestRuntime();
+// A delete that gets past its refusals must not reach a gateway running on this
+// machine: one is "there, and not answering", so the command stops and deletes nothing.
+const NO_GATEWAY = {
+  askGateway: async () => {
+    throw new Error("no gateway in this test");
+  },
+  gatewayListener: async () => ({ at: "nowhere", listens: true }),
+};
 
 describe("agents add command", () => {
   beforeEach(() => {
@@ -103,10 +122,32 @@ describe("agents add command", () => {
       config: { agents: { list: [{ id: "engram", workspace: "/tmp/engram" }] } },
     });
 
-    await agentsDeleteCommand({ id: "engram", force: true }, runtime);
+    await agentsDeleteCommand({ id: "engram", force: true }, runtime, NO_GATEWAY);
 
-    expect(runtime.error).toHaveBeenCalledWith('"engram" cannot be deleted.');
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("'engram' is a system agent"));
     expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete a system agent, spelled the way it is registered or not", async () => {
+    for (const [asked, id] of [
+      ["passthrough", "passthrough"],
+      ["coordinator", "coordinator"],
+      ["flowdown-compiler", "flowdown-compiler"],
+      ["Coordinator", "coordinator"],
+    ] as const) {
+      runtime.error.mockClear();
+      runtime.exit.mockClear();
+      readConfigFileSnapshotMock.mockResolvedValue({
+        ...baseConfigSnapshot,
+        config: { agents: { list: [{ id, workspace: `/tmp/${id}` }] } },
+      });
+
+      await agentsDeleteCommand({ id: asked, force: true }, runtime, NO_GATEWAY);
+
+      expect(runtime.error, asked).toHaveBeenCalledWith(expect.stringContaining(`'${id}' is a system agent`));
+      expect(runtime.exit, asked).toHaveBeenCalledWith(1);
+    }
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 
@@ -158,5 +199,67 @@ describe("agents add command", () => {
     );
     expect(transactionMocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
     expect(prompter.outro).toHaveBeenCalledWith('Agent "work" ready.');
+  });
+
+  it("keeps what is stored about an agent the wizard updates, and settles one it adds: none of a predecessor's, and its row at once", async () => {
+    closePlayerOneDb();
+    fs.mkdirSync(path.dirname(pluginStateFilePath()), { recursive: true });
+    fs.rmSync(pluginStateFilePath(), { force: true });
+    loadToolConfigCache();
+    loadAgentTitleCache();
+    try {
+      const wizard = () => {
+        const prompter = {
+          intro: vi.fn(async () => {}),
+          text: vi.fn(async () => "/tmp/work"),
+          // Yes to "already exists. Update it?", no to every other question.
+          confirm: vi.fn(async ({ message }: { message: string }) => message.includes("Update it?")),
+          note: vi.fn(async () => {}),
+          select: vi.fn(),
+          outro: vi.fn(async () => {}),
+        };
+        wizardMocks.createClackPrompter.mockReturnValue(prompter);
+        return prompter;
+      };
+
+      await recordChosenAgentProfile({ agentId: "work", profile: "coordinator" });
+      await setAgentToolConfig("work", { group: "coordinator", deny: ["exec"] });
+      await setAgentTitle("work", "Lead");
+      readConfigFileSnapshotMock.mockResolvedValue({
+        ...baseConfigSnapshot,
+        config: { agents: { list: [{ id: "work", workspace: "/tmp/work" }] } },
+      });
+      const updating = wizard();
+      await agentsAddCommand({ name: "Work" }, runtime);
+
+      expect(updating.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Update it?") }),
+      );
+      expect(writeConfigFileMock).toHaveBeenCalledTimes(1);
+      expect(readAgentProfileRow("work")).toMatchObject({ profile: "coordinator", provenance: "chosen" });
+      expect(getAgentToolConfig("work")).toMatchObject({ group: "coordinator", deny: ["exec"] });
+      expect(getAgentTitle("work")).toBe("Lead");
+
+      // The same id with no agent registered under it: the row, the override
+      // and the title were a predecessor's. The new agent has none of them,
+      // and its own row before any restart: the guess, which decides nothing.
+      readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
+      wizard();
+      await agentsAddCommand({ name: "Work" }, runtime);
+
+      expect(writeConfigFileMock).toHaveBeenCalledTimes(2);
+      expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "guessed" });
+      expect(getAgentToolConfig("work")).toBeNull();
+      expect(getAgentTitle("work")).toBeNull();
+      // And on disk, which is what the gateway beside this command reads.
+      const stored = JSON.parse(fs.readFileSync(pluginStateFilePath(), "utf8")) as Record<string, object>;
+      expect(Object.keys(stored.toolConfig ?? {})).toEqual([]);
+      expect(Object.keys(stored.agentTitle ?? {})).toEqual([]);
+    } finally {
+      closePlayerOneDb();
+      fs.rmSync(pluginStateFilePath(), { force: true });
+      loadToolConfigCache();
+      loadAgentTitleCache();
+    }
   });
 });

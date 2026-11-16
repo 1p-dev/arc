@@ -235,7 +235,12 @@ describe("device.pair.approve replace", () => {
 
     const { context, respond } = await callDeviceHandler("device.pair.approve", { requestId: "req-1" });
 
-    expect(mocks.approveDevicePairing).toHaveBeenCalledWith("req-1", { callerScopes: [], replace: undefined });
+    // The devices connected right now go with it, so a live clone is spared.
+    expect(mocks.approveDevicePairing).toHaveBeenCalledWith("req-1", {
+      callerScopes: [],
+      replace: undefined,
+      connectedDeviceIds: new Set(),
+    });
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
     expect(context.closeDeviceConnections).toHaveBeenCalledWith("old-device", 1008, "device replaced");
     expect(infoLines(context).filter((line) => line.includes("device pairing replaced"))).toEqual([
@@ -259,7 +264,11 @@ describe("device.pair.approve replace", () => {
       replace: false,
     });
 
-    expect(mocks.approveDevicePairing).toHaveBeenCalledWith("req-1", { callerScopes: [], replace: false });
+    expect(mocks.approveDevicePairing).toHaveBeenCalledWith("req-1", {
+      callerScopes: [],
+      replace: false,
+      connectedDeviceIds: new Set(),
+    });
     expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
     expect(context.closeDeviceConnections).not.toHaveBeenCalled();
     expect(respondedPayload(respond).replaced).toEqual([]);

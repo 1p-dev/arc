@@ -1,0 +1,48 @@
+/**
+ * The lock pool's vocabulary (private-repo/1p/plans/arc/sections/
+ * 06-approvals-secrets-and-locks.md, "Locks"). One pool per installation,
+ * stored in 1p.db's `locks` table (`player-one-db/locks-schema.ts`).
+ */
+
+export const LOCK_KINDS = ["exclusive", "shared"] as const;
+export type LockKind = (typeof LOCK_KINDS)[number];
+
+/** How a session is told about its claim: join the running turn, or take the next one. */
+export const LOCK_WAKE_MODES = ["interrupt", "wake"] as const;
+export type LockWakeMode = (typeof LOCK_WAKE_MODES)[number];
+
+export type LockState = "held" | "waiting" | "ended";
+
+export type LockEndReason = "released" | "expired" | "broken" | "left" | "wait-expired";
+
+/** A wake the store owes a session; the only things that ever fire. */
+export type LockNotice = "granted" | "expired" | "broken" | "wait-expired";
+
+export type LockHolder = {
+  sessionKey: string;
+  agentId: string;
+  arcTeam?: string;
+};
+
+export type LockRow = LockHolder & {
+  id: string;
+  resource: string;
+  kind: LockKind;
+  /** Shared only: how many may hold the resource at once. Undefined is no limit. */
+  seats?: number;
+  state: LockState;
+  task?: string;
+  reason: string;
+  wakeMode: LockWakeMode;
+  /** How long the claim is held once granted. */
+  ttlMs: number;
+  /** Held: when the claim times out. Waiting: when the waiter stops waiting. */
+  expiresAt: number;
+  grantedAt?: number;
+  endedAt?: number;
+  endReason?: LockEndReason;
+  endNote?: string;
+  notice?: LockNotice;
+  createdAt: number;
+  updatedAt: number;
+};

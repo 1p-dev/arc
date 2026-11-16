@@ -48,6 +48,7 @@ import {
   TOOLS_EXEC_RECOVERY,
   TOOLS_SESSION_RECOVERY,
 } from "./agent-tool-groups.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "./teammate-tools.js";
 
 /**
  * Flow Runtime v4 surface for every non-sandbox active agent. The
@@ -93,6 +94,8 @@ export const MAIN_EXTRA_TOOLS = [
   "voice_setup",
   "audio_say",
   ...TOOLS_COMMUNICATION,
+  // The send-only form beside teammate (see WORKER_TOOLS).
+  TEAMMATE_SEND_TOOL_NAME,
   ...TOOLS_WORKSPACE_USE,
   ...TOOLS_WORKSPACE_MANAGE,
   ...TOOLS_SEARCH,
@@ -175,6 +178,8 @@ export const COORDINATOR_TOOLS = [
   ...TOOLS_ORCHESTRATION,
   ...TOOLS_COORDINATOR_ONLY,
   ...TOOLS_COMMUNICATION,
+  // The send-only form beside teammate (see WORKER_TOOLS).
+  TEAMMATE_SEND_TOOL_NAME,
   ...TOOLS_WORKSPACE_USE,
   ...TOOLS_WORKSPACE_MANAGE,
   ...TOOLS_SEARCH,
@@ -209,6 +214,12 @@ export const WORKER_TOOLS = [
   // handle the caller-side lifecycle. The coordinator still owns execution.
   ...TOOLS_JOB_CREATOR,
   ...TOOLS_COMMUNICATION,
+  // The send-only form, every agent's messaging tool by default: a session
+  // that starts no others loads it in place of teammate, which stays for one
+  // that does (a manager, a chat no session started) and for the full options
+  // (team-chat/reply-tool.ts; Frank, 2026-11-11). Main and the coordinator
+  // group hold it too, so the tool list every prompt carries is true for them.
+  TEAMMATE_SEND_TOOL_NAME,
   ...TOOLS_WORKSPACE_USE,
   ...TOOLS_SEARCH,
   ...TOOLS_SESSIONS,

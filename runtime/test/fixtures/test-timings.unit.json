@@ -79,7 +79,7 @@
       "durationMs": 853.270263671875,
       "testCount": 2
     },
-    "src/memory/embeddings-ollama.test.ts": {
+    "src/embeddings/ollama.test.ts": {
       "durationMs": 841.48876953125,
       "testCount": 4
     },
@@ -115,21 +115,9 @@
       "durationMs": 586.11669921875,
       "testCount": 71
     },
-    "src/memory/index.test.ts": {
-      "durationMs": 579.9091796875,
-      "testCount": 21
-    },
-    "src/memory/qmd-manager.test.ts": {
-      "durationMs": 573.174072265625,
-      "testCount": 57
-    },
     "src/infra/host-env-security.test.ts": {
       "durationMs": 555.42041015625,
       "testCount": 18
-    },
-    "src/memory/manager.get-concurrency.test.ts": {
-      "durationMs": 546.220947265625,
-      "testCount": 3
     },
     "src/config/config.identity-defaults.test.ts": {
       "durationMs": 481.40673828125,
@@ -211,7 +199,7 @@
       "durationMs": 293.929443359375,
       "testCount": 9
     },
-    "src/memory/embeddings-gemini.test.ts": {
+    "src/embeddings/gemini.test.ts": {
       "durationMs": 293.704345703125,
       "testCount": 31
     },
@@ -243,7 +231,7 @@
       "durationMs": 266.66015625,
       "testCount": 26
     },
-    "src/memory/embeddings.test.ts": {
+    "src/embeddings/provider.test.ts": {
       "durationMs": 264.777099609375,
       "testCount": 19
     },
@@ -347,10 +335,6 @@
       "durationMs": 151.358642578125,
       "testCount": 4
     },
-    "src/memory/manager.readonly-recovery.test.ts": {
-      "durationMs": 150.2568359375,
-      "testCount": 4
-    },
     "src/cron/service.delivery-plan.test.ts": {
       "durationMs": 149.01416015625,
       "testCount": 3
@@ -390,10 +374,6 @@
     "src/infra/matrix-legacy-crypto.test.ts": {
       "durationMs": 134.415771484375,
       "testCount": 8
-    },
-    "src/memory/manager.batch.test.ts": {
-      "durationMs": 132.914306640625,
-      "testCount": 3
     },
     "src/routing/resolve-route.test.ts": {
       "durationMs": 131.9150390625,
@@ -446,14 +426,6 @@
     "src/config/includes.test.ts": {
       "durationMs": 115.695068359375,
       "testCount": 26
-    },
-    "src/memory/internal.test.ts": {
-      "durationMs": 114.050048828125,
-      "testCount": 18
-    },
-    "src/memory/manager.embedding-batches.test.ts": {
-      "durationMs": 113.791259765625,
-      "testCount": 5
     },
     "src/infra/gateway-lock.test.ts": {
       "durationMs": 113.197021484375,
@@ -551,7 +523,7 @@
       "durationMs": 82.215576171875,
       "testCount": 7
     },
-    "src/memory/embeddings-voyage.test.ts": {
+    "src/embeddings/voyage.test.ts": {
       "durationMs": 82.2119140625,
       "testCount": 4
     },
@@ -747,10 +719,6 @@
       "durationMs": 54.710693359375,
       "testCount": 4
     },
-    "src/cli/memory-cli.test.ts": {
-      "durationMs": 54.0625,
-      "testCount": 24
-    },
     "src/channels/plugins/setup-wizard-helpers.test.ts": {
       "durationMs": 53.711669921875,
       "testCount": 88
@@ -766,10 +734,6 @@
     "src/infra/system-events.test.ts": {
       "durationMs": 52.455078125,
       "testCount": 15
-    },
-    "src/memory/manager.async-search.test.ts": {
-      "durationMs": 52.367431640625,
-      "testCount": 2
     },
     "src/config/config.backup-rotation.test.ts": {
       "durationMs": 52.273681640625,
@@ -802,10 +766,6 @@
     "src/logging/log-file-size-cap.test.ts": {
       "durationMs": 49.63330078125,
       "testCount": 3
-    },
-    "src/memory/manager.atomic-reindex.test.ts": {
-      "durationMs": 49.58642578125,
-      "testCount": 1
     },
     "src/cli/nodes-camera.test.ts": {
       "durationMs": 48.5517578125,
@@ -842,10 +802,6 @@
     "src/infra/outbound/delivery-queue.storage.test.ts": {
       "durationMs": 45.38427734375,
       "testCount": 10
-    },
-    "src/memory/manager.mistral-provider.test.ts": {
-      "durationMs": 44.930908203125,
-      "testCount": 3
     },
     "src/config/sessions/store.session-key-normalization.test.ts": {
       "durationMs": 44.8798828125,
@@ -951,17 +907,9 @@
       "durationMs": 37.757568359375,
       "testCount": 5
     },
-    "src/memory/qmd-process.test.ts": {
-      "durationMs": 37.728759765625,
-      "testCount": 3
-    },
     "src/plugins/contracts/runtime.contract.test.ts": {
       "durationMs": 37.444091796875,
       "testCount": 27
-    },
-    "src/memory/manager.watcher-config.test.ts": {
-      "durationMs": 37.2939453125,
-      "testCount": 2
     },
     "src/plugins/interactive.test.ts": {
       "durationMs": 37.029541015625,

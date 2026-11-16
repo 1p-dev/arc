@@ -5,12 +5,14 @@ import { getContact } from "../flowdown/runtime/contacts.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
 import { VERSION } from "../version.js";
-import { buildApiKeyCaller, toolsForScopes } from "./caller.js";
+import { buildApiKeyCaller, type McpPrincipal, toolsForScopes } from "./caller.js";
+import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { readHarnessSkill } from "./harness-skill.js";
-import { mcpServerInstructions } from "./instructions.js";
+import { harnessSessionInstructions, mcpServerInstructions } from "./instructions.js";
 import type { McpConnection } from "./tool-definition.js";
-import { runMcpTool } from "./tool-runner.js";
+import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
+import { MCP_SESSION_TOOLS } from "./tools/session-tools.js";
 
 /**
  * The harness contact's short handle, read from the contacts directory only
@@ -29,20 +31,33 @@ function readContactHandle(contactId: string): string | null {
  *
  * Stateless: a new server and transport per request, no session id, a plain
  * JSON answer, nothing kept between calls (private-repo/1p/plans/easy-mcp/PLAN.md,
- * "Endpoint"). The server registers only the tools the key's scopes open, so
+ * "Endpoint"). The server registers only the tools the caller may use, so
  * `tools/list` shows exactly those and a call to any other tool is answered
- * "not found" by the SDK itself. Each tool call is one or two in-process RPCs
- * made as the harness (`dispatchGatewayMethodAs`).
+ * "not found" by the SDK itself: a key gets the tools its scopes open, each
+ * one or two in-process RPCs made as the harness (`dispatchGatewayMethodAs`);
+ * a harness session's credential gets the session tools and nothing else.
  */
 export async function serveMcpRequest(params: {
   req: IncomingMessage;
   res: ServerResponse;
   body: unknown;
-  key: ApiKeyRecord;
+  principal: McpPrincipal;
   /** The origin the harness reached this instance at (`http-route.ts`). */
   origin: string | null;
 }): Promise<void> {
-  const { req, res, body, key, origin } = params;
+  const { req, res, body, principal, origin } = params;
+  const server =
+    principal.kind === "key" ? buildKeyServer(principal.key, origin) : buildHarnessSessionServer(principal.session);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => {
+    void transport.close();
+    void server.close();
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, body);
+}
+
+function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
   const caller = buildApiKeyCaller(key, MCP_TOOLS);
   if (!caller) {
     // The route admits harness keys only (`isHarnessKey`), so this is a bug.
@@ -64,11 +79,20 @@ export async function serveMcpRequest(params: {
         await runMcpTool({ tool, caller, args, dispatch: dispatchGatewayMethodAs, connection }),
     );
   }
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  res.on("close", () => {
-    void transport.close();
-    void server.close();
-  });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, body);
+  return server;
+}
+
+function buildHarnessSessionServer(session: HarnessSessionPrincipal): McpServer {
+  const server = new McpServer(
+    { name: "player-one", version: VERSION },
+    { instructions: harnessSessionInstructions() },
+  );
+  for (const tool of MCP_SESSION_TOOLS) {
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.inputSchema },
+      async (args: Record<string, unknown>) => await runMcpSessionTool({ tool, session, args }),
+    );
+  }
+  return server;
 }

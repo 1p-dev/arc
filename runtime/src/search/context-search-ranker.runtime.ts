@@ -12,7 +12,7 @@
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
 import { answerWithin, reasonOf, runHelperChatChain } from "../agents/routing/helper-chat.runtime.js";
-import type { HelperChoice } from "../agents/routing/helper-model.js";
+import { judgementPin, type HelperChoice } from "../agents/routing/helper-model.js";
 import { createHelperModelChooser, type HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import { SEARCH_RANKING_ROUTING_SCOPE } from "../agents/routing/needs.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
@@ -55,7 +55,7 @@ async function runJudgementRanker(
       judge({
         state,
         questions,
-        model: `${choice.provider}/${choice.model}`,
+        ...judgementPin(choice),
         cfg: ctx.config,
         agentDir: ctx.agentDir,
         deadlineMs,

@@ -89,3 +89,31 @@ export async function loadTools(
   });
   return { added, alreadyPresent };
 }
+
+/**
+ * Take tool names out of the session's `loadedTools`, the counterpart of
+ * `loadTools` for the `pins` tool's remove. The partial-update path is the
+ * store's intentional-shrink path, so the clobber guard keeps the removal.
+ * The next run's tool list no longer has them; a run already going keeps the
+ * schemas it attached until it ends, because the live attach only adds.
+ * Returns the names that were there.
+ */
+export async function unloadTools(
+  agentId: string,
+  sessionKey: string,
+  toolNames: readonly string[],
+): Promise<string[]> {
+  if (toolNames.length === 0 || !agentId || !sessionKey) {
+    return [];
+  }
+  const removed: string[] = [];
+  await SessionStore.update(resolveDefaultSessionStorePath(agentId), sessionKey, async (existing) => {
+    const current = existing.loadedTools ?? [];
+    removed.push(...current.filter((name) => toolNames.includes(name)));
+    if (removed.length === 0) {
+      return null;
+    }
+    return { loadedTools: current.filter((name) => !toolNames.includes(name)), updatedAt: Date.now() };
+  });
+  return removed;
+}

@@ -26,7 +26,10 @@ describe("the /mcp route", () => {
   });
 
   it("is the path the runtime registers", () => {
-    const route = read("runtime/src/mcp-server/http-route.ts");
-    expect(route).toContain('export const MCP_HTTP_PATH = "/mcp";');
+    const owner = read("runtime/src/mcp-server/path.ts");
+    expect(owner).toContain('export const MCP_HTTP_PATH = "/mcp";');
+    const routes = read("runtime/src/gateway/player-one-http/routes.ts");
+    expect(routes).toContain('import { MCP_HTTP_PATH } from "../../mcp-server/path.js";');
+    expect(routes).toContain("path: MCP_HTTP_PATH,");
   });
 });

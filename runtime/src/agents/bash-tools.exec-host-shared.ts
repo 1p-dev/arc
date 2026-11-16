@@ -22,6 +22,7 @@ import {
 import { buildApprovalPendingMessage } from "./bash-tools.exec-runtime.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./bash-tools.exec-runtime.js";
 import type { ExecApprovalPendingFacts, ExecToolDetails } from "./bash-tools.exec-types.js";
+import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 type ResolvedExecApprovals = ReturnType<typeof resolveExecApprovals>;
@@ -436,8 +437,23 @@ export function createExecApprovalDecisionState(params: {
 
 export async function sendExecApprovalFollowupResult(
   target: ExecApprovalFollowupTarget,
-  result: ExecApprovalFollowupResult,
+  raw: ExecApprovalFollowupResult,
 ): Promise<void> {
+  // The run's output reaches the model in this follow-up, not in a tool
+  // result, so the tool-result mask is applied here (tool-result-mask/output.ts).
+  const sessionKey = target.sessionKey?.trim();
+  const result =
+    "output" in raw && raw.output && sessionKey
+      ? {
+          ...raw,
+          output: await maskStoredSecretsInOutput({
+            text: raw.output,
+            sessionKey,
+            holdId: `exec-approval:${target.approvalId}`,
+            source: "exec",
+          }),
+        }
+      : raw;
   await sendExecApprovalFollowup({
     approvalId: target.approvalId,
     command: target.command,

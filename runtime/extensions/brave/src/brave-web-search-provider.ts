@@ -3,32 +3,30 @@ import {
   buildSearchCacheKey,
   DEFAULT_SEARCH_COUNT,
   MAX_SEARCH_COUNT,
-  formatCliCommand,
+  connectionEndpoint,
   mergeScopedSearchConfig,
   normalizeFreshness,
   normalizeToIsoDate,
   readCachedSearchPayload,
-  readConfiguredSecretString,
   readNumberParam,
-  readProviderEnvValue,
   readStringParam,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
   resolveSiteName,
-  setTopLevelCredentialValue,
-  setProviderWebSearchPluginConfigValue,
   type SearchConfigRecord,
+  type WebSearchConnection,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
+import { testBraveAccount } from "./brave-account-test.js";
 
-const BRAVE_SEARCH_ENDPOINT = "https://api.search.brave.com/res/v1/web/search";
-const BRAVE_LLM_CONTEXT_ENDPOINT = "https://api.search.brave.com/res/v1/llm/context";
+/** Brave's API root when the connection names none; the paths below hang off it. */
+const BRAVE_DEFAULT_BASE_URL = "https://api.search.brave.com/res/v1";
 const BRAVE_SEARCH_LANG_CODES = new Set([
   "ar",
   "eu",
@@ -128,13 +126,6 @@ function resolveBraveConfig(searchConfig?: SearchConfigRecord): BraveConfig {
 
 function resolveBraveMode(brave?: BraveConfig): "web" | "llm-context" {
   return brave?.mode === "llm-context" ? "llm-context" : "web";
-}
-
-function resolveBraveApiKey(searchConfig?: SearchConfigRecord): string | undefined {
-  return (
-    readConfiguredSecretString(searchConfig?.apiKey, "tools.web.search.apiKey") ??
-    readProviderEnvValue(["BRAVE_API_KEY"])
-  );
 }
 
 function normalizeBraveSearchLang(value: string | undefined): string | undefined {
@@ -244,7 +235,7 @@ function mapBraveLlmContextResults(
 
 async function runBraveLlmContextSearch(params: {
   query: string;
-  apiKey: string;
+  connection: WebSearchConnection;
   timeoutSeconds: number;
   country?: string;
   search_lang?: string;
@@ -258,7 +249,7 @@ async function runBraveLlmContextSearch(params: {
   }>;
   sources?: BraveLlmContextResponse["sources"];
 }> {
-  const url = new URL(BRAVE_LLM_CONTEXT_ENDPOINT);
+  const url = new URL(`${connectionEndpoint(params.connection, BRAVE_DEFAULT_BASE_URL)}/llm/context`);
   url.searchParams.set("q", params.query);
   if (params.country) {
     url.searchParams.set("country", params.country);
@@ -278,7 +269,7 @@ async function runBraveLlmContextSearch(params: {
         method: "GET",
         headers: {
           Accept: "application/json",
-          "X-Subscription-Token": params.apiKey,
+          "X-Subscription-Token": params.connection.apiKey,
         },
       },
     },
@@ -297,7 +288,7 @@ async function runBraveLlmContextSearch(params: {
 async function runBraveWebSearch(params: {
   query: string;
   count: number;
-  apiKey: string;
+  connection: WebSearchConnection;
   timeoutSeconds: number;
   country?: string;
   search_lang?: string;
@@ -306,7 +297,7 @@ async function runBraveWebSearch(params: {
   dateAfter?: string;
   dateBefore?: string;
 }): Promise<Array<Record<string, unknown>>> {
-  const url = new URL(BRAVE_SEARCH_ENDPOINT);
+  const url = new URL(`${connectionEndpoint(params.connection, BRAVE_DEFAULT_BASE_URL)}/web/search`);
   url.searchParams.set("q", params.query);
   url.searchParams.set("count", String(params.count));
   if (params.country) {
@@ -336,7 +327,7 @@ async function runBraveWebSearch(params: {
         method: "GET",
         headers: {
           Accept: "application/json",
-          "X-Subscription-Token": params.apiKey,
+          "X-Subscription-Token": params.connection.apiKey,
         },
       },
     },
@@ -423,13 +414,6 @@ function createBraveSchema() {
   });
 }
 
-function missingBraveKeyPayload() {
-  return {
-    error: "missing_brave_api_key",
-    message: `web_search (brave) needs a Brave Search API key. Run \`${formatCliCommand("1p configure --section web")}\` to store it, or set BRAVE_API_KEY in the Gateway environment.`,
-  };
-}
-
 function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   const braveConfig = resolveBraveConfig(searchConfig);
   const braveMode = resolveBraveMode(braveConfig);
@@ -440,10 +424,9 @@ function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearch
         ? "Search the web using Brave Search LLM Context API. Returns pre-extracted page content (text chunks, tables, code blocks) optimized for LLM grounding."
         : "Search the web using Brave Search API. Supports region-specific and localized search via country and language parameters. Returns titles, URLs, and snippets for fast research.",
     parameters: createBraveSchema(),
-    execute: async (args) => {
-      const apiKey = resolveBraveApiKey(searchConfig);
-      if (!apiKey) {
-        return missingBraveKeyPayload();
+    execute: async (args, connection) => {
+      if (!connection) {
+        throw new Error("web_search (brave) ran without its connection");
       }
 
       const params = args as Record<string, unknown>;
@@ -532,6 +515,7 @@ function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearch
 
       const cacheKey = buildSearchCacheKey([
         "brave",
+        connectionEndpoint(connection, BRAVE_DEFAULT_BASE_URL),
         braveMode,
         query,
         resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
@@ -554,7 +538,7 @@ function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearch
       if (braveMode === "llm-context") {
         const { results, sources } = await runBraveLlmContextSearch({
           query,
-          apiKey,
+          connection,
           timeoutSeconds,
           country: country ?? undefined,
           search_lang: normalizedLanguage.search_lang,
@@ -587,7 +571,7 @@ function createBraveToolDefinition(searchConfig?: SearchConfigRecord): WebSearch
       const results = await runBraveWebSearch({
         query,
         count: resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
-        apiKey,
+        connection,
         timeoutSeconds,
         country: country ?? undefined,
         search_lang: normalizedLanguage.search_lang,
@@ -620,26 +604,15 @@ export function createBraveWebSearchProvider(): WebSearchProviderPlugin {
     id: "brave",
     label: "Brave Search",
     hint: "Structured results · country/language/time filters",
-    credentialLabel: "Brave Search API key",
-    envVars: ["BRAVE_API_KEY"],
-    placeholder: "BSA...",
-    signupUrl: "https://brave.com/search/api/",
+    connection: "brave",
     autoDetectOrder: 10,
-    credentialPath: "plugins.entries.brave.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.brave.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => searchConfig?.apiKey,
-    setCredentialValue: setTopLevelCredentialValue,
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "brave")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "brave", "apiKey", value);
-    },
+    testAccount: testBraveAccount,
     createTool: (ctx) =>
       createBraveToolDefinition(
         mergeScopedSearchConfig(
           ctx.searchConfig as SearchConfigRecord | undefined,
           "brave",
           resolveProviderWebSearchPluginConfig(ctx.config, "brave"),
-          { mirrorApiKeyToTopLevel: true },
         ) as SearchConfigRecord | undefined,
       ),
   };

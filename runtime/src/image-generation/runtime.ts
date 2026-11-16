@@ -1,27 +1,79 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { describeFailoverError, isFailoverError } from "../agents/failover-error.js";
-import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
+import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { curatedImageGenerationChain } from "../catalog/curated-models.js";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import {
+  isProviderSwitchedOff,
+  type ProviderAccessReason,
+  resolveProviderAccess,
+  rowUse,
+} from "../agents/providers/provider-access.js";
+import { describeKindDrop, isTurnedOff, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { productionKindSources } from "../agents/routing/kind-sources.js";
+import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
+import { accessDeps, imageGenerationProviderAccess, isImageGenerationProviderConnected } from "./access.js";
 import {
   findImageGenerationCapabilityIssue,
   type ImageGenerationRequestShape,
   resolveServableImageGenerationResolution,
 } from "./capabilities.js";
+import { imageGenerationKindOrder, type ImageKindDeps } from "./image-kind.js";
 import { getImageGenerationProvider, listImageGenerationProviders } from "./provider-registry.js";
+import { isImageGenerationRefusal } from "./refusal.js";
 import type {
   GeneratedImageAsset,
+  ImageGenerationConnection,
+  ImageGenerationProvider,
   ImageGenerationResolution,
   ImageGenerationResult,
   ImageGenerationSourceImage,
 } from "./types.js";
 
 const log = createSubsystemLogger("image-generation");
+
+export { imageGenerationProviderAccess, isImageGenerationProviderConnected };
+
+/**
+ * The connection an adapter is called with, or the sentence a candidate fails
+ * with when its connection cannot serve: the seam's reason as plain words with
+ * the Accounts page, never a throw.
+ */
+async function resolveAdapterConnection(params: {
+  provider: ImageGenerationProvider;
+  cfg: PlayerOneConfig;
+  agentDir?: string;
+  authStore?: AuthProfileStore;
+  /** The call named the model: an account kept out of making images may serve it. */
+  onPurpose: boolean;
+  /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
+}): Promise<{ ok: true; connection?: ImageGenerationConnection } | { ok: false; error: string }> {
+  if ((params.provider.auth ?? "connection") !== "connection") {
+    // An adapter on a sign-in or on no credential takes no key from the seam, but the provider's switch holds for it,
+    // for a model named on purpose as for one the list picks.
+    return isProviderSwitchedOff(params.provider.id, accessDeps(params.authStore))
+      ? { ok: false, error: describeConnectionUnavailable(params.provider.id, "switched-off") }
+      : { ok: true };
+  }
+  // The account is chosen for making images: a key kept out of the kind never serves a row the list chose by itself.
+  const access = await resolveProviderAccess(
+    {
+      provider: params.provider.id,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      ...rowUse("image-generation", { named: params.onPurpose, allowed: params.allowed }),
+    },
+    accessDeps(params.authStore),
+  );
+  if (!access.ok) {
+    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+  }
+  return { ok: true, connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) } }; // secret-scan-ok: the connection's key passed on
+}
 
 export type GenerateImageParams = {
   cfg: PlayerOneConfig;
@@ -49,6 +101,8 @@ export type GenerateImageParams = {
    */
   resolutionInferred?: boolean;
   inputImages?: ImageGenerationSourceImage[];
+  /** What the lists read besides the providers; tests hand these in. */
+  kind?: ImageKindDeps;
 };
 
 export type GenerateImageRuntimeResult = {
@@ -90,7 +144,7 @@ export type ImageGenerationSelectionPlan = {
   excluded: ImageGenerationExcludedCandidate[];
   /** True when a caller-pinned model without allowFallback is the only candidate. */
   pinned: boolean;
-  /** Registered provider ids with some static credential (env/config/profile). */
+  /** Registered provider ids whose adapter can be called now (`isImageGenerationProviderConnected`). */
   connectedProviders: string[];
   /**
    * Set when a CHOSEN model (caller override, configured default, or configured
@@ -100,6 +154,8 @@ export type ImageGenerationSelectionPlan = {
    * resolveImageGenerationSelectionPlan.
    */
   blockedSelection?: ImageGenerationExcludedCandidate;
+  /** What the Image Models lists keep out of the order, in a sentence each: its provider cannot serve, the model is ignored, or it is not routable. */
+  keptOut?: string[];
 };
 
 // Provider priority is NOT defined here. It is derived from the curated
@@ -113,18 +169,15 @@ export type ImageGenerationSelectionPlan = {
  * generateImage and the image_generate tool's pre-flight checks so the
  * provider the tool validates against is a provider the runtime will attempt.
  *
- * Non-pinned requests get two fixes over the raw configured chain:
- * - Capability filtering: a provider that cannot honor the requested
- *   size/aspectRatio/resolution/edit shape is excluded instead of silently
- *   generating with the wrong geometry (openai ignores aspectRatio, for
- *   example).
- * - Connected-provider extension: when NO surviving configured-chain candidate
- *   has a static credential, the default model of every registered provider
- *   with one is appended. This rescues a configured-but-unkeyed default
- *   (openai pinned in config while only google has a key). A keyed, capable
- *   configured chain is NOT extended, so its failure semantics are unchanged:
- *   a refusal or rate-limit on the operator's chosen provider surfaces instead
- *   of the prompt being silently re-submitted to a provider they never listed.
+ * Non-pinned requests are the caller's model (when it names one) and then the
+ * Image Models routable list in its order (image-kind.ts), the one order for
+ * the kind: the first row that can serve, and the next when it cannot. A row
+ * the list keeps out (its provider is off or not connected, the model is
+ * ignored, its account or the model is not routable) is not a candidate.
+ * Capability filtering: a provider that cannot honor the requested
+ * size/aspectRatio/resolution/edit shape is excluded instead of silently
+ * generating with the wrong geometry (openai ignores aspectRatio, for
+ * example).
  *
  * connectedProviders covers registered providers plus any custom
  * (config-synthesized) connection referenced by the chain that has a
@@ -139,21 +192,23 @@ export type ImageGenerationSelectionPlan = {
 export function resolveImageGenerationSelectionPlan(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
+  authStore?: AuthProfileStore;
   modelOverride?: string;
   allowFallback?: boolean;
   request?: ImageGenerationRequestShape;
+  /** What the lists read besides the providers; tests hand these in. */
+  kind?: ImageKindDeps;
 }): ImageGenerationSelectionPlan {
   const registered = listImageGenerationProviders(params.cfg);
   const registeredIds = new Set(registered.map((provider) => provider.id));
-  const connectedProviders = registered
-    .filter((provider) =>
-      hasStaticProviderAuth({
-        provider: provider.id,
-        cfg: params.cfg,
-        agentDir: params.agentDir,
-      }),
-    )
-    .map((provider) => provider.id);
+  const connected = (provider: ImageGenerationProvider) =>
+    isImageGenerationProviderConnected({
+      provider,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      authStore: params.authStore,
+    });
+  const connectedProviders = registered.filter(connected).map((provider) => provider.id);
   const connectedSet = new Set(connectedProviders);
 
   const pinnedRef = parseModelRef(params.modelOverride);
@@ -164,25 +219,36 @@ export function resolveImageGenerationSelectionPlan(params: {
   const candidates: Array<{ provider: string; model: string }> = [];
   const excluded: ImageGenerationExcludedCandidate[] = [];
   const seen = new Set<string>();
-  let chainHasConnectedCandidate = false;
+  let chosenSurvives = false;
 
   let blockedSelection: ImageGenerationExcludedCandidate | undefined;
 
+  // The caller's override leads, then the Image Models routable list in its order: the one order, and the failover.
+  // A row the operator placed in that list is a CHOICE, as the override is; a row sitting there by the catalogue's
+  // default is our own suggestion. Only a choice can block (below).
+  const order = imageGenerationKindOrder({
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+    authStore: params.authStore,
+    ...params.kind,
+  });
+  const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
   const addAndAssess = (raw: string | undefined, source: "chain" | "extension") => {
     const parsed = parseModelRef(raw);
     if (!parsed) {
       return;
     }
     // Dedup on the NORMALIZED provider id so a user-typed "OpenAI/<model>"
-    // config ref collapses with the canonical extension entry instead of the
-    // same model being attempted twice.
-    const key = `${normalizeProviderId(parsed.provider) ?? parsed.provider}/${parsed.model}`;
+    // override collapses with the canonical row instead of the same model
+    // being attempted twice.
+    const provider = getImageGenerationProvider(parsed.provider, params.cfg);
+    // The adapter's own id, so an alias spelling and the canonical one are the same row.
+    const key = `${provider?.id ?? normalizeProviderId(parsed.provider) ?? parsed.provider}/${parsed.model}`;
     if (seen.has(key)) {
       return;
     }
     seen.add(key);
 
-    const provider = getImageGenerationProvider(parsed.provider, params.cfg);
     if (!provider) {
       excluded.push({
         provider: normalizeProviderId(parsed.provider) || parsed.provider,
@@ -195,11 +261,7 @@ export function resolveImageGenerationSelectionPlan(params: {
     // A custom (config-synthesized) connection with a credential counts as
     // connected. Without this, a keyed custom-only instance whose candidate is
     // capability-excluded would be misreported as "no provider has a key".
-    if (
-      !registeredIds.has(provider.id) &&
-      !connectedSet.has(provider.id) &&
-      hasStaticProviderAuth({ provider: provider.id, cfg: params.cfg, agentDir: params.agentDir })
-    ) {
+    if (!registeredIds.has(provider.id) && !connectedSet.has(provider.id) && connected(provider)) {
       connectedSet.add(provider.id);
       connectedProviders.push(provider.id);
     }
@@ -213,9 +275,8 @@ export function resolveImageGenerationSelectionPlan(params: {
           detail: issue,
         };
         excluded.push(entry);
-        // Any CHOSEN model -- the caller's override, the configured default, or a
-        // configured fallback. An extension candidate is our own suggestion, so
-        // dropping one of those is not a thwarted choice and must not block.
+        // Any CHOSEN model -- the caller's override or a row the operator placed. A default row is our own
+        // suggestion, so dropping one of those is not a thwarted choice and must not block.
         if (source === "chain") {
           blockedSelection ??= entry;
         }
@@ -224,76 +285,56 @@ export function resolveImageGenerationSelectionPlan(params: {
     }
     candidates.push(parsed);
     if (source === "chain" && connectedSet.has(provider.id)) {
-      chainHasConnectedCandidate = true;
+      chosenSurvives = true;
     }
   };
 
   addAndAssess(params.modelOverride, "chain");
-  addAndAssess(resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.imageGenerationModel), "chain");
-  for (const fallback of resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.imageGenerationModel)) {
-    addAndAssess(fallback, "chain");
+  for (const row of order.candidates) {
+    addAndAssess(row.key, placed.has(row.key) ? "chain" : "extension");
   }
 
   // A CHOSEN image model is a choice, not a hint. When every chosen model is
   // dropped purely because it cannot honour the requested geometry, do NOT quietly
-  // extend to some other connected provider: that spends a different account on a
+  // run on a row the operator never placed: that spends a different account on a
   // different model and the caller is never told. Fail instead, so the agent can
   // decide -- drop the aspectRatio/size and retry, or pin another model on purpose,
   // or ask the user which they would rather have.
   //
-  // "Chosen" means the caller's override or anything the operator configured. Our
-  // OWN extension suggestions are not choices, so a capability-excluded suggestion
-  // does not block. This also never touches runtime failures such as a dead key or
-  // a provider outage: those happen after planning and still fall through.
-  // `allowFallback` is the explicit opt-out.
+  // "Chosen" means the caller's override or anything the operator placed in the list. The
+  // default rows are our OWN suggestions, so a capability-excluded one does not block. This also never
+  // touches runtime failures such as a dead key or a provider outage: those happen after planning and still
+  // fall through to the next row. `allowFallback` is the explicit opt-out.
   //
   // Real case (2026-08-14): an operator set a Codex image row as their image
   // model; an agent passed an aspectRatio the ChatGPT surface cannot honour, so the
   // provider was capability-excluded and the prompt silently ran on Google instead.
   // Expecting GPT and repeatedly getting Gemini is exactly the failure to prevent.
   // Gated on the chosen provider being CONNECTED. An unkeyed choice cannot serve
-  // at all, so the long-standing rescue still applies there (a configured-but-
-  // unkeyed default routes to a connected provider rather than dead-ending); this
-  // block is only for a choice that WOULD work but for the parameters.
-  if (
-    blockedSelection &&
-    connectedSet.has(blockedSelection.provider) &&
-    candidates.length === 0 &&
-    !params.allowFallback
-  ) {
+  // at all, so the next row still applies; this block is only for a choice that WOULD
+  // work but for the parameters.
+  if (blockedSelection && connectedSet.has(blockedSelection.provider) && !chosenSurvives && !params.allowFallback) {
     return { candidates: [], excluded, pinned: false, connectedProviders, blockedSelection };
   }
 
-  if (!chainHasConnectedCandidate) {
-    const seenProviders = new Set<string>();
-    // Curated providers first, in catalogue order, each with the model the
-    // catalogue says it leads with.
-    for (const ref of curatedImageGenerationChain()) {
-      const providerId = ref.slice(0, ref.indexOf("/"));
-      if (seenProviders.has(providerId) || !connectedSet.has(providerId)) {
-        continue;
+  return { candidates, excluded, pinned: false, connectedProviders, keptOut: describeKeptOut(order) };
+}
+
+/** What the lists passed over, for the message that says nothing can serve: the seam's own words for a provider, then the model rows. */
+function describeKeptOut(order: KindOrder): string[] {
+  const sentences: string[] = [];
+  const providers = new Set<string>();
+  for (const entry of order.passedOver) {
+    if (entry.drop === "provider_unavailable") {
+      if (!providers.has(entry.row.provider)) {
+        providers.add(entry.row.provider);
+        sentences.push(describeConnectionUnavailable(entry.row.provider, entry.detail as ProviderAccessReason));
       }
-      seenProviders.add(providerId);
-      addAndAssess(ref, "extension");
-    }
-    // Then any connected provider the catalogue does not describe -- fal is
-    // image-only with no curated rows, and custom OpenAI-compatible connections
-    // are discovered, not curated. Their adapter's own defaultModel is the only
-    // model identity available, so it stays the fallback for THEM alone.
-    for (const provider of registered) {
-      if (seenProviders.has(provider.id) || !connectedSet.has(provider.id)) {
-        continue;
-      }
-      seenProviders.add(provider.id);
-      const defaultModel = provider.defaultModel?.trim();
-      if (!defaultModel) {
-        continue;
-      }
-      addAndAssess(`${provider.id}/${defaultModel}`, "extension");
+    } else {
+      sentences.push(`${entry.row.key}: ${describeKindDrop(entry)}.`);
     }
   }
-
-  return { candidates, excluded, pinned: false, connectedProviders };
+  return sentences;
 }
 
 function throwImageGenerationFailure(params: { attempts: FallbackAttempt[]; lastError: unknown }): never {
@@ -317,20 +358,9 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
   const sampleRef = registered?.defaultModel
     ? `${registered.id}/${registered.defaultModel}`
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
-  const authHints = providers
-    .flatMap((provider) => {
-      const envVars = getProviderEnvVars(provider.id);
-      if (envVars.length === 0) {
-        return [];
-      }
-      return [`${provider.id}: ${envVars.join(" / ")}`];
-    })
-    .slice(0, 3);
   return [
-    `No image-generation model configured. Set agents.defaults.imageGenerationModel.primary to a provider/model like "${sampleRef}".`,
-    authHints.length > 0
-      ? `If you want a specific provider, also configure that provider's auth/API key first (${authHints.join("; ")}).`
-      : "If you want a specific provider, also configure that provider's auth/API key first.",
+    `No image-generation model can serve. Put a model like "${sampleRef}" in the routable list on Image Models, Generation.`,
+    "Its provider must be connected on the Accounts page (Admin → Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -346,11 +376,21 @@ export function listRuntimeImageGenerationProviders(params?: { config?: PlayerOn
 function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: ImageGenerationSelectionPlan }): string {
   const { plan } = params;
   if (plan.excluded.length === 0) {
-    return buildNoImageGenerationModelConfiguredMessage(params.cfg);
+    const keptOut = plan.keptOut ?? [];
+    // Why the lists could not serve comes with the message when they hold rows the connections, the switches or the ignore keep out.
+    const why = keptOut.length > 0 ? [`The Image Models lists keep these out: ${keptOut.slice(0, 4).join(" ")}`] : [];
+    // Credential problems lead: with no provider connected, that is the thing to fix.
+    return plan.connectedProviders.length === 0
+      ? [
+          "No image-generation provider is connected for this request.",
+          "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
+          ...why,
+        ].join(" ")
+      : [buildNoImageGenerationModelConfiguredMessage(params.cfg), ...why].join(" ");
   }
   // Say which model was chosen and what to do about it. Without this the caller
   // reads a bare capability complaint and cannot tell that the model it names is
-  // the one selected for them (Settings -> Images, or their own pin).
+  // the one selected for them (Admin → Image Models, or their own pin).
   // Only when that provider is actually CONNECTED. An unkeyed selection is a
   // credential problem first: nobody should have to fix a parameter to discover
   // a missing key, so fall through to the credential wording below.
@@ -377,16 +417,10 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
     ].join(" ");
   }
   const unknown = plan.excluded.filter((entry) => entry.reason === "unknown-provider").map((entry) => entry.provider);
-  const authHints = listImageGenerationProviders(params.cfg)
-    .flatMap((provider) => {
-      const envVars = getProviderEnvVars(provider.id);
-      return envVars.length > 0 ? [`${provider.id}: ${envVars.join(" / ")}`] : [];
-    })
-    .slice(0, 4);
   return [
-    "No image-generation provider has a usable API key for this request.",
+    "No image-generation provider is connected for this request.",
     ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
-    `Connect a provider with the \`providers\` tool${authHints.length > 0 ? ` or set a key (${authHints.join("; ")})` : ""}.`,
+    "Connect one on the Accounts page (Admin → Accounts), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -401,19 +435,47 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
   const plan = resolveImageGenerationSelectionPlan({
     cfg: params.cfg,
     agentDir: params.agentDir,
+    authStore: params.authStore,
     modelOverride: params.modelOverride,
     allowFallback: params.allowFallback,
     request,
+    kind: params.kind,
   });
-  const candidates = plan.candidates;
+  const candidates = [...plan.candidates];
   if (candidates.length === 0) {
     throw new Error(buildEmptySelectionPlanMessage({ cfg: params.cfg, plan }));
   }
 
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
+  const order = imageGenerationKindOrder({
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+    authStore: params.authStore,
+    ...params.kind,
+  });
+  const chosen = chosenImageModelKeys(params, order);
+  // The models the call named or the operator allowed: chosen on purpose, so an account kept out of the kind serves them.
+  const onPurpose = new Set(
+    [
+      params.modelOverride,
+      ...order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
+    ].flatMap((raw) => {
+      const parsed = parseModelRef(raw);
+      return parsed ? [imageModelKey(parsed)] : [];
+    }),
+  );
+  // The model the call named is on purpose: any account may serve it. A row the operator allowed is the list's own
+  // choice, and its kept-out account serves it only if it cannot bill (resolveAdapterConnection).
+  const namedRef = parseModelRef(params.modelOverride);
+  const namedKey = namedRef ? imageModelKey(namedRef) : undefined;
+  // An ignored model is off, chosen on purpose or not, and so is one the operator turned off for making images.
+  const sources = params.kind?.sources ?? productionKindSources("image-generation");
+  const ignored = sources.ignored();
+  const stored = sources.stored();
 
-  for (const candidate of candidates) {
+  for (let index = 0; index < candidates.length; index++) {
+    const candidate = candidates[index];
     const provider = getImageGenerationProvider(candidate.provider, params.cfg);
     if (!provider) {
       const error = `No image-generation provider registered for ${candidate.provider}`;
@@ -426,6 +488,33 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       continue;
     }
 
+    if (ignored.has(modelKey(provider.id, candidate.model))) {
+      const error = `${provider.id}/${candidate.model} is ignored on the Agent Models page, so it serves nothing`;
+      attempts.push({ provider: candidate.provider, model: candidate.model, error });
+      lastError = new Error(error);
+      continue;
+    }
+    if (isTurnedOff(stored, modelKey(provider.id, candidate.model))) {
+      const error = turnedOffRefusal("image-generation", modelKey(provider.id, candidate.model));
+      attempts.push({ provider: candidate.provider, model: candidate.model, error });
+      lastError = new Error(error);
+      continue;
+    }
+
+    const resolved = await resolveAdapterConnection({
+      provider,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      authStore: params.authStore,
+      onPurpose: namedKey !== undefined && namedKey === imageModelKey(candidate),
+      allowed: onPurpose.has(imageModelKey(candidate)),
+    });
+    if (!resolved.ok) {
+      attempts.push({ provider: candidate.provider, model: candidate.model, error: resolved.error });
+      lastError = new Error(resolved.error);
+      continue;
+    }
+
     try {
       const result: ImageGenerationResult = await provider.generateImage({
         provider: candidate.provider,
@@ -434,6 +523,11 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         cfg: params.cfg,
         agentDir: params.agentDir,
         authStore: params.authStore,
+        ...(resolved.connection ? { connection: resolved.connection } : {}),
+        // Named by the call: on purpose. Allowed by the operator: the adapter's own account pick (a sign-in) takes a
+        // kept-out account only if it cannot bill.
+        ...(namedKey !== undefined && namedKey === imageModelKey(candidate) ? { onPurpose: true } : {}),
+        ...(onPurpose.has(imageModelKey(candidate)) ? { allowed: true } : {}),
         count: params.count,
         size: params.size,
         aspectRatio: params.aspectRatio,
@@ -472,8 +566,71 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         code: described?.code,
       });
       log.debug(`image-generation candidate failed: ${candidate.provider}/${candidate.model}`);
+      // A model that declined the prompt is not a broken provider: the same key may draw it on the provider's next
+      // image row the list would pick by itself, tried next. Only for our own suggestion. A pinned model or one the operator chose is never swapped for
+      // another of the same provider; its refusal reaches the agent, or the operator's own fallbacks.
+      if (!plan.pinned && isImageGenerationRefusal(err) && !chosen.has(imageModelKey(candidate))) {
+        const next = nextImageRowAfterRefusal({ provider, candidate, request, candidates, index, order });
+        if (next) {
+          log.debug(`image-generation retrying a refused prompt on ${next.provider}/${next.model}`);
+          if (next.queuedAt !== undefined) {
+            candidates.splice(next.queuedAt, 1);
+          }
+          candidates.splice(index + 1, 0, { provider: next.provider, model: next.model });
+        }
+      }
     }
   }
 
   throwImageGenerationFailure({ attempts, lastError });
+}
+
+function imageModelKey(ref: { provider: string; model: string }): string {
+  return `${normalizeProviderId(ref.provider) ?? ref.provider}/${ref.model}`;
+}
+
+/** The models the caller or the operator chose: the override and the rows the operator placed in the routable list. */
+function chosenImageModelKeys(params: GenerateImageParams, order: KindOrder): Set<string> {
+  const refs = [params.modelOverride, ...order.routable.filter((state) => state.placed).map((state) => state.row.key)];
+  return new Set(
+    refs.flatMap((raw) => {
+      const parsed = parseModelRef(raw);
+      return parsed ? [imageModelKey(parsed)] : [];
+    }),
+  );
+}
+
+/**
+ * After `candidate` refused a prompt: the provider's next catalogue image row, in catalogue order, that the routable
+ * list would pick by itself (above the line, able to serve) and that can serve the request. A row it holds later in
+ * the walk is moved up to be tried next; one already tried is not tried again. Undefined when there is none: a row
+ * below the line (offered only, blocked, or on an account kept out of making images) is never the retry's.
+ */
+function nextImageRowAfterRefusal(params: {
+  provider: NonNullable<ReturnType<typeof getImageGenerationProvider>>;
+  candidate: { provider: string; model: string };
+  request?: ImageGenerationRequestShape;
+  candidates: ReadonlyArray<{ provider: string; model: string }>;
+  /** Where the walk is: rows at or before it were tried. */
+  index: number;
+  order: KindOrder;
+}): { provider: string; model: string; queuedAt?: number } | undefined {
+  const rows = curatedImageModelIdsForProvider(params.provider.id);
+  const upper = new Set(params.order.candidates.map((row) => row.key));
+  const queuedAt = new Map(params.candidates.map((entry, at) => [imageModelKey(entry), at] as const));
+  for (const model of rows.slice(rows.indexOf(params.candidate.model) + 1)) {
+    const next = { provider: params.candidate.provider, model };
+    if (!upper.has(modelKey(params.provider.id, model))) {
+      continue;
+    }
+    const at = queuedAt.get(imageModelKey(next));
+    if (at !== undefined && at <= params.index) {
+      continue;
+    }
+    if (params.request && findImageGenerationCapabilityIssue(params.provider, params.request, model)) {
+      continue;
+    }
+    return { ...next, ...(at !== undefined ? { queuedAt: at } : {}) };
+  }
+  return undefined;
 }

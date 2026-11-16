@@ -86,13 +86,17 @@ const FOLD_STATUS_PRESENTATIONS: Record<string, FoldStatusPresentation> = {
   },
 };
 
+// Opaque tints of the status tones with their readable text shade (ui-tokens:
+// text sits on opaque paint, never on a translucent fill). Updating is the
+// running tone, as on Activity. Paused is a neutral tint of the muted text, not
+// --muted, which is one step from the dark card and vanished there.
 const STATUS_CLASSES: Record<FoldStatusTone, string> = {
-  ready: "border-[hsl(var(--status-done))]/35 bg-[hsl(var(--status-done))]/10 text-[hsl(var(--status-done))]",
-  active: "border-brand-icon/35 bg-brand-icon/10 text-brand-icon",
-  waiting: "border-[hsl(var(--status-warn))]/35 bg-[hsl(var(--status-warn))]/10 text-[hsl(var(--status-warn))]",
-  paused: "border-border bg-muted text-muted-foreground",
-  error: "border-destructive/35 bg-destructive/10 text-destructive",
-  unknown: "border-border bg-muted text-muted-foreground",
+  ready: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-success))_14%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]",
+  active: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]",
+  waiting: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-warning))_16%,hsl(var(--card)))] text-[hsl(var(--tone-warning-fg))]",
+  paused: "border-transparent bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
+  error: "border-transparent bg-[color-mix(in_srgb,hsl(var(--tone-danger))_14%,hsl(var(--card)))] text-[hsl(var(--tone-danger-fg))]",
+  unknown: "border-transparent bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
 };
 
 export function foldStatusPresentation(status: string | null | undefined): FoldStatusPresentation {
@@ -212,7 +216,7 @@ export function FoldStatusBadge({
       className={cn("gap-1.5 whitespace-nowrap", STATUS_CLASSES[presentation.tone], className)}
       title={presentation.description}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      <span className="h-1.5 w-1.5 rounded-full bg-current [corner-shape:round]" aria-hidden="true" />
       {presentation.label}
     </Badge>
   );

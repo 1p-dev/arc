@@ -27,6 +27,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // A share changed; ids and a revision only. What it is now is `shares.list`
   // or `shares.get`, which are READ, so the event asks the same (D30).
   "shares.changed": [READ_SCOPE],
+  // Which teams changed; ids only. What they are now is `teams.list` or
+  // `teams.get`, which are READ, so the event asks the same.
+  "teams.changed": [READ_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],

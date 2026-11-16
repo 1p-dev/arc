@@ -63,6 +63,36 @@ export const CURATED_MODEL_APIS = [
 export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
 
 /**
+ * The wires a provider's decision models speak (`judgementApi` on a provider
+ * file), the decision-model counterpart of a chat row's `api`, and named as
+ * wire formats the way chat's are, never as a provider. Each is one adapter
+ * factory in the judge (judge/wires.ts), so a provider on a known wire is added
+ * with catalogue rows alone:
+ *   - `typesafe-decisions`: TypeSafe's envelope, `{ model, state, questions }`
+ *     in and answers keyed by question out, at `{base}/systemone` (TypeSafe's
+ *     own API, OpenRouter's decisions);
+ *   - `openai-decisions`: OpenAI's Decisions API at `{base}/decisions` (OpenAI,
+ *     Vercel AI Gateway, an operator's own decisions endpoint);
+ *   - `google-decisions`: Google's Decisions API at `{base}/decisions` (Gemini
+ *     Decision).
+ *
+ * GATE A NEW PROVIDER'S DECISION ROWS. `judgementApi` is first read by
+ * JUDGEMENT_API_MIN_RUNTIME; a runtime before it calls only the providers its
+ * own code had adapters for (TypeSafe, OpenAI and Vercel AI Gateway, and
+ * OpenRouter and Google from that same release). So a NEW decision provider
+ * that only `judgementApi` makes callable carries `minRuntimeVersion` at or
+ * above JUDGEMENT_API_MIN_RUNTIME on every one of its decision rows: an older
+ * runtime would list them with no adapter to call them. The same holds for a
+ * provider moved onto a wire that a release adds later: its rows are gated to
+ * that release.
+ */
+export const JUDGEMENT_APIS = ["typesafe-decisions", "openai-decisions", "google-decisions"] as const;
+export type JudgementApi = (typeof JUDGEMENT_APIS)[number];
+
+/** The first release that reads `judgementApi` (see JUDGEMENT_APIS): the gate for a new decision provider's rows. */
+export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
+
+/**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
  * a row that differs from its provider):
  *   - `measured`: a dated measurement of this endpoint (a third party's, which
@@ -285,7 +315,7 @@ const INPUT_KINDS = ["text", "image", "document"] as const;
  *   input, and it dispatches (has `api`).
  *
  * The purposes of the other model kinds (speech, transcription, realtime,
- * embedding) are KIND_PURPOSES, each valid only in its own block.
+ * embedding, search) are KIND_PURPOSES, each valid only in its own block.
  */
 export const DEFAULT_PURPOSES = ["image-description", "web-search", "audio-description", "video-description"] as const;
 export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
@@ -296,13 +326,16 @@ const DISPATCHED_PURPOSES = ["web-search", "audio-description", "video-descripti
 /**
  * The kinds of model a provider file holds OUTSIDE its chat `models`, each in
  * a top-level block of its own (`speech`, `transcription`, `realtime`,
- * `embedding`) with its own row schema. They never share `models`: whether a
+ * `embedding`, `search`) with its own row schema. `search` is a web search
+ * product that runs no chat model (Brave's, Exa's, Kimi's and Perplexity's
+ * search APIs); a grounded search by a chat model stays a chat row marked for
+ * `web-search`. They never share `models`: whether a
  * provider is curated, its first row, dispatch, the pickers, the router, pin
  * repair and the allowlist all read `models`, so a speech row can reach none
  * of them. An older runtime drops a block it does not know as an unknown
  * top-level field, so it never sees these rows at all.
  */
-export const MODEL_KINDS = ["speech", "transcription", "realtime", "embedding"] as const;
+export const MODEL_KINDS = ["speech", "transcription", "realtime", "embedding", "search"] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
 /**
@@ -315,12 +348,15 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
  * - `realtime-transcription`: transcribing a live call; the row has `realtime: true`.
  * - `realtime-voice`: a speech-to-speech live call.
  * - `embedding`: text embeddings, the installation's embedding model.
+ * - `search`: the provider's default web search product, the one its search
+ *   provider calls. Its own name, kept apart from the chat purpose `web-search`.
  */
 export const KIND_PURPOSES = {
   speech: ["speech", "narration"],
   transcription: ["transcription", "realtime-transcription"],
   realtime: ["realtime-voice"],
   embedding: ["embedding"],
+  search: ["search"],
 } as const;
 export type KindPurpose<K extends ModelKind = ModelKind> = (typeof KIND_PURPOSES)[K][number];
 
@@ -336,7 +372,8 @@ export type EmbeddingInputKind = (typeof EMBEDDING_INPUT_KINDS)[number];
 /**
  * The rates a kind row's `price` can carry, all USD. The token rates are per
  * 1M tokens of what they name; `perMinute` and `perHour` are per minute or hour
- * of audio; `perMillionCharacters` is per 1M characters of text. A row carries
+ * of audio; `perMillionCharacters` is per 1M characters of text;
+ * `perThousandRequests` is per 1,000 calls (a search API). A row carries
  * the rates its provider publishes for the surface Player One calls, in the unit the
  * provider publishes them in.
  */
@@ -352,6 +389,7 @@ export const PRICE_FIELDS = [
   "perMinute",
   "perHour",
   "perMillionCharacters",
+  "perThousandRequests",
 ] as const;
 
 /**
@@ -573,8 +611,21 @@ export interface CuratedThinkingOff {
  *   ChatGPT subscription both call it Fast; "priority" is the tier).
  * - `model-id`: a faster sibling id on the same provider, sent in place of the
  *   row's own id.
+ * - `speed`: the Anthropic Messages API's top-level `speed: "fast"` (Claude
+ *   Fable 5.2). It is sent with an API key only: over the Claude sign-in the
+ *   provider answers 429 "Usage credits are required for fast mode".
+ *
+ * A runtime that does not know a row's kind drops the row (the lenient read),
+ * so a kind some released runtime lacks is gated: the row carries
+ * `minRuntimeVersion` at or above FAST_KIND_MIN_RUNTIME's entry for it.
  */
-export type CuratedFastMode = { kind: "service-tier"; tier: "priority" } | { kind: "model-id"; id: string };
+export type CuratedFastMode =
+  | { kind: "service-tier"; tier: "priority" }
+  | { kind: "model-id"; id: string }
+  | { kind: "speed" };
+
+/** The first release that reads each fast kind added after the lenient read shipped; the gate holds rows to it. */
+export const FAST_KIND_MIN_RUNTIME: Readonly<Record<string, string>> = { speed: "4.0.24" };
 
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
@@ -609,6 +660,19 @@ export interface CuratedModelMeta {
    * YYYY-MM-DD where the provider gives a day. Shown on the info card.
    */
   knowledgeCutoff?: string;
+}
+
+/**
+ * A decision model's limits for one request (`judgementLimits` on a decision
+ * row), in input tokens as the vendor counts them: what the state and one
+ * question may come to, and what the state and every question of the request
+ * may come to. A vendor may refuse a request past either rather than cut it.
+ */
+export interface JudgementLimits {
+  /** Input tokens for the state plus the longest question. */
+  maxQuestionInputTokens: number;
+  /** Input tokens for the state plus every question in the request. */
+  maxRequestInputTokens: number;
 }
 
 export interface CuratedModel extends CuratedModelMeta {
@@ -691,6 +755,24 @@ export interface CuratedModel extends CuratedModelMeta {
   contextWindow?: number;
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  /**
+   * Where this row's provider stands among the judge's fallbacks, on a row graded
+   * `judgement: "limited"`: a whole number from 1, absent meaning 0. The judge
+   * takes the fallback providers lowest rank first, and in catalogue provider
+   * order within a rank, so a provider added later can sit after those whose
+   * routing must not change (`curatedJudgementFallbackChain`). The provider's
+   * first `limited` row says; give every one of its rows the same rank.
+   */
+  judgementFallbackRank?: number;
+  /**
+   * How much one decision request may carry, on a decision row (graded
+   * `judgement` native or limited), as the vendor states it: input tokens for
+   * the state plus the longest question (`maxQuestionInputTokens`), and for the
+   * state plus every question (`maxRequestInputTokens`). The judge plans a split
+   * against them with a margin (judge/budget.ts). Absent: the tightest limits a
+   * decision model is known to have, Jev's (32000 and 64000).
+   */
+  judgementLimits?: JudgementLimits;
   /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
   effort?: EffortSpec;
   /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
@@ -1035,12 +1117,16 @@ export interface EmbeddingRow extends KindRowBase<"embedding"> {
   taskTypes?: boolean;
 }
 
+/** A web search product that runs no chat model (the `search` block): the common fields only. */
+export type SearchRow = KindRowBase<"search">;
+
 /** The row schema of each kind. */
 export interface KindRowByKind {
   speech: SpeechRow;
   transcription: TranscriptionRow;
   realtime: RealtimeRow;
   embedding: EmbeddingRow;
+  search: SearchRow;
 }
 export type KindRow<K extends ModelKind = ModelKind> = KindRowByKind[K];
 
@@ -1088,6 +1174,28 @@ export interface ProviderFile {
   speedSource?: SpeedSource;
   /** What its sign-in route claims about the client (ProviderSignIn); only on a sign-in provider. */
   signIn?: ProviderSignIn;
+  /**
+   * The wire its decision rows speak (JUDGEMENT_APIS). Required on a provider
+   * with decision rows: the judge calls a provider through its wire's adapter
+   * and keeps no list of providers of its own.
+   */
+  judgementApi?: JudgementApi;
+  /**
+   * Where the decisions endpoint is, when it is not where the wire puts it: a
+   * URL reference resolved against the connection's base URL (RFC 3986), the
+   * base taken as a directory.
+   *   - A leading `/` replaces the base's path: the reference is
+   *     origin-relative. OpenRouter's base is `https://openrouter.ai/api/v1`
+   *     and its path `/api/alpha/decisions`, so it posts to
+   *     `https://openrouter.ai/api/alpha/decisions`.
+   *   - No leading `/` appends to the base's path: `systemone` against
+   *     `https://api.typesafe.ai/v1` is `https://api.typesafe.ai/v1/systemone`.
+   * Never an absolute URL, one that names a host, or one with a `.` or `..`
+   * segment (isJudgementPath), so the key goes only to the host the connection
+   * names; judge/decisions-url.ts refuses a result on any other origin again.
+   * Only with `judgementApi`.
+   */
+  judgementPath?: string;
   models: CatalogueRow[];
   /** Dropped id -> the current row that replaces it, on this provider. */
   superseded: Record<string, string>;
@@ -1099,6 +1207,7 @@ export interface ProviderFile {
   transcription?: KindBlock<"transcription">;
   realtime?: KindBlock<"realtime">;
   embedding?: KindBlock<"embedding">;
+  search?: KindBlock<"search">;
 }
 
 /**
@@ -1397,6 +1506,8 @@ const ROW_FIELDS = [
   "cost",
   "tokenizerFamily",
   "capabilities",
+  "judgementFallbackRank",
+  "judgementLimits",
   "effort",
   "fast",
   "compat",
@@ -1431,7 +1542,7 @@ const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization", "bedrockRe
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
 const THINKING_OFF_FIELDS = ["type", "maxEffort"] as const;
 const SIGN_IN_FIELDS = ["clientVersion"] as const;
-const FAST_KINDS = ["service-tier", "model-id"] as const;
+const FAST_KINDS = ["service-tier", "model-id", "speed"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "planUnlessDeclined", "unattended"] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
@@ -1447,12 +1558,15 @@ const PROVIDER_FILE_FIELDS = [
   "billing",
   "speedSource",
   "signIn",
+  "judgementApi",
+  "judgementPath",
   "models",
   "superseded",
   "removed",
   "disabled",
   ...MODEL_KINDS,
 ] as const;
+const JUDGEMENT_LIMIT_FIELDS = ["maxQuestionInputTokens", "maxRequestInputTokens"] as const;
 const KIND_BLOCK_FIELDS = ["models", "superseded", "removed", "disabled"] as const;
 const KIND_ROW_COMMON_FIELDS = [
   "id",
@@ -1472,6 +1586,7 @@ const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
   transcription: [...KIND_ROW_COMMON_FIELDS, "realtime"],
   realtime: [...KIND_ROW_COMMON_FIELDS, "voices", "voiceDetails"],
   embedding: [...KIND_ROW_COMMON_FIELDS, "input", "dimensions", "dimensionOptions", "maxInputTokens", "taskTypes"],
+  search: KIND_ROW_COMMON_FIELDS,
 };
 // Every fact a kind row carries is explicit, as on a chat row.
 const VOICE_DETAIL_FIELDS = ["gender", "accent", "description", "useCases"] as const;
@@ -1480,6 +1595,7 @@ const KIND_ROW_REQUIRED: Readonly<Record<ModelKind, readonly string[]>> = {
   transcription: ["id", "name", "price", "realtime"],
   realtime: ["id", "name", "price", "voices"],
   embedding: ["id", "name", "price", "input", "dimensions", "maxInputTokens"],
+  search: ["id", "name", "price"],
 };
 const INDEX_FIELDS = [
   "schemaVersion",
@@ -1644,6 +1760,88 @@ function checkImageGeometry(value: Record<string, unknown>, label: string, error
   if (!isObject(capabilities) || capabilities.image !== "native") {
     errors.push(`${label}.imageGeometry is only for a row with capabilities.image "native"`);
   }
+}
+
+function checkJudgementFallbackRank(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.judgementFallbackRank === undefined) {
+    return;
+  }
+  if (!isPositiveInteger(value.judgementFallbackRank)) {
+    errors.push(`${label}.judgementFallbackRank must be a whole number from 1; leave it out for the default order`);
+  }
+  const capabilities = value.capabilities;
+  if (!isObject(capabilities) || capabilities.judgement !== "limited") {
+    errors.push(`${label}.judgementFallbackRank is only for a row with capabilities.judgement "limited"`);
+  }
+}
+
+/** `judgementLimits`: two positive whole numbers of input tokens, the question's no larger than the request's, on a decision row. */
+function checkJudgementLimits(value: Record<string, unknown>, label: string, errors: string[]): void {
+  const limits = value.judgementLimits;
+  if (limits === undefined) {
+    return;
+  }
+  if (!isObject(limits)) {
+    errors.push(`${label}.judgementLimits must be an object of ${JUDGEMENT_LIMIT_FIELDS.join(" and ")}`);
+    return;
+  }
+  checkKeys(limits, JUDGEMENT_LIMIT_FIELDS, JUDGEMENT_LIMIT_FIELDS, `${label}.judgementLimits`, errors);
+  for (const field of JUDGEMENT_LIMIT_FIELDS) {
+    if (!isPositiveInteger(limits[field])) {
+      errors.push(`${label}.judgementLimits.${field} must be a positive whole number of tokens`);
+    }
+  }
+  if (
+    isPositiveInteger(limits.maxQuestionInputTokens) &&
+    isPositiveInteger(limits.maxRequestInputTokens) &&
+    limits.maxQuestionInputTokens > limits.maxRequestInputTokens
+  ) {
+    errors.push(`${label}.judgementLimits.maxQuestionInputTokens cannot be more than maxRequestInputTokens`);
+  }
+  const capabilities = value.capabilities;
+  if (!isObject(capabilities) || (capabilities.judgement !== "native" && capabilities.judgement !== "limited")) {
+    errors.push(`${label}.judgementLimits is only for a decision row (capabilities.judgement "native" or "limited")`);
+  }
+}
+
+/**
+ * A provider's decisions wire and path (`judgementApi`, `judgementPath`). The
+ * path is a relative URL reference that cannot leave the connection's host: no
+ * scheme, no `//` authority, no `..` segment, no query or fragment, no
+ * backslash or whitespace.
+ */
+function checkJudgementWire(raw: Record<string, unknown>, provider: string, errors: string[]): void {
+  if (raw.judgementApi !== undefined) {
+    checkOneOf(raw.judgementApi, JUDGEMENT_APIS, `${provider}.judgementApi`, errors);
+  }
+  if (raw.judgementPath === undefined) {
+    return;
+  }
+  if (raw.judgementApi === undefined) {
+    errors.push(`${provider}.judgementPath is only for a provider with a judgementApi`);
+  }
+  if (!isJudgementPath(raw.judgementPath)) {
+    errors.push(
+      `${provider}.judgementPath must be a path on the connection's host, such as "/api/alpha/decisions" or "decisions"`,
+    );
+  }
+}
+
+/** The longest decisions path a provider file may carry. */
+const JUDGEMENT_PATH_MAX_LENGTH = 200;
+
+/** A relative URL reference that resolves on its base's host (checkJudgementWire). */
+export function isJudgementPath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= JUDGEMENT_PATH_MAX_LENGTH &&
+    // No colon (a first segment with one reads as a scheme), no `%` (the URL parser reads `%2e%2e` as `..`), no
+    // `?`, `#`, backslash or space.
+    /^[A-Za-z0-9/._~-]+$/.test(value) &&
+    !value.startsWith("//") &&
+    !value.split("/").some((segment) => segment === ".." || segment === ".")
+  );
 }
 
 /** The efforts an off setting can take as its ceiling: a real effort, never off, minimal or adaptive. */
@@ -1858,6 +2056,8 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     }
   }
   checkImageGeometry(value, label, errors);
+  checkJudgementFallbackRank(value, label, errors);
+  checkJudgementLimits(value, label, errors);
   checkEffort(value.effort, `${label}.effort`, errors);
   if (value.fast !== undefined) {
     const fast = value.fast;
@@ -1871,8 +2071,23 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       if (!isNonEmptyString(fast.id)) {
         errors.push(`${label}.fast.id must be a non-empty string`);
       }
+    } else if (fast.kind === "speed") {
+      checkKeys(fast, ["kind"], ["kind"], `${label}.fast`, errors);
+      if (value.api !== "anthropic-messages") {
+        errors.push(`${label}.fast kind "speed" needs api "anthropic-messages"`);
+      }
     } else {
-      errors.push(`${label}.fast.kind must be "service-tier" or "model-id"`);
+      errors.push(`${label}.fast.kind must be "service-tier", "model-id" or "speed"`);
+    }
+    const kind = isObject(fast) && typeof fast.kind === "string" ? fast.kind : undefined;
+    const gate = kind === undefined ? undefined : FAST_KIND_MIN_RUNTIME[kind];
+    if (
+      gate !== undefined &&
+      (typeof value.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(value.minRuntimeVersion, gate))
+    ) {
+      errors.push(
+        `${label}.fast kind ${JSON.stringify(kind)} needs minRuntimeVersion ${gate} or later: an older runtime drops a row whose fast kind it does not know`,
+      );
     }
   }
   if (value.compat !== undefined) {
@@ -2569,10 +2784,28 @@ function checkSuccessorRules(at: string, rows: RuleRows, errors: string[]): void
  * The rules across one provider's rows; `file` has already passed the schema.
  * `droppedRecommended`: a lenient read dropped the recommended row, so the
  * provider may have none (every reader then takes its first row).
+ * `droppedJudgementApi`: a lenient read set aside a wire this runtime does not
+ * speak, so the provider's decision rows stay listed and the judge has no
+ * adapter for them.
  */
-function checkProviderRules(file: ProviderFile, errors: string[], relaxed: { droppedRecommended: boolean }): void {
+function checkProviderRules(
+  file: ProviderFile,
+  errors: string[],
+  relaxed: { droppedRecommended: boolean; droppedJudgementApi: boolean },
+): void {
   const at = file.provider;
   checkDuplicateIds(at, file, errors);
+  const decisionRows = file.models.filter(
+    (row) => row.capabilities?.judgement === "native" || row.capabilities?.judgement === "limited",
+  );
+  // Refused on a lenient read too, as a chat provider with no default is: every catalogue this runtime reads is at
+  // least as new as its own, and every one since the field came names it, so a file without it is malformed, and the
+  // catalogue in hand (whose judge works) stays rather than one whose decision rows no adapter could call.
+  if (decisionRows.length > 0 && file.judgementApi === undefined && !relaxed.droppedJudgementApi) {
+    errors.push(
+      `${at} has decision rows (${decisionRows[0].id}) but no judgementApi: name the wire they speak (${JUDGEMENT_APIS.join(", ")})`,
+    );
+  }
   const chatRows = file.models.filter((row) => row.capabilities?.chat !== "unsupported");
   const recommended = file.models.filter((row) => row.recommended === true);
   // A provider that serves chat has exactly one default; a specialist-only
@@ -2828,6 +3061,7 @@ export function readProviderFile(
   if (raw.signIn !== undefined) {
     checkSignIn(raw.signIn, `${provider}.signIn`, errors);
   }
+  checkJudgementWire(raw, provider, errors);
   const rows = (field: "models" | "disabled"): unknown[] => {
     const list = raw[field];
     if (!Array.isArray(list)) {
@@ -2874,13 +3108,18 @@ export function readProviderFile(
     ...(raw.billing !== undefined ? { billing: { ...(raw.billing as ProviderBilling) } } : {}),
     ...(raw.speedSource !== undefined ? { speedSource: { ...(raw.speedSource as SpeedSource) } } : {}),
     ...(raw.signIn !== undefined ? { signIn: { ...(raw.signIn as ProviderSignIn) } } : {}),
+    ...(raw.judgementApi !== undefined ? { judgementApi: raw.judgementApi as JudgementApi } : {}),
+    ...(raw.judgementPath !== undefined ? { judgementPath: raw.judgementPath as string } : {}),
     models: models as CatalogueRow[],
     superseded: { ...(raw.superseded as Record<string, string>) },
     removed: raw.removed as RemovedEntry[],
     disabled: disabled as CatalogueRow[],
     ...(blocks as unknown as Pick<ProviderFile, ModelKind>),
   };
-  checkProviderRules(file, errors, { droppedRecommended: relaxed?.droppedRecommended ?? false });
+  checkProviderRules(file, errors, {
+    droppedRecommended: relaxed?.droppedRecommended ?? false,
+    droppedJudgementApi: relaxed?.droppedJudgementApi ?? false,
+  });
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file, ignored: relaxed?.ignored ?? [] };
 }
 
@@ -3508,6 +3747,18 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
       delete row.imageGeometry;
     }
   }
+  if (isObject(row.judgementLimits)) {
+    dropUnknownFields(row.judgementLimits, JUDGEMENT_LIMIT_FIELDS, where, "judgementLimits.", ignored);
+  }
+  if (row.judgementLimits !== undefined) {
+    // Limits this runtime cannot read go, and the row is planned against the default: the tightest known.
+    const problems: string[] = [];
+    checkJudgementLimits(row, where, problems);
+    if (problems.length > 0) {
+      delete row.judgementLimits;
+      ignored.push(`${where}: judgementLimits set aside, because ${problems[0]}`);
+    }
+  }
   relaxGrades(row, where, ignored);
   const shapeDrop = relaxRequestShape(row, where, ignored);
   if (shapeDrop !== undefined) {
@@ -3547,11 +3798,26 @@ function relaxProviderFile(
   input: Json,
   provider: string,
   keep: (row: unknown) => boolean,
-): { raw: Json; ignored: string[]; droppedRecommended: boolean } {
+): { raw: Json; ignored: string[]; droppedRecommended: boolean; droppedJudgementApi: boolean } {
   const raw = structuredClone(input);
   const ignored: string[] = [];
   let droppedRecommended = false;
   dropUnknownFields(raw, PROVIDER_FILE_FIELDS, provider, "", ignored);
+  // A wire this runtime does not speak (a newer one), or a path it cannot read, is set aside with the other: the
+  // provider's decision rows stay listed, and the judge has no adapter for them, as before the provider had any. A
+  // wire on a path this runtime cannot read must never be called at the wire's own path instead.
+  const unknownWire = isUnknownValue(raw.judgementApi, JUDGEMENT_APIS);
+  const unreadablePath = raw.judgementPath !== undefined && !isJudgementPath(raw.judgementPath);
+  const droppedJudgementApi = raw.judgementApi !== undefined && (unknownWire || unreadablePath);
+  if (droppedJudgementApi) {
+    ignored.push(
+      unknownWire
+        ? `${provider}: unknown judgementApi ${JSON.stringify(raw.judgementApi)}, so its decision rows have no adapter`
+        : `${provider}: judgementPath ${JSON.stringify(raw.judgementPath)} is not one this runtime reads, so its decision rows have no adapter`,
+    );
+    delete raw.judgementApi;
+    delete raw.judgementPath;
+  }
   if (isObject(raw.links)) {
     const links = raw.links;
     dropUnknownFields(links, LINK_FIELDS, provider, "links.", ignored);
@@ -3662,7 +3928,7 @@ function relaxProviderFile(
       relaxKindBlock(kind, block, provider, keep, ignored);
     }
   }
-  return { raw, ignored, droppedRecommended };
+  return { raw, ignored, droppedRecommended, droppedJudgementApi };
 }
 
 /**

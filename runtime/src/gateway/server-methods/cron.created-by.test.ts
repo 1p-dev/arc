@@ -255,3 +255,89 @@ describe("the run the stamped job produces", () => {
     expect(elevation.decision).not.toContain("no owner identity");
   });
 });
+
+/**
+ * A callback's turn carries the origin of the turn that set it
+ * (`sessions/message-origin.ts`), and the runtime's own tools state it. No
+ * other connection may: an origin it could write would be one it chose.
+ */
+describe("cron.add and the origin a callback carries", () => {
+  const callbackParams = (origin?: string) =>
+    addParams({
+      sessionTarget: `session:${DASHBOARD_SESSION_KEY}`,
+      payload: {
+        kind: "sessionInput",
+        systemMessage: "Check the leads.",
+        uiMessage: "Checking the leads",
+        maxRuns: 1,
+        ...(origin ? { origin } : {}),
+      },
+    });
+
+  it("keeps the origin the runtime's own connection states", async () => {
+    const respond = await callAdd(callbackParams("hook"), runtimeBackendClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect((storedCreate().payload as { origin?: string }).origin).toBe("hook");
+  });
+
+  it("refuses an origin from any other connection, and creates nothing", async () => {
+    for (const client of [chatUiClient(), backendClient()]) {
+      addMock.mockClear();
+      const respond = await callAdd(callbackParams("operator"), client);
+
+      expect(respond.mock.calls[0]?.[0]).toBe(false);
+      expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+        "payload.origin is stated by the runtime",
+      );
+      expect(addMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("makes a job the dashboard's scheduler creates the operator's, and leaves one from another connection with none", async () => {
+    // The operator's scheduler, an isolated job and a callback alike: its runs act as the operator's turn.
+    for (const params of [addParams(), callbackParams()]) {
+      addMock.mockClear();
+      const respond = await callAdd(params, chatUiClient());
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      expect((storedCreate().payload as { origin?: string }).origin).toBe("operator");
+    }
+
+    addMock.mockClear();
+    const respond = await callAdd(callbackParams(), backendClient());
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate().payload).not.toHaveProperty("origin");
+  });
+
+  it("makes a job `1p cron add` creates the operator's, and still refuses an origin that connection states", async () => {
+    // What `1p cron add` connects as (`cli/cron-cli/register.cron-add.ts`, `callGatewayFromCli`).
+    const cliClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CLI, version: "4.0.25", platform: "node", mode: GATEWAY_CLIENT_MODES.CLI },
+      },
+    } as never;
+
+    addMock.mockClear();
+    const respond = await callAdd(addParams(), cliClient);
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect((storedCreate().payload as { origin?: string }).origin).toBe("operator");
+
+    addMock.mockClear();
+    const stated = await callAdd(
+      addParams({ payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" } }),
+      cliClient,
+    );
+    expect(stated.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an origin on an isolated job from a connection that is not the runtime's", async () => {
+    addMock.mockClear();
+    const respond = await callAdd(
+      addParams({ payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" } }),
+      backendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
+  });
+});

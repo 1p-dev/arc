@@ -43,6 +43,8 @@ export type SessionMeta = {
   fastMode?: boolean;
   abortedLastRun?: boolean;
   systemSent?: boolean;
+  /** A coding-harness session's ACP meta; only how it was started is read here. */
+  acp?: { mode?: string };
   [key: string]: unknown;
 };
 

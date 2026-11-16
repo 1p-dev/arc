@@ -158,6 +158,36 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueIncluded");
   });
 
+  it("carry each stored account's own kind, so a page draws the runtime's answer for every account alike", async () => {
+    state.store.profiles = {
+      [`${api}:default`]: apiKey(api),
+      // The fixture plan's accounts are on the plan when the operator says so.
+      [`${plan}:sub`]: apiKey(plan, { accountPlan: "on" }),
+      ["player-one-fixture-l18:default"]: apiKey("player-one-fixture-l18"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get(`${api}:default`)?.accountKind).toBe("api");
+    expect(rows.get(`${plan}:sub`)?.accountKind).toBe("subscription");
+    expect(rows.get("player-one-fixture-l18:default")?.accountKind).toBe("included");
+  });
+
+  it("carry the kinds of model each provider's catalogue file offers, and none for a provider with no file", async () => {
+    state.store.profiles = {
+      [`${api}:default`]: apiKey(api),
+      ["player-one-fixture-l6:default"]: apiKey("player-one-fixture-l6"),
+      ["self-hosted-endpoint:default"]: apiKey("self-hosted-endpoint"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get("player-one-fixture-l6:default")?.catalogueKinds).toEqual([
+      "embedding",
+      "speech",
+      "transcription",
+      "realtime-voice",
+    ]);
+    expect(rows.get(`${api}:default`)?.catalogueKinds).toContain("chat");
+    expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueKinds");
+  });
+
   it("resolve an env row by its canonical provider, not the name it was found under", () => {
     const envRow: Row = {
       id: "env:FIXTURE_NOTES_KEY",

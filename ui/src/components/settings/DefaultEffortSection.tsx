@@ -23,10 +23,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
+import { EffortButton } from "@/components/routing-list/EffortButton";
+import { EFFORT_LABELS, effortShape, hasAdjustableEffort } from "@/lib/effort";
+import {
+  MODEL_LIST_CONTAINER,
+  MODEL_ROW_DIVIDER,
+  MODEL_ROW_PRIMARY_FILL,
+} from "@/components/model-row-surface";
 
 /**
- * Default effort editor for Settings → Agent Models → Effort. Two config
+ * Default effort editor for Admin → Agent Models → Effort. Two config
  * knobs, written via the same
  * config.get / config.patch flow the other settings sections use:
  *
@@ -254,6 +260,38 @@ export function EffortModelPicker({
   );
 }
 
+/**
+ * A model's own default effort, as the chat picker's control (Frank,
+ * 2026-11-14: "the 'effort' dropdown is ugly"): the effort button, whose "Use
+ * the default" takes the override away. A level the model cannot think at says
+ * what it runs at; a model with no levels to choose shows its level as words.
+ */
+function OverrideEffort({
+  name,
+  spec,
+  level,
+  onChange,
+  disabled,
+}: {
+  name: string;
+  spec: ModelChoice["effort"];
+  level: string;
+  onChange: (level: string | null) => void;
+  disabled: boolean;
+}) {
+  const shape = effortShape(spec);
+  if (!spec || (shape !== "bar" && shape !== "switch")) {
+    return (
+      <span className="inline-flex h-8 items-center gap-1 rounded-full bg-muted px-3 text-xs" data-effort-level={level}>
+        <span className="text-muted-foreground">Effort</span>
+        <span className="font-semibold">{effortLevelLabel(level)}</span>
+      </span>
+    );
+  }
+  // A level the model lacks shows as saved, with its "runs at" note: the button says both.
+  return <EffortButton modelName={name} spec={spec} level={level} onChange={onChange} disabled={disabled} />;
+}
+
 export function DefaultEffortCard({
   connectedModels,
   connectedProviders,
@@ -375,19 +413,10 @@ export function DefaultEffortCard({
       .filter((m) => !taken.has(m.ref));
   }, [connectedModels, perModel]);
 
-  /** Level options for one override row: the model's own spec when known
-   *  (uncurated refs fall back to the full scale — the server clamps). */
-  const levelsForRef = useCallback(
-    (ref: string, currentLevel?: string): string[] => {
-      const m = connectedModels.find((x) => `${x.provider}/${x.id}` === ref);
-      const levels = m?.effort?.levels?.length ? m.effort.levels : GLOBAL_LEVELS;
-      return currentLevel && !levels.includes(currentLevel) ? [currentLevel, ...levels] : levels;
-    },
-    [connectedModels],
-  );
+  const addingModel = addingRef ? connectedModels.find((m) => `${m.provider}/${m.id}` === addingRef) : undefined;
 
   return (
-    <div className="rounded-xl border border-border p-4 space-y-5 sm:p-5">
+    <div className="rounded-xl bg-card shadow-surface p-4 space-y-5 sm:p-5">
       <div className="flex items-start gap-2.5">
         <Brain className="w-4 h-4 shrink-0 mt-0.5 text-brand-icon" />
         <div className="flex-1 min-w-0">
@@ -433,12 +462,16 @@ export function DefaultEffortCard({
       {(perModel.length > 0 || addingRef !== null) && (
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">Model defaults</div>
+          <div className={MODEL_LIST_CONTAINER}>
           {perModel.map((entry) => {
             const model = connectedModels.find((item) => `${item.provider}/${item.id}` === entry.ref);
             return (
               <div
                 key={entry.ref}
-                className="flex flex-col gap-2 rounded-lg bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                className={cn(
+                  "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+                  MODEL_ROW_DIVIDER,
+                )}
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">
@@ -451,25 +484,13 @@ export function DefaultEffortCard({
                   )}
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
-                  <Select
-                    value={entry.level}
-                    onValueChange={(v) => void setModelLevel(entry.ref, v)}
+                  <OverrideEffort
+                    name={model ? displayModelName(model) : entry.ref}
+                    spec={model?.effort}
+                    level={entry.level}
+                    onChange={(level) => void setModelLevel(entry.ref, level)}
                     disabled={saving}
-                  >
-                    <SelectTrigger
-                      aria-label={`Effort default for ${entry.ref}`}
-                      className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {levelsForRef(entry.ref, entry.level).map((level) => (
-                        <SelectItem key={level} value={level} className="text-xs">
-                          {EFFORT_LABELS[level]?.full ?? level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                   <button
                     type="button"
                     onClick={() => void setModelLevel(entry.ref, null)}
@@ -485,7 +506,13 @@ export function DefaultEffortCard({
             );
           })}
           {addingRef !== null && (
-            <div className="flex flex-col gap-2 rounded-lg border border-dashed border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div
+              className={cn(
+                "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+                MODEL_ROW_DIVIDER,
+                MODEL_ROW_PRIMARY_FILL,
+              )}
+            >
               <EffortModelPicker
                 models={addableModels}
                 value={addingRef}
@@ -494,29 +521,17 @@ export function DefaultEffortCard({
                 accountKindOf={accountKindOf}
               />
               <span className="flex items-center gap-1 shrink-0">
-                <Select
-                  value={undefined}
-                  onValueChange={(v) => {
-                    if (!addingRef) return;
+                <EffortButton
+                  modelName={addingModel ? displayModelName(addingModel) : "the new model"}
+                  spec={addingModel?.effort}
+                  level={null}
+                  onChange={(level) => {
+                    if (!addingRef || !level) return;
                     setAddingRef(null);
-                    void setModelLevel(addingRef, v);
+                    void setModelLevel(addingRef, level);
                   }}
                   disabled={!addingRef || saving}
-                >
-                  <SelectTrigger
-                    aria-label="Effort level for the new model override"
-                    className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
-                  >
-                    <SelectValue placeholder="Level…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(addingRef ? levelsForRef(addingRef) : GLOBAL_LEVELS).map((level) => (
-                      <SelectItem key={level} value={level} className="text-xs">
-                        {EFFORT_LABELS[level]?.full ?? level}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <button
                   type="button"
                   onClick={() => setAddingRef(null)}
@@ -529,6 +544,7 @@ export function DefaultEffortCard({
               </span>
             </div>
           )}
+          </div>
         </div>
       )}
 

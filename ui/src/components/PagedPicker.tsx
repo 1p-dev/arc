@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { cn } from "@/lib/utils";
@@ -75,9 +75,14 @@ export function PagedPicker({
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
-      <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-0">
+    <ResponsivePopover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger ?? defaultTrigger}
+      title={label}
+      titleHidden
+      popover={{ align: "start", side: "bottom", arrow: true, collisionPadding: 8, className: "w-72 p-0" }}
+    >
         {open ? (
           <PagedPickerPanel
             value={value}
@@ -92,8 +97,7 @@ export function PagedPicker({
             clearOption={clearOption}
           />
         ) : null}
-      </PopoverContent>
-    </Popover>
+    </ResponsivePopover>
   );
 }
 
@@ -198,7 +202,7 @@ function PagedPickerPanel({
   };
 
   return (
-    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover">
+    <div className={isMobile ? "flex min-h-0 flex-1 flex-col bg-popover" : "w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover"}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
@@ -214,7 +218,7 @@ function PagedPickerPanel({
           className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
-      <div ref={listRef} role="listbox" aria-label={label} className="max-h-72 overflow-y-auto py-1">
+      <div ref={listRef} role="listbox" aria-label={label} className={cn("overflow-y-auto py-1", isMobile ? "min-h-0 flex-1" : "max-h-72")}>
         {clearOption ? row(clearOption.value, clearOption.label) : null}
         {items.map((item) => row(item.id, item.name))}
         {error ? <div role="alert" className="px-3 py-4 text-center text-xs text-destructive">{error}</div> : null}

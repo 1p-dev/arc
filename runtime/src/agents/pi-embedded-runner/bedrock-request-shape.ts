@@ -67,13 +67,14 @@ import {
   BedrockEndpointRefusedError,
   bedrockRegionFromBaseUrl,
 } from "../amazon-bedrock-region.js";
-import { AWS_BEARER_TOKEN_ENV, AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
+import { AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
 import { awsProfileBedrockEndpoint } from "../aws-shared-config.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { AMBIENT_AUTH_MARKER, streamSimple } from "../pi-api-registry.js";
 import { type AnthropicThinkingPlan, planAnthropicThinking } from "./anthropic-request-shape.js";
 import { log } from "./logger.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
+import { carriesEphemeralModelContent, getEphemeralModelContent } from "./trailing-model-context.js";
 
 export const BEDROCK_CONVERSE_API = "bedrock-converse-stream";
 
@@ -293,8 +294,34 @@ function cachePointBlock(plan: BedrockCachePointPlan): Json {
   return { cachePoint: { type: "default", ...(plan.ttl ? { ttl: plan.ttl } : {}) } };
 }
 
-/** At most 3 points (Bedrock allows 4): the end of `system`, of the tools, and of the last user turn. */
-function placeCachePoints(payload: Json, plan: BedrockCachePointPlan | undefined): void {
+/**
+ * The user turn the messages cache point goes on: the newest one that is not
+ * this request's alone. A one-off message (a trailing-context copy on the call
+ * that introduces it, the compaction call's instruction) is gone next request,
+ * so a point on it caches text nothing reads again; the point goes on the user
+ * turn before it, which the next request sends the same, as the Anthropic and
+ * OpenRouter wrappers place their marks (placeFinalMessageCacheMarkerOnStableContent).
+ */
+function stableUserTurn(messages: unknown[], ephemeralTexts: readonly string[]): Json | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!isObject(message) || message.role !== "user") {
+      continue;
+    }
+    if (ephemeralTexts.length > 0 && carriesEphemeralModelContent(message, ephemeralTexts)) {
+      continue;
+    }
+    return message;
+  }
+  return undefined;
+}
+
+/** At most 3 points (Bedrock allows 4): the end of `system`, of the tools, and of the newest user turn that stays. */
+function placeCachePoints(
+  payload: Json,
+  plan: BedrockCachePointPlan | undefined,
+  ephemeralTexts: readonly string[],
+): void {
   const toolConfig = isObject(payload.toolConfig) ? payload.toolConfig : undefined;
   const messages = Array.isArray(payload.messages) ? (payload.messages as unknown[]) : [];
   removeCachePoints(payload.system);
@@ -314,14 +341,12 @@ function placeCachePoints(payload: Json, plan: BedrockCachePointPlan | undefined
     toolConfig.tools.push(cachePointBlock(plan));
   }
   const last = messages.at(-1);
-  if (
-    plan.fields.includes("messages") &&
-    isObject(last) &&
-    last.role === "user" &&
-    Array.isArray(last.content) &&
-    last.content.length > 0
-  ) {
-    last.content.push(cachePointBlock(plan));
+  if (!plan.fields.includes("messages") || !isObject(last) || last.role !== "user") {
+    return;
+  }
+  const target = stableUserTurn(messages, ephemeralTexts);
+  if (target && Array.isArray(target.content) && target.content.length > 0) {
+    target.content.push(cachePointBlock(plan));
   }
 }
 
@@ -379,7 +404,15 @@ function stripReasoning(payload: Json): number {
  * Shapes a Converse payload pi-ai built for a curated row, in place, from the
  * row's plan (planBedrockRequest).
  */
-export function shapeBedrockPayload(payload: Json, plan: BedrockRequestPlan, options?: { noCache?: boolean }): void {
+export function shapeBedrockPayload(
+  payload: Json,
+  plan: BedrockRequestPlan,
+  options?: {
+    noCache?: boolean;
+    /** The wire texts of this request's one-off messages (trailing-model-context.ts), which take no cache point. */
+    ephemeralTexts?: readonly string[];
+  },
+): void {
   if (plan.additionalModelRequestFields) {
     payload.additionalModelRequestFields = structuredClone(plan.additionalModelRequestFields);
   } else {
@@ -400,7 +433,7 @@ export function shapeBedrockPayload(payload: Json, plan: BedrockRequestPlan, opt
     delete payload.inferenceConfig;
   }
 
-  placeCachePoints(payload, options?.noCache ? undefined : plan.cachePoint);
+  placeCachePoints(payload, options?.noCache ? undefined : plan.cachePoint, options?.ephemeralTexts ?? []);
 
   if (plan.stripReplayedReasoning && stripReasoning(payload) > 0) {
     note(plan.ref, "earlier reasoning left out of the history, since its replay is unproven on this model");
@@ -428,9 +461,9 @@ export { BedrockEndpointRefusedError };
 
 /**
  * A provider switch exactly as pi-ai reads it (getProviderEnvValue): the
- * call's scoped value, else the process's, untrimmed. The skip-auth and key
- * checks below must agree with pi-ai to the character, or a value such as
- * `"1 "` would read as skip-auth here and as a key to send there.
+ * call's scoped value, else the process's, untrimmed. The skip-auth check
+ * below must agree with pi-ai to the character, or a value such as `"1 "`
+ * would read as skip-auth here and not there.
  */
 const piEnvValue = (env: Record<string, string> | undefined, name: string): string | undefined =>
   env?.[name] || process.env[name] || undefined;
@@ -441,9 +474,10 @@ const piEnvValue = (env: Record<string, string> | undefined, name: string): stri
  *   - A standard Bedrock runtime endpoint pins the request to its region
  *     through the scoped `env.AWS_REGION`: the rows were listed and priced for
  *     that region, and pi-ai otherwise lets the host's `AWS_REGION` win.
- *   - A Bedrock API key (the call's `apiKey`, or AWS_BEARER_TOKEN_BEDROCK,
- *     which pi-ai reads when no key is given) travels as a bearer token, so it
- *     goes only to a standard Bedrock runtime endpoint, and never while
+ *   - A Bedrock API key (the call's `apiKey`, the connection's; pi-ai is
+ *     patched never to take AWS_BEARER_TOKEN_BEDROCK from the environment,
+ *     aws-credentials.ts) travels as a bearer token, so it goes only to a
+ *     standard Bedrock runtime endpoint, and never while
  *     AWS_ENDPOINT_URL_BEDROCK_RUNTIME or AWS_ENDPOINT_URL would send the SDK
  *     elsewhere, or while the active AWS profile names an endpoint of its own
  *     (aws-shared-config.ts). Any other endpoint (one written into meta or
@@ -462,7 +496,7 @@ export function bedrockCallOptions<T extends { env?: Record<string, string>; api
     delete next.apiKey;
   }
   const skipAuth = piEnvValue(next.env, AWS_BEDROCK_SKIP_AUTH_ENV) === "1";
-  const bearer = !skipAuth && Boolean(next.bearerToken || next.apiKey || piEnvValue(next.env, AWS_BEARER_TOKEN_ENV));
+  const bearer = !skipAuth && Boolean(next.bearerToken || next.apiKey);
   const region = bedrockRegionFromBaseUrl(model.baseUrl);
   if (bearer) {
     if (!region) {
@@ -549,8 +583,9 @@ export function createBedrockRequestShapeWrapper(
     }
     // An explicit "none" (the operator's cacheRetention) turns the row's cache points off.
     const noCache = (streamOptions as { cacheRetention?: string } | undefined)?.cacheRetention === "none";
+    const ephemeralTexts = getEphemeralModelContent(context) ?? [];
     return streamWithPayloadPatch(underlying, model, context, options as Parameters<StreamFn>[2], (payload) =>
-      shapeBedrockPayload(payload, plan, { noCache }),
+      shapeBedrockPayload(payload, plan, { noCache, ephemeralTexts }),
     );
   };
 }

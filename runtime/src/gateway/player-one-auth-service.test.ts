@@ -269,6 +269,7 @@ describe("Player One auth service", () => {
         redirectUri: "http://localhost:53125/callback",
         deviceName: "Frank's PC",
         platform: "windows",
+        ownOrigin: null,
       });
       expect(code).toBeTruthy();
 
@@ -304,6 +305,7 @@ describe("Player One auth service", () => {
         redirectUri: "http://127.0.0.1:53125/callback",
         deviceName: "Frank's PC",
         platform: "macos",
+        ownOrigin: null,
       });
 
       clock += DEVICE_CODE_TTL_MS + 1;

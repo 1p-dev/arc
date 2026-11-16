@@ -123,8 +123,11 @@ function openDescriptors(): number {
   return fs.readdirSync("/proc/self/fd").length;
 }
 
-async function settledDescriptors(expected: number): Promise<number> {
-  for (let tries = 0; tries < 50 && openDescriptors() !== expected; tries += 1) {
+// Waits for the count to come down to `ceiling`. Something else in the worker
+// (a socket or a watcher from an earlier case) may close a descriptor of its own
+// meanwhile, so fewer than before is fine; more than before is a file left open.
+async function settledDescriptors(ceiling: number): Promise<number> {
+  for (let tries = 0; tries < 50 && openDescriptors() > ceiling; tries += 1) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   return openDescriptors();
@@ -260,7 +263,7 @@ describe("a workspace file served from the handle it was opened by", () => {
     await get(workspaceFile(relative), { range: "bytes=2-5" });
     await get(workspaceFile(relative), { range: "bytes=20-" });
     await get(workspaceFile(relative), { "if-none-match": etag });
-    expect(await settledDescriptors(before)).toBe(before);
+    expect(await settledDescriptors(before)).toBeLessThanOrEqual(before);
   });
 });
 

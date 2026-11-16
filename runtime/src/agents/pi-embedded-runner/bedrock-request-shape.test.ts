@@ -371,7 +371,7 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     expect(payload.messages).toEqual(withoutReasoning(multiTurnPayload().messages as Json[]));
     // Its default effort written out, no cache point (Converse refuses one), and
     // the forced tool choice goes as auto.
-    expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "max" } });
+    expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "high" } });
     expect(cachePoints(payload)).toEqual([]);
     expect((payload.toolConfig as Json).toolChoice).toEqual({ auto: {} });
     expect(payload.inferenceConfig).toEqual({ maxTokens: 4096, temperature: 0.7, topP: 0.9 });
@@ -388,12 +388,13 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     for (const level of ["low", "medium", "high", "xhigh", "max"]) {
       expect(fieldsAt(level), level).toEqual({ reasoning: { effort: level } });
     }
-    // No level is the row's default, max, sent rather than left to the model.
-    expect(kimi.effort?.default).toBe("max");
-    expect(fieldsAt()).toEqual({ reasoning: { effort: "max" } });
+    // No level is the row's default, high (the middle of its ladder, never its top: operator, 2026-11-12), sent
+    // rather than left to the model, which would reason at about max.
+    expect(kimi.effort?.default).toBe("high");
+    expect(fieldsAt()).toEqual({ reasoning: { effort: "high" } });
     // Levels it does not list clamp to one it does: minimal to low, adaptive to the default.
     expect(fieldsAt("minimal")).toEqual({ reasoning: { effort: "low" } });
-    expect(fieldsAt("adaptive")).toEqual({ reasoning: { effort: "max" } });
+    expect(fieldsAt("adaptive")).toEqual({ reasoning: { effort: "high" } });
     // The protocol proxy's least effort is off, which goes as none.
     expect(bedrockLeastEffortLevel(PROVIDER, kimi.id)).toBe("off");
   });
@@ -496,6 +497,42 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     ]);
   });
 
+  it("keeps the message cache point off a one-off user turn, on the user turn before it", () => {
+    // A trailing-context copy on the call that introduces it, or the compaction
+    // call's instruction: gone from the next request, so a point there caches
+    // nothing that is read again.
+    const withOneOff = (): Json => {
+      const payload = piPayload();
+      payload.messages = [
+        ...(payload.messages as Json[]),
+        { role: "user", content: [{ text: "one-off: summarize the conversation" }] },
+      ];
+      return payload;
+    };
+    const opus = planBedrockRequest({
+      provider: PROVIDER,
+      id: "global.anthropic.claude-opus-5-5",
+      thinkingLevel: "high",
+    })!;
+    const payload = withOneOff();
+    shapeBedrockPayload(payload, opus, { ephemeralTexts: ["one-off: summarize the conversation"] });
+
+    const messages = payload.messages as Json[];
+    expect(messages.at(-1)).toEqual({ role: "user", content: [{ text: "one-off: summarize the conversation" }] });
+    expect(messages.at(-2)?.content).toEqual([
+      { toolResult: { toolUseId: "t1", content: [{ text: "ok" }], status: "success" } },
+      { cachePoint: { type: "default", ttl: "1h" } },
+    ]);
+    expect(cachePoints(payload)).toHaveLength(3);
+    // With nothing registered, the newest user turn takes the point as before.
+    const ordinary = withOneOff();
+    shapeBedrockPayload(ordinary, opus);
+    expect((ordinary.messages as Json[]).at(-1)?.content).toEqual([
+      { text: "one-off: summarize the conversation" },
+      { cachePoint: { type: "default", ttl: "1h" } },
+    ]);
+  });
+
   it("leaves an id the catalogue does not carry to pi-ai", () => {
     expect(planBedrockRequest({ provider: PROVIDER, id: "us.anthropic.claude-opus-4-6-v1" })).toBeUndefined();
   });
@@ -527,13 +564,17 @@ describe("bedrockCallOptions", () => {
     expect(process.env.AWS_REGION).toBe(before);
   });
 
-  it("pins the environment's Bedrock API key too, which pi-ai would send when the call names none", () => {
-    expect(
-      bedrockCallOptions({ baseUrl: US_WEST_2 }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY, AWS_REGION: "eu-west-1" } })
-        ?.env?.AWS_REGION,
-    ).toBe("us-west-2");
+  it("takes a Bedrock API key in the environment for no key at all, since no request carries it", () => {
+    // Operator, 2026-11-13: AWS_BEARER_TOKEN_BEDROCK does not work through the
+    // AWS chain, and the pi-ai patch keeps it out of the request. A call that
+    // names no key is a SigV4 one, so an endpoint of the host's choosing is
+    // not refused for it and no key is added.
+    const vpce = "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com";
+    const envToken: typeof NO_OPTIONS = { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } };
+    expect(bedrockCallOptions({ baseUrl: vpce }, envToken)?.apiKey).toBeUndefined();
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
-    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env?.AWS_REGION).toBe("us-west-2");
+    expect(bedrockCallOptions({ baseUrl: vpce }, NO_OPTIONS)?.apiKey).toBeUndefined();
+    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env).toEqual({ AWS_REGION: "us-west-2" });
   });
 
   it("pins a SigV4 request to the endpoint's region too, the region its rows were listed and priced for", () => {
@@ -556,11 +597,11 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY }), name).toThrow(
         BedrockEndpointRefusedError,
       );
+      // SigV4 on a redirected endpoint is the host's own choice, and carries no
+      // key: the environment's Bedrock API key is not one (no request carries it).
       vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
-      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS), name).toThrow(name);
-      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
-      // SigV4 on a redirected endpoint is the host's own choice, and carries no key.
       expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env, name).toEqual({ AWS_REGION: "us-west-2" });
+      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
       vi.stubEnv(name, "");
     }
   });
@@ -674,10 +715,6 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl }, { apiKey: KEY }), String(baseUrl)).toThrow(
         BedrockEndpointRefusedError,
       );
-      expect(
-        () => bedrockCallOptions({ baseUrl }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } }),
-        String(baseUrl),
-      ).toThrow(BedrockEndpointRefusedError);
     }
   });
 

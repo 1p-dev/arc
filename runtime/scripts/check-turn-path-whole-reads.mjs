@@ -154,7 +154,6 @@ export const TURN_PATH_ENTRIES = [
     file: "src/gateway/sessions-history-http.ts",
     why: "a transcript listener",
   },
-  { file: "src/memory/manager-sync-ops.ts", why: "a transcript listener" },
   {
     file: "src/gateway/server-methods/session-index.ts",
     why: "the session-index handlers",

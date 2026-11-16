@@ -82,12 +82,15 @@ const { sessions, credentials, config } = vi.hoisted(() => ({
     recordVoiceCallEnded: vi.fn(),
     startVoiceSession: vi.fn(),
   },
-  credentials: { resolveVoiceCredentials: vi.fn(async () => ({})) },
+  credentials: { resolveVoiceCallConnections: vi.fn(async (): Promise<Record<string, unknown>> => ({})) },
   config: { setAgentVoiceConfig: vi.fn() },
 }));
 
 vi.mock("./sessions.js", () => sessions);
-vi.mock("./credentials.js", () => credentials);
+vi.mock("./connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./connection.js")>()),
+  resolveVoiceCallConnections: credentials.resolveVoiceCallConnections,
+}));
 vi.mock("./config.js", () => config);
 
 const {
@@ -132,7 +135,7 @@ beforeEach(() => {
   sockets.length = 0;
   vi.clearAllMocks();
   sessions.primeVoiceCall.mockResolvedValue({ runId: "run-1" });
-  credentials.resolveVoiceCredentials.mockResolvedValue({});
+  credentials.resolveVoiceCallConnections.mockResolvedValue({});
 });
 
 afterEach(() => {
@@ -309,6 +312,17 @@ describe("connecting", () => {
     socket.emit("message", "not json at all");
     expect(client.isConnected()).toBe(true);
   });
+
+  it("ignores a message type it does not know, as a runtime from before `cancel` ignores that one", () => {
+    // Version skew: the voice-bot is shared by gateways on other builds, and
+    // sends `cancel` to all of them. An older runtime must drop it quietly.
+    const { client, socket } = connected();
+    socket.sent.length = 0;
+    socket.emit("message", JSON.stringify({ type: "from-a-newer-voice-bot", id: "x" }));
+    expect(socket.sent).toEqual([]);
+    expect(client.isConnected()).toBe(true);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
 });
 
 describe("health ping", () => {
@@ -341,11 +355,11 @@ describe("health ping", () => {
 });
 
 describe("control requests", () => {
-  it("starts a call, resolving credentials before touching the registry", async () => {
+  it("starts a call, resolving each direction's connection before touching the registry", async () => {
     const session = { sessionKey: "agent:main:v", callId: "c", instanceId: "i" };
-    credentials.resolveVoiceCredentials.mockResolvedValue({
-      sttCredentialId: "stt-1",
-      ttsCredentialId: "tts-1",
+    credentials.resolveVoiceCallConnections.mockResolvedValue({
+      stt: { provider: "openai", profileId: "stt-1", apiKey: "stt-key", baseUrl: "https://api.openai.com" }, // secret-scan-ok
+      tts: { provider: "openai", profileId: "tts-1", apiKey: "tts-key", baseUrl: "https://api.openai.com" }, // secret-scan-ok
     });
     sessions.startVoiceSession.mockReturnValue(session);
     const { socket } = connected();
@@ -354,7 +368,12 @@ describe("control requests", () => {
 
     // Order matters: an invalid provider key must fail as a start error rather
     // than leave voice mode active with no usable call.
-    expect(credentials.resolveVoiceCredentials).toHaveBeenCalledWith(expect.objectContaining({ stateDir: "/state" }));
+    expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledOnce();
+    // The call's providers were fixed at its start; each account is still chosen for live calls.
+    const onPurpose = { kind: "live-voice", automatic: false, onPurpose: true };
+    expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledWith(
+      expect.objectContaining({ sttUse: onPurpose, ttsUse: onPurpose }),
+    );
     expect(sessions.startVoiceSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:v",
@@ -366,6 +385,14 @@ describe("control requests", () => {
     expect(sessions.primeVoiceCall).toHaveBeenCalledWith(session);
     expect(sessions.armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
     expect(result).toMatchObject({ status: 200, body: { ok: true, sessionKey: "agent:main:v" } });
+    // The voice-bot gets each direction's key and account, and no endpoint: it builds
+    // its own socket URLs to the provider's public hosts.
+    expect((result as { body: { runtime: unknown } }).body.runtime).toEqual({
+      sttCredentialId: "stt-1",
+      sttApiKey: "stt-key",
+      ttsCredentialId: "tts-1",
+      ttsApiKey: "tts-key",
+    });
   });
 
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {
@@ -620,6 +647,161 @@ describe("LLM proxying", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("a reply the caller abandons", () => {
+    // On mai on 2026-11-13 the voice-bot cancelled its own model call at a
+    // barge-in, but the run went on for 77 s and the caller's next turn waited
+    // 75 s behind it. The voice-bot now sends `cancel`; aborting the request's
+    // fetch closes the local connection, and the endpoint's disconnect handler
+    // aborts the run (openai-http.test.ts, "client disconnect").
+
+    /** A fetch that answers nothing until its signal aborts, keeping each signal by request id. */
+    function stubHangingFetch() {
+      const signals = new Map<string, AbortSignal>();
+      const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+        const signal = init!.signal!;
+        const { id } = JSON.parse(init!.body as string) as { id: string };
+        signals.set(id, signal);
+        return await new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return { fetchMock, signals };
+    }
+
+    /** A streaming fetch that sends one chunk, then holds the stream open until its signal aborts. */
+    function stubStreamingFetch() {
+      const signals: AbortSignal[] = [];
+      const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+        const signal = init!.signal!;
+        signals.push(signal);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('data: {"x":1}\n\n'));
+            signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return { fetchMock, signals };
+    }
+
+    function sendModelRequest(socket: FakeSocket, id: string, stream = true) {
+      socket.emit("message", JSON.stringify({ type: "request", id, method: "llm.completions", body: { id, stream } }));
+    }
+
+    /** Let the proxy's awaits run. */
+    async function settle() {
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("aborts that request's fetch, and only that one, on the voice-bot's cancel", async () => {
+      const { fetchMock, signals } = stubHangingFetch();
+      const { socket } = connected();
+      sendModelRequest(socket, "llm-a");
+      sendModelRequest(socket, "llm-b");
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      socket.sent.length = 0;
+
+      socket.emit("message", JSON.stringify({ type: "cancel", id: "llm-a" }));
+      await settle();
+
+      expect(signals.get("llm-a")?.aborted).toBe(true);
+      expect(signals.get("llm-b")?.aborted).toBe(false);
+      // The expected end of a reply nobody hears: no 500, no error.
+      expect(socket.frames()).toEqual([]);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("ends a stream cut off mid-reply quietly: no stream_end, no error", async () => {
+      const { signals } = stubStreamingFetch();
+      const { socket } = connected();
+      socket.sent.length = 0;
+      sendModelRequest(socket, "llm-s");
+      await vi.waitFor(() => expect(socket.frames()).toContainEqual(expect.objectContaining({ type: "stream_chunk" })));
+
+      socket.emit("message", JSON.stringify({ type: "cancel", id: "llm-s" }));
+      await settle();
+
+      expect(signals[0]?.aborted).toBe(true);
+      expect(socket.frames().map((frame) => frame.type)).toEqual(["stream_chunk"]);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("lets every request in flight finish when the tunnel's socket closes or the tunnel is destroyed", async () => {
+      // Only an interruption stops the run (operator, 2026-11-13): a caller
+      // who asks for an email and hangs up at once still gets it sent.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { fetchMock, signals } = stubHangingFetch();
+      const { client, socket } = connected();
+      sendModelRequest(socket, "llm-a");
+      sendModelRequest(socket, "llm-b", false);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+      socket.readyState = 3;
+      socket.emit("close", 1006, Buffer.from("gone"));
+      client.disconnect();
+      await settle();
+
+      expect(signals.get("llm-a")?.aborted).toBe(false);
+      expect(signals.get("llm-b")?.aborted).toBe(false);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("ignores a cancel for an unknown id, and a finished request leaves nothing behind to abort", async () => {
+      const signals: AbortSignal[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init?: RequestInit) => {
+          signals.push(init!.signal!);
+          return new Response("{}", { status: 200 });
+        }),
+      );
+      const { client, socket } = connected();
+      socket.sent.length = 0;
+      sendModelRequest(socket, "llm-done", false);
+      await vi.waitFor(() => expect(socket.frames()).toContainEqual(expect.objectContaining({ type: "response" })));
+      socket.sent.length = 0;
+
+      socket.emit("message", JSON.stringify({ type: "cancel", id: "llm-done" }));
+      socket.emit("message", JSON.stringify({ type: "cancel", id: "never-sent" }));
+      socket.emit("message", JSON.stringify({ type: "cancel" }));
+      client.disconnect();
+      await settle();
+
+      // The finished request left the in-flight set, so the cancel did not
+      // reach its signal.
+      expect(signals[0]?.aborted).toBe(false);
+      expect(socket.sent).toEqual([]);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("still answers a request that fails on its own, not by a cancel, with a 500", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new Error("connect ECONNREFUSED");
+        }),
+      );
+      const { socket } = connected();
+      socket.sent.length = 0;
+      sendModelRequest(socket, "llm-fail");
+      await vi.waitFor(() => expect(socket.frames()).toContainEqual(expect.objectContaining({ type: "response" })));
+
+      expect(socket.frames().at(-1)).toMatchObject({ type: "response", id: "llm-fail", status: 500 });
+      expect(logger.error).toHaveBeenCalledOnce();
+    });
   });
 
   it("targets the gateway port the environment names", async () => {

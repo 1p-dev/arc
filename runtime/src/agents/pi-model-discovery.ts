@@ -9,13 +9,6 @@ import {
   registerCuratedProviders,
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
-import { resolveCredentialLayout } from "../config/credential-paths.js";
-import { getRuntimeConfigSnapshot } from "../config/io.js";
-import { resolveStateDir } from "../config/paths.js";
-import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
-import { isVaultNativeInstallation } from "../vault/installation-profile.js";
-import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
@@ -177,76 +170,15 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
   return resolvePiCredentialMapFromStore(store);
 }
 
-const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
-
-// The operator's cloud-ollama key, read from the credentials file the retired
-// boot scrub migrated it into (<state>/credentials/cloud-ollama-api-key) -- NOT
-// from 1p.json. Returns the trimmed key, or undefined when absent (the
-// common case: most instances never configured cloud-ollama). Fail-open.
-function readCloudOllamaApiKey(): string | undefined {
-  try {
-    const stateDir = resolveStateDir();
-    const file = path.join(resolveCredentialLayout({ stateDir }).stateCredentialsDir, CLOUD_OLLAMA_API_KEY_FILE);
-    const raw = fs.readFileSync(file, "utf8").trim();
-    return raw.length > 0 ? raw : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// The operator's cloud-ollama key as it sits in 1p.json, read LAST --
-// behind the auth profile and behind the credentials file. The boot scrub that
-// mirrored it into that file is gone, so on a legacy-compatible install this is
-// where the key actually lives; without this source cloud-ollama would silently
-// stop registering for anyone whose key was only ever in the config.
-//
-// Never consulted after a vault cutover, and never on a vault-native install:
-// those installations disable inline config credentials deliberately, and a
-// registration source must not be the hole in that. The predicate is the leaf
-// module on purpose (see cutover-marker.ts) -- importing it through
-// auth-profiles would drag the secrets runtime onto this per-run path.
-//
-// Fail-open like every other read here: no snapshot (very early boot), no key,
-// or any throw means "no config source", not "no cloud-ollama".
-function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
-  try {
-    if (isVaultNativeInstallation()) {
-      return undefined;
-    }
-    const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-    const cutover = Object.values(store.profiles).some(
-      (credential /* secret-scan-ok: credential object, not a literal */) =>
-        credential?.provider === "cloud-ollama" && isVaultCutoverCredential(credential),
-    );
-    if (cutover) {
-      return undefined;
-    }
-    const providers = getRuntimeConfigSnapshot()?.models?.providers as
-      | Record<string, { apiKey?: unknown } | undefined>
-      | undefined;
-    const raw = providers?.["cloud-ollama"]?.apiKey; // secret-scan-ok: read from the operator's own config
-    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// An env key counts as the operator's credential unless it is a platform
-// credential (GOOGLE_API_KEY is Fold's embedding key, GROQ_API_KEY Player One
-// Provider's): a provider that has only one of those is not connected.
-function hasOperatorEnvKey(envVar: string): boolean {
-  return !isPlatformCredentialEnvironmentKey(envVar) && (process.env[envVar] ?? "").trim().length > 0;
-}
-
 // The generic gate, for every curated provider not wired by hand in
 // register-curated-providers.ts. A provider registers when it has all three:
 // a catalogue file (isCuratedProvider), a KNOWN_PROVIDERS entry marked
-// curated (which gives its connection), and a credential, meaning one of the
-// env vars its plugin manifest declares or an auth profile for its id. A
-// provider joins by getting those three things; nothing here names it.
-// `credentials` is undefined when the auth store could not be read, and then
-// only the env vars count, the same fail-open shape as the hand-wired gates.
-function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined): CuratedRegistryProvider[] {
+// curated (which gives its connection), and a connection: an auth profile for
+// its id. A key in the environment is never one (operator, 2026-11-12; plan
+// one-provider-connection, phase 7): the Accounts page imports it with one
+// click, which makes it a connection. A provider joins by getting those three
+// things; nothing here names it.
+function resolveGenericCuratedProviders(stored: PiCredentialMap): CuratedRegistryProvider[] {
   const providers: CuratedRegistryProvider[] = [];
   for (const known of Object.values(KNOWN_PROVIDERS)) {
     if (!known.curated || isHandWiredCuratedProvider(known.id) || !isCuratedProvider(known.id)) {
@@ -256,12 +188,10 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
     // base provider share one credential (a key stored as `<base>:default`
     // lights up the plan's rows, and the other way round).
     const authId = normalizeProviderIdForAuth(known.id);
-    const envVars = new Set([...getProviderEnvVars(known.id), ...getProviderEnvVars(authId)]);
-    const hasEnvKey = [...envVars].some(hasOperatorEnvKey);
-    const hasProfile = Object.keys(credentials ?? {}).some((id) => normalizeProviderIdForAuth(id) === authId);
+    const hasProfile = Object.keys(stored).some((id) => normalizeProviderIdForAuth(id) === authId);
     // An entry that names no API leaves it to the catalogue (#867).
     const api = known.api ?? curatedProviderApi(known.id);
-    if ((hasEnvKey || hasProfile) && api) {
+    if (hasProfile && api) {
       providers.push({
         id: known.id,
         baseUrl: known.baseUrl,
@@ -273,13 +203,15 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
   return providers;
 }
 
-// Decide which auth-gated curated providers to register (google, cloud-ollama).
-// They are registered only when a real credential exists, so resolution is
-// behaviour-neutral on instances that never configured them (matching the boot
-// injector). google: env key or a google/gemini auth-profile (the store read is
-// mtime-cached, so cheap on the per-run dispatch path). cloud-ollama: the key
-// from auth-profiles (providers.connect) or, for older tenants, the legacy
-// credentials file. Fail-open: any error => fixed providers only.
+// Decide which auth-gated curated providers to register (google, xai, zai,
+// moonshot, kimi, cloud-ollama and the generic gate). They are registered only
+// when the provider is connected (an auth profile), so resolution is
+// behaviour-neutral on instances that never connected them (matching the boot
+// injector): with no connection, their model ids fall through to the dynamic
+// path. A key in the environment, an inline config key or the retired
+// cloud-ollama key file never counts (plan one-provider-connection, phase 7).
+// The store read is mtime-cached, so cheap on the per-run dispatch path.
+// Fail-open: any error => fixed providers only.
 /** Exported for tests: the registration gate's source order is the contract. */
 export function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
@@ -290,75 +222,33 @@ export function resolveCuratedProviderGates(agentDir: string): {
   cloudOllamaApiKey?: string;
   gatedProviders: CuratedRegistryProvider[];
 } {
-  let registerGoogle = ["GEMINI_API_KEY", "GOOGLE_API_KEY"].some(hasOperatorEnvKey);
-  // xai gate: env key or the xai:default auth-profile (OAuth subscription OR
-  // XAI_API_KEY). With no credential, grok ids fall through to the bundled xai
-  // provider's dynamic resolution, exactly as before this registration existed.
-  let registerXai = (process.env.XAI_API_KEY ?? "").trim().length > 0;
-  // zai gate (Global / CN / Coding-Plan all share the zai:default profile):
-  // env key or a zai auth-profile (the bundled extension's auth writes
-  // zai:default; the "z-ai" alias is also accepted). Same fail-open shape as
-  // google -- with no credential, GLM ids fall through to the dynamic path.
-  let registerZai = false;
-  for (const envVar of ["ZAI_API_KEY", "Z_AI_API_KEY"]) {
-    if ((process.env[envVar] ?? "").trim().length > 0) {
-      registerZai = true;
-      break;
-    }
-  }
-  // moonshot gate (open platform, .ai + .cn endpoints share the moonshot:default
-  // profile): env key or a moonshot auth-profile. Same fail-open shape as zai --
-  // with no credential, Kimi platform ids fall through to the dynamic path.
-  let registerMoonshot = (process.env.MOONSHOT_API_KEY ?? "").trim().length > 0;
-  // kimi gate (Kimi Code subscription): env key or the kimi:default auth-profile
-  // (the bundled kimi-coding extension writes kimi:default; the kimi-code /
-  // kimi-coding aliases are also accepted).
-  let registerKimi = false;
-  for (const envVar of ["KIMI_API_KEY", "KIMICODE_API_KEY"]) {
-    if ((process.env[envVar] ?? "").trim().length > 0) {
-      registerKimi = true;
-      break;
-    }
-  }
   try {
     const credentials = resolvePiCredentials(agentDir);
-    if (!registerGoogle && credentials.google) {
-      registerGoogle = true;
-    }
-    if (!registerXai && credentials.xai) {
-      registerXai = true;
-    }
-    if (!registerZai && (credentials.zai || credentials["z-ai"])) {
-      registerZai = true;
-    }
-    if (!registerMoonshot && credentials.moonshot) {
-      registerMoonshot = true;
-    }
-    if (!registerKimi && (credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"])) {
-      registerKimi = true;
-    }
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
-      registerGoogle,
-      registerXai,
-      registerZai,
-      registerMoonshot,
-      registerKimi,
-      cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir), // secret-scan-ok: value is read from auth storage, the credentials file, then config
+      registerGoogle: Boolean(credentials.google),
+      // xai: the xai:default profile (an OAuth subscription or an API key).
+      registerXai: Boolean(credentials.xai),
+      // zai (Global / CN / Coding-Plan share the zai:default profile; the "z-ai" alias is also accepted).
+      registerZai: Boolean(credentials.zai || credentials["z-ai"]),
+      // moonshot (open platform, .ai + .cn endpoints share the moonshot:default profile).
+      registerMoonshot: Boolean(credentials.moonshot),
+      // kimi (Kimi Code subscription; the kimi-code / kimi-coding aliases are also accepted).
+      registerKimi: Boolean(credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"]),
+      ...(cloudOllamaKey ? { cloudOllamaApiKey: cloudOllamaKey } : {}), // secret-scan-ok: the connection's own key
       gatedProviders: resolveGenericCuratedProviders(credentials),
     };
   } catch {
-    // fail-open: fall back to the env-only gates
+    // fail-open: register the fixed providers only
   }
   return {
-    registerGoogle,
-    registerXai,
-    registerZai,
-    registerMoonshot,
-    registerKimi,
-    cloudOllamaApiKey: readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir),
-    gatedProviders: resolveGenericCuratedProviders(undefined),
+    registerGoogle: false,
+    registerXai: false,
+    registerZai: false,
+    registerMoonshot: false,
+    registerKimi: false,
+    gatedProviders: [],
   };
 }
 

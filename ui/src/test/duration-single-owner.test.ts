@@ -33,6 +33,8 @@ const UI_SRC = path.resolve(__dirname, "..");
 const WATCHED = [
   "components/UsageBar.tsx",
   "components/ProviderDetailModal.tsx",
+  "components/provider-detail/AccountUsage.tsx",
+  "components/provider-detail/account-facts.ts",
   "components/ModelInfoModal.tsx",
   "components/chat/UsageCommandButton.tsx",
   "components/chat/ContextUsageIndicator.tsx",

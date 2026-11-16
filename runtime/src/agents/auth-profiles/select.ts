@@ -1,3 +1,4 @@
+import type { RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -65,6 +66,13 @@ export interface SelectAuthProfileParams {
    * `failover-policy.ts`); this flag is the already-gated verdict.
    */
   allowCooldownProbe?: boolean;
+  /**
+   * The kind of use that is choosing by itself (chat). An account that is not
+   * routable for it is never selected, unless it is the user's own pin
+   * (`preferredSource: "user"`), which is a choice on purpose. Unset for every
+   * caller that is not a chat turn, which reads every account as before.
+   */
+  routableFor?: RoutableKind;
   now?: number;
 }
 
@@ -89,6 +97,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     preferredSource = "auto",
     exclude,
     allowCooldownProbe = false,
+    routableFor,
     now,
   } = params;
   const ts = now ?? Date.now();
@@ -97,7 +106,14 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   // pass `preferredProfile` to the ordering primitive -- preference is applied
   // here, cooldown-aware, so a cooled pin can never jump ahead of a healthy
   // account (closes the order.ts preferred-to-front leak for this path).
-  const fullOrder = resolveAuthProfileOrder({ cfg, store, provider });
+  const fullOrder = resolveAuthProfileOrder({
+    cfg,
+    store,
+    provider,
+    ...(routableFor
+      ? { routableFor, ...(preferredProfile && preferredSource === "user" ? { named: [preferredProfile] } : {}) }
+      : {}),
+  });
   const order = exclude && exclude.size > 0 ? fullOrder.filter((id) => !exclude.has(id)) : fullOrder;
 
   if (order.length === 0) {

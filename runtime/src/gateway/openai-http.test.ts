@@ -4,6 +4,7 @@ import { readAbortReason } from "../agents/abort-reason.js";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
+import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER } from "../canon/wire-headers.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
@@ -1610,6 +1611,62 @@ describe("client disconnect", () => {
     });
     await run.started;
     client.drop();
+    expect(await run.released).toBe("aborted");
+    expect(readAbortReason(run.signal()?.reason)).toBe("connection_lost");
+  });
+
+  // A live call's model request reaches this endpoint as the voice tunnel's
+  // fetch (voice/tunnel.ts), and a barge-in aborts that fetch. These prove the
+  // abort closes the connection while the response is unfinished, so the
+  // handler's writableEnded guard lets it through and the run stops with
+  // connection_lost: on the SSE stream a live call uses, and while a request
+  // still waits for its headers.
+  function voiceTunnelFetch(body: unknown, signal: AbortSignal) {
+    return fetch(`http://127.0.0.1:${enabledPort}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer secret",
+        [TRANSPORT_HEADER]: "voice",
+        [ROUTING_SURFACE_HEADER]: "voice",
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  }
+
+  it("aborts the run with connection_lost when the voice tunnel aborts its streaming fetch mid-reply", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({ delta: "one moment" });
+    const fetchAbort = new AbortController();
+    const res = await voiceTunnelFetch(
+      { stream: true, model: "player-one", messages: [{ role: "user", content: "hi" }] },
+      fetchAbort.signal,
+    );
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain("chat.completion.chunk");
+
+    fetchAbort.abort();
+    await reader.read().catch(() => undefined);
+
+    expect(await run.released).toBe("aborted");
+    expect(readAbortReason(run.signal()?.reason)).toBe("connection_lost");
+  });
+
+  it("aborts the run with connection_lost when the voice tunnel aborts its fetch before any headers", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({});
+    const fetchAbort = new AbortController();
+    const pending = voiceTunnelFetch(
+      { model: "player-one", messages: [{ role: "user", content: "hi" }] },
+      fetchAbort.signal,
+    ).catch((err: unknown) => err);
+    await run.started;
+
+    fetchAbort.abort();
+    await pending;
+
     expect(await run.released).toBe("aborted");
     expect(readAbortReason(run.signal()?.reason)).toBe("connection_lost");
   });

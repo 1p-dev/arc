@@ -28,14 +28,13 @@ describe("onboard auth provider config merges", () => {
     "custom/model-a": {},
   };
 
-  it("appends missing default models to existing provider models", () => {
+  it("appends missing default models to existing provider models and carries no key", () => {
     const cfg: PlayerOneConfig = {
       models: {
         providers: {
           custom: {
             api: "openai-completions",
             baseUrl: "https://old.example.com/v1",
-            apiKey: "  test-key  ",
             models: [makeModel("model-a")],
           },
         },
@@ -52,7 +51,8 @@ describe("onboard auth provider config merges", () => {
     });
 
     expect(next.models?.providers?.custom?.models?.map((m) => m.id)).toEqual(["model-a", "model-b"]);
-    expect(next.models?.providers?.custom?.apiKey).toBe("test-key");
+    // A provider's key is its connection's, never the config's.
+    expect(next.models?.providers?.custom).not.toHaveProperty("apiKey");
     expect(next.agents?.defaults?.models).toEqual(agentModels);
   });
 

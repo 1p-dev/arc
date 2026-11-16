@@ -62,7 +62,7 @@ Code never derives either path by hand. `runtime/src/canon/paths.ts` is the sing
 
 ## Configuring it
 
-Setup is agent-first. You ask the assistant to connect a provider, add a channel, store a credential or schedule a piece of work, and it does it; the Admin pages are where the result is seen and adjusted afterwards. Model accounts sit on Admin > Providers (`/admin/providers`), stored secrets on Admin > Vault (`/admin/vault`), search indexing on Admin > Fold (`/admin/fold`) and Admin > Chat Index (`/admin/search`), and connection details and component versions on Admin > Runtime (`/admin/gateway`). Whichever route a change takes, it lands in the same configuration file the runtime reads.
+Setup is agent-first. You ask the assistant to connect a provider, add a channel, store a credential or schedule a piece of work, and it does it; the Admin pages are where the result is seen and adjusted afterwards. Model accounts sit on Admin > Accounts (`/admin/accounts`), stored secrets on Admin > Vault (`/admin/vault`), search indexing on Admin > Fold (`/admin/fold`) and Admin > Chat Index (`/admin/search`), and connection details and component versions on Admin > Runtime (`/admin/gateway`). Whichever route a change takes, it lands in the same configuration file the runtime reads.
 
 ## Related
 

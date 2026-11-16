@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type {
   Api,
   AssistantMessage,
@@ -23,8 +20,7 @@ import { openAICodexResponsesApi } from "@earendil-works/pi-ai/api/openai-codex-
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
-import { detectAwsCredentialSource } from "./aws-credentials.js";
+import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 import { withReasoningEffortContract } from "./reasoning-effort-contract.js";
 
@@ -64,7 +60,9 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // A token stripped further downstream has already been rendered, persisted and
 // replayed by the time anyone sees it. The catalogue's effort contract is
 // applied here for the same reason: a model whose effort is not adjustable gets
-// no reasoning effort on any path (reasoning-effort-contract.ts).
+// no reasoning effort on any path (reasoning-effort-contract.ts). So is the
+// header an endpoint takes its key in (Azure's `api-key`), filled from the
+// call's key, the connection's, never from the config (endpoint-key-header.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -73,7 +71,7 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withReasoningEffortContract(model, options) as TOptions;
+    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options)) as TOptions;
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -86,7 +84,7 @@ function wrapStreamSimple<TApi extends Api>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withReasoningEffortContract(model, options);
+    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options));
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -145,19 +143,34 @@ const BUILTIN_APIS: ReadonlyArray<readonly [Api, ProviderStreams]> = [
   ["pi-messages", piMessagesStreams],
 ];
 
-const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
+/**
+ * The fixed adapters as public raw inference calls them: each call's own key
+ * also in the header its endpoint names (endpoint-key-header.ts), built once so
+ * each adapter keeps one identity.
+ */
+type BuiltInStreams = Pick<ProviderStreams, "stream" | "streamSimple">;
+
+function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
+  return {
+    stream: (model, context, options) => streams.stream(model, context, withEndpointKeyHeader(model, options)),
+    streamSimple: (model, context, options) =>
+      streams.streamSimple(model, context, withEndpointKeyHeader(model, options)),
+  };
+}
+
+const BUILTIN_API_MAP = new Map<Api, BuiltInStreams>(
+  BUILTIN_APIS.map(([api, streams]): [Api, BuiltInStreams] => [api, withEndpointKeyHeaders(streams)]),
+);
 
 /**
  * Resolve only Player One's fixed Pi API adapters.
  *
  * The compatibility registry below is intentionally mutable so installed
  * extensions can replace or add APIs for agent runs. Public raw inference must
- * not inherit that authority, so it uses these original function references.
+ * not inherit that authority, so it uses these fixed adapters (BUILTIN_API_MAP).
  */
-export function getBuiltInApiProvider(api: Api): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
-  const streams = BUILTIN_API_MAP.get(api);
-  // oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
-  return streams ? { stream: streams.stream, streamSimple: streams.streamSimple } : undefined;
+export function getBuiltInApiProvider(api: Api): BuiltInStreams | undefined {
+  return BUILTIN_API_MAP.get(api);
 }
 
 export function registerBuiltInApiProviders(): void {
@@ -176,108 +189,16 @@ export function resetApiProviders(): void {
 
 registerBuiltInApiProviders();
 
-function hasExplicitApiKey(apiKey: string | undefined): boolean {
-  return typeof apiKey === "string" && apiKey.trim().length > 0;
-}
-
+/** pi-ai's marker for ambient credentials (the host's AWS or Google identity): a stand-in, never a key. */
 export const AMBIENT_AUTH_MARKER = "<authenticated>";
 
-const API_KEY_ENV_VARS: Readonly<Record<string, readonly string[]>> = {
-  "ant-ling": ["ANT_LING_API_KEY"],
-  anthropic: ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
-  "azure-openai-responses": ["AZURE_OPENAI_API_KEY"],
-  cerebras: ["CEREBRAS_API_KEY"],
-  "cloudflare-ai-gateway": ["CLOUDFLARE_API_KEY"],
-  "cloudflare-workers-ai": ["CLOUDFLARE_API_KEY"],
-  deepseek: ["DEEPSEEK_API_KEY"],
-  fireworks: ["FIREWORKS_API_KEY"],
-  "github-copilot": ["COPILOT_GITHUB_TOKEN"],
-  google: ["GEMINI_API_KEY"],
-  groq: ["GROQ_API_KEY"],
-  huggingface: ["HF_TOKEN"],
-  "kimi-coding": ["KIMI_API_KEY"],
-  minimax: ["MINIMAX_API_KEY"],
-  "minimax-cn": ["MINIMAX_CN_API_KEY"],
-  mistral: ["MISTRAL_API_KEY"],
-  moonshotai: ["MOONSHOT_API_KEY"],
-  "moonshotai-cn": ["MOONSHOT_API_KEY"],
-  nvidia: ["NVIDIA_API_KEY"],
-  opencode: ["OPENCODE_API_KEY"],
-  "opencode-go": ["OPENCODE_API_KEY"],
-  openai: ["OPENAI_API_KEY"],
-  openrouter: ["OPENROUTER_API_KEY"],
-  "qwen-token-plan": ["QWEN_TOKEN_PLAN_API_KEY"],
-  "qwen-token-plan-cn": ["QWEN_TOKEN_PLAN_CN_API_KEY"],
-  radius: ["RADIUS_API_KEY"],
-  together: ["TOGETHER_API_KEY"],
-  "vercel-ai-gateway": ["AI_GATEWAY_API_KEY"],
-  xai: ["XAI_API_KEY"],
-  xiaomi: ["XIAOMI_API_KEY"],
-  "xiaomi-token-plan-ams": ["XIAOMI_TOKEN_PLAN_AMS_API_KEY"],
-  "xiaomi-token-plan-cn": ["XIAOMI_TOKEN_PLAN_CN_API_KEY"],
-  "xiaomi-token-plan-sgp": ["XIAOMI_TOKEN_PLAN_SGP_API_KEY"],
-  zai: ["ZAI_API_KEY"],
-  "zai-coding-cn": ["ZAI_CODING_CN_API_KEY"],
-};
-
-function readEnvValue(name: string, env?: Record<string, string>): string | undefined {
-  return env?.[name] || process.env[name] || undefined;
-}
-
-function hasGoogleVertexAdc(env?: Record<string, string>): boolean {
-  const explicitCredentialsPath = readEnvValue("GOOGLE_APPLICATION_CREDENTIALS", env);
-  const credentialsExist = explicitCredentialsPath
-    ? existsSync(explicitCredentialsPath)
-    : existsSync(join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
-  const hasProject = Boolean(readEnvValue("GOOGLE_CLOUD_PROJECT", env) || readEnvValue("GCLOUD_PROJECT", env));
-  const hasLocation = Boolean(readEnvValue("GOOGLE_CLOUD_LOCATION", env));
-  return credentialsExist && hasProject && hasLocation;
-}
-
-/** The shared AWS credential detector, over the call's scoped env laid on the process env (readEnvValue's order). */
-function hasAmazonBedrockAuth(env?: Record<string, string>): boolean {
-  const scoped = Object.fromEntries(Object.entries(env ?? {}).filter(([, value]) => Boolean(value)));
-  return detectAwsCredentialSource({ ...process.env, ...scoped }) !== undefined;
-}
-
-export function getEnvApiKey(provider: string, env?: Record<string, string>): string | undefined {
-  const candidates = API_KEY_ENV_VARS[provider];
-  if (candidates) {
-    for (const envVar of candidates) {
-      // A platform credential (GROQ_API_KEY, Player One Provider's voice key) never
-      // authenticates a model request (canon/player-one-voice.ts).
-      if (isPlatformCredentialEnvironmentKey(envVar)) {
-        continue;
-      }
-      const value = readEnvValue(envVar, env);
-      if (value) {
-        return value;
-      }
-    }
-  }
-  if (provider === "google-vertex") {
-    const apiKey = readEnvValue("GOOGLE_CLOUD_API_KEY", env); // secret-scan-ok: runtime environment lookup
-    return apiKey || (hasGoogleVertexAdc(env) ? AMBIENT_AUTH_MARKER : undefined);
-  }
-  if (provider === "amazon-bedrock" && hasAmazonBedrockAuth(env)) {
-    return AMBIENT_AUTH_MARKER;
-  }
-  return undefined;
-}
-
-function withEnvApiKey<TOptions extends StreamOptions>(
-  model: Model<Api>,
-  options: TOptions | undefined,
-): TOptions | undefined {
-  if (hasExplicitApiKey(options?.apiKey)) {
-    return options;
-  }
-  const apiKey = getEnvApiKey(model.provider, options?.env); // secret-scan-ok: runtime environment lookup
-  if (!apiKey || apiKey === AMBIENT_AUTH_MARKER) {
-    return options;
-  }
-  return { ...options, apiKey } as TOptions;
-}
+// No key is filled in here. pi-ai's own stream layer takes a provider's key
+// from the environment when a call carries none; Player One's does not: a call
+// carries the key chat's dispatch resolved from the provider's connection
+// (model-auth.ts), or none, and a provider key in the environment is never
+// used to call a provider (operator, 2026-11-12; plan one-provider-connection,
+// phase 7). Bedrock's and Vertex's host credentials are read by their own
+// adapters, which is why a call without a key still reaches them.
 
 function resolveApiProvider(api: Api): ApiProviderInternal {
   const provider = getApiProvider(api);
@@ -292,7 +213,7 @@ export function stream<TApi extends Api>(
   context: Context,
   options?: ProviderStreamOptions,
 ): AssistantMessageEventStream {
-  return resolveApiProvider(model.api).stream(model, context, withEnvApiKey(model, options));
+  return resolveApiProvider(model.api).stream(model, context, options);
 }
 
 export async function complete<TApi extends Api>(
@@ -308,7 +229,7 @@ export function streamSimple<TApi extends Api>(
   context: Context,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
-  return resolveApiProvider(model.api).streamSimple(model, context, withEnvApiKey(model, options));
+  return resolveApiProvider(model.api).streamSimple(model, context, options);
 }
 
 export async function completeSimple<TApi extends Api>(

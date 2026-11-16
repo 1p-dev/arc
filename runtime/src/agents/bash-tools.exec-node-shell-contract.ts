@@ -46,6 +46,12 @@ export type NodeShellSession = {
 export type NodeShellError = {
   code?: string;
   message?: string;
+  /**
+   * The facts a refusal names, for acting on rather than reading: a busy
+   * shell's `SIDEKICK_SHELL_BUSY` carries `{ runId, runningMs, mode }`. Absent
+   * from a Sidekick that sends none, and nothing requires it.
+   */
+  details?: Record<string, unknown>;
 };
 
 export type NodeShellRunResult = {
@@ -107,7 +113,8 @@ function parseError(value: unknown): NodeShellError | undefined {
   const raw = optionalText(obj.code);
   const code = raw === undefined ? undefined : normalizeLegacySidekickErrorCode(raw);
   const message = optionalText(obj.message);
-  return code || message ? { code, message } : undefined;
+  const details = record(obj.details);
+  return code || message ? { code, message, ...(details ? { details } : {}) } : undefined;
 }
 
 function parseSession(value: unknown): NodeShellSession {

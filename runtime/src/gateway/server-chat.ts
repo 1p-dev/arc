@@ -4,6 +4,7 @@ import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { noteRunFallbackEntry, runHasFallbackEntry } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { resolveRequesterForChildSession } from "../agents/subagent-registry.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
@@ -32,6 +33,7 @@ import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
+  resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
@@ -53,6 +55,7 @@ function resolveSpawnerKey(sessionKey: string): string | undefined {
 
 const TEAM_CHAT_TOOL_NAMES = new Set([
   "teammate",
+  TEAMMATE_SEND_TOOL_NAME,
   "agent_chat",
   "oc_agent_chat",
   "sessions_send",
@@ -741,6 +744,8 @@ export function createAgentEventHandler({
      * reads it and resumes the run, unless it is more than a day old (#813).
      */
     keepMarker?: boolean;
+    /** The session whose message started this run; a halted session's own manager lifts its halt. */
+    turnFrom?: string;
   }) => {
     // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
     // before a deferred callback runs, so a marker cleared there survives into
@@ -761,6 +766,7 @@ export function createAgentEventHandler({
         void persistGatewaySessionLifecycleEvent({
           sessionKey: params.sessionKey,
           event: params.event,
+          ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         }).catch(() => undefined);
       }
     });
@@ -1346,12 +1352,16 @@ export function createAgentEventHandler({
     const lifecycleSnapshot =
       sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
     if (shouldPersistLifecycle) {
+      // The session whose message started this run: a teammate message, or an
+      // input provenance naming one (a manager's steer or send).
+      const turnFrom = lifecyclePhase === "start" ? resolveTurnSenderSession(runContext) : undefined;
       deferLifecycleDurability({
         event: evt,
         runId: clientRunId,
         sessionKey,
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
         keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
+        ...(turnFrom ? { turnFrom } : {}),
       });
     }
 

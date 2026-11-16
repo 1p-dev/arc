@@ -173,6 +173,61 @@ export async function browserArmDialog(
   });
 }
 
+export type BrowserSecretFields = {
+  ok: true;
+  targetId: string;
+  /** Per ref: whether it is a secret field, or null when its element could not be asked. */
+  isSecret: Record<string, boolean | null>; // secret-scan-ok: a type, not a credential
+};
+
+/** Which of these snapshot refs are password, one-time-code or card fields (secret-fields.ts). */
+export async function browserSecretFields(
+  baseUrl: string | undefined,
+  opts: { refs: string[]; targetId?: string; profile?: string },
+): Promise<BrowserSecretFields> {
+  const q = buildProfileQuery(opts.profile);
+  return await fetchBrowserJson<BrowserSecretFields>(withBaseUrl(baseUrl, `/secret-fields${q}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refs: opts.refs, targetId: opts.targetId }),
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
+}
+
+export type BrowserCover =
+  | { ok: true; targetId: string; covered: false }
+  | { ok: true; targetId: string; covered: true; dialog: boolean; snapshot: string };
+
+/** Whether something covers the control a snapshot ref names, and the covering element's snapshot (cover.ts). */
+export async function browserCover(
+  baseUrl: string | undefined,
+  opts: { ref: string; targetId?: string; profile?: string },
+): Promise<BrowserCover> {
+  const q = buildProfileQuery(opts.profile);
+  return await fetchBrowserJson<BrowserCover>(withBaseUrl(baseUrl, `/cover${q}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: opts.ref, targetId: opts.targetId }),
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
+}
+
+export type BrowserQuiet = { ok: true; targetId: string; quiet: boolean; waitedMs: number };
+
+/** Waits until the page's DOM is quiet, or the cap (quiet.ts); `quiet` is false when the cap ended it. */
+export async function browserQuiet(
+  baseUrl: string | undefined,
+  opts: { targetId?: string; profile?: string; quietMs?: number; maxMs?: number },
+): Promise<BrowserQuiet> {
+  const q = buildProfileQuery(opts.profile);
+  return await fetchBrowserJson<BrowserQuiet>(withBaseUrl(baseUrl, `/quiet${q}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetId: opts.targetId, quietMs: opts.quietMs, maxMs: opts.maxMs }),
+    timeoutMs: (opts.maxMs ?? 2000) + DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
+}
+
 export async function browserArmFileChooser(
   baseUrl: string | undefined,
   opts: {

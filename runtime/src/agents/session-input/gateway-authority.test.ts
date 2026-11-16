@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
-import { SessionInputTargetNotFoundError } from "./types.js";
+import { type SessionInput, SessionInputTargetNotFoundError } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn((sessionKey: string) => ({
@@ -467,6 +467,43 @@ describe("trusted session input run authority", () => {
 
     expect(receipt).not.toBeInstanceOf(Promise);
     expect(receipt).toMatchObject({ status: "queued" });
+  });
+
+  it("starts a scheduled callback's turn with the origin of the turn that set it, and another entry with none", async () => {
+    const runFor = async (input: SessionInput) => {
+      const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+      databases.push(db);
+      migratePlayerOneDb(db);
+      const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "callback-run" }));
+      const service = createGatewaySessionInputDeliveryService({
+        store: createSessionInputQueueStore(db),
+        logger: { warn: vi.fn() },
+        subagent: {
+          waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+        },
+        runFromStoredAuthority: (params) => run(params),
+      });
+      await service.deliver({ sessionKey: "agent:main:main", idempotencyKey: "entry-1", input });
+      service.start();
+      await service.drainNow();
+      await service.waitForIdle();
+      service.stop();
+      expect(run).toHaveBeenCalledOnce();
+      return run.mock.calls[0]?.[0];
+    };
+
+    const callback = await runFor({ kind: "system", type: "timer-callback", text: "Check the leads.", origin: "hook" });
+    expect(callback?.inputProvenance).toEqual({
+      kind: "internal_system",
+      sourceTool: "timer-callback",
+      origin: "hook",
+    });
+    const other = await runFor({
+      kind: "system",
+      type: "tool-call-recovery",
+      text: "Recover the malformed tool call.",
+    });
+    expect(other?.inputProvenance).toBeUndefined();
   });
 
   it("reconciles aliases against the canonical queued chat and scopes missing results", async () => {

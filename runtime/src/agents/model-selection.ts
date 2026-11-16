@@ -27,7 +27,6 @@ import { modelKey } from "./model-key.js";
 export { modelKey };
 import { preferredSubscription } from "../canon/provider-preference.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { pickFor, type NeedPick } from "./model-picks.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
   findNormalizedProviderKey,
@@ -36,7 +35,8 @@ import {
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
-import { resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
+import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
+import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
@@ -221,17 +221,44 @@ function firstInOperatorProviderOrder<T extends { provider: string }>(candidates
 }
 
 /**
- * The subscription that should serve `ref` instead of the per-token key it
- * names: another connected provider, not switched off, that serves the same
- * model and that the operator's provider order puts first, or that the order
- * leaves level while it is plan-billed (canon/provider-preference.ts). The
- * model must not be flagged unavailable or ignored there. Undefined when `ref`
- * is itself plan-billed, or when nothing outranks it.
+ * What the subscription step reads, when the caller already holds it (the
+ * router, once for a resolution). Each one absent is read here.
+ */
+export type SubscriptionStepFacts = {
+  /** The one rule for a chat row (routing/chat-row-routability.ts). */
+  judge?: ChatRowJudge;
+  /** The connected providers, asked only when another provider serves the model. */
+  connectivity?: () => { ids: readonly string[]; disabled: ReadonlySet<string> };
+  /** Model keys the routing store has flagged or the operator ignored. */
+  unavailable?: ReadonlySet<string>;
+  /** The operator's provider order. */
+  providerOrder?: readonly string[];
+};
+
+/**
+ * The subscription step's answer for one row (canon/provider-preference.ts):
+ * the subscription that should serve `ref` instead of the per-token key it
+ * names, or undefined. Another connected provider, not switched off, that
+ * serves the same model and that the operator's provider order puts first, or
+ * that the order leaves level while it is plan-billed. The model must not be
+ * flagged unavailable or ignored there, and the row must be one the rule lets
+ * run by itself for chat: a subscription switched off for chat, or a model the
+ * operator blocked on it, is never put ahead of the model asked for (the
+ * routing experience; the audit's item 4). Undefined when `ref` is itself
+ * plan-billed, or when nothing outranks it.
+ *
+ * The router takes the step for every chain it answers (`putSubscriptionsFirst`),
+ * so Simulate shows it; the walk asks it again for a pin, which no chain
+ * carried, and the chat-pin reconciliation moves a pin by it.
  *
  * Cheap when it cannot apply: a model that only one catalogue provider serves
  * returns before any store or credential is read.
  */
-export function subscriptionAlternativeFor(ref: ModelRef, cfg: PlayerOneConfig | undefined): ModelRef | undefined {
+export function subscriptionAlternativeFor(
+  ref: ModelRef,
+  cfg: PlayerOneConfig | undefined,
+  facts: SubscriptionStepFacts = {},
+): ModelRef | undefined {
   if (!cfg) {
     return undefined;
   }
@@ -251,15 +278,18 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: PlayerOneConfig |
     if (isSubscriptionServedByStore(ref.provider, store)) {
       return undefined;
     }
-    const { ids, disabled } = resolveProviderConnectivity(cfg);
+    const { ids, disabled } = facts.connectivity ? facts.connectivity() : resolveProviderConnectivity(cfg);
     const connected = new Set(ids.map((id) => normalizeProviderId(id)));
-    const unavailable = new Set(readUnavailableModels().map((row) => row.modelKey));
+    const unavailable = facts.unavailable ?? new Set(readUnavailableModels().map((row) => row.modelKey));
+    // Read only when a candidate gets this far: the switches are a store query.
+    let judge = facts.judge;
     const reachable = others.filter((candidate) => {
       const provider = normalizeProviderId(candidate.provider);
       return (
         connected.has(provider) &&
         !isProviderSwitchedOff(candidate.provider, disabled, normalizeProviderIdForAuth) &&
-        !unavailable.has(modelKey(candidate.provider, candidate.id))
+        !unavailable.has(modelKey(candidate.provider, candidate.id)) &&
+        (judge ??= readChatRowJudge({ store }))({ provider: candidate.provider, model: candidate.id }).routable
       );
     });
     if (reachable.length === 0) {
@@ -271,7 +301,7 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: PlayerOneConfig |
         ...candidate,
         subscription: isSubscriptionServedByStore(candidate.provider, store),
       })),
-      readRoutingTable().providerOrder ?? [],
+      facts.providerOrder ?? readRoutingTable().providerOrder ?? [],
     );
     return best ? normalizeModelRef(best.provider, best.id) : undefined;
   } catch {
@@ -657,8 +687,10 @@ function splitProviderModel(raw: string): ModelRef | null {
 }
 
 /**
- * The need's pick on one account (`pickFor`), kept to connected providers and
- * to models the routing store has not flagged or the operator ignored.
+ * The need's pick on one account, below any rule: the router's need tier
+ * answers it (`resolveNeedPickOnAccount`), so the pick asks the rule on the
+ * job's own account the same way, and is kept to connected providers and to
+ * models the routing store has not flagged or the operator ignored.
  */
 function needPickOnAccount(params: {
   cfg: PlayerOneConfig;
@@ -666,47 +698,30 @@ function needPickOnAccount(params: {
   account: JobAccount["account"];
   attended: boolean;
 }): JobModel | JobRefused | undefined {
-  const connected = new Set(resolveProviderConnectivity(params.cfg).ids.map((id) => normalizeProviderId(id)));
-  let flagged: ReadonlySet<string>;
-  try {
-    flagged = new Set(readUnavailableModels().map((row) => row.modelKey));
-  } catch {
-    flagged = new Set();
-  }
-  const { account } = params;
-  const pick: NeedPick = pickFor(params.need, {
+  const { pick, refs, thinking } = resolveNeedPickOnAccount({
     cfg: params.cfg,
-    account: { provider: account.provider, ...(account.profileId ? { profileId: account.profileId } : {}) },
-    ...(account.model
-      ? {
-          sessionModel: {
-            ref: { provider: account.provider, model: account.model },
-            ...(account.thinking ? { thinking: account.thinking } : {}),
-          },
-        }
-      : {}),
+    need: params.need,
+    account: params.account,
     attended: params.attended,
-    usable: (ref) =>
-      connected.has(normalizeProviderId(ref.provider)) && !flagged.has(modelKey(ref.provider, ref.model)),
   });
-  if (!pick.ref) {
-    return pick.account ? { refused: pick.refused } : undefined;
+  if (!pick?.ref) {
+    return pick?.account ? { refused: pick.refused } : undefined;
   }
+  const [first, ...rest] = refs;
+  if (!first) {
+    return undefined;
+  }
+  const entry = (ref: ModelRef): JobModelEntry => {
+    const level = thinking?.[modelKey(ref.provider, ref.model)];
+    return { ref, ...(level ? { thinking: level } : {}) };
+  };
   const profileId =
-    pick.account.profileId && normalizeProviderId(pick.ref.provider) === pick.account.provider
+    pick.account.profileId && normalizeProviderId(first.provider) === pick.account.provider
       ? pick.account.profileId
       : undefined;
   return {
-    ref: pick.ref,
-    ...(pick.thinking ? { thinking: pick.thinking } : {}),
-    ...(pick.fallbacks.length > 0
-      ? {
-          fallbacks: pick.fallbacks.map((entry) => ({
-            ref: entry.ref,
-            ...(entry.thinking ? { thinking: entry.thinking } : {}),
-          })),
-        }
-      : {}),
+    ...entry(first),
+    ...(rest.length > 0 ? { fallbacks: rest.map(entry) } : {}),
     ...(profileId ? { profileId } : {}),
     needSource: pick.source,
     ...(pick.fellBack ? { fellBack: pick.fellBack } : {}),
@@ -927,7 +942,7 @@ export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
  * operator meets one voice and the remedy by name. Callers pass already-
  * sanitised ids where the text reaches a log. */
 export function formatProviderSwitchedOffRefusal(provider: string, model: string): string {
-  return `Provider "${provider}" is switched off. Re-enable it under Settings → Providers to use "${provider}/${model}".`;
+  return `Provider "${provider}" is switched off. Re-enable it under Admin → Accounts to use "${provider}/${model}".`;
 }
 
 export type ProviderSwitchedOffRefusal = {

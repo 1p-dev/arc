@@ -5,6 +5,11 @@
  * request fit (operator, 2026-11-02): a Japanese Wikipedia page's 254 options
  * came to 31k tokens against Jev's 32k limit, and halving the list instead
  * lost the right element. Pure; the calls are `locate.runtime.ts`.
+ *
+ * The rounds do not know what they ask: a `RoundShape` says how a request is
+ * built for some options and whether it fits. Locate's own shape asks one
+ * question per step; the goal loop's asks its next-click question (a page of
+ * 267 options was refused whole, 2026-11-14) with its own task state.
  */
 
 import type { JudgementResult } from "../../canon/judgement-contract.js";
@@ -19,6 +24,23 @@ import {
   type LocateStep,
   NONE_OPTION,
 } from "./questions.js";
+
+/** How a split asks: the request for the options each step is offered, and whether a request fits one call. */
+export type RoundShape = {
+  /** Questions that carry options: the question of step `i` is answered under `step${i}`. */
+  steps: number;
+  build: (options: ReadonlyArray<readonly LocateCandidate[]>, asked: readonly number[]) => LocateJudgeRequest;
+  fits: (request: LocateJudgeRequest) => boolean;
+};
+
+/** Locate's shape: one choice question per step, about the page. */
+export function locateShape(steps: readonly LocateStep[], page: LocatePage, tokenizerFamily: string): RoundShape {
+  return {
+    steps: steps.length,
+    build: (options, asked) => buildLocateJudgeRequest(steps, options, page, asked),
+    fits: (request) => fitsJudgeBudget(request, tokenizerFamily),
+  };
+}
 
 /** One request and the options each of its steps was offered. */
 export type JudgeRound = { request: LocateJudgeRequest; options: LocateCandidate[][]; steps: number[] };
@@ -39,20 +61,18 @@ function part<T>(items: readonly T[], parts: number, index: number): T[] {
  * options cut into the fewest equal parts, in page order, that each fit.
  */
 export function planFirstRound(
-  steps: readonly LocateStep[],
+  shape: RoundShape,
   optionsPerStep: ReadonlyArray<readonly LocateCandidate[]>,
-  page: LocatePage,
-  tokenizerFamily: string,
 ): JudgeRound[] {
-  const all = steps.map((_, index) => index);
+  const all = Array.from({ length: shape.steps }, (_, index) => index);
   for (let parts = 1; ; parts++) {
     const rounds = Array.from({ length: parts }, (_, index): JudgeRound => {
       const options = optionsPerStep.map((options) => part(options, parts, index));
       // A step whose part came out empty has nothing to ask in this request.
       const asked = all.filter((step) => options[step].length > 0);
-      return { request: buildLocateJudgeRequest(steps, options, page, asked), options, steps: asked };
+      return { request: shape.build(options, asked), options, steps: asked };
     }).filter((round) => round.steps.length > 0);
-    if (parts >= MAX_PARTS || rounds.every((round) => fitsJudgeBudget(round.request, tokenizerFamily))) {
+    if (parts >= MAX_PARTS || rounds.every((round) => shape.fits(round.request))) {
       return rounds;
     }
   }
@@ -77,15 +97,15 @@ function finalistsOf(answer: LocateAnswer | null): string[] {
  * finalists for the rest; null when no step needs one.
  */
 export function planFinalRound(
-  steps: readonly LocateStep[],
+  shape: RoundShape,
   first: readonly JudgeRound[],
   firstAnswers: ReadonlyArray<ReadonlyArray<LocateAnswer | null>>,
-  page: LocatePage,
 ): { settled: Array<LocateAnswer | null>; final: JudgeRound | null } {
+  const steps = Array.from({ length: shape.steps }, (_, index) => index);
   const settled: Array<LocateAnswer | null> = steps.map(() => null);
   const finalOptions: LocateCandidate[][] = steps.map(() => []);
   const needFinal: number[] = [];
-  steps.forEach((_, step) => {
+  steps.forEach((step) => {
     const answers = first.flatMap((round, index) =>
       round.steps.includes(step) ? [firstAnswers[index]?.[step] ?? null] : [],
     );
@@ -114,7 +134,7 @@ export function planFinalRound(
   return {
     settled,
     final: {
-      request: buildLocateJudgeRequest(steps, finalOptions, page, needFinal),
+      request: shape.build(finalOptions, needFinal),
       options: finalOptions,
       steps: needFinal,
     },
@@ -132,6 +152,39 @@ export type JudgedLocate = {
   inputTokens: number;
 };
 
+/**
+ * The first round asked: one request when the options fit, otherwise the
+ * parts in parallel. Every step's answer is read back from it; a request
+ * that fits whole is the whole answer.
+ */
+export async function judgeSplit(params: {
+  shape: RoundShape;
+  optionsPerStep: ReadonlyArray<readonly LocateCandidate[]>;
+  ask: JudgeAsk;
+}): Promise<JudgedLocate> {
+  const { shape, ask } = params;
+  const first = planFirstRound(shape, params.optionsPerStep);
+  const results = await Promise.all(first.map((round) => ask(round.request)));
+  let inputTokens = results.reduce((sum, result) => sum + (result.usage?.inputTokens ?? 0), 0); // secret-scan-ok: token counts
+  const firstAnswers = results.map((result) => answersFromJudgement(result, shape.steps));
+  if (first.length === 1) {
+    return { answers: firstAnswers[0], calls: 1, rounds: 1, inputTokens };
+  }
+  const { settled, final } = planFinalRound(shape, first, firstAnswers);
+  if (!final) {
+    return { answers: settled, calls: first.length, rounds: 1, inputTokens };
+  }
+  const finalResult = await ask(final.request);
+  inputTokens += finalResult.usage?.inputTokens ?? 0;
+  const finalAnswers = answersFromJudgement(finalResult, shape.steps);
+  return {
+    answers: settled.map((answer, step) => (final.steps.includes(step) ? finalAnswers[step] : answer)),
+    calls: first.length + 1,
+    rounds: 2,
+    inputTokens,
+  };
+}
+
 /** Every step's answer: one request when the options fit, otherwise the parts in parallel and a final round. */
 export async function judgeLocate(params: {
   steps: readonly LocateStep[];
@@ -140,25 +193,9 @@ export async function judgeLocate(params: {
   tokenizerFamily: string;
   ask: JudgeAsk;
 }): Promise<JudgedLocate> {
-  const { steps, page, ask } = params;
-  const first = planFirstRound(steps, params.optionsPerStep, page, params.tokenizerFamily);
-  const results = await Promise.all(first.map((round) => ask(round.request)));
-  let inputTokens = results.reduce((sum, result) => sum + (result.usage?.inputTokens ?? 0), 0); // secret-scan-ok: token counts
-  const firstAnswers = results.map((result) => answersFromJudgement(result, steps.length));
-  if (first.length === 1) {
-    return { answers: firstAnswers[0], calls: 1, rounds: 1, inputTokens };
-  }
-  const { settled, final } = planFinalRound(steps, first, firstAnswers, page);
-  if (!final) {
-    return { answers: settled, calls: first.length, rounds: 1, inputTokens };
-  }
-  const finalResult = await ask(final.request);
-  inputTokens += finalResult.usage?.inputTokens ?? 0;
-  const finalAnswers = answersFromJudgement(finalResult, steps.length);
-  return {
-    answers: settled.map((answer, step) => (final.steps.includes(step) ? finalAnswers[step] : answer)),
-    calls: first.length + 1,
-    rounds: 2,
-    inputTokens,
-  };
+  return await judgeSplit({
+    shape: locateShape(params.steps, params.page, params.tokenizerFamily),
+    optionsPerStep: params.optionsPerStep,
+    ask: params.ask,
+  });
 }

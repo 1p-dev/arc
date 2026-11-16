@@ -4,19 +4,20 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
+import { liveCallSpeech, speaksOnLiveCalls } from "@/components/settings/model-lists/voice-model-rows";
 import type { AccountKind } from "@/lib/accountKind";
-import { listProviderVoices, listVoiceCredentials } from "@/gateway/voiceGatewayApi";
+import { listProviderVoices, listVoiceConnections } from "@/gateway/voiceGatewayApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
-import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
+import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // Admin > Voice Models > Health and agents: each agent's own voice, read from
 // `voice.config.get`, as a read-only table. The voice itself is set on the
-// agent's page (Advanced > Voice) or with the assistant's voice setup; the
+// agent's page (Settings > Voice) or with the assistant's voice setup; the
 // models an agent has not pinned follow the installation's voice models on
-// the Models tab. A voice's gender and accent show where the provider states
+// the Speech, Transcription and Live calls tabs. A voice's gender and accent show where the provider states
 // them: the catalogue's voice details for a fixed voice, the account's own
 // voice labels for an ElevenLabs voice.
 
@@ -52,7 +53,7 @@ const HEALTH_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Voice Models → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
-    "round-trip, stored voice credentials), and a table of each agent's voice, the models it pins, and whether " +
+    "round-trip, the voice providers' connections), and a table of each agent's voice, the models it pins, and whether " +
     "Fast voice is on.",
   skills: ["ui-voice"],
   panel: {
@@ -99,9 +100,23 @@ function voiceAccountKind(purposes: ModelPurposes | null, provider: string): Acc
   )?.accountKind;
 }
 
-function PinnedModel({ id }: { id?: string }) {
+/**
+ * The model live calls speak with in place of an agent's own speech model, when
+ * a call cannot stream that model (a spoken-reply row the runtime marks, such as
+ * ElevenLabs' Eleven v4); undefined when calls speak with the agent's own.
+ */
+function liveCallsSpeakWith(purposes: ModelPurposes | null, provider: string | undefined, model: string | undefined) {
+  const answer = provider ? purposes?.purposes.speech.providers.find((entry) => entry.provider === provider) : undefined;
+  const pinned = answer?.rows.find((row) => row.id === model);
+  return answer && pinned && !speaksOnLiveCalls(pinned) ? liveCallSpeech(answer).row?.name : undefined;
+}
+
+function PinnedModel({ id, callsWith }: { id?: string; callsWith?: string }) {
   return id ? (
-    <span className="font-mono text-xs">{id}</span>
+    <span>
+      <span className="font-mono text-xs">{id}</span>
+      {callsWith ? <span className="block text-xs text-muted-foreground">Live calls speak with {callsWith}</span> : null}
+    </span>
   ) : (
     <span className="text-xs text-muted-foreground">Follows the defaults</span>
   );
@@ -145,14 +160,14 @@ export function VoiceAgentsSection() {
     if (status !== "connected" || !voices) return;
     const providers = [...new Set(Object.values(voices).map((voice) => voice.ttsProvider).filter(Boolean))] as string[];
     let live = true;
-    void listVoiceCredentials(gw)
-      .then(async (credentials) => {
+    void listVoiceConnections(gw)
+      .then(async (connections) => {
         const labels: Record<string, Record<string, VoiceLabel>> = {};
         for (const provider of providers) {
-          const credential = credentials.find((entry) => entry.provider === provider);
-          if (!credential) continue;
+          // A provider whose connection cannot serve has no voice list to read.
+          if (!connections.some((entry) => entry.provider === provider && entry.connected)) continue;
           try {
-            const list = await listProviderVoices(gw, { provider, credentialId: credential.credentialId });
+            const list = await listProviderVoices(gw, { provider });
             labels[provider] = Object.fromEntries(
               list.map((voice) => [voice.voiceId, { gender: voice.gender, accent: voice.accent }]),
             );
@@ -176,7 +191,7 @@ export function VoiceAgentsSection() {
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
           The voice each agent speaks with, and the models it has chosen for itself. A model it has not chosen follows
-          the Models tab. Change an agent's voice on its page.
+          the lists on the Speech, Transcription and Live calls tabs. Change an agent's voice on its page.
         </p>
       </div>
       {voices === null ? (
@@ -210,7 +225,7 @@ export function VoiceAgentsSection() {
                   <tr key={agent.id} className="border-t border-border">
                     <td className="px-3 py-2">
                       <Link
-                        to={advancedSubTabPath(agent.id, "voice")}
+                        to={settingsSubTabPath(agent.id, "voice")}
                         className="underline underline-offset-2 hover:text-foreground"
                       >
                         {agent.name ?? agent.id}
@@ -240,7 +255,7 @@ export function VoiceAgentsSection() {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <PinnedModel id={voice.ttsModel} />
+                      <PinnedModel id={voice.ttsModel} callsWith={liveCallsSpeakWith(purposes, provider, voice.ttsModel)} />
                     </td>
                     <td className="px-3 py-2">
                       <PinnedModel id={voice.sttModel} />

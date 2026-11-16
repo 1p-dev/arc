@@ -42,7 +42,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import { DEFAULT_PROJECT_ID } from "../../src/projects/types.js";
 import { readHarnessRequests, waitForAssistantText } from "./harness-provider.js";
 import {

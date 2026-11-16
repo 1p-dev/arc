@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "./database.js";
 import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb, renameLegacyPlayerOneDbNames } from "./schema.js";
 

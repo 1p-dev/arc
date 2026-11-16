@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const sandboxMock = vi.hoisted(() => vi.fn());
+const rootsMock = vi.hoisted(() => vi.fn());
+vi.mock("../agents/sandbox/runtime-status.js", () => ({ resolveSandboxRuntimeStatus: sandboxMock }));
+vi.mock("../media/local-roots.js", () => ({ resolveSessionMediaLocalRoots: rootsMock }));
+
+const { resolvePinnedFilesRoot } = await import("./pinned-files-root.js");
+
+const sessionKey = "agent:worker:subagent:abc";
+
+beforeEach(() => {
+  sandboxMock.mockReset();
+  rootsMock.mockReset();
+  sandboxMock.mockReturnValue({ sandboxed: false });
+  rootsMock.mockReturnValue({ roots: ["/tmp", "/ws/project"], workspaceDir: "/ws/project" });
+});
+
+describe("resolvePinnedFilesRoot: pins resolve in the session's own workspace", () => {
+  it("is the chat's workspace, asked with the entry's inherited workspace, never the media roots", () => {
+    expect(resolvePinnedFilesRoot({ sessionKey, spawnedWorkspaceDir: "/ws/inherited" })).toEqual({
+      ok: true,
+      root: "/ws/project",
+    });
+    expect(rootsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey, runtimeWorkspaceDir: "/ws/inherited" }),
+    );
+  });
+
+  it("a sandboxed session has no root, and the host workspace is not even looked up", () => {
+    sandboxMock.mockReturnValue({ sandboxed: true });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: false, reason: "sandboxed" });
+    expect(rootsMock).not.toHaveBeenCalled();
+  });
+
+  it("a session with no workspace has no root", () => {
+    rootsMock.mockReturnValue({ roots: ["/tmp"] });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: false, reason: "no-workspace" });
+  });
+});

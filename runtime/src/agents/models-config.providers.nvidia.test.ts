@@ -14,31 +14,61 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { curatedProviderAccount, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 import { buildNvidiaProvider } from "./models-config.providers.js";
 
+const CONNECTION_KEY = "fixture-connection-key"; // secret-scan-ok: inert fixture
+
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile in the agent dir.
+function connectWithApiKey(agentDir: string, provider: string): void {
+  saveAuthProfileStore(
+    { version: 1, profiles: { [`${provider}:default`]: { type: "api_key", provider, key: CONNECTION_KEY } } },
+    agentDir,
+  );
+}
+
 describe("NVIDIA provider", () => {
-  it("should include nvidia when NVIDIA_API_KEY is configured", async () => {
+  it("includes nvidia when it is connected with an auth profile", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
-    await withEnvAsync({ NVIDIA_API_KEY: "test-key" }, async () => {
+    connectWithApiKey(agentDir, "nvidia");
+    const providers = await resolveImplicitProvidersForTest({ agentDir });
+    expect(providers?.nvidia).toBeDefined();
+    expect(providers?.nvidia?.models?.length).toBeGreaterThan(0);
+  });
+
+  it("does not include nvidia on NVIDIA_API_KEY alone: a key in the environment is no connection", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
+    const environment = { NVIDIA_API_KEY: "test-key" }; // secret-scan-ok: inert fixture
+    await withEnvAsync(environment, async () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.nvidia).toBeDefined();
-      expect(providers?.nvidia?.models?.length).toBeGreaterThan(0);
+      expect(providers?.nvidia).toBeUndefined();
     });
   });
 
-  it("resolves the nvidia api key value from env", async () => {
+  it("refuses the nvidia api key from env", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
-    await withEnvAsync({ NVIDIA_API_KEY: "nvidia-test-api-key" }, async () => {
+    const environment = { NVIDIA_API_KEY: "nvidia-test-api-key" }; // secret-scan-ok: inert fixture
+    await withEnvAsync(environment, async () => {
+      await expect(resolveApiKeyForProvider({ provider: "nvidia", agentDir })).rejects.toThrow(/No API key found/);
+    });
+  });
+
+  it("resolves the nvidia api key from its connection, with an env key present and unused", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
+    connectWithApiKey(agentDir, "nvidia");
+    const environment = { NVIDIA_API_KEY: "nvidia-test-api-key" }; // secret-scan-ok: inert fixture
+    await withEnvAsync(environment, async () => {
       const auth = await resolveApiKeyForProvider({
         provider: "nvidia",
         agentDir,
       });
 
-      expect(auth.apiKey).toBe("nvidia-test-api-key");
+      expect(auth.apiKey).toBe(CONNECTION_KEY);
       expect(auth.mode).toBe("api-key");
-      expect(auth.source).toContain("NVIDIA_API_KEY");
+      expect(auth.profileId).toBe("nvidia:default");
     });
   });
 
@@ -67,13 +97,12 @@ describe("NVIDIA provider", () => {
 describe("MiniMax implicit provider (#15275)", () => {
   it("should use anthropic-messages API for API-key provider", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
-    await withEnvAsync({ MINIMAX_API_KEY: "test-key" }, async () => {
-      const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.minimax).toBeDefined();
-      expect(providers?.minimax?.api).toBe("anthropic-messages");
-      expect(providers?.minimax?.authHeader).toBe(true);
-      expect(providers?.minimax?.baseUrl).toBe("https://api.minimax.io/anthropic");
-    });
+    connectWithApiKey(agentDir, "minimax");
+    const providers = await resolveImplicitProvidersForTest({ agentDir });
+    expect(providers?.minimax).toBeDefined();
+    expect(providers?.minimax?.api).toBe("anthropic-messages");
+    expect(providers?.minimax?.authHeader).toBe(true);
+    expect(providers?.minimax?.baseUrl).toBe("https://api.minimax.io/anthropic");
   });
 
   it("should set authHeader for minimax portal provider", async () => {
@@ -103,16 +132,23 @@ describe("MiniMax implicit provider (#15275)", () => {
     expect(providers?.["minimax-portal"]?.authHeader).toBe(true);
   });
 
-  it("should include minimax portal provider when MINIMAX_OAUTH_TOKEN is configured", async () => {
+  it("should include minimax portal provider with its recommended model when it has a token profile", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
-    await withEnvAsync({ MINIMAX_OAUTH_TOKEN: "portal-token" }, async () => {
-      const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.["minimax-portal"]).toBeDefined();
-      expect(providers?.["minimax-portal"]?.authHeader).toBe(true);
-      expect(providers?.["minimax-portal"]?.models?.map((m) => m.id)).toContain(
-        realCatalogue.recommended("minimax-portal").id,
-      );
-    });
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: {
+          "minimax-portal:default": { type: "token", provider: "minimax-portal", token: CONNECTION_KEY }, // secret-scan-ok: inert fixture
+        },
+      },
+      agentDir,
+    );
+    const providers = await resolveImplicitProvidersForTest({ agentDir });
+    expect(providers?.["minimax-portal"]).toBeDefined();
+    expect(providers?.["minimax-portal"]?.authHeader).toBe(true);
+    expect(providers?.["minimax-portal"]?.models?.map((m) => m.id)).toContain(
+      realCatalogue.recommended("minimax-portal").id,
+    );
   });
 });
 
@@ -125,13 +161,14 @@ describe("vLLM provider", () => {
     });
   });
 
-  it("should include vllm when VLLM_API_KEY is set", async () => {
+  it("should include vllm when it is connected with an auth profile", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
-    await withEnvAsync({ VLLM_API_KEY: "test-key" }, async () => {
+    connectWithApiKey(agentDir, "vllm");
+    await withEnvAsync({ VLLM_API_KEY: undefined }, async () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
 
       expect(providers?.vllm).toBeDefined();
-      expect(providers?.vllm?.apiKey).toBe("VLLM_API_KEY");
+      expect(providers?.vllm?.apiKey).toBe(CONNECTION_KEY);
       expect(providers?.vllm?.baseUrl).toBe("http://127.0.0.1:8000/v1");
       expect(providers?.vllm?.api).toBe("openai-completions");
 

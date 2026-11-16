@@ -253,9 +253,34 @@ export function mcpHarnessKeyId(peerId: string | undefined): string | undefined 
   return isMcpHarnessPeerId(peerId) ? peerId?.slice(MCP_HARNESS_PEER_ID_PREFIX.length) : undefined;
 }
 
+/**
+ * A peer id that names a harness SESSION Player One started
+ * (`mcp:<session key>`, `buildHarnessSessionRemoteAuthor`) rather than an API
+ * key's harness (`mcp:ak_...`). The sessions are the ones with no operator
+ * delegation behind them, so the steering gate reads this.
+ */
+export function isHarnessSessionPeerId(peerId: string | undefined): boolean {
+  return mcpHarnessKeyId(peerId)?.startsWith("agent:") === true;
+}
+
 /** The author block for one harness, named by its key. */
 export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName: string }): TeamChatRemoteAuthor {
   return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.keyId) };
+}
+
+/**
+ * A harness session Player One started (`agent:claude:acp:<uuid>`), reporting
+ * to whoever started it with its session credential (`manager_respond`,
+ * `mcp-server/harness-session/`). The same door and namespace as a key's
+ * harness, named by the session key instead of a key id: `mcp:<session key>`.
+ * No API key id has that shape (they start `ak_`), so the owner switch, which
+ * looks the key up from the peer id, never finds one for it.
+ */
+export function buildHarnessSessionRemoteAuthor(input: {
+  sessionKey: string;
+  displayName: string;
+}): TeamChatRemoteAuthor {
+  return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.sessionKey) };
 }
 
 /**

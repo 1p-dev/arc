@@ -70,7 +70,7 @@ Example with a router skill:
 ```
 User: "Research competitor pricing and write a report"
   --> work-router (found by context_search): its gate recognises job-shaped work
-  --> work-router: chooses the detailed JOB path
+  --> work-router: chooses JOB and hands over to its child job-create
 ```
 
 Example with search:
@@ -206,7 +206,7 @@ plugin/
     literature-review/SKILL.md # Deferred: found via search
     ...
   skill-data/                # Child skills (NOT discovered by Player One scanner)
-    work-router/SKILL.md     # Child: exact-loaded execution-shape detail
+    job-create/SKILL.md      # Child of work-router: how a job is created
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace
     ...

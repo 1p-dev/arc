@@ -15,6 +15,7 @@ import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../c
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
 import { formatCronOwnerNoticeText } from "../cron/owner-notice.js";
+import { protectCronStoreFromAgentFileTools } from "../cron/protect-store.js";
 import { appendCronRunLog, resolveCronRunLogPath, resolveCronRunLogPruneOptions } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
@@ -35,6 +36,7 @@ import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
+import { postCronResultToChat } from "./cron-chat-delivery.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 
 export type GatewayCronState = {
@@ -172,6 +174,7 @@ export function buildGatewayCronService(params: {
 }): GatewayCronState {
   const cronLogger = createServiceLogger({ module: "cron" });
   const storePath = resolveCronStorePath(params.cfg.cron?.store);
+  protectCronStoreFromAgentFileTools(storePath);
   const cronEnabled = process.env.PLAYER_ONE_SKIP_CRON !== "1" && params.cfg.cron?.enabled !== false;
 
   const resolveCronAgent = (requested?: string | null) => {
@@ -275,6 +278,8 @@ export function buildGatewayCronService(params: {
         // Cron jobs execute on the owner's behalf. Preserve that authority when
         // a main-target job crosses the legacy system-event/Sentry boundary.
         runAuthority: "owner",
+        // The origin of the turn that set the job: the heartbeat it wakes carries it.
+        ...(opts?.origin ? { origin: opts.origin } : {}),
       });
     },
     requestSentryNow: (opts) => {
@@ -311,7 +316,7 @@ export function buildGatewayCronService(params: {
         deps: { ...params.deps, runtime: defaultRuntime },
       });
     },
-    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route }) => {
+    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route, origin }) => {
       try {
         const receipt = await sessionInputRuntime.deliver({
           sessionKey,
@@ -321,6 +326,8 @@ export function buildGatewayCronService(params: {
             type: "timer-callback",
             text: `${TIMER_CALLBACK_SAFETY_PREAMBLE}\n\n${systemMessage}`,
             data,
+            // The origin of the turn that set the timer, which this turn carries.
+            ...(origin ? { origin } : {}),
           },
           // The route the timer was set from: a report asked for on Telegram
           // is answered on Telegram, the way an exec-approval follow-up
@@ -365,6 +372,8 @@ export function buildGatewayCronService(params: {
         lane: "cron",
       });
     },
+    // A task that posts into its chat: the chat it recorded, and no other.
+    postCronResultToChat: ({ sessionKey, post }) => postCronResultToChat({ sessionKey, post }),
     notifyCronJobOwner: async ({ job, notice }) => {
       // The owner's chat, resolved the way every other cron wake resolves it:
       // the chat the task is bound to, else the agent's main session. It is

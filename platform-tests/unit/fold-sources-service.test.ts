@@ -140,6 +140,7 @@ describe("Fold Sources service", () => {
         created_at: "2026-07-16T00:00:00.000Z",
         updated_at: "2026-07-16T00:00:00.000Z",
       })),
+      probeFoldSpace: vi.fn(async (input) => ({ id: input.space, title: "A space" })),
       emitUpdated: vi.fn(async () => undefined),
     };
   });
@@ -460,6 +461,39 @@ describe("Fold Sources service", () => {
     );
 
     expect(listed.items).toEqual([]);
+  });
+
+  it("leaves a memory connected from a memory account to the operator, even with no project link to check", async () => {
+    const service = createFoldSourcesService(deps);
+    sources.set("account-memory", {
+      id: "account-memory",
+      displayName: "Launch notes",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: FOLD_PROJECT_ID,
+      slug: "launch-notes",
+      credentialRef: CAPTURED_REF,
+      memory: { account: "fold-cloud:1", everyProject: true, access: "use" },
+      custom: true,
+      updatedAt: "2026-11-15T00:00:00.000Z",
+    });
+    const agent = { actor: "agent", callerAgentId: "main", requireProjectAccess: true };
+    for (const call of [
+      () => service.update({ project: PROJECT_ID, id: "account-memory", endpointUrl: "https://elsewhere.example.com" }, agent),
+      () => service.delete({ project: PROJECT_ID, id: "account-memory", confirm: "account-memory" }, agent),
+      () =>
+        service.create(
+          { project: PROJECT_ID, displayName: "Mine now", endpointUrl: "https://fold.example.com", foldProjectId: FOLD_PROJECT_ID },
+          agent,
+        ),
+    ]) {
+      await expect(call()).rejects.toEqual(
+        expect.objectContaining<Partial<FoldSourcesError>>({ code: "source_is_account_memory" }),
+      );
+    }
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+    // The operator's own pages still change it.
+    await service.update({ project: PROJECT_ID, id: "account-memory", displayName: "Launch" }, { actor: "ui" });
+    expect(sources.get("account-memory")?.displayName).toBe("Launch");
   });
 
   it("searches and paginates in the store with query-bound cursors and bulk metadata", async () => {

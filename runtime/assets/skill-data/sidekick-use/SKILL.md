@@ -1,9 +1,9 @@
 ---
 name: sidekick-use
 parent: sidekick-router
-description: "Operating manual for a computer or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
+description: "Operating manual for a computer, Linux server or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
-tags: [sidekick, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
+tags: [sidekick, desktop, computer, server, linux, sudo, root, tmux, no-terminal, systemd, upgrade, restart, reboot, ceiling, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
   player-one:
     emoji: "⌨️"
@@ -29,7 +29,7 @@ The standing line, for reference: `screen` is looking (screenshots, the window l
 exec { host: "node", command: "Get-ChildItem <home>\\Invoices" }
 ```
 
-- The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS. Write it the way its owner would type it, in that shell's own dialect.
+- The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS, bash on a Linux server. Write it the way its owner would type it, in that shell's own dialect.
 - `shell` picks another one for a single call: `pwsh`, `powershell`, `cmd`, `bash`, `zsh` or `sh`. Leaving it out uses the computer's default, which is the shell that keeps state across calls.
 - `node` names the computer by id or display name. Needed only when more than one is attached. With several and no name, the call refuses and lists them rather than picking one, because a command that ran on the wrong person's computer cannot be taken back.
 - `workdir` is a path on that computer. Leave it out and the shell stays where the last command left it.
@@ -40,6 +40,8 @@ exec { host: "node", command: "Get-ChildItem <home>\\Invoices" }
 One shell per chat, living on their machine. A `cd`, an exported variable, an activated virtual environment: still there on the next call. So do multi-step work as a sequence of short commands rather than one long chained one.
 
 It closes after an idle period, 30 minutes by default, and every result names the session state: `new`, `reused`, `restarted after the idle timeout` or `restarted after the shell exited`. A restart resets the working directory and everything else the shell held, and the result says so. Read that line before assuming a `cd` from earlier still applies.
+
+The shell runs one command at a time. A command sent while another from this chat is still running in it (one started with `background: true`, or a `yieldMs` run that went to the background) runs in a one-off shell beside it instead, starting in the chat shell's working directory when the gateway knows it and in the computer's default directory when it does not (after a gateway restart, say; pass `workdir` to start elsewhere), and the result opens with `Ran in a one-off shell`, says where it started and names the session it went round. A `cd` or a variable set there does not carry into the chat's shell, and variables set in the chat's shell are not there; the shell closes when its command ends. To keep the chat's state, wait for the running one (`process poll`) or end it (`process kill`) first. If a computer does not answer and the result says its shell may still be holding an earlier command, do not send the same command again: it may yet run there by itself.
 
 ## What a result tells you
 
@@ -72,6 +74,19 @@ When something was cut, the marker says which limit cut it and what to do about 
 - A clause saying the computer capped the output means those bytes never crossed the wire and no amount of paging will find them. Re-run with a filter.
 - After the retention window the session is swept and `process log` says the output is no longer retained. That is an expired id, not an invented one: do not re-run a command that already did its work on someone's machine.
 
+## On a Linux server
+
+A line that names an account and a sudo state, `[Sidekick on web-01: Full access, bash, as sidekick, sudo without a password]`, is a Linux server running Sidekick as a service: a shell and Files, no screen, nobody logged in. Under Change things it lists what is granted, `shell, files (app rw)`. A server never offers `screen_capture`, `ui_snapshot` or the `input_` actions, whatever its access, so do not try them. Four things differ from a desktop.
+
+- **Root is `sudo -n`, never a bare `sudo`.** There is no terminal for sudo to ask a password on, so a bare `sudo` hangs until the call times out, where `-n` fails at once and says why. The line says what to expect: `sudo without a password` is every command, `for some commands` is the list `sudo -n -l` prints, and `no sudo` is none. Sudo is checked when the server connects and every 15 minutes, and the line follows. The account is root wherever sudo answers, so treat a root command as Full access asks below, and run each as its own `sudo -n` command so it lands in the server's sudo log under its own name.
+- **No terminal, and what outlives what.** Commands run without one. A program that insists on a terminal runs under `script -qec '<command>' /dev/null`, and anything long-lived or interactive goes in `tmux`, which, like work started with `nohup`, outlives the shell when it closes from idling. It does not outlive a stop: Off, a pause, a sign-out, Forget or Revoke on the Devices page and any stop or restart of the service end everything you started, `tmux` included.
+- **Restarting the service or the machine ends this session.** `sudo -n systemctl restart sidekick`, a reboot, or anything that stops the service cuts the connection the request came from, so the result of that command may never arrive and the chat waits until the server's line comes back; the next command starts a fresh shell. Say so before you do it, and make it the last step. Never `systemctl stop` or `disable` it: a stopped service stays stopped until root starts it again, and nothing from here can.
+- **Upgrading Sidekick is safe from here.** `sudo -n apt-get upgrade` or `sudo -n dnf upgrade` can run in this shell. The package asks the service to restart once no command is running, so your command finishes first; a moment later the connection drops and comes back by itself with a fresh shell, and anything left in `tmux` has ended. Until then `sidekick status` shows a Restart line.
+
+`sidekick status` needs no sudo and says where the access, the ceiling, the folders and sudo stand, and names any Problem (`--json` for a script). Run it when a file call is refused or the line surprises you.
+
+**A refusal on a server names a command, not a control.** There is no connection page and no tick; the sentence says what to ask for. A shell or a file write refused: root runs `sudo sidekick access change`. A path outside the granted folders, or a write into one granted read only: root adds a `[[folder]]` entry to `/etc/sidekick/access.toml`, a full `path` and `access = "r"` or `"rw"`; a folder with no `access` line is read only. The server's own sentence also offers Full access for a folder: ask for the entry instead, as the read-only rule below says. Under Observe only every folder is read only. Nothing gives a server a screen. Tell the person which, then stop: do not retry. You hold sudo, so you could raise your own access, lift a pause with `sudo sidekick resume` or edit that file, and Sidekick is no sandbox against it. Do not: those are limits the person set, and moving them is making their decision for them. Lowering the access is fine when they ask.
+
 ## Seeing the screen
 
 A screenshot needs **Observe only** or higher with **See the screen** ticked. Read the middle of the standing line before reaching for one.
@@ -80,19 +95,31 @@ Three `oc_nodes` actions, in the order you use them:
 
 - `oc_nodes { action: "displays" }` -- the monitors: id, name, scale, which is primary.
 - `oc_nodes { action: "windows" }` -- what is open: window id, title, process, which has focus. `verbose: true` adds bounds and pids.
-- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. `maxWidth` shrinks it. Neither given captures the primary display.
+- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. Neither given captures the primary display. On Sidekick 1.1.1 and later you also choose its shape: `maxLongEdge` (px), `format` (`jpeg` or `png`), `quality` (1 to 100, JPEG) and `region` (`{x, y, width, height}` in the window's own pixels, cropped at full resolution). Left out, it is a JPEG at quality 80 at the largest size you read, so its pixels are the window's.
 
 `node` names the computer, and matters only when more than one is attached; with several and no name the call lists them instead of choosing.
 
 ```
-oc_nodes { action: "screen_capture", window: "invoices", maxWidth: 1400 }
+oc_nodes { action: "screen_capture", window: "paint" }
 ```
 
 ```
-Captured window 331942 "Invoices - Excel" at 1400x875, scale 2, downscaled from 2560x1600.
+Captured window 921452 "Untitled - Paint" at 1669x893, JPEG 80, 178 KB.
+Image pixels are window pixels: use them as they are.
 ```
 
-The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation, so looking twice costs you nothing.
+The picture itself comes back too when you can see pictures, and it is written to a file rather than held in the conversation. The second line says how the image maps onto the window. When the image is smaller than the window it gives the scale and a `capture` id: pass that id with the image's own x and y to `input_click`, `input_drag` or a step, and Sidekick maps them onto the window, so you never do the sum. Only a window's capture works this way, not a display's, whose line gives the formula instead. Sidekick keeps the last 32 captures; an id it no longer holds, or a window resized since its capture (`capture_stale`), is refused with nothing sent: take a new capture and use its id. An older Sidekick answers "update Sidekick (1.1.1 or later)" to `capture` and `region`; until then use the line's formula.
+
+Choose the picture by what you need from it, since every one crosses the person's connection:
+
+| You want to | Ask for |
+|---|---|
+| Know whether something happened | No picture: `ui_verify`. If you must look, `maxLongEdge: 800`, `quality: 60`. |
+| Find where to click or draw | The default (JPEG at your limit), then act with its `capture` id. |
+| Read small text | A `region` around it at full resolution, `format: "png"` or `quality: 90`. |
+| Show the person | `format: "png"`, `maxLongEdge: 2576`, and say it is for them. |
+
+A slow link changes the defaults by itself: when captures crawl, the result says so and asks for smaller ones (1280 px, JPEG 60). Take fewer and smaller pictures then, and lean on `ui_verify` and snapshots.
 
 What you are looking at is somebody's own desktop, their private mail and open documents included. Say what you are looking for before you take one, and describe what answers the question rather than everything on the screen.
 
@@ -123,21 +150,59 @@ The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `s
 - `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it. A role on its own is a whole `find` when the window holds one element of that role, which is how you reach a Mac text area, whose label is its own text.
 - The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
 - An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
+- A check whose element matches nothing answers `unsatisfied` for `exists` and `unknown (target_missing)` for the other three: the action did not work, or the element is named differently or has gone. Read the table rather than pressing again.
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
 - When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
 
+### Several steps in one call
+
+`input_steps` runs up to 16 steps on one window in one call, in order: clicks, typing, keys, scrolls and drags. Batch the steps whose targets you can name before you see what the step before them shows, like a form's fields and then its Save. Split the list where the next step depends on what the last one shows, like a search and then one of its results, so that you choose with the results in front of you.
+
+```
+oc_nodes { action: "input_steps", window: 331942, steps: [
+  { kind: "type", find: "the first name field", text: "Ada" },
+  { kind: "type", find: "the email field", text: "ada@example.com" },
+  { kind: "click", find: "the Save button" }
+], exists: { label: "Saved" }, snapshotAfter: true }
+```
+
+```
+1. found Edit "First name" (s00000004:2) for "the first name field" (typesafe/jev-1.13.0, 0.94); input.type confirmed via accessibility on window 331942 "Customer - CRM" (element s00000004:2), background, evidence value_readback.
+2. found Edit "Email" (s00000004:3) for "the email field" (typesafe/jev-1.13.0, 0.97); input.type confirmed via accessibility on window 331942 "Customer - CRM" (element s00000004:3), background, evidence value_readback.
+3. found Button "Save" (s00000004:9) for "the Save button" (its label matched exactly); input.click delivered via accessibility (unverifiable) on window 331942 "Customer - CRM" (element s00000004:9), background.
+
+Check satisfied: "Saved" is there.
+
+window 331942 "Customer - CRM" (Crm.exe), snapshot s00000005: 28 elements.
+...
+```
+
+- Name every element a step clicks or types into, with `find` in words ("the email field") or with `element`, a token from your last `ui_snapshot` of that window, so that the text lands in that field and nowhere else: text aimed at no element goes to whatever has the keyboard, and with a dialog up that is a field behind it. `find` also takes `{role, label}`, matched as on `input_click`.
+- A `find` reads the window again, which makes the tokens you hold stale, so a list puts its token steps before its first `find`, or names everything with `find`. Each step is found just before it runs, so a field that only appears after an earlier step, such as the next page of a wizard, is found too.
+- A step that may pay, order, send, delete or publish goes last, so that nothing runs after it unseen. A click before the last step is checked first, and one that would commit, or that cannot be checked, is not pressed. An Enter key (also ctrl+enter, cmd+enter and numpad enter) or typed text with a line break, a replace's included, may only be the last step: anywhere earlier the list is refused before anything is sent. Drags are not checked, so a drag onto a bin goes last too.
+- A `find` that no one element clearly answers sends nothing for that step and names the closest elements with their tokens.
+- Before every step the windows are listed, and the list stops and shows you the window in the way when one stands in front of yours: on Windows a dialog over it or a window it owns, on a Mac any other window of the same app. It stops too when a new window of the app opens. Answer the dialog, close the other window, or send the steps to it.
+- The result has a line per step (delivered, failed, not sent or not run, with the reason) and says where it stopped. The answer to a stop is to look again and send only what is still to do, never the whole list again: the steps before the stop were delivered.
+- The check and `snapshotAfter` come once, after the last step. The check runs only when every step was delivered; the snapshot comes whenever something was.
+- `foreground: true` beside `steps` applies to every step, or put it on one step. The first foreground step may put the prompt up, and the person's Allow once covers the rest of the list.
+
+Several input calls in one turn run one at a time, in the order you wrote them, and once one fails the inputs after it in that turn are not sent ("Not executed: an earlier action in this turn failed."). A list in one call is the better shape: it says exactly where it stopped and why.
+
 ### The verbs
 
-- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
-- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
+- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you unless `maxElements` asks for more, up to 300, and the header line says when there were more.
+- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, or in a capture's image pixels with `capture: "cap-17"`. `button` is left, right or middle.
 - `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
+- `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "150", replace: true }` -- sets the field to the text instead of typing into it, and `text: ""` clears it. This is how to clear or overwrite a field: never select its text first. It needs `element` or `find`, and always runs in the background, so never with `foreground`. On a drop-down it chooses the option with that text, and an option the list does not have is refused with the ones it has. A Mac and a Windows drop-down read the value back (`confirmed`); a plain Windows field answers `unverifiable`, so give it a `valueEquals` check. A type step in `input_steps` takes `replace` too.
 - `oc_nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
 - `oc_nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
-- `oc_nodes { action: "input_drag", window: 331942, from: { x: 120, y: 300 }, to: { x: 480, y: 300 } }` -- a stroke, a slider, or one thing dropped on another. `fromElement` and `toElement` take snapshot tokens in place of either point, `dragPath` is a list of points to travel through on the way, `durationMs` is how long the pointer takes, and `button` is the one held down.
+- `oc_nodes { action: "input_drag", window: 331942, from: { x: 120, y: 300 }, to: { x: 480, y: 300 } }` -- a stroke, a slider, or one thing dropped on another. `fromElement` and `toElement` take snapshot tokens in place of either point, and `button` is the one held down. `dragPath` takes 2 to 500 points in window pixels in place of `from` and `to`: the whole stroke, pressed at the first point and released at the last, for a curve, a signature or a shape. `durationMs` is how long the whole stroke takes, 400 by default and 10000 at most.
 
 A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
 
-Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer, and a drawing of several steps is several short drags rather than one long path.
+An element that reads disabled cannot be clicked, typed into or replaced: the call is refused with nothing delivered, so do what the window needs first. A refusal that starts "update Sidekick" names what this computer's Sidekick is too old for (`dragPath`, `replace`, `capture` or `region`) and sent nothing for it: tell the person, and until they update, do what it says instead.
+
+Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer. A curve or a shape is one `dragPath`; a drawing of separate strokes is one drag each, so that you can look between them. On Windows a drag whose first point another window covers is refused with nothing drawn: look at what is in the way first. Paint and other XAML canvases ignore background clicks, so on a canvas pass `foreground: true` to a click too (a colour, a tool, a point to fill). A click step and a drag step take points as well, so "pick the brush, then draw" is one `input_steps` list with `capture` beside it.
 
 ### Delivered is not done
 
@@ -162,6 +227,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 - A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
+- Clear or overwrite a field with `input_type` and `replace: true`. Do not select its text with `ctrl+a` in the background: on some apps it types a literal "a" into the field.
 - What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
 
 ## In the person's own browser
@@ -188,7 +254,7 @@ oc_browser { action: "snapshot" }
 oc_browser { action: "act", kind: "click", ref: "e13" }
 ```
 
-`find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call, and `expect` says what the page should then show, so the result confirms it without a snapshot. A snapshot with `read` asks one question and returns the passage that answers it, not the page. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
+Choose the mode by what you know, as in a managed browser: one obvious target is `find`, with no snapshot first; a known flow or form is `steps` (with a `ref` for each when you hold the refs, never a snapshot and then single ref acts); an unfamiliar flow over several pages is `goal`. A click refused as covered (only ever a real overlay: a link clipped to a pixel or moved off screen reads as hidden) gets one dismissal of what covers it and a retry from `find` and `steps`; never get past it with `evaluate`. `find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call, and `expect` says what the page should then show, so the result confirms it without a snapshot. A snapshot with `read` asks one question and returns the passage that answers it, not the page. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
 
 Two cases still take a name, and both are `node` with the browser's own:
 
@@ -207,9 +273,10 @@ oc_browser { action: "snapshot", node: "Brave on Windows" }
 - **On a heavy application page, look before you aim.** A site like X or a console builds its own markup, and the label an outline shows is rarely the attribute a selector wants: guessing `aria-label` and `nth-of-type` in turn costs a minute a go. One `evaluate` that reports the tags, roles and test ids under the region you care about tells you what is really there, and the selector after it lands first time. Measured on x.com, 2026-09-20: four failed guesses, then two evaluates, then a click that worked.
 - **A selector scopes a snapshot too.** On a page too big to read whole, pass a selector and the outline comes back for that part alone, with the page's own refs, so `e7` from it is the same `e7` and clicks. Do this rather than reading a heavy page with script.
 - **Act by ref first, by selector when the outline does not reach it.** Snapshot, then act on the refs it gives: that is the path their extension serves itself, in one round trip. What the outline leaves out is not out of reach. A date picker drawn as plain cells, a canvas, a custom control a site never labelled: act on it by CSS selector and the call is reissued over the whole DevTools protocol, where it is found the way the browser's own developer tools find it. You ask for none of that and the answer does not say which path served it. What it costs is Change things with **Act on the page** ticked, and the refusal says so if it is not. Do not work around a page you can see but cannot reach by ref, and do not fall back to guessing at the site's own URLs before you have tried a selector.
-- **Not every link in an outline can be clicked, and the first ones usually cannot.** The outline is the page as a screen reader hears it, so it lists links nobody can see: "Skip to main content", "View keyboard shortcuts", "Skip to footer". Large sites put them first, which makes them exactly what "click any link" reaches for. Clicking one waits out its timeout and fails, saying the element is on the page but cannot be acted on (an older extension says "not found or not visible. Run a new snapshot"). **That is the page, not a fault, and not a stale ref:** a new snapshot hands back the same ref and it fails the same way, so do not retry it, do not change path and do not report a bug. Choose a link with visible words in the body of the page, such as a navigation item or a headline. Measured on x.com and ryanair.com on 2026-09-21, where the first link failed every time and a navigation link clicked at once.
+- **Not every link in an outline can be clicked, and the first ones usually cannot.** The outline is the page as a screen reader hears it, so it lists links nobody can see: "Skip to main content", "View keyboard shortcuts", "Skip to footer". Large sites put them first, which makes them exactly what "click any link" reaches for. Clicking one waits out its timeout and fails, saying the element is on the page but hidden (an extension from before 2026-11-14 says it cannot be acted on, and an older one says "not found or not visible. Run a new snapshot"). **That is the page, not a fault, and not a stale ref:** a new snapshot hands back the same ref and it fails the same way, so do not retry it, do not change path and do not report a bug. Choose a link with visible words in the body of the page, such as a navigation item or a headline. Measured on x.com and ryanair.com on 2026-09-21, where the first link failed every time and a navigation link clicked at once.
 - **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
 - **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
+- **A screenshot is a JPEG at quality 80 by default** from an extension that says it shapes captures, at the largest size you read. It takes the same `maxLongEdge`, `quality` and `region` as a desktop capture (`region` in the viewport's CSS pixels), and `type: "png"` for a lossless one; its line says the size and the CSS pixels per image pixel. You act here by ref, so a screenshot is for looking, not aiming.
 - **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
 - **The path is chosen per call, and the deeper one carries no mask.** A read their extension serves itself goes over it in one round trip and is masked as above, which is what Observe only can serve. A call it does not serve is reissued over the whole DevTools protocol, which needs Change things with Act on the page: the page then reads as the browser's own developer tools read it, passwords and one-time codes included. You choose neither; the same prompt and the same banner stand in front of both.
 - **The page is let go two minutes after the last request**, the same two minutes an Allow once stands for, so the attachment lives exactly as long as the permission that admitted it. The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
@@ -231,16 +298,30 @@ On a site you do not know, ask for the snapshot with no filters at all. A small 
 | `SIDEKICK_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
 | `SIDEKICK_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
 | `SIDEKICK_STALE_ELEMENT` | Those refs came from a snapshot taken before the current attachment. Take a fresh snapshot and use its refs. |
-| `SIDEKICK_ACTION_FAILED` saying the element is on the page but cannot be acted on, or `not found or not visible` on a ref you have just been given | The element is hidden, off screen or covered: usually a link only a screen reader can see. The ref is good. Do not take another snapshot for it; act on a different, visible element. |
+| `SIDEKICK_ACTION_FAILED` saying the element is on the page but **hidden**, or `not found or not visible` on a ref you have just been given | Usually a link only a screen reader can see. The ref is good. Do not take another snapshot for it; act on a different, visible element. |
+| `SIDEKICK_ACTION_FAILED` saying the element is **covered** by a named element (it starts with `[covered]`) | A pop-up, banner or the browser's own prompt (a password manager's "save password") sits on it. With `find` or `steps` the tool already asked the page what covers it, pressed the control that dismisses it and clicked again, and says so; when it says nothing was pressed, dismiss it yourself (press its own control, never one that would pay or sign you up) and click again. |
+| `SIDEKICK_ACTION_FAILED` saying the element **cannot be reached where it is** (outside the visible area) | Playwright already scrolled to it, so scrolling again changes nothing: choose a different element. |
 | `SIDEKICK_UNKNOWN_COMMAND` | A route or an act kind their extension does not serve itself. Most of these never reach you, because the call is reissued over the whole DevTools protocol instead; what is left is what a browser genuinely has no answer for. The message says why. Do it another way, or ask them to. |
 
 Every one of them names the browser it came from, so with two paired you can say which refused.
 
+### When only the computer is paired
+
+A computer's line and no `Sidekick in <browser>` line means the only way into their browser's pages is the acting tools, which see the browser as a window: a click at a time, no outline of the page and none of `find`, `steps` or `expect`. Say so once, and offer these in this order.
+
+1. **Install the Sidekick extension.** This is the answer, and the one to recommend. It reaches the browser they already use, signed in as them, with the page's outline, one call per action, secrets masked, a prompt before a page is used, the browser's own banner while Player One is on the page, and Stop. It takes a minute: `sidekick-setup`, The browser extension.
+2. **A separate browser of its own, driven from their computer.** This needs Full access, because it runs in their shell, and you set it up yourself. Install the newest Playwright in a folder of its own (`npm i playwright@latest`, then `npx playwright install chromium`). It needs Node: if `node --version` finds none, ask before installing it (`winget install OpenJS.NodeJS.LTS` on Windows, the installer from nodejs.org on a Mac). Then start a browser from a short script with `--remote-debugging-port=9222` and a new `--user-data-dir`. Playwright's own Chromium is the simplest. Their installed Chrome, Brave or Edge works the same way, because a new profile folder is not the everyday profile a browser protects. Either way it is a fresh profile signed into nothing, like this instance's managed browser, but on their machine: it reaches their local network and browses from their address. Keep the port on `127.0.0.1`, and close that browser when the work is done.
+3. **Not recommended: their own signed-in Chrome or Brave, over the browser's own remote debugging.** It reaches the browser they use, signed in as them, from their computer's shell, once they turn it on in the browser and allow each connection. It has none of Sidekick's protections: no masking, no never-capture list, no access ticks, no Stop. Offer it only when they want their own browser and will not install the extension, and load `sidekick-browser-debugging` first, which has Chrome and Brave separately.
+
+On route 2 you write Playwright yourself, in short scripts through `exec`: the `oc_browser` tool, `find`, `steps` and `goal` do not reach a browser this way. Installing Node and Playwright and starting a separate browser are yours to do, with their OK. Open a tab of your own rather than using theirs, and disconnect at the end without closing the browser.
+
+**Why Player One cannot simply use their browser,** when they ask: it is the browser protecting them, not a limit Player One chose. Browsers deliberately refuse to be driven by other programs, because a program that could drive one would have every account it is signed into. Chrome and Brave let one in only when the person turns it on in the browser and allows the connection, and an extension, behind the browser's own permission and its "is debugging this browser" banner, is the way in that works in every Chromium browser.
+
 ## Files on the computer
 
-The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page.
+The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page (on a server, as a `[[folder]]` entry, above).
 
-Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves.
+Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves. On a Linux server write absolute paths: `~` is the `sidekick` account's own home, `/var/lib/sidekick`, where Sidekick keeps its state, and not the person's.
 
 - `oc_nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
 - `oc_nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
@@ -253,11 +334,11 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 ## When it refuses
 
-Every refusal names its cause and `sidekick-troubleshoot` has each one with its fix; a browser's own are in the table above. The two to tell apart on sight, on either surface: `SIDEKICK_MODE_REFUSED` names a mode the person has to choose, `SIDEKICK_TOOL_NOT_GRANTED` names a box they have to tick.
+Every refusal names its cause and `sidekick-troubleshoot` has each one with its fix; a browser's own are in the table above, and a server's name a command for someone with root to run ("On a Linux server"). The two to tell apart on sight, on either surface: `SIDEKICK_MODE_REFUSED` names a mode the person has to choose, `SIDEKICK_TOOL_NOT_GRANTED` names a box they have to tick.
 
 ## What Full access is
 
-Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page is the boundary, and it is the only one.
+Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page (on a server, `sudo sidekick access` and the ceiling file) is the boundary, and it is the only one.
 
 So treat destructive work as you would on someone else's laptop: say what you are about to do, prefer a reversible step, and check before deleting, overwriting or installing. When they ask what Full access means, tell them this plainly rather than implying a safety net that does not exist.
 
@@ -271,7 +352,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify`, the five `input_` actions and `input_steps`, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 

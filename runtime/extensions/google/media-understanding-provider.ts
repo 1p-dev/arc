@@ -3,6 +3,7 @@ import {
   assertOkOrThrowHttpError,
   describeImageWithModel,
   describeImagesWithModel,
+  allowsPrivateNetwork,
   normalizeBaseUrl,
   postJsonRequest,
   type AudioTranscriptionRequest,
@@ -38,7 +39,7 @@ async function generateGeminiInlineDataText(params: {
 }): Promise<{ text: string; model: string }> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, params.defaultBaseUrl);
-  const allowPrivate = Boolean(params.baseUrl?.trim());
+  const allowPrivate = allowsPrivateNetwork(baseUrl, params.defaultBaseUrl);
   const model = (() => {
     const trimmed = params.model?.trim();
     if (trimmed) {

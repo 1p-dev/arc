@@ -241,6 +241,8 @@ export class ProgressLineController {
   private readonly random: () => number;
   private restedAt = 0;
   private latest: readonly ProgressEntry[] = [];
+  /** When each step first reached the line, so one that has waited too long goes first. */
+  private readonly arrivedAt = new Map<string, number>();
   private holdTimer: unknown = null;
   /** The thinking line's sweep to another phrasing, due after its rest. */
   private refreshTimer: unknown = null;
@@ -299,6 +301,8 @@ export class ProgressLineController {
   /** The latest entries; the controller re-reads them after every motion. */
   offer(entries: readonly ProgressEntry[]): void {
     this.latest = entries;
+    const at = this.now();
+    for (const entry of entries) if (!this.arrivedAt.has(entry.id)) this.arrivedAt.set(entry.id, at);
     this.evaluate();
   }
 
@@ -381,7 +385,7 @@ export class ProgressLineController {
     if (this.state === "entering" || this.state === "exiting" || this.state === "sweeping") return;
 
     this.skipBacklog();
-    const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);
+    const next = this.pickNext();
     if (!next) {
       trace("evaluate", `nothing to show; state=${this.state} current=${idOf(this.current)}`);
       return;
@@ -434,7 +438,7 @@ export class ProgressLineController {
     }
     // The world may have moved on while the words were leaving: pick again.
     this.skipBacklog();
-    const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);
+    const next = this.pickNext();
     trace("exit-done", `next=${idOf(next)}`);
     if (!next || next.id === this.current?.id) {
       // Nothing newer after all: bring the same words back.
@@ -481,6 +485,13 @@ export class ProgressLineController {
     trace("rest", `${entry.id} holds ${this.holdFor(entry, this.queued())}ms (queued=${this.queued()})`);
     this.armThinkingRefresh();
     this.evaluate();
+  }
+
+  private pickNext(): ProgressEntry | null {
+    return pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null, {
+      at: this.arrivedAt,
+      now: this.now(),
+    });
   }
 
   /** How many steps wait behind the one on show. */

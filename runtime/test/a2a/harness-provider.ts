@@ -53,6 +53,23 @@ import type { PlayerOneInstance } from "./player-one-instance.js";
  */
 export const HARNESS_RESPONSES_MODEL = `${TEST_HARNESS_PROVIDER_ID}/responses-128k`;
 
+/**
+ * Route an instance's chats with no model of their own to the harness, as its operator would.
+ *
+ * The harness is never used by itself (`src/canon/fixture-providers.ts`): it has no account for the rule to read, so
+ * it is kept out of automatic use for every kind, and neither the implicit default nor a default chain that names it
+ * reaches it. The operator turns its model on (`routing.model.setSwitch`, the switch the kind's page writes) and names
+ * it as the default, so a chat the RUNTIME makes or opens (a hosted chat's opening turn, a member's share chat) answers
+ * from the harness. A chat or an agent that sets its own model is untouched.
+ */
+export async function routeDefaultToHarness(instance: PlayerOneInstance): Promise<void> {
+  await instance.rpc("routing.model.setSwitch", { kind: "chat", modelKey: HARNESS_RESPONSES_MODEL, switch: "always" });
+  const current = await instance.rpc<{ table?: Record<string, unknown> }>("routing.get", {});
+  await instance.rpc("routing.set", {
+    table: { ...current.table, default: { models: [HARNESS_RESPONSES_MODEL] } },
+  });
+}
+
 export type HarnessProvider = {
   port: number;
   /** `http://127.0.0.1:<port>`, from the catalogue's own builder. */
@@ -104,7 +121,7 @@ async function reserveHarnessPort(): Promise<number> {
  * Reserve a port for ONE instance's harness and build the environment for it.
  *
  * Call it once per instance, never once per pair. The port is outside the range
- * the fixture's `getFreePort` draws gateway ports from, so the two never collide.
+ * the fixture's `getFreePort` draws gateway ports from (10000-19999), so the two never collide.
  */
 export async function reserveHarnessProvider(): Promise<HarnessProvider> {
   const port = await reserveHarnessPort();

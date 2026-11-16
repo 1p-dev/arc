@@ -1,6 +1,7 @@
 import type { FailoverReason } from "../agents/pi-embedded-helpers.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { HookExternalContentSource } from "../security/external-content.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { CronTimesSchedule } from "./times.js";
 import type { CronJobBase } from "./types-shared.js";
 
@@ -25,7 +26,11 @@ export type CronWakeMode = "next-sentry" | "now";
 
 export type CronMessageChannel = ChannelId | "last";
 
-export type CronDeliveryMode = "none" | "announce" | "webhook";
+/**
+ * `chat` posts each run's final answer into the chat that created the task, as
+ * the agent's message, without starting a turn there (`gateway/cron-chat-delivery.ts`).
+ */
+export type CronDeliveryMode = "none" | "announce" | "webhook" | "chat";
 
 export type CronDelivery = {
   mode: CronDeliveryMode;
@@ -47,6 +52,12 @@ export type CronDelivery = {
   deliverWhenQuiet?: boolean;
   /** Separate destination for failure notifications. */
   failureDestination?: CronFailureDestination;
+  /**
+   * The chat a `chat` delivery posts into: the canonical key of the chat that
+   * created the task, recorded at creation (`delivery-preflight.ts`). Only that
+   * chat, by this key; never the agent's last conversation (#532).
+   */
+  sessionKey?: string;
 };
 
 export type CronFailureDestination = {
@@ -122,6 +133,8 @@ export type CronRunOutcome = {
   timeoutMs?: number;
   /** What became of the delivery, said by the step that decided it. */
   deliveryOutcome?: CronRunDeliveryOutcome;
+  /** Why the delivery was not made, when the step that decided it knows (a chat in the Trash, say). */
+  deliveryError?: string;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -157,14 +170,28 @@ export type CronSessionInputPayload = {
   /** Total number of callbacks this job may inject, including the first. */
   maxRuns: number;
   route?: CronSessionInputRoute;
+  /**
+   * The origin of the turn that set the callback (`sessions/message-origin.ts`),
+   * stamped by the runtime's own tools and never changed by an update. Each
+   * callback's turn carries it; a callback with none is outside.
+   */
+  origin?: MessageOrigin;
 };
 
-export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload | CronSessionInputPayload;
+export type CronPayload =
+  | {
+      kind: "systemEvent";
+      text: string;
+      /** The origin of the turn that set the job: the heartbeat it wakes carries it (`sessions/message-origin.ts`). */
+      origin?: MessageOrigin;
+    }
+  | CronAgentTurnPayload
+  | CronSessionInputPayload;
 
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }
   | CronAgentTurnPayloadPatch
-  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind">>);
+  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind" | "origin">>);
 
 /**
  * Whether a scheduled run resolves elevation at all.
@@ -204,6 +231,12 @@ type CronAgentTurnPayloadFields = {
 
 type CronAgentTurnPayload = {
   kind: "agentTurn";
+  /**
+   * The origin of the turn that set the job (`sessions/message-origin.ts`),
+   * stamped by the runtime and never changed by an update. Each run acts as
+   * that turn; a job with none runs as a scheduled job's own, outside.
+   */
+  origin?: MessageOrigin;
 } & CronAgentTurnPayloadFields;
 
 type CronAgentTurnPayloadPatch = {

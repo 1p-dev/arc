@@ -11,6 +11,8 @@ import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type { AuthProfilesCredentialStore, DiscoveredModelRegistry } from "../../pi-model-discovery.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
+import type { CompactOnlySkipReason } from "./compact-only.js";
+import type { CompactionCacheCallCheckpoint } from "./compaction-cache-call-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
 import type { AssembledPromptInput } from "./prompt-dry-run.js";
 
@@ -24,8 +26,12 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextEngine?: ContextEngine;
   /** Resolved model context window in tokens for assemble/compact budgeting. */
   contextTokenBudget?: number;
-  /** Skip the Player One threshold scheduler for this one continuation attempt only. */
-  suppressPlayerOneCompaction?: boolean;
+  /**
+   * The trigger's own compaction paused this turn: in the attempt that resumes
+   * it, the trigger waits for a reply measured under the threshold before it
+   * can fire again.
+   */
+  compactionTriggerDisarmed?: boolean;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
   /** Credential class selected for this attempt, without account identity. */
@@ -84,6 +90,10 @@ export type EmbeddedRunAttemptResult = {
   playerOneCompactionRequest?: PlayerOneCompactionRequest;
   /** Provider dispatch paused before a subcall so Player One can compact, then resume. */
   playerOneCompactionPaused?: boolean;
+  /** The summary the attempt made for that compaction itself, from the turn's own request. */
+  compactionCacheCallCheckpoint?: CompactionCacheCallCheckpoint;
+  /** Why a run that only compacts (`run/compact-only.ts`) made no checkpoint. */
+  compactOnlySkipReason?: CompactOnlySkipReason;
   /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
   preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";
   /** Client tool call detected (OpenResponses hosted tools). */

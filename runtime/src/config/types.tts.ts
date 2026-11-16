@@ -1,5 +1,3 @@
-import type { SecretInput } from "./types.secrets.js";
-
 export type TtsProvider = string;
 
 export type TtsMode = "final" | "all";
@@ -38,10 +36,8 @@ export type TtsConfig = {
   summaryModel?: string;
   /** Allow the model to override TTS parameters. */
   modelOverrides?: TtsModelOverrideConfig;
-  /** ElevenLabs configuration. */
+  /** ElevenLabs configuration. It speaks on the ElevenLabs connection: no key or endpoint is set here. */
   elevenlabs?: {
-    apiKey?: SecretInput;
-    baseUrl?: string;
     voiceId?: string;
     modelId?: string;
     seed?: number;
@@ -55,10 +51,8 @@ export type TtsConfig = {
       speed?: number;
     };
   };
-  /** OpenAI configuration. */
+  /** OpenAI configuration. It speaks on the OpenAI connection: no key or endpoint is set here. */
   openai?: {
-    apiKey?: SecretInput;
-    baseUrl?: string;
     model?: string;
     voice?: string;
     /** Playback speed (0.25–4.0, default 1.0). */

@@ -4,7 +4,6 @@ import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store
 import type { AuthProfileCredential, AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/model-selection.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { listBundledWebSearchPluginIds } from "../../plugins/bundled-web-search-ids.js";
 import {
   runSecretsApply,
   type SecretsApplyEnvironmentMigrationEntry,
@@ -36,40 +35,12 @@ export interface VaultProfileCutoverResult {
   applied?: SecretsApplyResult;
 }
 
-const WEB_SEARCH_BINDINGS = [
-  { provider: "brave", pluginId: "brave", searchIds: ["brave"] },
-  { provider: "exa", pluginId: "exa", searchIds: ["exa"] },
-  { provider: "firecrawl", pluginId: "firecrawl", searchIds: ["firecrawl"] },
-  { provider: "google", pluginId: "google", searchIds: ["gemini", "google"] },
-  { provider: "moonshot", pluginId: "moonshot", searchIds: ["kimi", "moonshot"] },
-  { provider: "perplexity", pluginId: "perplexity", searchIds: ["perplexity"] },
-  { provider: "tavily", pluginId: "tavily", searchIds: ["tavily"] },
-] as const;
-
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function environmentSourceRank(candidate: VaultMigrationCandidate): number {
   return candidate.sourceType === "process-env" ? 0 : 1;
-}
-
-function preferredEnvironmentCandidate(
-  candidates: VaultMigrationCandidate[],
-  provider: string,
-): VaultMigrationCandidate | undefined {
-  return candidates
-    .filter(
-      (candidate) =>
-        (candidate.sourceType === "process-env" || candidate.sourceType === "config-env") &&
-        candidate.providers.includes(provider),
-    )
-    .toSorted(
-      (left, right) =>
-        left.precedence - right.precedence ||
-        environmentSourceRank(left) - environmentSourceRank(right) ||
-        left.sourceId.localeCompare(right.sourceId),
-    )[0];
 }
 
 function planTargetForPath(path: string, ref: VaultRef): SecretsPlanTarget | undefined {
@@ -142,98 +113,6 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
       throw new Error(`No registered secret target for integration migration path ${path}.`);
     }
     targets.push(target);
-  }
-  return targets;
-}
-
-/** Binds configured web surfaces and observed environment-backed auto-detection. */
-export function buildProviderWebVaultTargets(params: {
-  config?: PlayerOneConfig;
-  candidates: VaultMigrationCandidate[];
-  refs: Map<string, VaultRef>;
-}): SecretsPlanTarget[] {
-  const tools = record(params.config?.tools);
-  const web = record(tools?.web);
-  const search = record(web?.search);
-  const targets: SecretsPlanTarget[] = [];
-  const bundledPluginIds = new Set(listBundledWebSearchPluginIds());
-
-  const configuredSearchId = search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
-  const bindings = configuredSearchId
-    ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId as never))
-    : WEB_SEARCH_BINDINGS;
-  for (const binding of bindings) {
-    if (!bundledPluginIds.has(binding.pluginId)) {
-      continue;
-    }
-    const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    if (!ref) {
-      continue;
-    }
-    const target = planTargetForPath(`plugins.entries.${binding.pluginId}.config.webSearch.apiKey`, ref);
-    if (target) {
-      targets.push(target);
-    }
-  }
-
-  const candidate = preferredEnvironmentCandidate(params.candidates, "firecrawl");
-  const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-  const target = ref ? planTargetForPath("tools.web.fetch.firecrawl.apiKey", ref) : undefined;
-  if (target) {
-    targets.push(target);
-  }
-
-  return targets;
-}
-
-/** Binds observed TTS environment credentials without loading dormant providers. */
-export function buildProviderTtsVaultTargets(params: {
-  config?: PlayerOneConfig;
-  candidates: VaultMigrationCandidate[];
-  refs: Map<string, VaultRef>;
-}): SecretsPlanTarget[] {
-  const targets = ["elevenlabs", "openai"].flatMap((provider) => {
-    const candidate = preferredEnvironmentCandidate(params.candidates, provider);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    const target = ref ? planTargetForPath(`messages.tts.${provider}.apiKey`, ref) : undefined;
-    return target ? [target] : [];
-  });
-  const plugins = record(params.config?.plugins);
-  const entries = record(plugins?.entries);
-  const voiceCallEntry = record(entries?.["voice-call"]);
-  const voiceCall = voiceCallEntry?.enabled === false ? undefined : record(voiceCallEntry?.config);
-  if (!voiceCall) {
-    return targets;
-  }
-  const streaming = record(voiceCall.streaming);
-  const tts = record(voiceCall.tts);
-  const voiceBindings = [
-    ...(streaming?.enabled === true
-      ? [{ provider: "openai", path: "plugins.entries.voice-call.config.streaming.openaiApiKey" }]
-      : []),
-    ...(tts?.enabled !== false && tts?.provider === "openai"
-      ? [{ provider: "openai", path: "plugins.entries.voice-call.config.tts.openai.apiKey" }]
-      : []),
-    ...(tts?.enabled !== false && tts?.provider === "elevenlabs"
-      ? [
-          {
-            provider: "elevenlabs",
-            path: "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
-          },
-        ]
-      : []),
-  ];
-  for (const binding of voiceBindings) {
-    if (hasConfiguredSecretValue(configValueAtPath(params.config, binding.path))) {
-      continue;
-    }
-    const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    const target = ref ? planTargetForPath(binding.path, ref) : undefined;
-    if (target) {
-      targets.push(target);
-    }
   }
   return targets;
 }
@@ -536,12 +415,9 @@ export async function cutoverProviderEnvironmentMigration(
       candidates,
       refs,
     }),
-    ...buildProviderWebVaultTargets({
-      config: input.config,
-      candidates,
-      refs,
-    }),
-    ...buildProviderTtsVaultTargets({ config: input.config, candidates, refs }),
+    // No web search or web fetch binding: they run on their provider's
+    // connection and keep no key of their own (one-provider-connection, phase 4),
+    // and no speech binding: voice runs on its provider's connection (phase 6).
   ];
   const plan: SecretsApplyPlan = {
     version: 1,
@@ -551,7 +427,6 @@ export async function cutoverProviderEnvironmentMigration(
     targets,
     options: {
       scrubEnv: true,
-      scrubAuthProfilesForProviderTargets: false,
       scrubLegacyAuthJson: false,
     },
   };

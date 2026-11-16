@@ -33,7 +33,7 @@ import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { setAuthoritativeSessionTitle } from "./session-title-authority.js";
-import { hasDynamicSurface } from "./surface-presence.js";
+import { hasReadingSurface } from "./surface-presence.js";
 
 export type SessionIndexMessageLogger = { warn: (message: string) => void };
 
@@ -87,7 +87,7 @@ export function indexTranscriptMessage(params: {
     // An assistant reply makes an unattended thread unread. Presence is an
     // in-memory point lookup; the decision is folded into the existing
     // session-index UPDATE, so this adds no database call to the turn path.
-    const unread = role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined;
+    const unread = role === "assistant" ? !hasReadingSurface(sessionKey) : undefined;
     const { titleCandidate, leadKey, rootKey } = sessionIndexOnMessage({
       sessionKey,
       text,

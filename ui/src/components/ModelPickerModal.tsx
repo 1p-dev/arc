@@ -10,6 +10,7 @@ import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { notRoutablePresentation } from "@/lib/notRoutable";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
@@ -36,6 +37,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
+  perplexity: { name: "Perplexity", color: "bg-teal-500/10 text-teal-600" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
@@ -645,7 +647,7 @@ export function ModelPickerModal({
                             banner's bug in another shape. */}
                         {familyOperatorOff && (
                           <span
-                            title="You turned every account of this provider off. Turn them back on in Settings → Providers."
+                            title="You turned every account of this provider off. Turn them back on in Admin → Accounts."
                             className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
                           >
                             Off
@@ -717,6 +719,9 @@ export function ModelPickerModal({
                       // count -- that model still serves, and greying it would
                       // claim otherwise.
                       const unavailable = !!avail?.chip;
+                      // Marked, never blocked: a model kept out of automatic
+                      // use still serves when it is picked here.
+                      const notRoutable = notRoutablePresentation(m.notRoutable);
                       return (
                         <div key={m.id} className="relative group h-full">
                           {/* The WHOLE card selects the model (click = pick,
@@ -761,7 +766,7 @@ export function ModelPickerModal({
                             }
                             aria-label={selected && !tooSmall ? `Clear ${displayModelName(m)}` : `Use ${displayModelName(m)}`}
                             aria-pressed={selected}
-                            className={`w-full h-full text-left rounded-xl border px-3.5 py-3 transition-all ${
+                            className={`w-full h-full flex flex-col justify-start text-left rounded-xl border px-3.5 py-3 transition-all ${
                               showCompactCta
                                 ? "border-destructive/30 hover:bg-destructive/5 cursor-pointer"
                                 : tooSmall
@@ -807,6 +812,14 @@ export function ModelPickerModal({
                                         {chip.text}
                                       </span>
                                     ) : null,
+                                  )}
+                                  {notRoutable && (
+                                    <span
+                                      title={notRoutable.title}
+                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                    >
+                                      {notRoutable.chip}
+                                    </span>
                                   )}
                                   {recommendation && (
                                     <span

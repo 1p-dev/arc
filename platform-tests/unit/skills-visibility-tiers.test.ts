@@ -197,7 +197,7 @@ let seq = 0;
 function config(skills: { forceLoaded: string[]; hinted: string[] } = { forceLoaded: [], hinted: [] }): PromptConfig {
   return {
     version: 2,
-    basePrompt: { mode: "full" },
+    basePrompt: { mode: "custom" },
     bootstrap: { standard: {}, custom: [] },
     plugin: { jobContext: false, skillPreload: true },
     skills,

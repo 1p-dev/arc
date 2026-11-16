@@ -25,6 +25,7 @@ const DISPLAY = {
 const CATALOG: ModelCatalogEntry[] = [
   { id: "test-a", name: "Test A", provider: "openai", contextWindow: 400_000, ...DISPLAY },
   { id: "test-b", name: "Test B", provider: "openai" },
+  { id: "test-image", name: "Test Image", provider: "openai", capabilities: { chat: "unsupported", image: "native" } },
 ];
 
 async function call(method: "models.list" | "models.get", params: Record<string, unknown>) {
@@ -63,6 +64,14 @@ describe("models.list and models.get display fields", () => {
     clearConfigCache();
     await tempHome.restore();
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("models.list says which rows are chat models: a specialist the catalogue grades out of chat is not", async () => {
+    const { models } = (await call("models.list", {})) as {
+      models: Array<ModelCatalogEntry & { chatCapable?: boolean }>;
+    };
+    expect(models.find((m) => m.id === "test-a")?.chatCapable).toBe(true);
+    expect(models.find((m) => m.id === "test-image")?.chatCapable).toBe(false);
   });
 
   it("models.list carries them, and a row without them carries none", async () => {

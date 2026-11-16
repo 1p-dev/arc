@@ -226,6 +226,12 @@ export type UnifiedResult = {
   session?: SessionSearchLocator;
   /** What ranked mode reads off this hit. Raw mode never renders it. */
   rank?: RankFacts;
+  /**
+   * Set on a chat hit only meaning search found (`search/chat-meaning/`), so the
+   * answer and the ranker say it matched by meaning, not by its words. Absent on
+   * every keyword hit, and on every hit while meaning search is off.
+   */
+  matchedBy?: "meaning";
 };
 
 /**

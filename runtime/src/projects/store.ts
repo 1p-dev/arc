@@ -126,6 +126,7 @@ type ProjectRow = {
   flow_count: number;
   scheduled_task_count: number;
   contact_list_count: number;
+  team_count: number;
 };
 
 const SINGLE_PROJECT_ENTITY_TYPES = new Set<ProjectEntityType>(["job", "scheduled_task"]);
@@ -281,7 +282,8 @@ function selectProjectsSql(where = ""): string {
       SUM(CASE WHEN l.entity_type = 'job' THEN 1 ELSE 0 END) AS job_count,
       SUM(CASE WHEN l.entity_type = 'flow' THEN 1 ELSE 0 END) AS flow_count,
       SUM(CASE WHEN l.entity_type = 'scheduled_task' THEN 1 ELSE 0 END) AS scheduled_task_count,
-      SUM(CASE WHEN l.entity_type = 'contact_list' THEN 1 ELSE 0 END) AS contact_list_count
+      SUM(CASE WHEN l.entity_type = 'contact_list' THEN 1 ELSE 0 END) AS contact_list_count,
+      SUM(CASE WHEN l.entity_type = 'team' THEN 1 ELSE 0 END) AS team_count
     FROM projects p
     LEFT JOIN project_links l ON l.project_id = p.id
     ${where}
@@ -310,6 +312,7 @@ function rowToProject(row: ProjectRow, parentId: string | null): Project {
       flow: row.flow_count ?? 0,
       scheduled_task: row.scheduled_task_count ?? 0,
       contact_list: row.contact_list_count ?? 0,
+      team: row.team_count ?? 0,
     },
   };
 }

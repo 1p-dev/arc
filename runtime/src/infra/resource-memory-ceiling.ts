@@ -25,9 +25,10 @@
  *
  * What this changes, and what it deliberately does not:
  *
- * - The numerator is untouched. `workingSetBytes` stays `max(0, current -
- *   file)` (#185); folding node figures into it is exactly the phantom
- *   pressure that fix cost us.
+ * - The numerator is untouched. `workingSetBytes` stays the cgroup's own
+ *   unreclaimable usage, current minus file cache and reclaimable slab (#185,
+ *   #99); folding node figures into it is exactly the phantom pressure those
+ *   fixes cost us.
  * - The thresholds are untouched (.75/.85/.92), and so are the exec fractions
  *   (.4 per command, .5 pool, .25-or-1-GiB reserve, 384 MiB floor). Only the
  *   ceiling the exec policy applies to moves.

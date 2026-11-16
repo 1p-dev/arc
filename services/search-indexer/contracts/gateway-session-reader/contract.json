@@ -7,12 +7,13 @@
   "endpoints": {
     "catalog": {
       "request": "GET /sessions/catalog?limit=<n>[&cursor=<c>][&sessionKey=<k>] (Authorization: Bearer <history.read key>)",
-      "notes": "nextCursor is present only while more pages remain. An exact sessionKey lookup returns zero or one row and never a cursor.",
+      "notes": "nextCursor is present only while more pages remain. An exact sessionKey lookup returns zero or one row and never a cursor. searchableMarks is always true: it tells the indexer this gateway marks the rows search leaves out, and a rebuild owed by an old index version waits for it.",
       "shape": {
         "$": {
           "mode": "exact",
           "required": {
-            "sessions": "array"
+            "sessions": "array",
+            "searchableMarks": "true"
           },
           "optional": {
             "nextCursor": "string"
@@ -46,7 +47,8 @@
             "excluded": false,
             "publicChat": false
           }
-        ]
+        ],
+        "searchableMarks": true
       }
     },
     "history": {
@@ -88,7 +90,8 @@
           },
           "optional": {
             "turnNo": "integer",
-            "speaker": "string"
+            "speaker": "string",
+            "searchable": "false"
           }
         }
       },

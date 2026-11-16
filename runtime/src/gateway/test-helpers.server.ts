@@ -774,6 +774,7 @@ export async function connectReq(
       mode: string;
       deviceFamily?: string;
       modelIdentifier?: string;
+      machineId?: string;
       instanceId?: string;
     };
     role?: string;

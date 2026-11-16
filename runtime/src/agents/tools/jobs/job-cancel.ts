@@ -34,7 +34,11 @@ export function createJobCancelTool(
       "coordinator that was mid-turn keeps its tools and may take another turn after this returns, and has " +
       "been observed creating a task seconds later. Do not report the job as stopped on the strength of this " +
       "response. Read `termination` and `cancellationTurn`, confirm with job_status, and call job_cancel " +
-      "again if work appeared in the gap. Use this when the operator says stop/cancel everything. " +
+      'again if work appeared in the gap. `termination: "requested"` means the stop was delivered and a worker ' +
+      'mid-tool-call may take a moment to notice; `"failed"` means nothing running was reached and it may still ' +
+      "be working, so say so plainly. Cancelling pauses the job, it does not destroy it: job_resume brings its runs, " +
+      "tasks and workers back, so never tell the operator cancelled work is gone or has to be started again. " +
+      "Use this when the operator says stop/cancel everything. " +
       "Do NOT use job_close for cancellation.",
     parameters: JobCancelInput,
     async execute(_id: string, params: Record<string, unknown>) {

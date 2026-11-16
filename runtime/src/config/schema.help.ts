@@ -132,6 +132,9 @@ export const FIELD_HELP: Record<string, string> = {
     "Filesystem path to the TLS private key file used by the gateway when TLS is enabled. Keep this key file permission-restricted and rotate per your security policy.",
   "gateway.tls.caPath":
     "Optional CA bundle path for client verification or custom trust-chain requirements at the gateway edge. Use this when private PKI or custom certificate chains are part of deployment.",
+  "gateway.apiKeys": "API keys Player One makes itself rather than the operator on the API keys page.",
+  "gateway.apiKeys.seatKeys":
+    "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
   "gateway.http":
     "Gateway HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. Keep only required endpoints enabled to reduce attack surface.",
   "gateway.http.endpoints":
@@ -156,7 +159,6 @@ export const FIELD_HELP: Record<string, string> = {
   "talk.providers.*.voiceAliases": "Optional provider voice alias map for Talk directives.",
   "talk.providers.*.modelId": "Provider default model ID for Talk mode.",
   "talk.providers.*.outputFormat": "Provider default output format for Talk mode.",
-  "talk.providers.*.apiKey": "Provider API key for Talk mode.", // pragma: allowlist secret
   "talk.voiceId": "Legacy ElevenLabs default voice ID for Talk mode. Prefer talk.providers.elevenlabs.voiceId.",
   "talk.voiceAliases":
     'Use this legacy ElevenLabs voice alias map (for example {"Clawd":"EXAVITQu4vr4xnSDxMaL"}) only during migration. Prefer talk.providers.elevenlabs.voiceAliases.',
@@ -164,8 +166,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Legacy ElevenLabs model ID for Talk mode. Leave unset to use messages.tts.elevenlabs.modelId, else the ElevenLabs speech model from the model catalogue. Prefer talk.providers.elevenlabs.modelId.",
   "talk.outputFormat":
     "Use this legacy ElevenLabs output format for Talk mode (for example pcm_44100 or mp3_44100_128) only during migration. Prefer talk.providers.elevenlabs.outputFormat.",
-  "talk.apiKey":
-    "Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. Prefer talk.providers.elevenlabs.apiKey (fallback: ELEVENLABS_API_KEY).",
   "talk.interruptOnSpeech":
     "If true (default), stop assistant speech when the user starts speaking in Talk mode. Keep enabled for conversational turn-taking.",
   "talk.silenceTimeoutMs": `Milliseconds of user silence before Talk mode finalizes and sends the current transcript. Leave unset to keep the platform default pause window (${describeTalkSilenceTimeoutDefaults()}).`,
@@ -316,7 +316,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.deny":
     "Global tool denylist that blocks listed tools even when profile or provider rules would allow them. Use deny rules for emergency lockouts and long-term defense-in-depth.",
   "tools.web":
-    "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. Keep enabled settings aligned with API key availability and outbound networking policy.",
+    "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Accounts page); keep enabled settings aligned with outbound networking policy.",
   "tools.exec":
     "Exec-tool policy grouping for shell execution host, security mode, approval behavior, and runtime bindings. Keep conservative defaults in production and tighten elevated execution paths.",
   "tools.exec.host":
@@ -667,8 +667,10 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.message.crossContext.marker.prefix": 'Text prefix for cross-context markers (supports "{channel}").',
   "tools.message.crossContext.marker.suffix": 'Text suffix for cross-context markers (supports "{channel}").',
   "tools.message.broadcast.enabled": "Enable broadcast action (default: true).",
-  "tools.web.search.enabled": "Enable the web_search tool (requires a provider API key).",
-  "tools.web.search.provider": "Search provider id. Auto-detected from available API keys if omitted.",
+  "tools.web.search.enabled":
+    "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Accounts page); a keyless one needs none.",
+  "tools.web.search.provider":
+    "Search provider id. Unset picks the first search provider with a connection (Accounts page), else a keyless one.",
   "tools.web.search.maxResults": "Number of results to return (1-10).",
   "tools.web.search.timeoutSeconds": "Timeout in seconds for web_search requests.",
   "tools.web.search.cacheTtlMinutes": "Cache TTL in minutes for web_search results.",
@@ -684,9 +686,8 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.web.fetch.maxRedirects": "Maximum redirects allowed for web_fetch (default: 3).",
   "tools.web.fetch.userAgent": "Override User-Agent header for web_fetch requests.",
   "tools.web.fetch.readability": "Use Readability to extract main content from HTML (fallbacks to basic HTML cleanup).",
-  "tools.web.fetch.firecrawl.enabled": "Enable Firecrawl fallback for web_fetch (if configured).",
-  "tools.web.fetch.firecrawl.apiKey": "Firecrawl API key (fallback: FIRECRAWL_API_KEY env var).",
-  "tools.web.fetch.firecrawl.baseUrl": "Firecrawl base URL (e.g. https://api.firecrawl.dev or custom endpoint).",
+  "tools.web.fetch.firecrawl.enabled":
+    "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Accounts page), with no key or endpoint of its own.",
   "tools.web.fetch.firecrawl.onlyMainContent": "When true, Firecrawl returns only the main content (default: true).",
   "tools.web.fetch.firecrawl.maxAgeMs": "Firecrawl maxAge (ms) for cached results when supported by the API.",
   "tools.web.fetch.firecrawl.timeoutSeconds": "Timeout in seconds for Firecrawl requests.",
@@ -698,10 +699,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. Use stable provider keys so references from agents and tooling remain portable across environments.",
   "models.providers.*.baseUrl":
     "Base URL for the provider endpoint used to serve model requests for that provider entry. Use HTTPS endpoints and keep URLs environment-specific through config templating where needed.",
-  "models.providers.*.imageBaseUrl":
-    "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
-  "models.providers.*.apiKey":
-    "Provider credential used for API-key based authentication when the provider requires direct key auth. Use secret/env substitution and avoid storing real keys in committed config files.",
   "models.providers.*.auth":
     'Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. Match this to your provider requirements.',
   "models.providers.*.api":
@@ -709,7 +706,7 @@ export const FIELD_HELP: Record<string, string> = {
   "models.providers.*.injectNumCtxForOpenAICompat":
     "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
   "models.providers.*.headers":
-    "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
+    "Static HTTP headers merged into provider requests for tenant routing or custom gateway requirements. A header named for a credential (api-key, Authorization, x-api-key) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in api-key on every call.",
   "models.providers.*.authHeader":
     "When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. Use this only when your provider or proxy explicitly requires Authorization forwarding.",
   "models.providers.*.models":
@@ -719,9 +716,9 @@ export const FIELD_HELP: Record<string, string> = {
   "models.bedrockDiscovery":
     "How Amazon Bedrock uses this host's own AWS credentials. Bedrock's models are the curated catalogue's amazon-bedrock rows; nothing is discovered live any more. A Bedrock API key connected under Providers needs none of these settings.",
   "models.bedrockDiscovery.enabled":
-    "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off, AWS_BEARER_TOKEN_BEDROCK included; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a Bedrock API key, a key pair, AWS_PROFILE, or container or web-identity credentials).",
+    "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a key pair, AWS_PROFILE, or container or web-identity credentials). A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is not one: no Bedrock request reads it, and Providers imports it as a connection.",
   "models.bedrockDiscovery.region":
-    "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to, whether AWS_BEARER_TOKEN_BEDROCK or SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
+    "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to on SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
   "models.bedrockDiscovery.providerFilter":
     "Accepted and ignored: Amazon Bedrock no longer discovers models, so there is nothing to filter; its models are the curated catalogue's rows. Keep it out of new configs.",
   "models.bedrockDiscovery.refreshInterval":
@@ -770,156 +767,9 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.envelopeTimestamp": 'Include absolute timestamps in message envelopes ("on" or "off").',
   "agents.defaults.envelopeElapsed": 'Include elapsed time in message envelopes ("on" or "off").',
   "agents.defaults.models": "Configured model catalog (keys are full provider/model IDs).",
-  "agents.defaults.memorySearch": "Vector search over MEMORY.md and memory/*.md (per-agent overrides supported).",
-  "agents.defaults.memorySearch.enabled":
-    "Master toggle for memory search indexing and retrieval behavior on this agent profile. Keep enabled for semantic recall, and disable when you want fully stateless responses.",
-  "agents.defaults.memorySearch.sources":
-    'Chooses which sources are indexed: "memory" reads MEMORY.md + memory files, and "sessions" includes transcript history. Keep ["memory"] unless you need recall from prior chat transcripts.',
-  "agents.defaults.memorySearch.extraPaths":
-    "Adds extra directories or .md files to the memory index beyond default memory files. Use this when key reference docs live elsewhere in your repo; when multimodal memory is enabled, matching image/audio files under these paths are also eligible for indexing.",
-  "agents.defaults.memorySearch.multimodal":
-    'Optional multimodal memory settings for indexing image and audio files from configured extra paths. Keep this off unless your embedding model explicitly supports cross-modal embeddings, and set `memorySearch.fallback` to "none" while it is enabled. Matching files are uploaded to the configured remote embedding provider during indexing.',
-  "agents.defaults.memorySearch.multimodal.enabled":
-    "Enables image/audio memory indexing from extraPaths. This requires the gemini provider with an embedding model that embeds the chosen media (the model catalogue's Gemini multimodal embedding model), keeps the default memory roots Markdown-only, disables memory-search fallback providers, and uploads matching binary content to the configured remote embedding provider.",
-  "agents.defaults.memorySearch.multimodal.modalities":
-    'Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". Keep this narrow to avoid indexing large binary corpora unintentionally.',
-  "agents.defaults.memorySearch.multimodal.maxFileBytes":
-    "Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. Use this to cap upload cost and indexing latency, or raise it for short high-quality audio clips.",
-  "agents.defaults.memorySearch.experimental.sessionMemory":
-    "Indexes session transcripts into memory search so responses can reference prior chat turns. Keep this off unless transcript recall is needed, because indexing cost and storage usage both increase.",
-  "agents.defaults.memorySearch.provider":
-    'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "ollama", or "local". Keep your most reliable provider here and configure fallback for resilience.',
-  "agents.defaults.memorySearch.model":
-    "Embedding model override used by the selected memory provider when a non-default model is required. Set this only when you need explicit recall quality/cost tuning beyond provider defaults.",
-  "agents.defaults.memorySearch.outputDimensionality":
-    "Gemini only: chooses the output vector size for memory embeddings, one of the lengths the model's catalogue row lists (768, 1536 or 3072 today; unset keeps the model's default length). Expect a full reindex when you change it because stored vector dimensions must stay consistent.",
-  "agents.defaults.memorySearch.remote.baseUrl":
-    "Overrides the embedding API endpoint, such as an OpenAI-compatible proxy or custom Gemini base URL. Use this only when routing through your own gateway or vendor endpoint; keep provider defaults otherwise.",
-  "agents.defaults.memorySearch.remote.apiKey":
-    "Supplies a dedicated API key for remote embedding calls used by memory indexing and query-time embeddings. Use this when memory embeddings should use different credentials than global defaults or environment variables.",
-  "agents.defaults.memorySearch.remote.headers":
-    "Adds custom HTTP headers to remote embedding requests, merged with provider defaults. Use this for proxy auth and tenant routing headers, and keep values minimal to avoid leaking sensitive metadata.",
-  "agents.defaults.memorySearch.remote.batch.enabled":
-    "Enables provider batch APIs for embedding jobs when supported (OpenAI/Gemini), improving throughput on larger index runs. Keep this enabled unless debugging provider batch failures or running very small workloads.",
-  "agents.defaults.memorySearch.remote.batch.wait":
-    "Waits for batch embedding jobs to fully finish before the indexing operation completes. Keep this enabled for deterministic indexing state; disable only if you accept delayed consistency.",
-  "agents.defaults.memorySearch.remote.batch.concurrency":
-    "Limits how many embedding batch jobs run at the same time during indexing (default: 2). Increase carefully for faster bulk indexing, but watch provider rate limits and queue errors.",
-  "agents.defaults.memorySearch.remote.batch.pollIntervalMs":
-    "Controls how often the system polls provider APIs for batch job status in milliseconds (default: 2000). Use longer intervals to reduce API chatter, or shorter intervals for faster completion detection.",
-  "agents.defaults.memorySearch.remote.batch.timeoutMinutes":
-    "Sets the maximum wait time for a full embedding batch operation in minutes (default: 60). Increase for very large corpora or slower providers, and lower it to fail fast in automation-heavy flows.",
-  "agents.defaults.memorySearch.local.modelPath":
-    "Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. Use this only when provider is `local`, and verify model compatibility before large index rebuilds.",
-  "agents.defaults.memorySearch.fallback":
-    'Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "ollama", "local", or "none". Set a real fallback for production reliability; use "none" only if you prefer explicit failures.',
-  "agents.defaults.memorySearch.store.path":
-    "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.1p/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
-  "agents.defaults.memorySearch.store.vector.enabled":
-    "Enables the sqlite-vec extension used for vector similarity queries in memory search (default: true). Keep this enabled for normal semantic recall; disable only for debugging or fallback-only operation.",
-  "agents.defaults.memorySearch.store.vector.extensionPath":
-    "Overrides the auto-discovered sqlite-vec extension library path (`.dylib`, `.so`, or `.dll`). Use this when your runtime cannot find sqlite-vec automatically or you pin a known-good build.",
-  "agents.defaults.memorySearch.chunking.tokens":
-    "Chunk size in tokens used when splitting memory sources before embedding/indexing. Increase for broader context per chunk, or lower to improve precision on pinpoint lookups.",
-  "agents.defaults.memorySearch.chunking.overlap":
-    "Token overlap between adjacent memory chunks to preserve context continuity near split boundaries. Use modest overlap to reduce boundary misses without inflating index size too aggressively.",
-  "agents.defaults.memorySearch.query.maxResults":
-    "Maximum number of memory hits returned from search before downstream reranking and prompt injection. Raise for broader recall, or lower for tighter prompts and faster responses.",
-  "agents.defaults.memorySearch.query.minScore":
-    "Minimum relevance score threshold for including memory results in final recall output. Increase to reduce weak/noisy matches, or lower when you need more permissive retrieval.",
-  "agents.defaults.memorySearch.query.hybrid.enabled":
-    "Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. Keep enabled unless you are isolating ranking behavior for troubleshooting.",
-  "agents.defaults.memorySearch.query.hybrid.vectorWeight":
-    "Controls how strongly semantic similarity influences hybrid ranking (0-1). Increase when paraphrase matching matters more than exact terms; decrease for stricter keyword emphasis.",
-  "agents.defaults.memorySearch.query.hybrid.textWeight":
-    "Controls how strongly BM25 keyword relevance influences hybrid ranking (0-1). Increase for exact-term matching; decrease when semantic matches should rank higher.",
-  "agents.defaults.memorySearch.query.hybrid.candidateMultiplier":
-    "Expands the candidate pool before reranking (default: 4). Raise this for better recall on noisy corpora, but expect more compute and slightly slower searches.",
-  "agents.defaults.memorySearch.query.hybrid.mmr.enabled":
-    "Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. Enable when recall looks repetitive; keep off for strict score ordering.",
-  "agents.defaults.memorySearch.query.hybrid.mmr.lambda":
-    "Sets MMR relevance-vs-diversity balance (0 = most diverse, 1 = most relevant, default: 0.7). Lower values reduce repetition; higher values keep tightly relevant but may duplicate.",
-  "agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled":
-    "Applies recency decay so newer memory can outrank older memory when scores are close. Enable when timeliness matters; keep off for timeless reference knowledge.",
-  "agents.defaults.memorySearch.query.hybrid.temporalDecay.halfLifeDays":
-    "Controls how fast older memory loses rank when temporal decay is enabled (half-life in days, default: 30). Lower values prioritize recent context more aggressively.",
-  "agents.defaults.memorySearch.cache.enabled":
-    "Caches computed chunk embeddings in SQLite so reindexing and incremental updates run faster (default: true). Keep this enabled unless investigating cache correctness or minimizing disk usage.",
-  memory: "Memory backend configuration (global).",
-  "memory.backend":
-    'Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
+  memory: "The memory plugin's settings (global).",
   "memory.citations":
     'Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. Keep "auto" for a balanced signal-to-noise default.',
-  "memory.qmd.command":
-    "Sets the executable path for the `qmd` binary used by the QMD backend (default: resolved from PATH). Use an explicit absolute path when multiple qmd installs exist or PATH differs across environments.",
-  "memory.qmd.mcporter":
-    "Routes QMD work through mcporter (MCP runtime) instead of spawning `qmd` for each call. Use this when cold starts are expensive on large models; keep direct process mode for simpler local setups.",
-  "memory.qmd.mcporter.enabled":
-    "Routes QMD through an mcporter daemon instead of spawning qmd per request, reducing cold-start overhead for larger models. Keep disabled unless mcporter is installed and configured.",
-  "memory.qmd.mcporter.serverName":
-    "Names the mcporter server target used for QMD calls (default: qmd). Change only when your mcporter setup uses a custom server name for qmd mcp keep-alive.",
-  "memory.qmd.mcporter.startDaemon":
-    "Automatically starts the mcporter daemon when mcporter-backed QMD mode is enabled (default: true). Keep enabled unless process lifecycle is managed externally by your service supervisor.",
-  "memory.qmd.searchMode":
-    'Selects the QMD retrieval path: "query" uses standard query flow, "search" uses search-oriented retrieval, and "vsearch" emphasizes vector retrieval. Keep default unless tuning relevance quality.',
-  "memory.qmd.includeDefaultMemory":
-    "Automatically indexes default memory files (MEMORY.md and memory/**/*.md) into QMD collections. Keep enabled unless you want indexing controlled only through explicit custom paths.",
-  "memory.qmd.paths":
-    "Adds custom directories or files to include in QMD indexing, each with an optional name and glob pattern. Use this for project-specific knowledge locations that are outside default memory paths.",
-  "memory.qmd.paths.path":
-    "Defines the root location QMD should scan, using an absolute path or `~`-relative path. Use stable directories so collection identity does not drift across environments.",
-  "memory.qmd.paths.pattern":
-    "Filters files under each indexed root using a glob pattern, with default `**/*.md`. Use narrower patterns to reduce noise and indexing cost when directories contain mixed file types.",
-  "memory.qmd.paths.name":
-    "Sets a stable collection name for an indexed path instead of deriving it from filesystem location. Use this when paths vary across machines but you want consistent collection identity.",
-  "memory.qmd.sessions.enabled":
-    "Indexes session transcripts into QMD so recall can include prior conversation content (experimental, default: false). Enable only when transcript memory is required and you accept larger index churn.",
-  "memory.qmd.sessions.exportDir":
-    "Overrides where sanitized session exports are written before QMD indexing. Use this when default state storage is constrained or when exports must land on a managed volume.",
-  "memory.qmd.sessions.retentionDays":
-    "Defines how long exported session files are kept before automatic pruning, in days (default: unlimited). Set a finite value for storage hygiene or compliance retention policies.",
-  "memory.qmd.update.interval":
-    "Sets how often QMD refreshes indexes from source content (duration string, default: 5m). Shorter intervals improve freshness but increase background CPU and I/O.",
-  "memory.qmd.update.debounceMs":
-    "Sets the minimum delay between consecutive QMD refresh attempts in milliseconds (default: 15000). Increase this if frequent file changes cause update thrash or unnecessary background load.",
-  "memory.qmd.update.onBoot":
-    "Runs an initial QMD update once during gateway startup (default: true). Keep enabled so recall starts from a fresh baseline; disable only when startup speed is more important than immediate freshness.",
-  "memory.qmd.update.waitForBootSync":
-    "Blocks startup completion until the initial boot-time QMD sync finishes (default: false). Enable when you need fully up-to-date recall before serving traffic, and keep off for faster boot.",
-  "memory.qmd.update.embedInterval":
-    "Sets how often QMD recomputes embeddings (duration string, default: 60m; set 0 to disable periodic embeds). Lower intervals improve freshness but increase embedding workload and cost.",
-  "memory.qmd.update.commandTimeoutMs":
-    "Sets timeout for QMD maintenance commands such as collection list/add in milliseconds (default: 30000). Increase when running on slower disks or remote filesystems that delay command completion.",
-  "memory.qmd.update.updateTimeoutMs":
-    "Sets maximum runtime for each `qmd update` cycle in milliseconds (default: 120000). Raise this for larger collections; lower it when you want quicker failure detection in automation.",
-  "memory.qmd.update.embedTimeoutMs":
-    "Sets maximum runtime for each `qmd embed` cycle in milliseconds (default: 120000). Increase for heavier embedding workloads or slower hardware, and lower to fail fast under tight SLAs.",
-  "memory.qmd.limits.maxResults":
-    "Limits how many QMD hits are returned into the agent loop for each recall request (default: 6). Increase for broader recall context, or lower to keep prompts tighter and faster.",
-  "memory.qmd.limits.maxSnippetChars":
-    "Caps per-result snippet length extracted from QMD hits in characters (default: 700). Lower this when prompts bloat quickly, and raise only if answers consistently miss key details.",
-  "memory.qmd.limits.maxInjectedChars":
-    "Caps how much QMD text can be injected into one turn across all hits. Use lower values to control prompt bloat and latency; raise only when context is consistently truncated.",
-  "memory.qmd.limits.timeoutMs":
-    "Sets per-query QMD search timeout in milliseconds (default: 4000). Increase for larger indexes or slower environments, and lower to keep request latency bounded.",
-  "memory.qmd.scope":
-    "Defines which sessions/channels are eligible for QMD recall using session.sendPolicy-style rules. Keep default direct-only scope unless you intentionally want cross-chat memory sharing.",
-  "agents.defaults.memorySearch.cache.maxEntries":
-    "Sets a best-effort upper bound on cached embeddings kept in SQLite for memory search. Use this when controlling disk growth matters more than peak reindex speed.",
-  "agents.defaults.memorySearch.sync.onSessionStart":
-    "Triggers a memory index sync when a session starts so early turns see fresh memory content. Keep enabled when startup freshness matters more than initial turn latency.",
-  "agents.defaults.memorySearch.sync.onSearch":
-    "Uses lazy sync by scheduling reindex on search after content changes are detected. Keep enabled for lower idle overhead, or disable if you require pre-synced indexes before any query.",
-  "agents.defaults.memorySearch.sync.watch":
-    "Watches memory files and schedules index updates from file-change events (chokidar). Enable for near-real-time freshness; disable on very large workspaces if watch churn is too noisy.",
-  "agents.defaults.memorySearch.sync.watchDebounceMs":
-    "Debounce window in milliseconds for coalescing rapid file-watch events before reindex runs. Increase to reduce churn on frequently-written files, or lower for faster freshness.",
-  "agents.defaults.memorySearch.sync.sessions.deltaBytes":
-    "Requires at least this many newly appended bytes before session transcript changes trigger reindex (default: 100000). Increase to reduce frequent small reindexes, or lower for faster transcript freshness.",
-  "agents.defaults.memorySearch.sync.sessions.deltaMessages":
-    "Requires at least this many appended transcript messages before reindex is triggered (default: 50). Lower this for near-real-time transcript recall, or raise it to reduce indexing churn.",
-  "agents.defaults.memorySearch.sync.sessions.postCompactionForce":
-    "Forces a session memory-search reindex after compaction-triggered transcript updates (default: true). Keep enabled when compacted summaries must be immediately searchable, or disable to reduce write-time indexing pressure.",
   ui: "UI presentation settings for accenting and assistant identity shown in control surfaces. Use this for branding and readability customization without changing runtime behavior.",
   "ui.seamColor":
     "Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. Use high-contrast values that remain readable across light/dark themes.",
@@ -1006,11 +856,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
-  "agents.defaults.judgementModel":
-    "The installation's decision model (provider/model), used by the decide tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
-  "agents.defaults.pdfModel.primary":
-    "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
-  "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",
   "agents.defaults.pdfMaxBytesMb": "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
   "agents.defaults.modelPicks":
     "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",
@@ -1030,10 +875,16 @@ export const FIELD_HELP: Record<string, string> = {
     "Token headroom reserved for reply generation and tool output after compaction runs. Use higher reserves for verbose/tool-heavy sessions, and lower reserves when maximizing retained history matters more.",
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
-  "agents.defaults.compaction.triggerTokens":
-    "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
-  "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
+  "agents.defaults.compaction.trigger":
+    'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+  "agents.defaults.compaction.summary":
+    "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit, and it is capped so the model is never asked for more than it can write in one reply.",
+  "agents.defaults.compaction.idle":
+    "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+  "agents.defaults.compaction.idle.enabled":
+    "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+  "agents.defaults.compaction.idle.percent":
+    "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
     "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
   "agents.defaults.compaction.reportInstructions":
@@ -1056,8 +907,6 @@ export const FIELD_HELP: Record<string, string> = {
     "Enables summary quality audits and regeneration retries for safeguard compaction. Default: false, so safeguard mode alone does not turn on retry behavior.",
   "agents.defaults.compaction.qualityGuard.maxRetries":
     "Maximum number of regeneration retries after a failed safeguard summary quality audit. Use small values to bound extra latency and token cost.",
-  "agents.defaults.compaction.postIndexSync":
-    'Controls post-compaction session memory reindex mode: "off", "async", or "await" (default: "async"). Use "await" for strongest freshness, "async" for lower compaction latency, and "off" only when session-memory sync is handled elsewhere.',
   "agents.defaults.compaction.postCompactionSections":
     'AGENTS.md H2/H3 section names re-injected after compaction so the agent reruns critical startup guidance. Leave unset to use "Session Startup"/"Red Lines" with legacy fallback to "Every Session"/"Safety"; set to [] to disable reinjection entirely.',
   "agents.defaults.compaction.timeoutSeconds":

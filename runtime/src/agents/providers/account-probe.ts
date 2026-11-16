@@ -1,5 +1,6 @@
-import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import type { Api, Context, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { attemptProviderDispatch, type ProviderResultAssessment } from "../../canon/provider-result.js";
+import { curatedEffortDefault } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
@@ -9,6 +10,7 @@ import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
 import type { FailoverReason } from "../pi-embedded-helpers/types.js";
 import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
+import { mapThinkingLevel } from "../pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 
@@ -50,6 +52,23 @@ export function mapFailoverReasonToProbeStatus(reason?: FailoverReason | null): 
     return "format";
   }
   return "unknown";
+}
+
+/**
+ * Google-only: when a probe carries no reasoning option, pi-ai's Google
+ * adapter (streamSimple) defaults to `thinking: {enabled: false}`, and its
+ * disabled-thinking fallback (getDisabledThinkingConfig) sends
+ * `thinkingLevel: "MINIMAL"` for every id its regex reads as a Gemini 3 Flash
+ * row -- including gemini-3.8-flash, whose API rejects MINIMAL ("Thinking
+ * level MINIMAL is not supported for this model", live on mai). Supplying the
+ * catalogue's own default effort instead routes the call through pi-ai's
+ * clampThinkingLevel, which picks a level the model actually accepts.
+ */
+function resolveGoogleProbeReasoning(model: Model<Api>): ThinkingLevel | undefined {
+  if (model.api !== "google-generative-ai" || !model.reasoning) {
+    return undefined;
+  }
+  return mapThinkingLevel(curatedEffortDefault(model.provider, model.id) ?? "low") as ThinkingLevel;
 }
 
 /** Injectable seams so tests drive the probe without models on disk. */
@@ -189,6 +208,7 @@ export async function probeProviderAccount(params: {
       messages: [{ role: "user", content: PROBE_PROMPT, timestamp: Date.now() }],
     };
 
+    const reasoning = resolveGoogleProbeReasoning(effectiveModel);
     const message = await attemptProviderDispatch({
       provider: params.provider,
       modelId: params.model,
@@ -200,6 +220,7 @@ export async function probeProviderAccount(params: {
           maxTokens,
           signal,
           maxRetries: 0,
+          ...(reasoning ? { reasoning } : {}),
         }),
       onAssessed: (seamAssessment) => {
         assessment = seamAssessment;

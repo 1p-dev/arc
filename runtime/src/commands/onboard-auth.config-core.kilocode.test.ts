@@ -8,7 +8,8 @@ import {
   KILOCODE_BASE_URL,
   KILOCODE_DEFAULT_MODEL_REF,
 } from "../../extensions/kilocode/onboard.js";
-import { resolveApiKeyForProvider, resolveEnvApiKey } from "../agents/model-auth.js";
+import { resolveEnvApiKey } from "../agents/model-auth-env.js";
+import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import {
@@ -172,20 +173,17 @@ describe("Kilo Gateway provider config", () => {
       }
     });
 
-    it("resolves the kilocode api key via resolveApiKeyForProvider", async () => {
+    it("refuses the kilocode key in the environment via resolveApiKeyForProvider, and offers it for import", async () => {
       const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
       const envSnapshot = captureEnv(["KILOCODE_API_KEY"]);
       process.env.KILOCODE_API_KEY = "kilo-provider-test-key"; // pragma: allowlist secret
 
       try {
-        const auth = await resolveApiKeyForProvider({
-          provider: "kilocode",
-          agentDir,
-        });
-
-        expect(auth.apiKey).toBe("kilo-provider-test-key");
-        expect(auth.mode).toBe("api-key");
-        expect(auth.source).toContain("KILOCODE_API_KEY");
+        // A key in the environment is never used to call a provider (one-provider-connection, phase 7).
+        await expect(resolveApiKeyForProvider({ provider: "kilocode", agentDir })).rejects.toThrow(
+          'No API key found for provider "kilocode".',
+        );
+        expect(resolveEnvApiKey("kilocode")?.apiKey).toBe("kilo-provider-test-key");
       } finally {
         envSnapshot.restore();
       }

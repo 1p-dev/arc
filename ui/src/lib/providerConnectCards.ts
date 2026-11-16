@@ -1,7 +1,7 @@
 /**
  * The generic connect card's data, read from `providers.available` (C3).
  *
- * A provider the catalogue curates can be connected from the Providers page
+ * A provider the catalogue curates can be connected from the Accounts page
  * without a hand-written card: its KNOWN_PROVIDERS entry declares a `card`
  * (the copy below), and its catalogue file may declare an `account` block
  * (terms and billing notes, and whether an account can be on a plan). The
@@ -10,7 +10,15 @@
  * broken one. The row's `links` (the provider's own pages, from the same
  * catalogue file) are read by lib/provider-links.ts.
  */
+import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseProviderLinks, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
+import {
+  isRoutingKind,
+  parseProviderOfferKinds,
+  ROUTING_KINDS,
+  type ProviderOfferKind,
+  type RoutingKind,
+} from "@/lib/provider-kinds";
 
 /** A provider's account notes and switches, as its catalogue file declares them. */
 export interface ProviderAccountNotes {
@@ -48,6 +56,17 @@ export interface ConnectCardCopy {
   endpoints?: ConnectEndpoint[];
 }
 
+/**
+ * What a new account of the provider would serve and how it would bill, as the
+ * runtime answers it before the account exists (`newAccount`): the kinds in the
+ * canon's order and the billing phrase. The Add an account dialog groups and
+ * labels its cards by these and never works them out itself.
+ */
+export interface NewAccountPreview {
+  serves: RoutingKind[];
+  phrase?: BillingPhrase;
+}
+
 /** One `providers.available` row, as far as the connect flow reads it. */
 export interface ConnectableProvider {
   id: string;
@@ -58,6 +77,10 @@ export interface ConnectableProvider {
   account?: ProviderAccountNotes;
   /** The provider's own pages (key, pricing, docs, terms, data use), from its catalogue file. */
   links?: ProviderPageLinks;
+  /** The kinds of model it offers, from its catalogue file, in the page's order. */
+  kinds?: ProviderOfferKind[];
+  /** A new API key's and a new sign-in's kinds and phrase. */
+  newAccount?: { key?: NewAccountPreview; signIn?: NewAccountPreview };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -127,6 +150,20 @@ function parseCard(value: unknown): ConnectCardCopy | undefined {
   };
 }
 
+function parsePreview(value: unknown): NewAccountPreview | undefined {
+  if (!isRecord(value) || !Array.isArray(value.serves)) return undefined;
+  const named = new Set(value.serves.filter(isRoutingKind));
+  const phrase = billingPhraseFromWire(value.phrase);
+  return { serves: ROUTING_KINDS.filter((kind) => named.has(kind)), ...(phrase ? { phrase } : {}) };
+}
+
+function parseNewAccount(value: unknown): ConnectableProvider["newAccount"] {
+  if (!isRecord(value)) return undefined;
+  const key = parsePreview(value.key);
+  const signIn = parsePreview(value.signIn);
+  return key || signIn ? { ...(key ? { key } : {}), ...(signIn ? { signIn } : {}) } : undefined;
+}
+
 /** The `providers.available` payload's rows, keeping only what the connect flow reads. */
 export function parseConnectableProviders(payload: unknown): ConnectableProvider[] {
   const rows = isRecord(payload) && Array.isArray(payload.providers) ? payload.providers : [];
@@ -137,6 +174,8 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
     const card = parseCard(row.card);
     const account = parseAccountNotes(row.account);
     const links = parseProviderLinks(row.links);
+    const kinds = parseProviderOfferKinds(row.kinds);
+    const newAccount = parseNewAccount(row.newAccount);
     const baseUrl = text(row.baseUrl);
     return [
       {
@@ -146,6 +185,8 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
         ...(card ? { card } : {}),
         ...(account ? { account } : {}),
         ...(links ? { links } : {}),
+        ...(kinds.length > 0 ? { kinds } : {}),
+        ...(newAccount ? { newAccount } : {}),
       },
     ];
   });

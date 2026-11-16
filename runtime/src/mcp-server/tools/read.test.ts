@@ -197,6 +197,37 @@ describe("chat_read", () => {
     expect(result.text).toContain("chat_read with after 5");
   });
 
+  it("shows a run that was refused at once as a System row saying why, so it is not read as still thinking", async () => {
+    const limitText =
+      "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset at 10:00 UTC, or switch to another connected provider.";
+    const { ctx } = fakeContext({
+      "chat.history.page": {
+        sessionKey: "agent:main:aa:1",
+        messages: [
+          message(1, "user", "Reload the extension."),
+          message(2, "user", limitText, {
+            provenance: { kind: "internal_system" },
+            playerOneSystem: { type: "rate-limit", severity: "warn" },
+          }),
+          message(3, "user", "[system] mode on", {
+            provenance: { kind: "internal_system" },
+            playerOneSystem: { type: "mode-change", severity: "info" },
+          }),
+        ],
+        latestSeq: 3,
+        throughSeq: 3,
+      },
+    });
+    const result = await tool("chat_read").run(ctx, { chat: "agent:main:aa:1" });
+
+    const rows = (result.structured as { messages: Array<{ speaker: string; text: string }> }).messages;
+    expect(rows.map((row) => row.speaker)).toEqual(["User", "System:rate-limit"]);
+    expect(rows[1].text).toContain("ChatGPT usage limit reached");
+    expect(rows[1].text).toContain("10:00 UTC");
+    expect(result.text).toContain("[System:rate-limit | seq=2");
+    expect(result.text).not.toContain("mode on");
+  });
+
   it("reads forward from `after` and, when the page stops short, says more follows from where it stopped", async () => {
     const { ctx, call } = fakeContext({
       "chat.history.page": {

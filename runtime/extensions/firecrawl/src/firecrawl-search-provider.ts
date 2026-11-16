@@ -1,12 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import {
-  enablePluginInConfig,
-  getScopedCredentialValue,
-  resolveProviderWebSearchPluginConfig,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
-  type WebSearchProviderPlugin,
-} from "player-one/plugin-sdk/provider-web-search";
+import { enablePluginInConfig, type WebSearchProviderPlugin } from "player-one/plugin-sdk/provider-web-search";
+import { testFirecrawlAccount } from "./firecrawl-account-test.js";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 
 const GenericFirecrawlSearchSchema = Type.Object(
@@ -28,30 +22,24 @@ export function createFirecrawlWebSearchProvider(): WebSearchProviderPlugin {
     id: "firecrawl",
     label: "Firecrawl Search",
     hint: "Structured results with optional result scraping",
-    credentialLabel: "Firecrawl API key",
-    envVars: ["FIRECRAWL_API_KEY"],
-    placeholder: "fc-...",
-    signupUrl: "https://www.firecrawl.dev/",
+    connection: "firecrawl",
     autoDetectOrder: 60,
-    credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.firecrawl.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "firecrawl"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "firecrawl", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "firecrawl")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "firecrawl", "apiKey", value);
-    },
+    testAccount: testFirecrawlAccount,
     applySelectionConfig: (config) => enablePluginInConfig(config, "firecrawl").config,
-    createTool: (ctx) => ({
+    createTool: () => ({
       description:
         "Search the web using Firecrawl. Returns structured results with snippets from Firecrawl Search. Use firecrawl_search for Firecrawl-specific knobs like sources or categories.",
       parameters: GenericFirecrawlSearchSchema,
-      execute: async (args) =>
-        await runFirecrawlSearch({
-          cfg: ctx.config,
+      execute: async (args, connection) => {
+        if (!connection) {
+          throw new Error("web_search (firecrawl) ran without its connection");
+        }
+        return await runFirecrawlSearch({
+          connection,
           query: typeof args.query === "string" ? args.query : "",
           count: typeof args.count === "number" ? args.count : undefined,
-        }),
+        });
+      },
     }),
   };
 }

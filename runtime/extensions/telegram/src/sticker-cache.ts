@@ -5,7 +5,6 @@ import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "playe
 import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "player-one/plugin-sdk/json-store";
-import { AUTO_IMAGE_KEY_PROVIDERS, defaultImageModelFor } from "player-one/plugin-sdk/media-runtime";
 import { resolveAutoImageModel } from "player-one/plugin-sdk/media-runtime";
 import { describeImageFileWithModel } from "player-one/plugin-sdk/media-understanding-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
@@ -167,55 +166,24 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     // Ignore catalog failures; fall back to auto selection.
   }
 
+  // The cache chooses the chat model by itself, so its provider must have an account used automatically for describing
+  // images: one whose every account is kept out of the kind falls through to the Images list.
   const hasProviderKey = async (provider: string) => {
     try {
-      await resolveApiKeyForProvider({ provider, cfg, agentDir });
+      await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "image-description" });
       return true;
     } catch {
       return false;
     }
   };
 
-  const selectCatalogModel = (provider: string) => {
-    const entries = catalog.filter(
-      (entry) => entry.provider.toLowerCase() === provider.toLowerCase() && modelSupportsVision(entry),
-    );
-    if (entries.length === 0) {
-      return undefined;
-    }
-    const defaultId = defaultImageModelFor(provider);
-    const preferred = entries.find((entry) => entry.id === defaultId);
-    return preferred ?? entries[0];
-  };
-
-  let resolved = null as { provider: string; model?: string } | null;
-  if (
-    activeModel &&
-    AUTO_IMAGE_KEY_PROVIDERS.includes(activeModel.provider as (typeof AUTO_IMAGE_KEY_PROVIDERS)[number]) &&
-    (await hasProviderKey(activeModel.provider))
-  ) {
+  // A chat model that sees images describes the sticker itself; otherwise the Vision tab's Images list decides.
+  let resolved = null as { provider: string; model?: string; allowed?: true } | null;
+  if (activeModel && (await hasProviderKey(activeModel.provider))) {
     resolved = activeModel;
   }
-
   if (!resolved) {
-    for (const provider of AUTO_IMAGE_KEY_PROVIDERS) {
-      if (!(await hasProviderKey(provider))) {
-        continue;
-      }
-      const entry = selectCatalogModel(provider);
-      if (entry) {
-        resolved = { provider, model: entry.id };
-        break;
-      }
-    }
-  }
-
-  if (!resolved) {
-    resolved = await resolveAutoImageModel({
-      cfg,
-      agentDir,
-      activeModel,
-    });
+    resolved = await resolveAutoImageModel({ cfg, agentDir, activeModel });
   }
 
   if (!resolved?.model) {
@@ -237,6 +205,9 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
       prompt: STICKER_DESCRIPTION_PROMPT,
       maxTokens: 150,
       timeoutMs: 30_000,
+      // A model the operator allowed for describing images may run on a kept-out account that cannot bill; any other
+      // the cache chose by itself never runs on a kept-out account.
+      ...(resolved.allowed ? { allowed: true } : {}),
     });
     return result.text ?? null;
   } catch (err) {

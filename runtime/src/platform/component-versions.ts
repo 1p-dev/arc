@@ -1,7 +1,7 @@
 /**
  * Live cache of component versions injected into the system prompt.
  *
- * Mirrors the four values the Settings → Site panel surfaces in the UI
+ * Mirrors the four values the Admin → Runtime page surfaces in the UI
  * (see `ui/src/pages/Settings.tsx` → `versionRows`) -- ONLY those sources,
  * no new probes:
  *

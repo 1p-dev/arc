@@ -3,7 +3,9 @@ import { Hourglass, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 import { effortName, effortShape } from "@/lib/effort";
+import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
 import { cn } from "@/lib/utils";
+import { useNearestStop } from "./useNearestStop";
 import { CHIP_BASE, CHIP_NEUTRAL, CHIP_TONE, TEXT_11, WARN_SWITCH, WARN_TEXT } from "./pickerStyles";
 
 /**
@@ -46,6 +48,8 @@ export function EffortControl({
   compact?: boolean;
 }) {
   const shape = effortShape(spec);
+  // The whole area answers a click: it moves the bar to the nearest stop.
+  const nearest = useNearestStop(spec?.levels ?? [], onPick, shape === "bar");
   const hasFast = spec?.toggles?.fast === true;
   const recommended = spec && spec.levels.length > 1 ? spec.default : null;
   // The route's tag wins when its level is also the catalogue's default, as
@@ -133,7 +137,11 @@ export function EffortControl({
             aria-label="Thinking"
           />
         </div>
-        {note(spec.note)}
+        {/* What the switch's state means, then the model's own caveat. */}
+        <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
+          {thinkingNote(on)}
+          {spec.note ? ` ${spec.note}` : ""}
+        </p>
       </>
     );
   } else if (spec) {
@@ -149,17 +157,26 @@ export function EffortControl({
           onPick={onPick}
           compact={compact}
         />
-        {note(
-          `Higher effort is more thorough, slower, and uses your limits faster.${spec.note ? ` ${spec.note}` : ""}`,
-        )}
+        {/* The line is for the level the bar is on, so it changes as the bar moves. */}
+        <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
+          {effortLevelNote(level)}
+          {spec.note ? ` ${spec.note}` : ""}
+        </p>
       </>
     );
   }
 
   return (
     <div
+      ref={nearest.ref}
       data-effort-shape={shape}
-      className={cn("mt-1.5 border-t border-input", compact ? "px-3 pb-3 pt-2.5" : "px-2.5 pb-2 pt-2.5")}
+      {...nearest.handlers}
+      className={cn(
+        "mt-1.5 border-t border-input",
+        // A horizontal drag on the bar is the bar's; the page still scrolls up and down.
+        shape === "bar" && "touch-pan-y",
+        compact ? "px-3 pb-3 pt-2.5" : "px-2.5 pb-2 pt-2.5",
+      )}
     >
       {body}
       {pending}

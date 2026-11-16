@@ -1,9 +1,9 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildGatewayInjectedAssistantMessage } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { buildAbortNoticeSystemMeta } from "../abort-notice.js";
 import { abortLogFields, describeAbortReason, type AbortReason } from "../abort-reason.js";
 import { forgetSessionAbortByRun, recordSessionAbort } from "../session-abort-record.js";
 
@@ -110,6 +110,28 @@ function appendIfMissing(params: {
 }
 
 /**
+ * Whether the run now unwinding is the one the stop was asked of.
+ *
+ * A chat's first turn is registered for Stop before its session exists, so the
+ * gateway records the run's id where the session's id belongs (`chat.send` and
+ * the `agent` RPC both do). The session that run goes on to create has an id
+ * the stop never saw, and matched on the id alone such a stop wrote no notice.
+ * It is matched on the chat's key instead, so it still cannot be written into
+ * another chat's transcript.
+ */
+function stopIsForThisRun(
+  pending: PendingChatAbortPersistence,
+  run: { sessionId: string; sessionKey?: string },
+): boolean {
+  if (pending.sessionId === run.sessionId) {
+    return true;
+  }
+  const sessionWasUnknown = pending.sessionId === pending.runId;
+  const runKey = run.sessionKey?.trim().toLowerCase();
+  return sessionWasUnknown && runKey !== undefined && runKey === pending.sessionKey.toLowerCase();
+}
+
+/**
  * Persist a queued Stop through the caller-owned live SessionManager.
  *
  * This function performs no file open and no transcript read. A small
@@ -118,13 +140,28 @@ function appendIfMissing(params: {
 export function persistPendingChatAbortToSessionManager(params: {
   runId: string;
   sessionId: string;
+  /** The key of the chat the run belongs to, when the caller holds it. */
+  sessionKey?: string;
   sessionFile: string;
   sessionManager: AbortPersistenceSessionManager;
 }): boolean {
   pruneExpiredPendingAborts();
   const runId = params.runId.trim();
   const pending = pendingStore().get(runId);
-  if (!pending || pending.sessionId !== params.sessionId) {
+  if (!pending) {
+    return false;
+  }
+  if (!stopIsForThisRun(pending, params)) {
+    // A stop with no notice reads, in the chat, as a reply that simply ended.
+    log.info(
+      `chat.abort notice not written: ${abortLogFields(pending.abortReason, {
+        runId: pending.runId,
+        sessionId: params.sessionId,
+        sessionKey: pending.sessionKey,
+        origin: pending.abortOrigin,
+        detail: `queued-for-session=${pending.sessionId}`,
+      })}`,
+    );
     return false;
   }
 
@@ -154,12 +191,13 @@ export function persistPendingChatAbortToSessionManager(params: {
         ? "[Response interrupted by user]"
         : `[Response interrupted: ${describeAbortReason(reason)}]`;
     const noticeIdempotencyKey = `${pending.runId}:abort-notice`;
-    const abortSystemMeta: SystemEntryMeta = {
-      type: "abort",
+    // The chat draws its line from this marker, and its time from the moment
+    // the stop was asked for, not from the notice's words.
+    const abortSystemMeta = buildAbortNoticeSystemMeta({
+      reason,
       severity: "info",
-      forwardToModel: systemForwardingPolicy("abort").forwardToModel,
-      data: { reason },
-    };
+      interruptedAt: pending.queuedAt,
+    });
     appendIfMissing({
       sessionManager: params.sessionManager,
       sessionFile: params.sessionFile,

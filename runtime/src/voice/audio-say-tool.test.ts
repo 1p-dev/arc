@@ -4,15 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Everything here is agent-visible or operator-visible. The error codes are a
  * contract the tool's own description tells the agent to react to
- * (`no_credential` -> collect a key with a form card's secret field, save it through
- * `voice_setup`, retry), and the `audioTag` field is what the web UI renders at
- * the tool call's position.
+ * (`provider_not_connected` -> the provider is connected on the Accounts page,
+ * then retry), and the `audioTag` field is what the web UI renders at the tool
+ * call's position.
  *
  * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
  */
+import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
+import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
+import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { placeKindRows } from "../test-utils/kind-lists.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 // The models come from the real catalogue by purpose: each voice provider's
@@ -36,7 +42,12 @@ const { ws, files, manager, events, config, credentials, appConfig } = vi.hoiste
   manager: { ensureDefaultWorkspace: vi.fn(), getAgentWorkspaceIdSync: vi.fn() },
   events: { emitWorkspaceFilesUpdated: vi.fn() },
   config: { getAgentVoiceConfig: vi.fn() },
-  credentials: { listVoiceCredentials: vi.fn(), resolveVoiceCredentials: vi.fn() },
+  // The voice providers' connections (voice/connection.ts): which can serve, and the key each gives.
+  credentials: {
+    connectedVoiceProviders: vi.fn((): string[] => []),
+    resolveVoiceConnection: vi.fn(),
+    voiceConnectionStatus: vi.fn(),
+  },
   // The installation's config, which holds its voice models.
   appConfig: { current: {} as Record<string, unknown> },
 }));
@@ -46,7 +57,12 @@ vi.mock("../workspaces/files.js", () => files);
 vi.mock("../workspaces/manager.js", () => manager);
 vi.mock("../infra/domain-events/publishers.js", () => events);
 vi.mock("./config.js", () => config);
-vi.mock("./credentials.js", () => credentials);
+vi.mock("./connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./connection.js")>()),
+  connectedVoiceProviders: credentials.connectedVoiceProviders,
+  resolveVoiceConnection: credentials.resolveVoiceConnection,
+  voiceConnectionStatus: credentials.voiceConnectionStatus,
+}));
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => appConfig.current,
@@ -83,12 +99,32 @@ beforeEach(() => {
     size: 2048,
     modifiedAt: "2026-08-29T00:00:00.000Z",
   });
-  credentials.listVoiceCredentials.mockReturnValue([
-    { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
-  ]);
-  credentials.resolveVoiceCredentials.mockResolvedValue({ ttsApiKey: "provider-key" });
+  credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs"]);
+  credentials.resolveVoiceConnection.mockImplementation(async (provider: string) => ({
+    provider,
+    profileId: `${provider}:default`,
+    apiKey: "provider-key", // secret-scan-ok: inert fixture
+  }));
+  credentials.voiceConnectionStatus.mockImplementation((provider: string) =>
+    credentials.connectedVoiceProviders().includes(provider)
+      ? { provider, connected: true }
+      : {
+          provider,
+          connected: false,
+          reason: "not-connected",
+          message: `${provider} is not connected. Connect ${provider} on the Accounts page (Admin → Accounts).`,
+        },
+  );
   config.getAgentVoiceConfig.mockReturnValue(null);
   appConfig.current = {};
+  // The speech providers the Spoken replies list is made of.
+  const registry = createEmptyPluginRegistry();
+  registry.speechProviders = [
+    { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
+    { pluginId: "elevenlabs", provider: buildElevenLabsSpeechProvider(), source: "test" },
+    { pluginId: "microsoft", provider: buildMicrosoftSpeechProvider(), source: "test" },
+  ];
+  setActivePluginRegistry(registry, `audio-say-test-${Math.random()}`);
 });
 
 describe("what audio_say refuses before it spends anything", () => {
@@ -113,64 +149,61 @@ describe("what audio_say refuses before it spends anything", () => {
     expect(files.writeWorkspaceFileFromBuffer).not.toHaveBeenCalled();
   });
 
-  it("tells the agent how to recover when no credential is configured", async () => {
+  it("tells the agent how to recover when no voice provider is connected", async () => {
     const fetchMock = stubFetch();
-    credentials.listVoiceCredentials.mockReturnValue([]);
+    credentials.connectedVoiceProviders.mockReturnValue([]);
     const result = await run({ text: "hello" });
     // The tool's own description instructs the agent to act on this payload, so
     // the shape is a contract and not just a message.
     expect(result).toMatchObject({
-      error: "no_credential",
+      error: "provider_not_connected",
       supportedProviders: ["elevenlabs", "openai"],
       recommended: "elevenlabs",
-      keyUrls: {
-        elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
-        openai: "https://platform.openai.com/api-keys",
-      },
     });
+    expect(String(result.message)).toContain("Accounts page");
+    // No key page and no key prompt: a provider is connected once, on the Accounts page.
+    expect(result).not.toHaveProperty("keyUrls");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("treats a credential for an unsupported provider as no credential at all", async () => {
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "deepgram" }]);
-    // Pinned as it IS, not as the code suggests. The supported-provider filter
-    // runs first, so an unsupported-only credential set empties the list and
-    // takes the `no_credential` branch with its recovery instructions -- which
-    // is the more useful answer anyway.
-    expect(await run({ text: "hello" })).toMatchObject({ error: "no_credential" });
-  });
-
-  it("cannot reach no_supported_provider, and that is worth knowing", async () => {
-    // `no_supported_provider` is unreachable: the branch above returns whenever
-    // the filtered list is empty, and when it is non-empty `pickProvider`'s
-    // final `available[0]` always answers. Recorded rather than deleted --
-    // removing a live error code is a separate decision from moving the file.
+  it("keeps no_supported_provider for a provider list with no voice provider in it", async () => {
+    // `no_supported_provider` is unreachable while the connected list holds only
+    // voice providers (connectedVoiceProviders filters to the canon's); recorded
+    // rather than deleted, as before.
     const source = await import("node:fs").then((fs) =>
       fs.readFileSync(new URL("./audio-say-tool.ts", import.meta.url), "utf8"),
     );
     expect(source).toContain("no_supported_provider");
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "deepgram" }, { provider: "openai" }]);
-    // A mixed set picks the supported one rather than failing.
+    credentials.connectedVoiceProviders.mockReturnValue(["deepgram", "openai"]);
+    // A provider the call names is chosen on purpose: one this tool cannot render on is refused, never swapped for the
+    // list's choice.
     stubFetch();
     expect(await run({ text: "hello", provider: "deepgram" })).toMatchObject({
-      provider: "openai",
+      error: "unsupported_provider",
+      provider: "deepgram",
     });
+    expect(await run({ text: "hello" })).toMatchObject({ provider: "openai" });
   });
 
-  it("reports a credential that will not resolve, and one that resolves empty", async () => {
-    credentials.resolveVoiceCredentials.mockRejectedValueOnce(new Error("vault says no"));
-    expect(await run({ text: "hello" })).toEqual({
-      error: "credential_resolve_failed",
-      message: "vault says no",
+  it("reports a connection that cannot hand over its key, with the seam's reason, and any other failure", async () => {
+    const { VoiceConnectionError } = await import("./connection.js");
+    credentials.resolveVoiceConnection.mockRejectedValueOnce(new VoiceConnectionError("elevenlabs", "unavailable"));
+    expect(await run({ text: "hello" })).toMatchObject({
+      error: "provider_not_connected",
+      provider: "elevenlabs",
+      reason: "unavailable",
     });
-    credentials.resolveVoiceCredentials.mockResolvedValueOnce({});
-    expect(await run({ text: "hello" })).toMatchObject({ error: "no_credential" });
+    credentials.resolveVoiceConnection.mockRejectedValueOnce(new Error("store unreadable"));
+    expect(await run({ text: "hello" })).toEqual({
+      error: "connection_failed",
+      message: "store unreadable",
+    });
   });
 });
 
 describe("which provider, voice and model it picks", () => {
   beforeEach(() => {
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "elevenlabs" }, { provider: "openai" }]);
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
   });
 
   it("prefers the explicit argument, then the agent's config, then what is configured", async () => {
@@ -181,16 +214,17 @@ describe("which provider, voice and model it picks", () => {
     });
     expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
     config.getAgentVoiceConfig.mockReturnValue(null);
-    // First AVAILABLE, in credential order, not an alphabetical or hardcoded one.
-    expect(await run({ text: "hi" })).toMatchObject({ provider: "elevenlabs" });
+    // No voice of its own: the first row of the Spoken replies list that can serve (OpenAI, then ElevenLabs, by default).
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
   });
 
-  it("ignores an explicit provider that has no credential", async () => {
-    stubFetch();
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
-    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
-      provider: "openai",
-    });
+  it("refuses an explicit provider whose connection cannot serve, and never switches to another", async () => {
+    const fetchMock = stubFetch();
+    credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
+    const result = await run({ text: "hi", provider: "elevenlabs" });
+    expect(result).toMatchObject({ error: "provider_not_connected", provider: "elevenlabs", reason: "not-connected" });
+    expect(String(result.message)).toContain("Accounts page");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("falls back to the provider's house voice and reply model", async () => {
@@ -253,7 +287,7 @@ describe("which model it renders with (#802)", () => {
   };
 
   beforeEach(() => {
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "elevenlabs" }, { provider: "openai" }]);
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
   });
 
   it("walks explicit id > narration alias > agent ttsModel > reply default", async () => {
@@ -413,7 +447,7 @@ describe("the voice settings it sends and echoes", () => {
 
   it("sends nothing of them to OpenAI, whose speech has no such settings", async () => {
     const fetchMock = stubFetch();
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
+    credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
     const result = await run({ text: "hi", stability: 0.5 });
     expect(sentBody(fetchMock)).not.toHaveProperty("voice_settings");
     expect(result).not.toHaveProperty("voiceSettings");
@@ -569,7 +603,7 @@ describe("the provider requests", () => {
 
   it("calls OpenAI with a bearer token and asks for mp3", async () => {
     const fetchMock = stubFetch();
-    credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
+    credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
     await run({ text: "hello there", voiceId: "nova" });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/audio/speech");
@@ -583,11 +617,13 @@ describe("the provider requests", () => {
     });
   });
 
-  it("honours a credential's base URL override", async () => {
+  it("speaks at the connection's own endpoint, the host its paths start under", async () => {
     const fetchMock = stubFetch();
-    credentials.resolveVoiceCredentials.mockResolvedValue({
-      ttsApiKey: "k",
-      ttsBaseUrl: "https://proxy.internal/",
+    credentials.resolveVoiceConnection.mockResolvedValue({
+      provider: "elevenlabs",
+      profileId: "elevenlabs:default",
+      apiKey: "k", // secret-scan-ok: inert fixture
+      baseUrl: "https://proxy.internal",
     });
     await run({ text: "hi", provider: "elevenlabs", voiceId: "v" });
     expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/proxy\.internal\/v1\//);
@@ -823,5 +859,117 @@ describe("the installation's voice models", () => {
     stubFetch();
     withVoiceModels({ speech: { elevenlabs: "am-speech-gone" } });
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ model: "am-speech-fast" });
+  });
+});
+
+describe("one list for the providers it speaks on (routable model lists plan, phase 6)", () => {
+  beforeEach(() => {
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+  });
+
+  /** A fetch that answers by host: a provider's failure, or the clip. */
+  function stubProviders(failing: Array<"openai" | "elevenlabs"> = []) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const provider = url.includes("elevenlabs") ? "elevenlabs" : "openai";
+      return failing.includes(provider)
+        ? new Response(JSON.stringify({ error: { message: "quota exceeded" } }), { status: 429 })
+        : new Response(Buffer.alloc(2048, 7), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("follows the order the operator placed, and says nothing when the first row spoke", async () => {
+    stubProviders();
+    await placeKindRows({ "spoken-replies": ["elevenlabs", "openai"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "elevenlabs" });
+    expect(result.notice).toBeUndefined();
+  });
+
+  it("chooses the provider a spoken reply would: both read the one Spoken replies list", async () => {
+    stubProviders();
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+    const { readSpeechOrder } = await import("../tts/tts.js");
+    const replyFirst = () =>
+      readSpeechOrder(
+        {},
+        {
+          blockOf: (provider) =>
+            provider.connection && !credentials.connectedVoiceProviders().includes(provider.connection)
+              ? "not-connected"
+              : undefined,
+        },
+      ).candidates[0];
+    for (const order of [
+      ["openai", "elevenlabs"],
+      ["elevenlabs", "openai"],
+    ]) {
+      await placeKindRows({ "spoken-replies": order });
+      expect(replyFirst()).toBe(order[0]);
+      expect(await run({ text: "hi" })).toMatchObject({ provider: order[0] });
+    }
+  });
+
+  it("speaks on the next row when the first fails, and says which failed and why", async () => {
+    const fetchMock = stubProviders(["openai"]);
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "elevenlabs" });
+    expect(String(result.notice)).toContain("Spoken on ElevenLabs, not on OpenAI (its request failed)");
+    // The provider's own message is for the failure answer, never for a notice.
+    expect(String(result.notice)).not.toContain("quota exceeded");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers with the first provider's own failure when every row fails", async () => {
+    stubProviders(["openai", "elevenlabs"]);
+    expect(await run({ text: "hi" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+  });
+
+  it("never moves a provider the call names to another, even when it fails", async () => {
+    const fetchMock = stubProviders(["elevenlabs"]);
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ error: "tts_failed" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never moves an agent with a voice of its own: its provider speaks, or the clip is not made, with the reason", async () => {
+    const fetchMock = stubProviders();
+    config.getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai" });
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs"]);
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ error: "agent_voice_unavailable", provider: "openai", reason: "not-connected" });
+    expect(String(result.message)).toContain("never moved to another provider");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Connected again, it speaks on its own provider though the list puts the other first, and a failure stays its own.
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+    await placeKindRows({ "spoken-replies": ["elevenlabs"] });
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
+    stubProviders(["openai"]);
+    expect(await run({ text: "hi" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+  });
+
+  it("keeps a voice or a model the call names on the first row: it belongs to one provider", async () => {
+    const fetchMock = stubProviders(["openai"]);
+    expect(await run({ text: "hi", voiceId: "nova" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the list when no provider it renders on is left in it", async () => {
+    stubProviders();
+    // Moved to the Not routable list: never picked by itself.
+    const { writeKindLists } = await import("../agents/routing/store.js");
+    await writeKindLists("spoken-replies", { routable: [], notRoutable: ["openai", "elevenlabs"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ error: "no_supported_provider" });
+    expect(String(result.message)).toContain("Spoken replies list");
+  });
+
+  it("says so when the list's first row is a voice it does not render on, and a later one speaks", async () => {
+    stubProviders();
+    await placeKindRows({ "spoken-replies": ["microsoft"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "openai" });
+    expect(String(result.notice)).toContain("audio_say renders on OpenAI or ElevenLabs only");
   });
 });

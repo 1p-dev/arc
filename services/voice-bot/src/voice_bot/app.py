@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import log_refusal, parse_voice_expires, verify_start_proof
+from voice_bot.auth import log_refusal, log_safe, parse_voice_expires, verify_start_proof
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.player_one import (
     PlayerOneControlError,
@@ -31,6 +32,7 @@ from voice_bot.failures import (
     validate_voice_session_configuration,
 )
 from voice_bot.models import SessionDescriptor
+from voice_bot.pipecat_logging import configure_pipecat_logging
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
@@ -60,43 +62,14 @@ for _noisy in ("aiortc", "aioice", "websockets", "openai", "httpcore"):
 logging.getLogger("httpx").setLevel(logging.INFO)
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
-# Pipecat uses loguru instead of stdlib logging. Route loguru output into
-# our log file so TTS/STT errors are captured alongside everything else.
-try:
-    from loguru import logger as _loguru
-
-    _loguru.remove()  # Remove loguru's default stderr sink.
-
-    # Throttle repetitive warnings (e.g. "No audio frame received") so they
-    # log the first occurrence, then once every 30 seconds instead of every 2s.
-    _throttled_messages: dict[str, float] = {}
-    _THROTTLE_INTERVAL = 30.0  # seconds between repeated identical warnings
-
-    def _throttle_filter(record) -> bool:
-        import time as _time
-
-        if record["level"].name != "WARNING":
-            return True
-        msg = record["message"]
-        now = _time.monotonic()
-        last = _throttled_messages.get(msg)
-        if last is not None and now - last < _THROTTLE_INTERVAL:
-            return False
-        _throttled_messages[msg] = now
-        return True
-
-    _log_format = "{time:YYYY-MM-DD HH:mm:ss,SSS} {level} pipecat.{name} {message}"
-    _loguru.add(sys.stderr, format=_log_format, level="DEBUG", filter=_throttle_filter)
-    if _file_handler:
-        _loguru.add(
-            _file_handler.baseFilename,
-            format=_log_format,
-            level="DEBUG",
-            rotation=None,
-            filter=_throttle_filter,
-        )
-except ImportError:
-    pass
+# Pipecat logs through loguru, not stdlib logging. Its output goes to stderr
+# and our log file too, so TTS/STT errors are captured alongside everything
+# else, but at INFO or above and with any call content withheld
+# (voice_bot/pipecat_logging.py).
+configure_pipecat_logging(
+    config.runtime.log_level,
+    [sys.stderr, _file_handler.baseFilename] if _file_handler else [sys.stderr],
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +86,52 @@ _PENDING_SESSION_TTL_SECONDS = 120.0
 
 def _call_slot(session: SessionDescriptor) -> tuple[str, str]:
     return (session.gateway_id or "", session.session_key)
+
+
+# Every `/start` for a slot is a fresh attempt, and the newest attempt owns the
+# slot's shared gateway (runtime) session. Each attempt's record carries a
+# monotonic sequence so ownership survives timing: a dropped call's cleanup can
+# only end the gateway session while it is still the newest attempt. Without
+# this, an old pipeline's delayed 12s cleanup terminated the gateway session a
+# reconnect had already reused for the same slot, and the reconnect's ack 404'd.
+_attempt_sequence = itertools.count(1)
+
+
+def _stamp_attempt(record: dict[str, Any]) -> None:
+    """Order this attempt against every other attempt for its slot."""
+    record["_attempt_seq"] = next(_attempt_sequence)
+
+
+def _record_slot(record: dict[str, Any]) -> tuple[str, str]:
+    return (record.get("gateway_id") or "", record.get("session_key") or "")
+
+
+def _is_newest_slot_attempt(record: dict[str, Any]) -> bool:
+    """True while no newer attempt exists for this record's slot."""
+    my_seq = record.get("_attempt_seq")
+    if my_seq is None:
+        return True
+    slot = _record_slot(record)
+    for other in active_sessions.values():
+        if other is record:
+            continue
+        other_seq = other.get("_attempt_seq")
+        if other_seq is not None and other_seq > my_seq and _record_slot(other) == slot:
+            return False
+    return True
+
+
+def _should_end_gateway_for(record: dict[str, Any]) -> bool:
+    """Whether this attempt may end its slot's shared gateway session.
+
+    Only when the attempt still wants it ended (an explicit, non-reconnect
+    close) and it is still the newest attempt for its slot, so a stale cleanup
+    never terminates a newer reconnect that now owns the gateway session.
+    """
+    return (
+        record.get("_end_gateway_session", True) is not False
+        and _is_newest_slot_attempt(record)
+    )
 
 
 def _cancel_pending_session_expiry(session_id: str) -> None:
@@ -134,10 +153,7 @@ def _arm_pending_session_expiry(
             if active_sessions.get(session_id) is not record:
                 return
             active_sessions.pop(session_id, None)
-            if (
-                is_player_one_target(config.chat.target)
-                and record.get("_end_gateway_session", True) is not False
-            ):
+            if is_player_one_target(config.chat.target) and _should_end_gateway_for(record):
                 try:
                     await end_voice_session(session)
                 except PlayerOneControlError as exc:
@@ -357,24 +373,18 @@ async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
 
     # Eagerly warm up heavy imports and cached resources in a thread so the
-    # event loop stays responsive while PyTorch/Silero/ffmpeg load.
+    # event loop stays responsive while Pipecat and ffmpeg load. (No call runs
+    # a local VAD any more, so the Silero model is not loaded; see
+    # bot._build_context_aggregator.)
     import time as _time
     t0 = _time.monotonic()
 
     def _warmup():
-        # 1. Import bot module (triggers pipecat + torch + silero imports).
+        # 1. Import bot module (triggers the pipecat imports).
         from voice_bot.bot import _decode_hold_sound, _decode_send_beep  # noqa: F401
         # 2. Pre-decode audio assets (caches the result for all sessions).
         _decode_hold_sound()
         _decode_send_beep()
-        # 3. Pre-load Silero VAD model so first session doesn't pay the cost.
-        try:
-            from pipecat.audio.vad.silero import SileroVADAnalyzer
-            from pipecat.audio.vad.vad_analyzer import VADParams
-            _vad = SileroVADAnalyzer(params=VADParams(start_secs=0.5))
-            del _vad
-        except Exception:
-            logger.warning("failed to pre-load Silero VAD model", exc_info=True)
 
     await asyncio.get_event_loop().run_in_executor(None, _warmup)
     elapsed = (_time.monotonic() - t0) * 1000
@@ -433,6 +443,28 @@ async def tunnel_status() -> dict[str, object]:
     return {"count": len(tunnels), "tunnels": tunnels}
 
 
+def describe_start_body(body: Any) -> str:
+    """A `/start` body for the log: its field names and sizes, never a value.
+
+    The body carries the call's keys, its realtime instructions (the
+    operator's notes among them) and its tools. A key's size is left out too.
+    """
+    if not isinstance(body, dict):
+        return type(body).__name__
+    parts = []
+    for name in sorted(body, key=str):
+        value = body[name]
+        lowered = str(name).lower()
+        if any(word in lowered for word in ("key", "secret", "token")):
+            size = "set" if value else "empty"
+        elif isinstance(value, (str, list, dict)):
+            size = str(len(value))
+        else:
+            size = type(value).__name__
+        parts.append(f"{log_safe(name)}({size})")
+    return " ".join(parts) or "empty"
+
+
 @app.post("/start")
 async def start_session(request: Request) -> dict[str, object]:
     if config.runtime.boot_mode != "live":
@@ -446,9 +478,8 @@ async def start_session(request: Request) -> dict[str, object]:
 
     _authorise_start(session, body if isinstance(body, dict) else {})
 
-    # Redact API keys but log everything else for debugging.
-    safe_body = {k: ("***" if "key" in k.lower() or "secret" in k.lower() or "token" in k.lower() else v) for k, v in body.items()} if body else {}
-    logger.info("start session: prepared=%s body=%s", prepared_session, safe_body)
+    # Field names and sizes only: the body holds the operator's notes and the call's tools.
+    logger.info("start session: prepared=%s fields=%s", prepared_session, describe_start_body(body))
     logger.info(
         "start session: ttsVoiceId=%r tts_voice_id=%r voiceId=%r → session.tts_voice_id=%r (default=%r)",
         body.get("ttsVoiceId"),
@@ -502,6 +533,7 @@ async def start_session(request: Request) -> dict[str, object]:
     # runtime preparation lease remains armed until the browser actually opens
     # the audio WebSocket and this service acknowledges it there.
     active_sessions[session_id] = pending_session
+    _stamp_attempt(pending_session)
     _record_session_event(
         session_id,
         "session_created",
@@ -636,9 +668,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
             session=session,
             config=config,
             reporter=report_phase,
-            should_end_gateway_session=lambda: (
-                active_session.get("_end_gateway_session", True) is not False
-            ),
+            should_end_gateway_session=lambda: _should_end_gateway_for(active_session),
         )
         logger.info("voice pipeline returned normally for session %s", session_id)
         if terminal_failure_data:

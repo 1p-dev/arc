@@ -1084,6 +1084,266 @@ describe("approveDevicePairing replace", () => {
 
     await expect(getPendingDevicePairing(oldKnocking.request.requestId, baseDir)).resolves.toBeNull();
   });
+
+  // Servers cloned from one image share /etc/machine-id. The first clone is
+  // connected when the second signs in, and its key is alive: it is a second
+  // computer, not a reinstall's dead row (Sidekick plan, decided 2026-11-12).
+  test("never retires a row whose device is connected right now: that is a clone", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const clone = await requestReinstall(baseDir);
+    expect(clone.request.sameMachineAs).toEqual(["old-device"]);
+
+    const approved = await approveDevicePairing(
+      clone.request.requestId,
+      { connectedDeviceIds: new Set(["old-device"]) },
+      baseDir,
+    );
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual([]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId).toSorted()).toEqual(["new-device", "old-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(false);
+  });
+
+  test("still retires a row whose device is not connected, beside one that is", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const live = await requestDevicePairing(
+      {
+        deviceId: "live-clone",
+        publicKey: "live-clone-public-key",
+        displayName: "web-01",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(live.request.requestId, { connectedDeviceIds: new Set(["old-device"]) }, baseDir);
+    const next = await requestReinstall(baseDir);
+    expect(next.request.sameMachineAs?.toSorted()).toEqual(["live-clone", "old-device"]);
+
+    // The old row's device went away; the live clone is connected.
+    const approved = await approveDevicePairing(
+      next.request.requestId,
+      { connectedDeviceIds: new Set(["live-clone", "some-browser"]) },
+      baseDir,
+    );
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual(["old-device"]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId).toSorted()).toEqual(["live-clone", "new-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
+    await expect(isDeviceRevoked("live-clone", baseDir)).resolves.toBe(false);
+  });
+
+  // The automatic approval has no one looking at the Devices page, and a row
+  // that is not connected may be a clone that is only rebooting. Denylisting it
+  // would refuse its device id at every later sign-in, for good (Sidekick plan,
+  // security review 2026-11-12, finding 3).
+  test("retires a replaced row without denylisting it, so its device can pair again", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const next = await requestReinstall(baseDir);
+
+    const approved = await approveDevicePairing(next.request.requestId, { forgetReplaced: true }, baseDir);
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual(["old-device"]);
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId)).toEqual(["new-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(false);
+
+    // It knocks again, is flagged as the same machine as the one that is now
+    // connected, and is approved beside it.
+    const again = await requestDevicePairing(
+      {
+        deviceId: "old-device",
+        publicKey: "old-public-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    const repaired = await approveDevicePairing(
+      again.request.requestId,
+      { forgetReplaced: true, connectedDeviceIds: new Set(["new-device"]) },
+      baseDir,
+    );
+    expect(repaired?.status).toBe("approved");
+    const relisted = await listDevicePairing(baseDir);
+    expect(relisted.paired.map((device) => device.deviceId).toSorted()).toEqual(["new-device", "old-device"]);
+  });
+
+  test("keeps denylisting what an approval without it replaces", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const next = await requestReinstall(baseDir);
+
+    await approveDevicePairing(next.request.requestId, {}, baseDir);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
+  });
+});
+
+/**
+ * The name an operator gave a computer follows it across a reinstall, and
+ * nothing else. A machine id is the device's own claim, so a claim of another
+ * role or platform is not the computer the name was given to, and servers cloned
+ * from one image share a machine id: a Linux server keeps its own name, which
+ * defaults to its hostname (Sidekick plan, decided 2026-11-12).
+ */
+describe("approveDevicePairing and the name of the row it retires", () => {
+  const MACHINE_ID = "d".repeat(64);
+
+  type Knock = { deviceId: string; platform?: string; role?: string; displayName?: string; deviceFamily?: string };
+
+  async function knock(baseDir: string, device: Knock) {
+    return await requestDevicePairing(
+      {
+        deviceId: device.deviceId,
+        publicKey: `${device.deviceId}-public-key`,
+        displayName: device.displayName ?? "host.example.com",
+        machineId: MACHINE_ID,
+        role: device.role ?? "node",
+        scopes: [],
+        ...(device.platform ? { platform: device.platform } : {}),
+        ...(device.deviceFamily ? { deviceFamily: device.deviceFamily } : {}),
+      },
+      baseDir,
+    );
+  }
+
+  /** A computer paired and named by its operator, then one claiming its machine id. */
+  async function approveReplacement(
+    baseDir: string,
+    old: Knock,
+    next: Knock,
+    options: { forgetReplaced?: boolean } = {},
+  ) {
+    const first = await knock(baseDir, old);
+    await approveDevicePairing(first.request.requestId, baseDir);
+    await setPairedDeviceLabel(old.deviceId, "Studio PC", baseDir);
+    const second = await knock(baseDir, next);
+    expect(second.request.sameMachineAs).toEqual([old.deviceId]);
+    const approved = await approveDevicePairing(second.request.requestId, options, baseDir);
+    if (approved?.status !== "approved") {
+      throw new Error("expected the replacement to be approved");
+    }
+    expect(approved.replaced).toEqual([old.deviceId]);
+    return approved.device;
+  }
+
+  test.each([
+    ["by the operator", {}],
+    ["automatically", { forgetReplaced: true }],
+  ])("carries the name across a reinstall on the same platform and role, %s", async (_who, options) => {
+    for (const [oldPlatform, newPlatform] of [
+      ["windows", "windows"],
+      ["darwin", "darwin"],
+      // The same computer, as an older and a newer build name it.
+      ["win32", "windows"],
+    ]) {
+      const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+      const device = await approveReplacement(
+        baseDir,
+        { deviceId: "old-device", platform: oldPlatform },
+        { deviceId: "new-device", platform: newPlatform },
+        options,
+      );
+      expect(device.label, `${oldPlatform} to ${newPlatform}`).toBe("Studio PC");
+    }
+  });
+
+  test.each([
+    ["by the operator", {}],
+    ["automatically", { forgetReplaced: true }],
+  ])("never carries a name on Linux, where clones share a machine id, %s", async (_who, options) => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const device = await approveReplacement(
+      baseDir,
+      { deviceId: "web-01-key", platform: "linux", displayName: "web-01" },
+      { deviceId: "web-02-key", platform: "linux", displayName: "web-02" },
+      options,
+    );
+    // The new server is called what it calls itself.
+    expect(device.label).toBeUndefined();
+    expect(device.displayName).toBe("web-02");
+    expect((await getPairedDevice("web-02-key", baseDir))?.label).toBeUndefined();
+  });
+
+  test("carries the name when the row holds more than one role and the replacement has one of them", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    // Paired as a node, then approved as an operator too: `role` is the last
+    // and `roles` holds both.
+    const asNode = await knock(baseDir, { deviceId: "old-device", platform: "windows", role: "node" });
+    await approveDevicePairing(asNode.request.requestId, baseDir);
+    const asOperator = await knock(baseDir, { deviceId: "old-device", platform: "windows", role: "operator" });
+    await approveDevicePairing(asOperator.request.requestId, baseDir);
+    expect((await getPairedDevice("old-device", baseDir))?.roles?.toSorted()).toEqual(["node", "operator"]);
+    await setPairedDeviceLabel("old-device", "Studio PC", baseDir);
+
+    const reinstall = await knock(baseDir, { deviceId: "new-device", platform: "windows", role: "node" });
+    expect(reinstall.request.sameMachineAs).toEqual(["old-device"]);
+    const approved = await approveDevicePairing(reinstall.request.requestId, { forgetReplaced: true }, baseDir);
+    expect(approved?.status === "approved" ? approved.device.label : "unexpected").toBe("Studio PC");
+  });
+
+  test("never carries a name to a Linux machine that took the id of a Windows one", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const device = await approveReplacement(
+      baseDir,
+      { deviceId: "old-device", platform: "windows" },
+      { deviceId: "new-device", platform: "linux" },
+      { forgetReplaced: true },
+    );
+    expect(device.label).toBeUndefined();
+  });
+
+  test("does not carry a name to a claim of another role", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const device = await approveReplacement(
+      baseDir,
+      { deviceId: "old-device", platform: "windows", role: "node" },
+      { deviceId: "new-device", platform: "windows", role: "operator" },
+      { forgetReplaced: true },
+    );
+    expect(device.label).toBeUndefined();
+  });
+
+  test("does not carry a name to a claim of another platform", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const device = await approveReplacement(
+      baseDir,
+      { deviceId: "old-device", platform: "windows" },
+      { deviceId: "new-device", platform: "darwin" },
+      { forgetReplaced: true },
+    );
+    expect(device.label).toBeUndefined();
+  });
+
+  test("does not carry a name to a claim that names a platform when the row named none", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const device = await approveReplacement(
+      baseDir,
+      { deviceId: "old-device" },
+      { deviceId: "new-device", platform: "windows" },
+      { forgetReplaced: true },
+    );
+    expect(device.label).toBeUndefined();
+  });
+
+  test("still retires the row it declines to name", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await approveReplacement(
+      baseDir,
+      { deviceId: "old-device", platform: "windows" },
+      { deviceId: "new-device", platform: "darwin" },
+      { forgetReplaced: true },
+    );
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId)).toEqual(["new-device"]);
+  });
 });
 
 describe("forgetStaleDevices", () => {

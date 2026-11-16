@@ -4,13 +4,15 @@
  * jump pills when the thread rests at its end, the reply a "Start of reply" jump lands on starts in the open, and every
  * reply footer is whole (each piece shown entire or not at all, its actions menu on screen, no dangling separator), its
  * actions trigger never narrower than its own width, with a 44 px press on a touch screen (live phone check SHELL-11).
- * On a phone the chat's controls stand in the shell's floating lane (private-repo/1p/plans/ui-shell/ B48), between the sidebar icon
+ * On a phone the chat's controls (information and the actions ⋮, which holds Share and Chat settings there; Frank,
+ * 2026-11-13) stand in the shell's floating lane (private-repo/1p/plans/ui-shell/ B48), between the sidebar icon
  * and the status corner on the same 10px row, and the thread starts right under the lane with no band of its own;
- * they stay there while the composer's field has focus. Where the corner's full set would reach them, the corner
- * keeps only the bell and the chevron and the controls keep their pill. At 320, 375, 390 and 430 wide, light and
- * dark, with the composer idle and with a four-line draft and the keyboard up (the window shrunk by the keyboard's
- * height), in a long thread and a short one. At 1280 the desktop thread is pinned as it was: the controls float over
- * the thread with no band, and the footer shows every piece.
+ * they stay there while the composer's field has focus, and nothing of them stands above the input. The corner is the
+ * bell alone (private-repo/1p/plans/mobile-shell/, section 04), so it stands clear of the controls' whole pill at
+ * 320 with nothing measured, the "Live call" badge leading the pill during a call. At 320, 375, 390 and 430 wide, light and dark, with the
+ * composer idle and with a four-line draft and the keyboard up (the window shrunk by the keyboard's height), in a long
+ * thread and a short one. At 1280 the desktop thread is pinned as it was: the controls float over the thread with no
+ * band, Share and the gear stand in the strip beside the input, and the footer shows every piece.
  *
  * Gateway-agnostic: the page is the shell-phone gallery (ui/dev-cards/gallery-shell-phone.tsx), the real Thread in a
  * stand-in shell, served by the dev server Playwright points at. In the main checkout `npm run e2e:mobile` serves it
@@ -199,10 +201,10 @@ function measure(): Report {
   return { viewport, controls, pills: pillEls.map((b) => (b.textContent ?? "").trim()), underControls, underPills, footerFaults, footers, footerShown };
 }
 
-/** The phone's lane (usePhoneShellRow): its 10px inset, the row's 32px controls and 10px under them. */
-const LANE_PX = 52;
+/** The phone's top row (usePhoneShellRow): its 6px inset, the row's 32px controls and 6px under them. */
+const LANE_PX = 44;
 /** The row's top inset, the controls' height, the left clearance (SHELL_PHONE_ROW_CLEAR_PX) and the corner's gap. */
-const ROW_TOP_PX = 10;
+const ROW_TOP_PX = 6;
 const ROW_PX = 32;
 const LANE_CLEAR_PX = 50;
 const LANE_GAP_PX = 8;
@@ -213,11 +215,12 @@ type Lane = {
   slot: Box | null;
   controls: Box | null;
   controlsInSlot: boolean;
+  /** Whether the strip of Share and the gear shows beside the input: never on a phone, where they are in the ⋮. */
+  stripShown: boolean;
   corner: Box | null;
-  lean: boolean;
-  rounds: number;
+  /** The corner's buttons: the bell alone on a phone. */
+  buttons: number;
   bell: boolean;
-  chevron: boolean;
   viewportTop: number;
 };
 
@@ -239,11 +242,13 @@ function measureLane(): Lane {
     slot: box(slot),
     controls: box(controls),
     controlsInSlot: !!(slot && controls && slot.contains(controls)),
+    stripShown: (() => {
+      const strip = document.querySelector("[data-chat-controls-strip]");
+      return !!strip && strip.getBoundingClientRect().width > 0;
+    })(),
     corner: box(corner),
-    lean: corner?.hasAttribute("data-shell-corner-lean") ?? false,
-    rounds: corner?.querySelectorAll("[data-corner-round]").length ?? 0,
-    bell: corner?.querySelector("[data-corner-bell]") != null,
-    chevron: corner?.querySelector("[data-corner-chevron]") != null,
+    buttons: corner?.querySelectorAll("button").length ?? 0,
+    bell: corner?.querySelector("[data-shell-bell]") != null,
     viewportTop: scroller?.getBoundingClientRect().top ?? Number.NaN,
   };
 }
@@ -252,6 +257,7 @@ function measureLane(): Lane {
 function expectControlsInLane(lane: Lane, where: string) {
   expect(lane.band, `${where}: no band of the thread's own`).toBe(false);
   expect(lane.controlsInSlot, `${where}: the controls are in the lane`).toBe(true);
+  expect(lane.stripShown, `${where}: nothing of the controls above the input`).toBe(false);
   const { icon, controls, corner } = lane;
   if (!icon || !controls || !corner) throw new Error(`${where}: the lane's parts: ${JSON.stringify(lane)}`);
   const middle = (b: Box) => (b.top + b.bottom) / 2;
@@ -262,7 +268,8 @@ function expectControlsInLane(lane: Lane, where: string) {
   expect(controls.left, `${where}: clear of the sidebar icon`).toBeCloseTo(LANE_CLEAR_PX, 0);
   expect(controls.left, `${where}: right of the sidebar icon`).toBeGreaterThan(icon.right);
   expect(corner.left - controls.right, `${where}: the corner the gap clear of the controls`).toBeGreaterThanOrEqual(LANE_GAP_PX - 0.5);
-  expect(lane.bell && lane.chevron, `${where}: the bell and the chevron always show`).toBe(true);
+  expect(lane.bell, `${where}: the bell shows`).toBe(true);
+  expect(lane.buttons, `${where}: the bell alone`).toBe(1);
   expect(lane.viewportTop, `${where}: the thread starts right under the lane`).toBeCloseTo(LANE_PX, 0);
 }
 
@@ -387,39 +394,40 @@ for (const { width, height } of PHONES) {
   }
 }
 
-test.describe("the corner gives way to the controls in the lane (B48)", () => {
-  test("at 320 the default corner fits beside the controls; one round more and it keeps only the bell and chevron", async ({ browser, baseURL }) => {
-    for (const { rounds, lean } of [{ rounds: 2, lean: false }, { rounds: 3, lean: true }, { rounds: 6, lean: true }]) {
-      const { page, close } = await open(browser, baseURL, 320, 568, `thread=short&rounds=${rounds}`);
+test.describe("the corner is the bell alone beside the controls (mobile shell section 04)", () => {
+  test("at every phone width the bell stands clear of the controls' whole pill", async ({ browser, baseURL }) => {
+    for (const { width, height } of PHONES) {
+      const { page, close } = await open(browser, baseURL, width, height, "thread=short");
       try {
         const lane = await page.evaluate(measureLane);
-        expectControlsInLane(lane, `${rounds} rounds`);
-        expect(lane.lean, `${rounds} rounds: gives way`).toBe(lean);
-        expect(lane.rounds, `${rounds} rounds: the rounds shown`).toBe(lean ? 0 : rounds);
-        // The controls keep their whole pill: three 26 px triggers, 4 px apart, 4 px in.
-        expect(lane.controls!.right - lane.controls!.left, `${rounds} rounds: the pill whole`).toBeCloseTo(94, 0);
+        expectControlsInLane(lane, `${width}`);
+        // The controls keep their whole pill: two 26 px triggers (information and the ⋮), 4 px apart, 4 px in.
+        expect(lane.controls!.right - lane.controls!.left, `${width}: the pill whole`).toBeCloseTo(64, 0);
       } finally {
         await close();
       }
     }
   });
 
-  test("the corner gives way as the screen narrows and shows everything again as it widens", async ({ browser, baseURL }) => {
-    const { page, close } = await open(browser, baseURL, 430, 932, `thread=short&rounds=3`);
+  // Frank, 2026-11-13: "dont move the live call buttons". During a call the badge leads the controls' pill in the
+  // lane, as it always stood, its words never cut, and the bell still stands clear of it at 320.
+  test("during a call the Live call badge leads the pill in the lane, whole, clear of the bell", async ({ browser, baseURL }) => {
+    const { page, close } = await open(browser, baseURL, 320, 568, "thread=short&call=1");
     try {
-      let lane = await page.evaluate(measureLane);
-      expectControlsInLane(lane, "430");
-      expect([lane.lean, lane.rounds], "430: everything").toEqual([false, 3]);
-      await page.setViewportSize({ width: 320, height: 568 });
-      await settle(page);
-      lane = await page.evaluate(measureLane);
-      expectControlsInLane(lane, "320");
-      expect([lane.lean, lane.rounds], "320: the bell and the chevron").toEqual([true, 0]);
-      await page.setViewportSize({ width: 390, height: 844 });
-      await settle(page);
-      lane = await page.evaluate(measureLane);
-      expectControlsInLane(lane, "390");
-      expect([lane.lean, lane.rounds], "390: everything again").toEqual([false, 3]);
+      const lane = await page.evaluate(measureLane);
+      expectControlsInLane(lane, "call");
+      const pill = await page.evaluate(() => {
+        const controls = document.querySelector("[data-testid=chat-header-controls]");
+        const first = controls?.firstElementChild;
+        return {
+          leads: first?.hasAttribute("data-live-call-badge") ?? false,
+          cut: controls ? controls.scrollWidth - controls.clientWidth : -1,
+          width: controls?.getBoundingClientRect().width ?? 0,
+        };
+      });
+      expect(pill.leads, "the badge leads the pill").toBe(true);
+      expect(pill.cut, "the pill whole").toBe(0);
+      expect(pill.width, "wider than the two triggers alone").toBeGreaterThan(64);
     } finally {
       await close();
     }
@@ -478,13 +486,18 @@ test("an older reply at 320 (its time with the date): the footer line is narrowe
 
 test.describe("desktop 1280", () => {
   for (const theme of THEMES) {
-    test(`${theme}: the controls float over the thread and the footer shows every piece`, async ({ browser, baseURL }) => {
+    test(`${theme}: the controls float over the thread, Share and the gear beside the input, and the footer shows every piece`, async ({ browser, baseURL }) => {
       const { page, close } = await open(browser, baseURL, 1280, 800, `theme=${theme}`);
       try {
         const report = await page.evaluate(measure);
         expect(report.controls, "the chat controls").not.toBeNull();
         // No band on the desktop: the thread's viewport starts at the top, under the floating controls.
         expect(report.viewport.top).toBeLessThanOrEqual((report.controls?.top ?? 0) - 7.5);
+        // Share and the gear stand in the strip down by the input, not in the pill.
+        const strip = page.locator("[data-chat-controls-strip]");
+        await expect(strip).toBeVisible();
+        expect((await strip.boundingBox())!.y, "the strip stands down by the input").toBeGreaterThan(400);
+        await expect(page.getByTestId("chat-header-controls").getByRole("button", { name: "Share" })).toHaveCount(0);
         expect(report.footerFaults).toEqual([]);
         const lastFooter = await page.evaluate(() => {
           const slots = document.querySelectorAll("[data-progress-slot]");

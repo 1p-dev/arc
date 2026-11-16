@@ -1,4 +1,5 @@
 import type { SessionEntry } from "../config/sessions.js";
+import type { ModelInitiatedBy } from "../config/sessions/types.js";
 
 export type ModelOverrideSelection =
   | {
@@ -27,7 +28,7 @@ export function applyModelOverrideToSessionEntry(params: {
    * — otherwise an operator taking the session back would inherit the agent's
    * attribution and the divider would keep blaming the agent (#331).
    */
-  initiatedBy?: "agent";
+  initiatedBy?: ModelInitiatedBy;
 }): { updated: boolean } {
   const { entry, selection, profileOverride, initiatedBy } = params;
   const profileOverrideSource = params.profileOverrideSource ?? "user";
@@ -67,6 +68,11 @@ export function applyModelOverrideToSessionEntry(params: {
     }
   } else if (entry.modelInitiatedBy !== undefined) {
     delete entry.modelInitiatedBy;
+    updated = true;
+  }
+  // What Auto decided describes Auto's own choice: anyone else's pick ends it.
+  if (initiatedBy !== "auto" && entry.autoModelChoice !== undefined) {
+    delete entry.autoModelChoice;
     updated = true;
   }
 

@@ -48,7 +48,6 @@ function buildOpenAICompatibleSelfHostedProviderConfig(params: {
   cfg: PlayerOneConfig;
   providerId: string;
   baseUrl: string;
-  providerApiKey: string;
   modelId: string;
   input?: Array<"text" | "image">;
   reasoning?: boolean;
@@ -68,7 +67,6 @@ function buildOpenAICompatibleSelfHostedProviderConfig(params: {
           [params.providerId]: {
             baseUrl: params.baseUrl,
             api: "openai-completions",
-            apiKey: params.providerApiKey,
             models: [
               {
                 id: params.modelId,
@@ -157,7 +155,6 @@ export async function promptAndConfigureOpenAICompatibleSelfHostedProvider(
     cfg: params.cfg,
     providerId: params.providerId,
     baseUrl,
-    providerApiKey: params.defaultApiKeyEnvVar,
     modelId,
     input: params.input,
     reasoning: params.reasoning,
@@ -276,7 +273,6 @@ export async function configureOpenAICompatibleSelfHostedProviderNonInteractive(
     cfg: params.ctx.config,
     providerId: params.providerId,
     baseUrl,
-    providerApiKey: params.defaultApiKeyEnvVar,
     modelId,
     input: params.input,
     reasoning: params.reasoning,

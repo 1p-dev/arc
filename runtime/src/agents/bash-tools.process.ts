@@ -2,8 +2,8 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { formatDurationCompact } from "../infra/format-time/format-duration.ts";
 import { getDiagnosticSessionState } from "../logging/diagnostic-session-state.js";
-import { killProcessTree } from "../process/kill-tree.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
+import { endProcessSession, type ProcessEndDeps } from "./bash-process-end.js";
 import {
   type ProcessSession,
   deleteSession,
@@ -34,25 +34,7 @@ export type ProcessToolDefaults = {
 
 export type ProcessToolDeps = {
   supervisor?: Pick<ReturnType<typeof getProcessSupervisor>, "cancel" | "getRecord" | "listRecords">;
-  killProcessTree?: typeof killProcessTree;
-  /**
-   * Whether a pid still names a live process. The pid fallback kills a tree
-   * and then waits on this, so it pairs with `killProcessTree`: a caller that
-   * fakes the kill must fake this too, or the wait asks the real host about
-   * a pid that some unrelated process may hold.
-   */
-  isProcessAlive?: (pid: number) => boolean;
-};
-
-/** Signal 0 checks without sending anything; EPERM means alive but not ours. */
-function isHostProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
+} & Omit<ProcessEndDeps, "supervisor" | "confirmMs">;
 
 type WritableStdin = {
   write: (data: string, cb?: (err?: Error | null) => void) => void;
@@ -60,8 +42,6 @@ type WritableStdin = {
   destroyed?: boolean;
 };
 const DEFAULT_LOG_TAIL_LINES = 200;
-const PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS = 5000;
-const PROCESS_TERMINATION_POLL_MS = 25;
 const PROCESS_ACTIONS = [
   "list",
   "poll",
@@ -209,68 +189,8 @@ export function createProcessTool(
   }
   const scopeKey = defaults?.scopeKey;
   const supervisor = deps.supervisor ?? getProcessSupervisor();
-  const terminateProcessTree = deps.killProcessTree ?? killProcessTree;
-  const isProcessAlive = deps.isProcessAlive ?? isHostProcessAlive;
+  const endDeps: ProcessEndDeps = { ...deps, supervisor };
   const isInScope = (session?: { scopeKey?: string } | null) => !scopeKey || session?.scopeKey === scopeKey;
-
-  const cancelManagedSession = async (sessionId: string): Promise<"not-managed" | "confirmed" | "pending"> => {
-    const record = supervisor.getRecord(sessionId);
-    if (!record || record.state === "exited") {
-      return "not-managed";
-    }
-    supervisor.cancel(sessionId, "manual-cancel");
-    const deadline = Date.now() + PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      if (supervisor.getRecord(sessionId)?.state === "exited") {
-        return "confirmed";
-      }
-      await new Promise((resolve) => setTimeout(resolve, PROCESS_TERMINATION_POLL_MS));
-    }
-    return supervisor.getRecord(sessionId)?.state === "exited" ? "confirmed" : "pending";
-  };
-
-  const terminateSessionFallback = (session: ProcessSession) => {
-    const pid = session.pid ?? session.child?.pid;
-    if (typeof pid !== "number" || !Number.isFinite(pid) || pid <= 0) {
-      return false;
-    }
-    terminateProcessTree(pid, { graceMs: 0 });
-    return pid;
-  };
-
-  /**
-   * Stop a run that has no local process (a command on a paired computer).
-   *
-   * Returns undefined when this session is an ordinary local one, so the pid
-   * path below still owns every case it always owned.
-   */
-  const terminateRemoteSession = async (session: ProcessSession) => {
-    const remoteKill = session.remoteKill;
-    if (!remoteKill) {
-      return undefined;
-    }
-    try {
-      const outcome = await remoteKill();
-      if (!outcome.ok) {
-        return { ok: false as const, message: outcome.message };
-      }
-      markExited(session, session.exitCode ?? null, null, "killed");
-      return { ok: true as const, message: outcome.message };
-    } catch (error) {
-      return { ok: false as const, message: String(error) };
-    }
-  };
-
-  const waitForProcessExit = async (pid: number) => {
-    const deadline = Date.now() + PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      if (!isProcessAlive(pid)) {
-        return true;
-      }
-      await new Promise((resolve) => setTimeout(resolve, PROCESS_TERMINATION_POLL_MS));
-    }
-    return !isProcessAlive(pid);
-  };
 
   return {
     name: "process",
@@ -729,34 +649,17 @@ export function createProcessTool(
           if (scopedSession && !scopedSession.backgrounded) {
             return failText(`Session ${params.sessionId} is not backgrounded.`);
           }
-          const remote = scopedSession ? await terminateRemoteSession(scopedSession) : undefined;
-          if (remote && !remote.ok) {
+          const ending = await endProcessSession(params.sessionId, scopedSession, endDeps);
+          if (!ending.ended) {
             return failText(
-              `Termination did not complete for session ${params.sessionId}${remote.message ? `: ${remote.message}` : "."}`,
+              ending.reason === "refused"
+                ? `Termination did not complete for session ${params.sessionId}${ending.message ? `: ${ending.message}` : "."}`
+                : ending.reason === "no-process"
+                  ? `Unable to terminate session ${params.sessionId}: no active supervisor run or process id.`
+                  : `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
             );
           }
-          const remoteNote = remote?.message;
-          if (!remote && scopedManagedRecord) {
-            const cancellation = await cancelManagedSession(params.sessionId);
-            if (cancellation !== "confirmed") {
-              return failText(
-                `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
-              );
-            }
-          } else if (!remote && scopedSession) {
-            const pid = terminateSessionFallback(scopedSession);
-            if (!pid) {
-              return failText(
-                `Unable to terminate session ${params.sessionId}: no active supervisor run or process id.`,
-              );
-            }
-            if (!(await waitForProcessExit(pid))) {
-              return failText(
-                `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
-              );
-            }
-            markExited(scopedSession, null, "SIGKILL", "failed");
-          }
+          const remoteNote = ending.message;
           resetPollRetrySuggestion(params.sessionId);
           return {
             content: [
@@ -797,26 +700,13 @@ export function createProcessTool(
             if (scopedSession && !scopedSession.backgrounded) {
               return failText(`Session ${params.sessionId} is not backgrounded.`);
             }
-            const remote = scopedSession ? await terminateRemoteSession(scopedSession) : undefined;
-            if (remote && !remote.ok) {
-              return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
-            }
-            if (!remote && scopedManagedRecord) {
-              const cancellation = await cancelManagedSession(params.sessionId);
-              if (cancellation !== "confirmed") {
-                return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
-              }
-            } else if (!remote && scopedSession) {
-              const pid = terminateSessionFallback(scopedSession);
-              if (!pid) {
-                return failText(
-                  `Unable to remove session ${params.sessionId}: no active supervisor run or process id.`,
-                );
-              }
-              if (!(await waitForProcessExit(pid))) {
-                return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
-              }
-              markExited(scopedSession, null, "SIGKILL", "failed");
+            const ending = await endProcessSession(params.sessionId, scopedSession, endDeps);
+            if (!ending.ended) {
+              return failText(
+                ending.reason === "no-process"
+                  ? `Unable to remove session ${params.sessionId}: no active supervisor run or process id.`
+                  : `Unable to remove session ${params.sessionId}: termination was not confirmed.`,
+              );
             }
             if (scopedSession) {
               scopedSession.backgrounded = false;

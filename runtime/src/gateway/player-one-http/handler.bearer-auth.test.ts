@@ -161,8 +161,13 @@ describe("device-bootstrap issue", () => {
 });
 
 describe("the voice routes", () => {
-  it("refuse a signed file link", async () => {
-    expect((await call("POST", `/__jobs__/voice-credential?${signedFileQuery(WRITER)}`, {}, {})).status).toBe(401);
+  it("no longer serve the voice key store's route: voice runs on the provider's connection", async () => {
+    // The voice key store was retired (one-provider-connection, phase 6); a
+    // provider is connected on the Accounts page.
+    for (const action of ["upsert", "list", "remove"]) {
+      const req = { method: "POST", url: `/__jobs__/voice-credential/${action}`, headers: bearer(RUNTIME_TOKEN) };
+      expect(await jobsHttpHandler(req as never, {} as never)).toBe(false);
+    }
   });
 
   it("no longer serve the voice-session route, even with the runtime token", async () => {

@@ -421,7 +421,7 @@ export default function LogViewer() {
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}
-          className="h-full w-full overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-lg border border-border shadow-sm"
+          className="h-full w-full overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-lg shadow-surface"
           style={{ scrollbarGutter: "stable" }}
         >
           {filtered.length === 0 ? (
@@ -479,7 +479,7 @@ export default function LogViewer() {
               <table className="hidden sm:table w-full border-collapse">
                 <tbody>
                   {filtered.map((entry, i) => (
-                    <tr key={i} className="hover:bg-muted/40 border-b border-border/40">
+                    <tr key={i} className="hover:bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))] border-b border-border/40">
                       <td className="text-muted-foreground w-[76px] text-right tabular-nums px-2.5 py-1 whitespace-nowrap align-top select-none">
                         {formatTime(entry.time)}
                       </td>

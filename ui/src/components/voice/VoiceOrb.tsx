@@ -18,10 +18,11 @@ import {
   useChatModelOptional,
   type SessionOverridesDraft,
 } from "@/contexts/ChatModelContext";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
-import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
+import type { VoiceSetupNeed } from "./voiceRepairRequest";
 import { useGateway } from "@/gateway/hooks";
-import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import {
   prepareVoiceSession,
@@ -312,26 +313,22 @@ function normaliseForm(form: {
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
-  sttCredentialId: string;
   ttsProvider: string;
   ttsModel: string;
   ttsVoiceId: string;
   ttsInstructions: string;
   ttsSpeed: number;
-  ttsCredentialId: string;
 }): VoiceStartRequest {
   return {
     agentId: form.agentId.trim(),
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),
-    sttCredentialId: form.sttCredentialId?.trim() || undefined,
     ttsProvider: form.ttsProvider.trim(),
     ttsModel: form.ttsModel.trim(),
     ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
     ttsInstructions: form.ttsInstructions?.trim() || undefined,
     ttsSpeed: form.ttsSpeed !== 1.0 ? form.ttsSpeed : undefined,
-    ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
   };
 }
 
@@ -441,6 +438,8 @@ export interface VoiceOrbProps {
   autoStart?: boolean;
   /** Called when the call ends and the orb returns to idle. */
   onDisconnected?: () => void;
+  /** A tap on Voice call found something missing (no provider connected, no voice): the thread shows a card for it. */
+  onSetupNeeded?: (need: VoiceSetupNeed) => void;
   /** Place the status text to the right of the orb instead of below. */
   statusRight?: boolean;
   /** Place call controls beside the orb instead of below it. */
@@ -458,7 +457,7 @@ export interface VoiceOrbProps {
   resumed?: boolean;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, onSetupNeeded, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
 
   const [phase, setPhase] = useState<OrbPhase>("idle");
@@ -525,6 +524,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
 
   const { settings: form, update: updateVoiceSettings } = useVoiceSettings();
+  // A new call's chat is filed in the sidebar's project, as a new text chat is (none under All projects).
+  const callProjectId = useProjectOptional()?.scopeProjectId;
   // Read through a ref inside the client factory: the client is built once per
   // call, and must not be rebuilt just because the mic preference changed
   // (`setInputDevice` applies that to the live call instead).
@@ -534,8 +535,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const chatModel = useChatModelOptional();
   const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
   const confirmPendingSessionSettings = chatModel?.confirmPendingSessionSettings;
-  const voiceSendRef = useVoiceSendRef();
-  const { refresh: refreshCredentials, ready } = useVoiceCredentials();
+  const { refresh: refreshConnections, ready } = useVoiceConnections();
 
   const notifyDisconnected = useCallback(() => {
     if (disconnectNotifiedRef.current) return;
@@ -546,10 +546,20 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Record a voice call event as an in-line system transcript entry on the
   // call's session (errors and connection events). Ref-wrapped so the
   // long-lived WS client callbacks always see the current session.
-  const reportEventRef = useRef<(event: VoiceEventKind, text?: string, data?: Record<string, unknown>) => void>();
-  reportEventRef.current = (event, text, data) => {
+  const reportEventRef = useRef<(
+    event: VoiceEventKind,
+    text?: string,
+    data?: Record<string, unknown>,
+    extra?: { resume?: boolean },
+  ) => void>();
+  reportEventRef.current = (event, text, data, extra) => {
     const key = callRef.current?.sessionKey || sessionKey;
-    if (key) reportVoiceEvent(gateway, { sessionKey: key, event, text, data });
+    if (!key) return;
+    // A resume names the call, so the gateway continues only the call still live on the chat.
+    const call = extra?.resume && callRef.current
+      ? { callId: callRef.current.callId, instanceId: callRef.current.instanceId }
+      : {};
+    reportVoiceEvent(gateway, { sessionKey: key, event, text, data, ...(extra?.resume ? { resume: true, ...call } : {}) });
   };
 
   // Debounce voice error entries (one per 30s max).
@@ -563,9 +573,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     code?: string,
     details?: VoiceErrorDetails,
   ) => void>();
-
-  // Track setup prompts so we only block once per missing item.
-  const promptedCredentialsRef = useRef(false);
 
   // Latest "joining a chat that already has history" flag, read at call-start
   // time. A ref so establishVoiceConnection sees the current value (and is not
@@ -741,13 +748,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (interrupted) {
         client.sendInterruptedTextContext(interrupted);
       }
-      voiceSendRef.current?.(
-        "Please continue where you left off.",
-        "Voice was briefly disconnected while you were speaking. Continue naturally from where you left off. Keep it concise.",
-        "Voice reconnect: continue",
-      );
+      // The continue itself is the gateway's: the reconnect report asks for it (`resume`, recoverCall), and it runs on
+      // a typed entry (runtime voice-resume.ts). It used to be sent from here as "Please continue where you left
+      // off.", a chat message shown as the operator's (2026-11-16).
     }
-  }, [voiceSendRef]);
+  }, []);
 
   const buildRequestData = useCallback(() => {
     const request = normaliseForm(form);
@@ -755,6 +760,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       ...request,
       sessionKey,
       deferPrime: true,
+      ...(callProjectId ? { projectId: callProjectId } : {}),
       // Route the call through the agent this chat is bound to. Clear the
       // standalone form's speech overrides so the server resolves the whole
       // STT/TTS stack from that agent's validated voice configuration.
@@ -763,16 +769,14 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             agentId: agentIdOverride,
             sttProvider: "",
             sttModel: "",
-            sttCredentialId: undefined,
             ttsProvider: "",
             ttsVoiceId: "",
             ttsModel: "",
             ttsInstructions: "",
-            ttsCredentialId: undefined,
           }
         : {}),
     };
-  }, [agentIdOverride, form, sessionKey]);
+  }, [agentIdOverride, callProjectId, form, sessionKey]);
 
   const ensureClient = useCallback((generation: number) => {
     if (clientRef.current) {
@@ -1171,6 +1175,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                 : "between turns"
           }).`,
           { reason, mode, attempt: reconnectAttemptCountRef.current },
+          // Cut off mid-reply: the gateway starts the turn that continues it.
+          { resume: mode === "bot-speaking" },
         );
         sendModeSpecificReconnectActions(mode);
         return;
@@ -1282,17 +1288,23 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const visibleMessage = guidance ? `${safeMessage} ${guidance}` : safeMessage;
     const eventSessionKey = callRef.current?.sessionKey || sessionKey;
     const targetAgentId = agentIdOverride || form.agentId;
+    // The agent the call was with: the call-ended notice's "Fix voice calling" names it to that agent.
     const eventData = {
       ...(code ? { code } : {}),
       ...(details?.provider ? { provider: details.provider } : {}),
+      ...(targetAgentId ? { agentId: targetAgentId } : {}),
       terminal: true,
     };
     setError(visibleMessage);
 
     void (async () => {
-      // End both the voice-bot and runtime session before asking the chat
-      // agent to repair setup. This removes the live-voice marker first, so
-      // the repair turn is handled as an ordinary chat turn.
+      // End both the voice-bot and runtime session before the notice lands, so
+      // the live-voice marker is gone and a repair turn is an ordinary chat turn.
+      // The repair is the operator's to ask for: the notice offers "Fix voice
+      // calling" (cards.tsx, VoiceCallEndedNotice). The call never sends it
+      // itself, because a chat turn is shown as the operator's (2026-11-16: a
+      // failed call posted "Fix voice calling" as Frank's, and the agent changed
+      // its own voice on it).
       await stopCall();
       if (eventSessionKey) {
         void reportVoiceEvent(gateway, {
@@ -1302,16 +1314,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           data: eventData,
         });
       }
-      voiceSendRef.current?.(
-        "Fix voice calling",
-        "The live voice call ended because the speech provider reported: " +
-          JSON.stringify(visibleMessage) + ". " +
-          "Explain the problem briefly and give the user the exact next step in chat. " +
-          "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice. " +
-          "If the credential needs replacing, load the voice-setup skill and collect it with a secret field in a form card. " +
-          "Do not ask the user to paste an API key into ordinary chat.",
-        "Voice call ended: " + visibleMessage,
-      );
       notifyDisconnected();
     })();
   };
@@ -1345,28 +1347,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
-      // Refresh credentials in case they were just saved via the voice_setup tool.
-      const freshCredentials = await refreshCredentials();
+      // Refresh the connections in case a provider was just connected on the Accounts page.
+      const freshConnections = await refreshConnections();
       assertVoiceGeneration(callGenerationRef.current, generation);
 
-      // Missing credentials always block the call. Only the chat setup prompt
-      // is one-shot, so a second click cannot fall through into /start.
-      if (freshCredentials.length === 0) {
-        if (!promptedCredentialsRef.current) {
-          promptedCredentialsRef.current = true;
-          voiceSendRef.current?.(
-            "Set up voice calling",
-            "The user tapped the voice call button but no voice API keys are configured. " +
-              "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
-              "Let them choose OpenAI or ElevenLabs, and collect any API key only with a secret field in a form card.",
-            "Set up voice calling",
-          );
-        }
+      // No voice provider able to serve always blocks the call. The thread shows a
+      // card saying so (VoiceSetupCard); only its button asks the agent for help,
+      // since a chat message is shown as the operator's (2026-11-16).
+      if (!freshConnections.some((connection) => connection.connected)) {
+        onSetupNeeded?.({ kind: "connect", ...(targetAgentId ? { agentId: targetAgentId } : {}) });
         setPhase("idle");
         notifyDisconnected();
         return;
       }
-      promptedCredentialsRef.current = false;
 
       // Block if the target agent has no voice configured.
       if (targetAgentId) {
@@ -1377,14 +1370,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             config?: { ttsVoiceId?: string; ttsProvider?: string };
           } | undefined)?.config;
           if (!agentConfig?.ttsVoiceId) {
-            voiceSendRef.current?.(
-              "Pick a voice",
-              "The user tapped the voice call button but agent \"" + targetAgentId + "\" has no voice assigned. " +
-                "Load the voice-setup skill, let the user choose OpenAI or ElevenLabs, then follow the skill to validate the key and assign a voice. " +
-                "When calling set_voice, include agentId and provider. " +
-                "They can also preview available voices in the agent details page under the Voice tab.",
-              "Pick a voice for " + targetAgentId,
-            );
+            onSetupNeeded?.({ kind: "voice", agentId: targetAgentId });
             setPhase("idle");
             notifyDisconnected();
             return;
@@ -1434,12 +1420,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     gateway,
     notifyDisconnected,
     onSessionCreated,
+    onSetupNeeded,
     ready,
-    refreshCredentials,
+    refreshConnections,
     sessionKey,
     setResponseActivity,
     stopReconnectSound,
-    voiceSendRef,
   ]);
   const handleClick = useCallback(() => {
     if (statusRight) {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
@@ -58,6 +59,21 @@ export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boo
   }
   const row = query.get(sessionKey) as { queued: number } | undefined;
   return row?.queued === 1;
+}
+
+const pendingInputQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
+
+/** Whether this one input is still in the queue: waiting, or claimed and not yet settled. */
+export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idempotencyKey: string): boolean {
+  let query = pendingInputQueryByDatabase.get(db);
+  if (!query) {
+    query = db.prepare(
+      "SELECT 1 AS pending FROM session_input_queue WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+    );
+    pendingInputQueryByDatabase.set(db, query);
+  }
+  const row = query.get(sessionKey, idempotencyKey) as { pending: number } | undefined;
+  return row?.pending === 1;
 }
 
 function fromRow(row: QueueRow): QueuedSessionInput {
@@ -124,21 +140,119 @@ export function dropQueuedSessionInputsForJob(
   jobId: string,
   options: { now?: number } = {},
 ): DropQueuedSessionInputsForJobResult {
-  const now = options.now ?? Date.now();
+  // `json_valid` first so a row this module did not write cannot make
+  // `json_extract` raise "malformed JSON" and fail the whole delete. Every
+  // payload here is `JSON.stringify` output from `enqueue`, so the guard is
+  // belt and braces rather than a known case.
+  return dropUnleasedRows(
+    db,
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+       FROM session_input_queue
+      WHERE json_valid(payload_json)
+        AND json_extract(payload_json, '$.input.data.jobId') = ?`,
+    [jobId],
+    options.now ?? Date.now(),
+  );
+}
+
+/**
+ * Drop what was queued for a session before it was halted (arc lane F review,
+ * finding 3).
+ *
+ * A manager's stop tells the session, in one entry, to do nothing more until
+ * its manager resumes it (`agents/session-branch-halt.ts`). Inputs queued for
+ * it before the stop would arrive after that notice and read as fresh work: a
+ * timer that had already fired, a command's exit, a message from before the
+ * halt. They are dropped with the same receipts the by-job drop writes, so a
+ * producer retrying a key is told `dropped`. Anything queued at or after
+ * `queuedBefore` is kept: what the session's manager sends after the halt is
+ * what resumes it. A leased row is left, as above.
+ */
+export function dropQueuedSessionInputsForSession(
+  db: DatabaseSync,
+  sessionKey: string,
+  options: { queuedBefore: number; now?: number },
+): DropQueuedSessionInputsForJobResult {
+  return dropUnleasedRows(
+    db,
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+       FROM session_input_queue
+      WHERE session_key = ? AND created_at < ?`,
+    [sessionKey, options.queuedBefore],
+    options.now ?? Date.now(),
+  );
+}
+
+/**
+ * The queued messages from another session that carry no origin
+ * (`sessions/message-origin.ts`) and whose source shows one (`sourceOrigin`):
+ * each with the payload that carries it. A row whose source shows none is not
+ * one of them, and stays outside for its own turn.
+ */
+export function queuedSessionInputsToStamp(
+  db: DatabaseSync,
+  sourceOrigin: (sourceSessionKey: string) => MessageOrigin | undefined,
+): Array<{ deliveryId: string; payload: StoredSessionInputPayload }> {
+  const rows = db.prepare("SELECT delivery_id, payload_json FROM session_input_queue").all() as Array<{
+    delivery_id: string;
+    payload_json: string;
+  }>;
+  const toStamp: Array<{ deliveryId: string; payload: StoredSessionInputPayload }> = [];
+  for (const row of rows) {
+    let payload: StoredSessionInputPayload;
+    try {
+      payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+    } catch {
+      continue;
+    }
+    const input = payload.input;
+    if (input?.kind !== "user") {
+      continue;
+    }
+    const provenance = input.inputProvenance;
+    const source = provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() : undefined;
+    if (!provenance || !source || provenance.origin !== undefined) {
+      continue;
+    }
+    const origin = sourceOrigin(source);
+    if (origin) {
+      toStamp.push({
+        deliveryId: row.delivery_id,
+        payload: { ...payload, input: { ...input, inputProvenance: { ...provenance, origin } } },
+      });
+    }
+  }
+  return toStamp;
+}
+
+/**
+ * Stamp each queued message `queuedSessionInputsToStamp` names with its
+ * source's origin. Opens no transaction of its own: the migration that runs
+ * it (`migrations/2026-11-13-message-origin-stamps.ts`) holds the runner's.
+ * Returns how many rows were stamped.
+ */
+export function stampQueuedSessionInputOrigins(
+  db: DatabaseSync,
+  sourceOrigin: (sourceSessionKey: string) => MessageOrigin | undefined,
+): number {
+  const update = db.prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?");
+  const toStamp = queuedSessionInputsToStamp(db, sourceOrigin);
+  for (const { deliveryId, payload } of toStamp) {
+    update.run(JSON.stringify(payload), deliveryId);
+  }
+  return toStamp.length;
+}
+
+/** Delete the rows `select` names, in one transaction, each with a `dropped` receipt; a live lease is left. */
+function dropUnleasedRows(
+  db: DatabaseSync,
+  select: string,
+  args: Array<string | number>,
+  now: number,
+): DropQueuedSessionInputsForJobResult {
   db.exec("BEGIN IMMEDIATE");
   try {
-    // `json_valid` first so a row this module did not write cannot make
-    // `json_extract` raise "malformed JSON" and fail the whole delete. Every
-    // payload here is `JSON.stringify` output from `enqueue`, so the guard is
-    // belt and braces rather than a known case.
-    const rows = db
-      .prepare(
-        `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
-           FROM session_input_queue
-          WHERE json_valid(payload_json)
-            AND json_extract(payload_json, '$.input.data.jobId') = ?`,
-      )
-      .all(jobId) as Array<{
+    const rows = db.prepare(select).all(...args) as Array<{
       delivery_id: string;
       session_key: string;
       idempotency_key: string;
@@ -198,6 +312,15 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        delivery_id, session_key, idempotency_key, input_kind, payload_json,
        attempts, available_at, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+  );
+  // A chat's rows run in rowid order, so a rowid below every other is the head
+  // of its chat. An empty table yields NULL, which SQLite replaces with its own
+  // next rowid.
+  const insertQueuedAhead = db.prepare(
+    `INSERT OR IGNORE INTO session_input_queue (
+       rowid, delivery_id, session_key, idempotency_key, input_kind, payload_json,
+       attempts, available_at, created_at, updated_at
+     ) VALUES ((SELECT MIN(rowid) - 1 FROM session_input_queue), ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
   );
   const upsertReceipt = db.prepare(
     `INSERT INTO session_input_receipts (
@@ -356,7 +479,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           return { deliveryId: receipt.delivery_id, status: receipt.outcome };
         }
 
-        const inserted = insertQueued.run(
+        // A consume-on-claim input goes ahead of what its chat already holds.
+        // Its one producer is the restart continuation (and that row's single
+        // lock retry), queued at boot behind whatever the last process left:
+        // an input a drain held would otherwise run first, on top of the turn
+        // the restart cut short, and the continuation's "the message before
+        // this notice" would then name that input's exchange.
+        const inserted = (params.consumeOnClaim ? insertQueuedAhead : insertQueued).run(
           deliveryId,
           params.sessionKey,
           params.idempotencyKey,

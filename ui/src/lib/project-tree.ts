@@ -21,9 +21,16 @@ export type ProjectTreeInput = {
 /**
  * One row of the tree: depth 0 is a top-level project. `excluded` marks a
  * project the caller left out that stays only so its children still read
- * under it; it cannot be chosen.
+ * under it; it cannot be chosen. `context` marks an ancestor a search kept
+ * only to say where a match sits: it did not match itself, so a keyboard
+ * stepping through the results passes over it.
  */
-export type ProjectTreeRow<T extends ProjectTreeInput> = { project: T; depth: number; excluded?: true };
+export type ProjectTreeRow<T extends ProjectTreeInput> = {
+  project: T;
+  depth: number;
+  excluded?: true;
+  context?: true;
+};
 
 /** Between the levels of a project's path, as in "Northwind Holding › Europe". */
 export const PROJECT_PATH_SEPARATOR = " › ";
@@ -121,7 +128,8 @@ function matchesNeedle(project: ProjectTreeInput, needle: string): boolean {
 
 /**
  * The rows a search and an exclusion leave. A match on a project keeps its
- * ancestors above it, so the list still says where it sits. An excluded
+ * ancestors above it, so the list still says where it sits; those that did
+ * not match themselves come back marked `context`. An excluded
  * project goes, while its ancestors and children stay at their true depth
  * (moving a chat out of Acme still lists Europe under Northwind Holding). Where an
  * excluded project has children left in the list, it stays as an `excluded`
@@ -135,18 +143,22 @@ export function filterProjectTreeRows<T extends ProjectTreeInput>(
   const excluded = new Set(excludeIds ?? []);
   const query = needle.trim().toLocaleLowerCase();
   const kept = new Set<number>();
+  const matched = new Set<number>();
   const path: number[] = [];
   rows.forEach((row, index) => {
     path.length = Math.min(path.length, row.depth);
     path[row.depth] = index;
     if (excluded.has(row.project.id) || (query && !matchesNeedle(row.project, query))) return;
+    matched.add(index);
     for (const keptIndex of path) {
       if (keptIndex !== undefined) kept.add(keptIndex);
     }
   });
-  return rows
-    .filter((_row, index) => kept.has(index))
-    .map((row) => (excluded.has(row.project.id) ? { ...row, excluded: true as const } : row));
+  return rows.flatMap((row, index): Array<ProjectTreeRow<T>> => {
+    if (!kept.has(index)) return [];
+    if (excluded.has(row.project.id)) return [{ ...row, excluded: true as const }];
+    return [matched.has(index) ? row : { ...row, context: true as const }];
+  });
 }
 
 /** A project's ancestors, nearest first: its parent, then its grandparent. */

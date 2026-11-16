@@ -1,0 +1,391 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import { findSessionEntriesByLabel, getSessionEntry, updateSessionStoreKeys } from "../../config/sessions/store.js";
+import { movedLabel, SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
+import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import {
+  claimLabelFromHolder,
+  holderHasEnded,
+  type LabelTakeoverDeps,
+  type PlannedLabelTakeover,
+  planLabelTakeover,
+} from "./label-takeover.js";
+
+/**
+ * Replacing a session in its position (arc lane D): `teammate` start with a
+ * label takes it from a holder that has ended below the starter, in two steps:
+ * a plan that moves nothing, and a claim, the start's last step, that passes
+ * the label in one write under the store's lock. The store is
+ * real (a tiny SQLite store seeded per case); the stored links that prove
+ * "below" are a map behind the real ancestry rule, and whether a run is live
+ * is a switch, so each case says exactly what holds.
+ */
+
+const MAIN = "agent:main:main";
+const MANAGER = "agent:main:subagent:manager";
+const OLD_WORKER = "agent:worker:subagent:a2a-old";
+const NEW_WORKER = "agent:worker:subagent:a2a-new";
+const SIBLING = "agent:main:subagent:sibling";
+const BELOW_OLD = "agent:worker:subagent:a2a-below-old";
+const OTHER_ROOT = "agent:main:dashboard:other";
+const LABEL = "release-writer";
+
+const links = new Map<string, LineageEntryFields>([
+  [MAIN, {}],
+  [MANAGER, { spawnedBy: MAIN }],
+  [OLD_WORKER, { spawnedBy: MANAGER }],
+  [SIBLING, { spawnedBy: MAIN }],
+  [BELOW_OLD, { spawnedBy: OLD_WORKER }],
+  [OTHER_ROOT, {}],
+]);
+
+let tempRoot = "";
+let stateDir = "";
+let previousStateDir: string | undefined;
+let cfg: PlayerOneConfig;
+let liveRuns: Set<string>;
+/** Whether a session below the holder has a live run. */
+let branchLive: boolean;
+
+function seedWorkerStore(rows: Record<string, Partial<SessionEntry>>): void {
+  const dir = path.join(stateDir, "agents", "worker", "sessions");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify(rows), "utf8");
+}
+
+function storePath(): string {
+  return path.join(stateDir, "agents", "worker", "sessions", "sessions.json");
+}
+
+function labelOf(key: string): string | undefined {
+  return getSessionEntry(storePath(), key)?.label;
+}
+
+/** A holder its manager stopped: the stored meaning of ended. */
+const ENDED: Partial<SessionEntry> = {
+  sessionId: "s-old",
+  updatedAt: 1,
+  label: LABEL,
+  status: "killed",
+  spawnedBy: MANAGER,
+};
+
+beforeEach(() => {
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "label-takeover-"));
+  stateDir = path.join(tempRoot, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  cfg = {
+    session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
+    agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
+  } as PlayerOneConfig;
+  liveRuns = new Set();
+  branchLive = false;
+});
+
+afterEach(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+function deps(extra: Partial<LabelTakeoverDeps> = {}): Partial<LabelTakeoverDeps> {
+  return {
+    isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey, read: (key) => links.get(key) }),
+    isRunActive: (sessionId) => liveRuns.has(sessionId),
+    branchHasLiveRun: () => branchLive,
+    ...extra,
+  };
+}
+
+// Review of lane D, must-fix 1: every normal turn end writes `done`, so an idle
+// session that still holds its position is not ended. Only a stop, a failure
+// or a timeout ends one.
+describe("holderHasEnded: stopped, failed or timed out, and no live run", () => {
+  it.each([
+    ["an idle session whose last turn finished", { status: "done" }, false, false],
+    ["a failed last run", { status: "failed" }, false, true],
+    ["a stopped last run", { status: "killed" }, false, true],
+    ["a timed-out last run", { status: "timeout" }, false, true],
+    ["a run marked running that a stop was recorded on", { status: "running", abortedLastRun: true }, false, true],
+    ["a run marked running, never stopped", { status: "running" }, false, false],
+    ["a session that never ran", {}, false, false],
+    ["a stopped status with a live run", { status: "killed" }, true, false],
+    ["a coding-harness session", { status: "done", acp: { state: "idle" } }, false, false],
+    // Arc lane F: a halt is recorded beside the status, which stays `done` for
+    // a session that was idle when its branch was halted.
+    [
+      "an idle session its manager's stop halted",
+      { status: "done", haltedAt: 1, haltedBy: "agent:main:main" },
+      false,
+      true,
+    ],
+    ["a halted session that is running again", { status: "done", haltedAt: 1 }, true, false],
+  ])("%s", (_case, entry, runActive, ended) => {
+    expect(holderHasEnded({ sessionId: "s", updatedAt: 1, ...entry } as SessionEntry, runActive)).toBe(ended);
+  });
+});
+
+describe("movedLabel", () => {
+  it("keeps the label and adds a short id", () => {
+    expect(movedLabel(LABEL, OLD_WORKER, "0123456789abcdef")).toBe("release-writer~01234567");
+  });
+
+  it("stays within the label limit, cutting the label rather than the id", () => {
+    const moved = movedLabel("x".repeat(SESSION_LABEL_MAX_LENGTH), OLD_WORKER, "0123456789abcdef");
+    expect(moved).toHaveLength(SESSION_LABEL_MAX_LENGTH);
+    expect(moved.endsWith("~01234567")).toBe(true);
+  });
+});
+
+const plan = (callerSessionKey: string, extra: Partial<LabelTakeoverDeps> = {}, reach = "descendants" as const) =>
+  planLabelTakeover({ cfg, label: LABEL, newSessionKey: NEW_WORKER, callerSessionKey, reach, deps: deps(extra) });
+
+/** Write a row straight into the worker store, as `sessions.create` or another writer would. */
+async function writeRow(key: string, entry: Partial<SessionEntry>): Promise<void> {
+  await updateSessionStoreKeys({
+    storePath: storePath(),
+    caller: "test",
+    sessionKeys: [key],
+    mutate: (store) => {
+      store[key] = { ...store[key], updatedAt: store[key]?.updatedAt ?? 1, ...entry } as SessionEntry;
+    },
+  });
+}
+
+/** A planned takeover with its new session created under the claiming label, as start does. */
+async function plannedAndCreated(): Promise<PlannedLabelTakeover> {
+  const planned = await plan(MANAGER);
+  expect(planned.kind).toBe("planned");
+  const takeover = planned as PlannedLabelTakeover;
+  await writeRow(NEW_WORKER, { sessionId: "s-new", label: takeover.claimLabel, spawnedBy: MANAGER });
+  return takeover;
+}
+
+const claim = (takeover: PlannedLabelTakeover, extra: Partial<LabelTakeoverDeps> = {}) =>
+  claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: NEW_WORKER, deps: deps(extra) });
+
+describe("planLabelTakeover: decides before anything is created, and moves nothing", () => {
+  it("plans to take the label from a stopped holder below, leaving it in place", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const result = await plan(MANAGER);
+
+    expect(result).toMatchObject({ kind: "planned", holderKey: OLD_WORKER, movedTo: "release-writer~s-old" });
+    expect((result as PlannedLabelTakeover).claimLabel).toMatch(/^release-writer~new-[0-9a-f]{8}$/);
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+  });
+
+  it("from any level above, not only the direct creator", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    expect(await plan(MAIN)).toMatchObject({ kind: "planned" });
+  });
+
+  // Review of lane D, finding 3: the position stays where it was in the tree,
+  // so the holder's manager can still pin and stop its replacement.
+  it("the replacement goes under the holder's own manager, whoever starts it", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    expect(await plan(MAIN)).toMatchObject({ kind: "planned", parentKey: MANAGER });
+    expect(await plan(MANAGER)).toMatchObject({ kind: "planned", parentKey: MANAGER });
+  });
+
+  it("a stop recorded on a run the gateway never saw end counts as ended", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, status: "running", abortedLastRun: true } });
+    expect(await plan(MANAGER)).toMatchObject({ kind: "planned" });
+  });
+
+  describe("everything else plans nothing, so the start is refused as before", () => {
+    it.each([
+      ["a sibling of the starter", SIBLING],
+      ["in another tree", OTHER_ROOT],
+      ["the starter itself", OLD_WORKER],
+      ["the starter's own creator", BELOW_OLD],
+    ])("the holder is %s", async (_case, caller) => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      expect(await plan(caller)).toEqual({ kind: "none" });
+    });
+
+    it("stamps that claim another tree grant nothing: only the stored links prove a holder below", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      const forged = new Map(links).set(OLD_WORKER, { spawnedBy: MANAGER, rootSessionKey: OTHER_ROOT, spawnDepth: 1 });
+      const isBelow = (ancestorKey: string, sessionKey: string) =>
+        isSessionAncestor({ ancestorKey, sessionKey, read: (key) => forged.get(key) });
+
+      expect(await plan(OTHER_ROOT, { isBelow })).toEqual({ kind: "none" });
+    });
+
+    it("a narrowed starter (sandboxed, a remote peer's turn, another instance's chat) takes nothing", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      expect(await plan(MANAGER, {}, "children" as never)).toEqual({ kind: "none" });
+    });
+
+    it("a free label needs no takeover", async () => {
+      seedWorkerStore({});
+      expect(await plan(MANAGER)).toEqual({ kind: "none" });
+    });
+  });
+
+  describe("a holder below that has not ended refuses the start, naming what to do", () => {
+    it.each([
+      ["an idle holder (its last turn finished)", { ...ENDED, status: "done" as const }],
+      ["a holder that never ran", { sessionId: "s-old", updatedAt: 1, label: LABEL }],
+    ])("%s keeps its position, and the starter is told to message it", async (_case, entry) => {
+      seedWorkerStore({ [OLD_WORKER]: entry });
+      const result = await plan(MANAGER);
+
+      expect(result).toMatchObject({ kind: "refused" });
+      expect((result as { message: string }).message).toContain("is idle, not stopped");
+    });
+
+    it("a stopped holder with a session still running below it keeps its position", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      branchLive = true;
+      const result = await plan(MANAGER);
+
+      expect(result).toMatchObject({ kind: "refused" });
+      expect((result as { message: string }).message).toContain("a session below it is still running");
+    });
+
+    it.each([
+      ["a live run", { ...ENDED }, true],
+      ["a run still marked running", { ...ENDED, status: "running" as const }, false],
+    ])("%s", async (_case, entry, live) => {
+      seedWorkerStore({ [OLD_WORKER]: entry });
+      if (live) {
+        liveRuns.add("s-old");
+      }
+      const result = await plan(MANAGER);
+
+      expect(result).toMatchObject({ kind: "refused" });
+      expect((result as { message: string }).message).toContain("stop it first (oc_subagents action=kill)");
+    });
+  });
+
+  // Review of lane D, finding 8.
+  it("a store that cannot be read never reads as a free label: the start fails", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const findHolders = () => {
+      throw new Error("database is locked");
+    };
+
+    await expect(plan(MANAGER, { findHolders })).rejects.toThrow("database is locked");
+  });
+});
+
+// Review of lane D, finding 6: the move and the create used separate locks, so
+// the label lay free between them for any session in the store to take, and
+// the rollback could not give it back. Now the label passes in one write.
+describe("claimLabelFromHolder: the label passes in one write under the store's lock", () => {
+  it("the holder keeps <label>~<id> and the new session takes the label, together", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+
+    expect(await claim(takeover)).toEqual({ ok: true });
+    expect(labelOf(OLD_WORKER)).toBe("release-writer~s-old");
+    expect(labelOf(NEW_WORKER)).toBe(LABEL);
+  });
+
+  it("until the claim the holder keeps the label, so a start refused before it has nothing to give back", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    expect(labelOf(NEW_WORKER)).toBe(takeover.claimLabel);
+  });
+
+  it.each([
+    [
+      "another session holds the label",
+      async () => writeRow("agent:worker:subagent:a2a-intruder", { sessionId: "s-in", label: LABEL }),
+      "Another session took it",
+    ],
+    [
+      "another session holds the label the holder would keep",
+      async () => writeRow("agent:worker:subagent:a2a-intruder", { sessionId: "s-in", label: "release-writer~s-old" }),
+      "Another session took it",
+    ],
+    ["the holder was relabelled", async () => writeRow(OLD_WORKER, { label: "renamed" }), "started again, or changed"],
+    [
+      "the holder started again",
+      async () => writeRow(OLD_WORKER, { status: "running", abortedLastRun: false }),
+      "started again",
+    ],
+    [
+      "the new session is not the one created",
+      async () => writeRow(NEW_WORKER, { label: "other" }),
+      "started again, or changed",
+    ],
+  ])("refused, moving nothing, when %s since the plan", async (_case, change, words) => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    const holderBefore = labelOf(OLD_WORKER);
+    await change();
+    const holderLabel = labelOf(OLD_WORKER);
+    const result = await claim(takeover);
+
+    expect(result).toMatchObject({ ok: false });
+    expect((result as { message: string }).message).toContain(words);
+    expect(holderBefore).toBe(LABEL);
+    expect(labelOf(OLD_WORKER)).toBe(holderLabel);
+    expect(labelOf(NEW_WORKER)).not.toBe(LABEL);
+  });
+
+  it("refused, moving nothing, when the holder's run is live again at the claim", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    liveRuns.add("s-old");
+
+    expect(await claim(takeover)).toMatchObject({ ok: false });
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+  });
+
+  it("refused, moving nothing, when a session below the holder runs again at the claim", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    branchLive = true;
+
+    const result = await claim(takeover);
+    expect((result as { message: string }).message).toContain("a session below it is still running");
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+  });
+
+  // Review of lane D, finding 8: a read that fails is not a free label.
+  it("a store read that fails inside the claim refuses, moving nothing, and names no path or raw error", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    const findHolders = () => {
+      throw new Error("SQLITE_IOERR at /data/state/sessions.db");
+    };
+    const result = await claim(takeover, { findHolders });
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "The label release-writer could not be passed on: the session store could not be read. Nothing was replaced; try again.",
+    });
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    expect(labelOf(NEW_WORKER)).toBe(takeover.claimLabel);
+  });
+
+  it("only labels are written: the label lookup still finds exactly the new session", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    await claim(takeover);
+
+    expect(
+      findSessionEntriesByLabel([{ agentId: "worker", storePath: storePath() }], LABEL).map((row) => row.sessionKey),
+    ).toEqual([NEW_WORKER]);
+  });
+});

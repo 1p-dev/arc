@@ -5,15 +5,34 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
+import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
+
+const deliverSystemSessionInputMock = vi.hoisted(() =>
+  vi.fn(async (_params: unknown) => ({ deliveryId: "delivery-1", status: "queued" as const })),
+);
+vi.mock("../agents/session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput: deliverSystemSessionInputMock,
+  deliverGatewaySessionInput: vi.fn(),
+}));
+// The answer to a teammate's message is a team-chat message from the harness
+// session (agents/team-chat/harness-reply.test.ts); here only that it is handed
+// the turn's final text.
+const deliverHarnessTeamChatReplyMock = vi.hoisted(() => vi.fn(async (_params: unknown) => ({ status: "delivered" })));
+vi.mock("../agents/team-chat/harness-reply.js", () => ({
+  deliverHarnessTeamChatReply: deliverHarnessTeamChatReplyMock,
+}));
 
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
 const runEmbeddedPiAgentSpy = vi.spyOn(embeddedModule, "runEmbeddedPiAgent");
@@ -68,7 +87,7 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
-function writeAcpSessionStore(storePath: string, agent = "codex") {
+function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
   fs.writeFileSync(
@@ -78,6 +97,7 @@ function writeAcpSessionStore(storePath: string, agent = "codex") {
         [sessionKey]: {
           sessionId: "acp-session-1",
           updatedAt: Date.now(),
+          ...extra,
           acp: {
             backend: "acpx",
             agent,
@@ -114,13 +134,34 @@ function resolveReadySession(
 
 function mockAcpManager(params: {
   runTurn: (params: unknown) => Promise<void>;
+  /** What the control plane reports when the turn was cut short on purpose (a newer message, Stop). */
+  cancelled?: boolean;
   resolveSession?: (params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
-    runTurn: params.runTurn,
+    // As the real control plane does: the turn's hooks run around it while it
+    // holds the session, and a turn that throws settles as failed.
+    runTurn: async (input: unknown) => {
+      const hooks = input as {
+        skipTurn?: () => boolean;
+        onTurnStart?: () => Promise<void> | void;
+        onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+      };
+      if (hooks.skipTurn?.()) {
+        return;
+      }
+      await hooks.onTurnStart?.();
+      let failed = true;
+      try {
+        await params.runTurn(input);
+        failed = false;
+      } finally {
+        await hooks.onTurnSettled?.({ failed, cancelled: params.cancelled === true });
+      }
+    },
     resolveSession:
       params.resolveSession ??
       ((input) => {
@@ -289,6 +330,77 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("writes a harness turn's steps into the transcript as they happen, its thinking as thinking", async () => {
+    // Operator, 2026-11-13: a Claude Code turn "just appeared" at once, and its
+    // thinking belongs in the thinking panel.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const order: string[] = [];
+      const stopTranscript = onSessionTranscriptUpdate((update) => {
+        const role = (update.message as { role?: unknown } | undefined)?.role;
+        if (typeof role === "string") {
+          order.push(role);
+        }
+      });
+      mockAcpManager({
+        runTurn: vi.fn(async (paramsUnknown: unknown) => {
+          const params = paramsUnknown as { onEvent?: (event: Record<string, unknown>) => Promise<void> | void };
+          order.push("turn-start");
+          await params.onEvent?.({ type: "text_delta", text: "Checking the build.", stream: "thought" });
+          await params.onEvent?.({ type: "text_delta", text: "I'll run it.", stream: "output" });
+          await params.onEvent?.({
+            type: "tool_call",
+            text: "Run tests",
+            title: "Run tests",
+            toolCallId: "t1",
+            status: "pending",
+            kind: "execute",
+          });
+          await params.onEvent?.({
+            type: "tool_call",
+            text: "Run tests (completed)",
+            title: "Run tests",
+            toolCallId: "t1",
+            status: "completed",
+          });
+          await params.onEvent?.({ type: "text_delta", text: "All green.", stream: "output" });
+          await params.onEvent?.({ type: "done", stopReason: "end_turn" });
+        }),
+      });
+      try {
+        await agentCommand(
+          { message: "run the tests", sessionKey: "agent:codex:acp:test", runId: "acp-steps-run" },
+          runtime,
+        );
+      } finally {
+        stopTranscript();
+      }
+
+      // The user message is written before the harness starts; each step after it as it is reported.
+      expect(order.slice(0, 2)).toEqual(["user", "turn-start"]);
+      // A tool result reaches the chat on the live tool stream; the guard publishes the assistant rows.
+      expect(order.slice(2)).toEqual(["assistant", "assistant", "assistant"]);
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages).toMatchObject([
+        { role: "user", content: "run the tests", idempotencyKey: "acp-steps-run" },
+        {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "Checking the build." },
+            { type: "text", text: "I'll run it." },
+          ],
+        },
+        { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "harness_execute" }] },
+        { role: "toolResult", toolCallId: "t1", isError: false },
+        { role: "assistant", content: [{ type: "text", text: "All green." }] },
+      ]);
+    });
+  });
+
   it("persists non-teammate ACP turns through the hook-firing guard", async () => {
     // The guard wrapper is what fires before_message_write, which feeds the
     // chat catalog (messageCount behind the agent-slider count badges).
@@ -361,7 +473,157 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
-  it("fails closed before dispatching typed system-entry turns to ACP", async () => {
+  // An ACP turn is past lifecycle start when it fails, and its prompt is
+  // written only here. It is written whatever ended it, the gateway's own drain
+  // refusal included and even while the session-input queue still holds the
+  // input: left out, the next process would run a turn that already ran.
+  it("writes a failed ACP user turn the session-input queue holds while the gateway drains", async () => {
+    await withAcpSessionEnvInfo(async ({ home, storePath }) => {
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      markGatewayDraining("stop");
+      try {
+        const sessionKey = "agent:codex:acp:test";
+        const clientMessageId = "teammate:acp-failed-during-drain";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "ACP turn cut short" },
+        });
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            throw new GatewayDrainingError();
+          }),
+        });
+
+        await expect(
+          agentCommand({ message: "ACP turn cut short", sessionKey, clientMessageId, runId: "acp-drain-run" }, runtime),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+
+        const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+        expect(readSessionMessages("acp-session-1", storePath, persistedStore[sessionKey]?.sessionFile)).toMatchObject([
+          { role: "user", content: "ACP turn cut short", idempotencyKey: "acp-drain-run" },
+        ]);
+      } finally {
+        resetAllLanes();
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
+
+  it("takes a typed system entry as a harness's prompt, tagged as Player One's notice and written as the system row", async () => {
+    // A lock's grant (or time-out, or a timer) reaches a harness as its prompt,
+    // never as the operator's words, and waits for a running turn rather than
+    // cutting it.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = createRunTurnFromTextDeltas(["Got it; running the tests now."]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      const notice = 'You now hold the exclusive lock "test-runner".';
+
+      await agentCommand(
+        {
+          message: notice,
+          sessionKey: "agent:codex:acp:test",
+          inputSystemEntry: {
+            type: "lock",
+            text: notice,
+            data: { source: "lock", event: "granted", uiMessage: "Lock granted: test-runner" },
+            idempotencyKey: "lock:claim-1:granted",
+          },
+          deliver: false,
+        },
+        runtime,
+      );
+
+      expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
+      const prompt = String((runTurn.mock.calls[0]?.[0] as { text?: string } | undefined)?.text);
+      expect(prompt).toContain(
+        `[System notice from Player One (lock). Not the operator, and not your manager.]\n\n${notice}`,
+      );
+
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages).toHaveLength(2);
+      expect(isTypedSystemEntry(messages[0])).toBe(true);
+      expect(readSystemEntryType(messages[0])).toBe("lock");
+      expect(messages[0]).toMatchObject({ role: "user", idempotencyKey: "lock:claim-1:granted" });
+      expect(messages[1]).toMatchObject({
+        role: "assistant",
+        content: [{ type: "text", text: "Got it; running the tests now." }],
+      });
+    });
+  });
+
+  it("leaves a system notice's row unwritten when the harness never took the prompt, so the queue delivers it again", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      mockAcpManager({
+        runTurn: async () => {
+          throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "harness did not start");
+        },
+      });
+      await expect(
+        agentCommand(
+          {
+            message: "Your lock timed out.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "lock", text: "Your lock timed out.", idempotencyKey: "lock:claim-2:expired" },
+            deliver: false,
+          },
+          runtime,
+        ),
+      ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      expect(
+        readSessionMessages("acp-session-1", storePath, persistedStore["agent:codex:acp:test"]?.sessionFile),
+      ).toEqual([]);
+    });
+  });
+
+  it("refuses a passive notice, since a harness runs every turn with all its tools", async () => {
+    await withAcpSessionEnv(async () => {
+      const runTurn = vi.fn(async (_params: unknown) => {});
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      await expect(
+        agentCommand(
+          {
+            message: "A store alert.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "system-notice", text: "A store alert.", idempotencyKey: "notice:1" },
+            deliver: false,
+          },
+          runtime,
+        ),
+      ).rejects.toThrow('A coding harness takes no "system-notice" entry');
+      expect(runTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  it("gives a halted harness no notice: its manager's next message lifts the halt first", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      writeAcpSessionStore(storePath, "codex", { haltedAt: Date.now(), haltedBy: "agent:main:main" });
+      mockConfig(home, storePath);
+      const runTurn = vi.fn(async (_params: unknown) => {});
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+
+      await agentCommand(
+        {
+          message: "You now hold the lock.",
+          sessionKey: "agent:codex:acp:test",
+          inputSystemEntry: { type: "lock", text: "You now hold the lock.", idempotencyKey: "lock:claim-3:granted" },
+          deliver: false,
+        },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  it("still refuses a live voice start in an ACP session", async () => {
     await withAcpSessionEnv(async () => {
       const runTurn = vi.fn(async (_params: unknown) => {});
       mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
@@ -447,6 +709,265 @@ describe("agentCommand ACP runtime routing", () => {
       ]);
       expect(messages[1]).not.toHaveProperty("teamChat.direction", "outgoing");
       expect(transcriptMessages).toContainEqual(expect.objectContaining({ role: "assistant" }));
+    });
+  });
+
+  describe("a teammate's message to a harness session", () => {
+    // Operator, 2026-11-13: main sent Claude Code two team-chat messages, they
+    // were answered in the harness's own chat, and nothing came back to main.
+    // A harness cannot call `teammate(send)`, so the run's reply is relayed.
+    const teamChat = (fromSessionKey: string) => ({
+      record: {
+        threadId: "thread-acp",
+        fromAgentId: "main",
+        fromSessionKey,
+        toAgentId: "codex",
+        toSessionKey: "agent:codex:acp:test",
+        deliveryMode: "wake" as const,
+        direction: "incoming" as const,
+      },
+      runId: "acp-team-run",
+      sessionKey: "agent:codex:acp:test",
+    });
+    const deliveries = () =>
+      deliverSystemSessionInputMock.mock.calls.map(
+        (call) =>
+          call[0] as { sessionKey: string; input: { type: string; text: string; data?: { threadId?: string } } },
+      );
+
+    it("gets the turn's final reply back in the sender's chat, as a team-chat message", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = createRunTurnFromTextDeltas(["Rebased ", "and pushed."]);
+        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+        await agentCommand(
+          {
+            message: "Rebase it",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+            inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "contact" },
+          },
+          runtime,
+        );
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).toHaveBeenCalledTimes(1);
+        expect(deliverHarnessTeamChatReplyMock.mock.calls[0]?.[0]).toMatchObject({
+          incoming: { threadId: "thread-acp", fromSessionKey: "agent:main:main" },
+          harnessSessionKey: "agent:codex:acp:test",
+          harnessAgentId: "codex",
+          runId: "acp-team-run",
+          text: "Rebased and pushed.",
+          origin: "contact",
+        });
+      });
+    });
+
+    it("sends the sender nothing for a turn a newer message cancelled", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          runTurn: vi.fn(async (paramsUnknown: unknown) => {
+            const params = paramsUnknown as { onEvent?: (event: Record<string, unknown>) => Promise<void> | void };
+            await params.onEvent?.({ type: "text_delta", text: "Half an answ", stream: "output" });
+            await params.onEvent?.({ type: "done", stopReason: "cancelled" });
+          }),
+        });
+        await agentCommand(
+          {
+            message: "First",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+          },
+          runtime,
+        );
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("sends the sender nothing for a cancelled turn that failed as the harness stopped", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          cancelled: true,
+          runTurn: async () => {
+            throw new AcpRuntimeError("ACP_TURN_FAILED", "harness died while being cancelled");
+          },
+        });
+        await expect(
+          agentCommand(
+            {
+              message: "First",
+              sessionKey: "agent:codex:acp:test",
+              runId: "acp-team-run",
+              teamChat: teamChat("agent:main:main"),
+            },
+            runtime,
+          ),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("sends the sender nothing for a cancelled turn the harness never started", async () => {
+      await withAcpSessionEnv(async () => {
+        // Aborted before its prompt was spawned: no events at all, so no done event either.
+        mockAcpManager({ cancelled: true, runTurn: async () => {} });
+        await agentCommand(
+          {
+            message: "First",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+          },
+          runtime,
+        );
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("tells the sender when the harness turn failed", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          runTurn: async () => {
+            throw new AcpRuntimeError("ACP_TURN_FAILED", "harness crashed");
+          },
+        });
+        await expect(
+          agentCommand(
+            {
+              message: "Go",
+              sessionKey: "agent:codex:acp:test",
+              runId: "acp-team-run",
+              teamChat: teamChat("agent:main:main"),
+            },
+            runtime,
+          ),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+        expect(deliveries()).toHaveLength(1);
+        expect(deliveries()[0]).toMatchObject({
+          sessionKey: "agent:main:main",
+          input: { text: expect.stringContaining("run failed: harness crashed") },
+        });
+      });
+    });
+
+    it("is tagged as its manager's when the session that started it sends it, and a sibling's or a stranger's keeps the teammate tag", async () => {
+      // Roll 50 on mai, 2026-11-15: every send reached Claude Code as `[Team
+      // chat: message from agent "main", not the operator]`, and it refused its
+      // own manager's "run `sleep 150`" as coming from "an unverified source".
+      await withAcpSessionEnvInfo(async ({ storePath }) => {
+        const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;
+        store["agent:codex:acp:test"] = { ...store["agent:codex:acp:test"], spawnedBy: "agent:main:main" };
+        store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Roll 50 test arc" };
+        fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+        const sent: string[] = [];
+        const answer = createRunTurnFromTextDeltas(["OK"]);
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            sent.push((input as { text: string }).text);
+            await answer(input);
+          },
+        });
+        const from = (fromSessionKey: string, fromAgentId: string, runId: string) => {
+          const delivery = teamChat(fromSessionKey);
+          return agentCommand(
+            {
+              message: "Run sleep 150",
+              sessionKey: "agent:codex:acp:test",
+              runId,
+              teamChat: { ...delivery, record: { ...delivery.record, fromAgentId }, runId },
+            },
+            runtime,
+          );
+        };
+        await from("agent:main:main", "main", "acp-team-manager");
+        await from("agent:general:subagent:sibling", "general", "acp-team-sibling");
+        await from("agent:other:main", "other", "acp-team-stranger");
+
+        expect(sent).toHaveLength(3);
+        expect(sent[0]).toContain(
+          '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]\nTeam-chat metadata: thread=thread-acp fromSessionKey=agent:main:main',
+        );
+        expect(sent[1]).toContain('[Team chat: message from agent "general", not the operator]');
+        expect(sent[2]).toContain('[Team chat: message from agent "other", not the operator]');
+        for (const text of sent.slice(1)) {
+          expect(text).not.toContain("From your manager");
+        }
+      });
+    });
+
+    it("sends nothing for the operator's own typing, or for a message the session sent itself", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = createRunTurnFromTextDeltas(["OK"]);
+        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+        await agentCommand({ message: "typed", sessionKey: "agent:codex:acp:test" }, runtime);
+        await agentCommand(
+          {
+            message: "echo",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run-2",
+            teamChat: teamChat("agent:codex:acp:test"),
+          },
+          runtime,
+        );
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  it("tags the start's directive as its manager's and records it as the manager's words; a runtime stop and another session's message stay untagged", async () => {
+    // The ACP spawn's first task carried no provenance, so the harness chat's
+    // first bubble read as the operator's, and the directive had no tag.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const sessionKey = "agent:codex:acp:test";
+      const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;
+      store[sessionKey] = { ...store[sessionKey], spawnedBy: "agent:main:main" };
+      store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Roll 50 test arc" };
+      fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+      const sent: string[] = [];
+      const answer = createRunTurnFromTextDeltas(["OK"]);
+      mockAcpManager({
+        runTurn: async (input: unknown) => {
+          sent.push((input as { text: string }).text);
+          await answer(input);
+        },
+      });
+      const turn = (message: string, runId: string, sourceSessionKey: string | undefined, sourceTool: string) =>
+        agentCommand(
+          {
+            message,
+            sessionKey,
+            runId,
+            inputProvenance: {
+              kind: "inter_session",
+              ...(sourceSessionKey ? { sourceSessionKey } : {}),
+              sourceTool,
+            },
+          },
+          runtime,
+        );
+      await turn("Fix the parser", "acp-start", "agent:main:main", "sessions_spawn");
+      await turn("Stop now", "acp-stop", undefined, "worker_cancel");
+      await turn("Look at this", "acp-other", "agent:other:main", "sessions_send");
+
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).toContain(
+        '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]\n\nFix the parser',
+      );
+      for (const text of sent.slice(1)) {
+        expect(text).not.toContain("From your manager");
+      }
+      // The chat draws a row with inter-session provenance as the sending agent's card, never the operator's bubble.
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages("acp-session-1", storePath, persistedStore[sessionKey]?.sessionFile);
+      expect(messages[0]).toMatchObject({
+        role: "user",
+        content: "Fix the parser",
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "sessions_spawn" },
+      });
     });
   });
 
@@ -606,7 +1127,9 @@ describe("agentCommand ACP runtime routing", () => {
         allowedAgents: ["kimi"],
       });
 
-      const runTurn = vi.fn(async (_params: unknown) => {});
+      // The harness replies: a turn that says nothing now fails, and this test
+      // is about the policy letting the turn run, not about a blank turn.
+      const runTurn = createRunTurnFromTextDeltas(["pong"]);
       mockAcpManager({
         runTurn: (params: unknown) => runTurn(params),
         resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "kimi"),

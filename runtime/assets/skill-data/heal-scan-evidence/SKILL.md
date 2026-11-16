@@ -194,13 +194,13 @@ The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the
 
 Scheduled tasks ("crons") have their own state tree separate from regular sessions and add two questions to the usual triage: did the schedule fire? and once it fired, did it run as the right agent with the skills/tools it needed? The config / authoring rules live in the **`cron-scheduling`** skill — load that one for delivery modes, session targets, payload shapes, validation rules. This section is the read-only debug surface only.
 
-**Schedule store — `<State dir>/cron/jobs.json`:**
+**The jobs — `oc_cron(action: "list", includeDisabled: true)`:**
 
-The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz / `times` + rules of days and times + tz), `agentId` (which agent the job is bound to — may be absent, in which case the runtime falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the runtime stopped — the runtime loads it into memory and writes it back on changes.
+The canonical list of scheduled jobs, as the scheduler holds it. The store behind it (`<State dir>/cron/jobs.json`, with its run logs beside it) is the gateway's: your file tools cannot read or change anything in that folder, so read jobs and runs through `oc_cron`. Each job carries its `id`, `name`, `schedule` (`at` / `every` / `cron` + tz / `times` + rules of days and times + tz), `agentId` (which agent the job is bound to — may be absent, in which case the runtime falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), `enabled`, and `state` (next and last run). `query` narrows the list.
 
-**Per-job run log — `<State dir>/cron/runs/<jobId>.jsonl`:**
+**Run history — `oc_cron(action: "runs", jobId: "...", limit: 10)`:**
 
-Append-only JSONL of completed runs. Each line has `ts`, `runAtMs`, `durationMs`, `status` (`ok` / `error` / `skipped`), `summary`, `error`, `deliveryStatus`, `deliveryError`, **`sessionId`**, **`sessionKey`**, telemetry (`tokens`, `model`, `provider`), and `nextRunAtMs`. Capped at ~2 MB / 2000 lines by default (pruned in place). The `sessionId` + `sessionKey` fields are the bridge into groups 3 + 4: they tell you exactly which transcript the cron run wrote, and you can read it with `debug_session_read(sessionKey: "...")` or by following the JSONL on disk.
+The job's completed runs (omit `jobId` for every job). Each run has `ts`, `runAtMs`, `durationMs`, `status` (`ok` / `error` / `skipped`), `summary`, `error`, `deliveryStatus`, `deliveryError`, **`sessionId`**, **`sessionKey`**, telemetry (`tokens`, `model`, `provider`), and `nextRunAtMs`. Capped at ~2 MB / 2000 lines by default (pruned in place). The `sessionId` + `sessionKey` fields are the bridge into groups 3 + 4: they tell you exactly which transcript the cron run wrote, and you can read it with `debug_session_read(sessionKey: "...")` or by following the JSONL on disk.
 
 **The session the cron actually runs in:**
 
@@ -219,13 +219,13 @@ Look in the runtime logs for entries tagged `cron:` (or `[cron]`). The service e
 
 This is the critical "passthrough vs full agent" question. Three things to check, all in surfaces you already have:
 
-1. **Which agent was the cron bound to?** `jobs.json[<jobId>].agentId` — and cross-check it against `1p.json` (`agents.<id>` block) to confirm the agent exists with the configuration you expect. A missing `agentId` falls back to the default agent, which is often *not* what the user wanted. A typo'd `agentId` also falls back silently.
-2. **Did the run skip the workspace bootstrap?** `jobs.json[<jobId>].payload.lightContext` — when `true`, the cron runs in a **lightweight mode that does not inject the workspace bootstrap files** (AGENTS.md, ROLE.md, SOUL.md, etc.). Symptom: cron behaves like a generic agent that doesn't know what project it's in. If `lightContext` is unset or `false`, full bootstrap is injected.
+1. **Which agent was the cron bound to?** The job's `agentId` in the `oc_cron` list — and cross-check it against `1p.json` (`agents.<id>` block) to confirm the agent exists with the configuration you expect. A missing `agentId` falls back to the default agent, which is often *not* what the user wanted. A typo'd `agentId` also falls back silently.
+2. **Did the run skip the workspace bootstrap?** The job's `payload.lightContext` — when `true`, the cron runs in a **lightweight mode that does not inject the workspace bootstrap files** (AGENTS.md, ROLE.md, SOUL.md, etc.). Symptom: cron behaves like a generic agent that doesn't know what project it's in. If `lightContext` is unset or `false`, full bootstrap is injected.
 3. **Were any skills actually loaded?** This is the trap. **Isolated cron sessions start with an EMPTY skill list** (`systemPromptReport.skills.entries: []`, `promptChars: 0`) even when the workspace bootstrap is fully injected. Project skills only appear in the prompt if the cron's `payload.message` explicitly calls `skills_load` (e.g. "MANDATORY FIRST STEP: skills_load([\"email-triage\", \"gws-gmail\"])"). A cron whose payload says "do X" without naming skills will execute X with only the workspace bootstrap as context — no domain skills, no project-specific behaviour rules. This is the most common shape of the user's "agent ran as a limited / passthrough agent" complaint.
 
 To confirm what the LLM actually saw on a given cron run:
 
-- Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey` and `sessionId`. The sessionKey is canonical (`cron:<jobId>` for isolated, the named form for custom, the main key for `main`).
+- Find the run in `oc_cron(action: "runs", jobId: "...")` → grab the `sessionKey` and `sessionId`. The sessionKey is canonical (`cron:<jobId>` for isolated, the named form for custom, the main key for `main`).
 - The matching `sessions.data_json.systemPromptReport` in `$PLAYER_ONE_STATE_DIR/sessions.db` is the highest-signal persisted surface:
   - `systemPromptReport.skills.entries` — the actual skills the runtime loaded into this session's prompt. **An empty array is the smoking gun** for "the cron ran without skills".
   - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
@@ -249,7 +249,7 @@ Companion reads (read-scope, all available via `oc_cron` actions or the matching
 - `oc_cron(action: "status")` — scheduler-level health.
 - `oc_cron(action: "runs", jobId: "...", limit: 10)` — page the run log for one job (or omit `jobId` for "across all jobs"). This is the easiest confirmation that "my forced run landed" and what its sessionKey was — read the top entry after the manual fire.
 
-The manual run goes through the same code path as a scheduled fire — same `runs/<jobId>.jsonl` append, same `sessionTarget` resolution, same `lightContext` and skill-loading behaviour. So once the manual run has a row in the run log, **every surface in this skill applies to it identically**. The recommended end-to-end test flow:
+The manual run goes through the same code path as a scheduled fire — same run-log entry, same `sessionTarget` resolution, same `lightContext` and skill-loading behaviour. So once the manual run has a row in the run log, **every surface in this skill applies to it identically**. The recommended end-to-end test flow:
 
 1. `oc_cron(action: "list", includeDisabled: true)` — find the jobId.
 2. `oc_cron(action: "run", jobId: "...", runMode: "force")` — fire it.
@@ -265,7 +265,7 @@ Confirm it with **`oc_subagent_runs`** (read-only): `oc_subagent_runs(requesterS
 
 **Config knobs worth knowing about during debug:**
 
-- `cron.store` — overrides the `<State dir>/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `1p.json` for an override.
+- `cron.store` — overrides the `<State dir>/cron/jobs.json` path. It is protected like the default, so it changes nothing about how you read jobs.
 - `cron.runLog.maxBytes` / `cron.runLog.keepLines` — controls run-log retention. If the runs JSONL is unexpectedly short, history was pruned, not lost to a fault.
 - `cron.sessionRetention` — how long completed cron sessions stick around before the session reaper clears them. A "missing" cron session JSONL may have been reaped.
 
@@ -286,10 +286,10 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
 | "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$PLAYER_ONE_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
-| "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
-| "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
-| "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `1p.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
-| "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel runtimes require an explicit `delivery.channel`. See `cron-scheduling`. |
+| "Scheduled task didn't fire" | The `oc_cron` list (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
+| "Scheduled task fired but ran wrong / no answer / wrong tools" | `oc_cron` runs for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
+| "Scheduled task ran as a 'limited' / generic agent" | The job's `agentId` in the `oc_cron` list (correct? exists in `1p.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
+| "Scheduled task delivered nothing / wrong channel" | `oc_cron` runs `deliveryStatus` + `deliveryError`; the job's `delivery` in the list. Multi-channel runtimes require an explicit `delivery.channel`. See `cron-scheduling`. |
 
 If the symptom doesn't match anything here, look at logs (group 1) for the last 5 minutes and the running process state (group 5 `/health` and `/healthz`, group 2 `debug.eventloop`) before guessing.
 

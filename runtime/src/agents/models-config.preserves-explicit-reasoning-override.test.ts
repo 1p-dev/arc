@@ -1,5 +1,16 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads and writes the canonical HOME store: seeded profiles never resolve and
+// the real store accumulates leaks. The decision is memoised per process, so
+// this must run before the first path resolution -- module scope, above the
+// imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
+import fs from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { installModelsConfigTestHooks, withModelsTempHome as withTempHome } from "./models-config.e2e-harness.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
@@ -17,27 +28,25 @@ type ModelsJson = {
   providers: Record<string, { models?: ModelEntry[] }>;
 };
 
-const MINIMAX_ENV_KEY = "MINIMAX_API_KEY";
 const MINIMAX_MODEL_ID = "MiniMax-M2.7";
-const MINIMAX_TEST_KEY = "sk-minimax-test";
+const MINIMAX_TEST_KEY = "sk-minimax-test"; // secret-scan-ok: inert fixture
 
 const baseMinimaxProvider = {
   baseUrl: "https://api.minimax.io/anthropic",
   api: "anthropic-messages",
 } as const;
 
-async function withMinimaxApiKey(run: () => Promise<void>) {
-  const prev = process.env[MINIMAX_ENV_KEY];
-  process.env[MINIMAX_ENV_KEY] = MINIMAX_TEST_KEY;
-  try {
-    await run();
-  } finally {
-    if (prev === undefined) {
-      delete process.env[MINIMAX_ENV_KEY];
-    } else {
-      process.env[MINIMAX_ENV_KEY] = prev;
-    }
-  }
+// MiniMax connected through the credential store, the only connection a
+// provider has (plan one-provider-connection, phase 7): the built-in catalog
+// rows merge in only for a connected provider.
+async function withMinimaxConnection(run: () => Promise<void>) {
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  await fs.mkdir(agentDir, { recursive: true });
+  saveAuthProfileStore(
+    { version: 1, profiles: { "minimax:default": { type: "api_key", provider: "minimax", key: MINIMAX_TEST_KEY } } },
+    agentDir,
+  );
+  await run();
 }
 
 async function generateAndReadMinimaxModel(cfg: PlayerOneConfig): Promise<ModelEntry | undefined> {
@@ -51,7 +60,7 @@ describe("models-config: explicit reasoning override", () => {
     // MiniMax-M2.7 has reasoning:true in the built-in catalog.
     // User explicitly sets reasoning:false to avoid message-ordering conflicts.
     await withTempHome(async () => {
-      await withMinimaxApiKey(async () => {
+      await withMinimaxConnection(async () => {
         const cfg: PlayerOneConfig = {
           models: {
             providers: {
@@ -85,7 +94,7 @@ describe("models-config: explicit reasoning override", () => {
     // When the user does not set reasoning at all, the built-in catalog value
     // (true for MiniMax-M2.7) should be used so the model works out of the box.
     await withTempHome(async () => {
-      await withMinimaxApiKey(async () => {
+      await withMinimaxConnection(async () => {
         // Omit 'reasoning' to simulate a user config that doesn't set it.
         const modelWithoutReasoning = {
           id: MINIMAX_MODEL_ID,

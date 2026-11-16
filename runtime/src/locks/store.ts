@@ -1,0 +1,240 @@
+/**
+ * The `locks` table of 1p.db: every read and write of it
+ * (`store.one-owner.test.ts` holds the tree to that).
+ *
+ * The schema is in `player-one-db/locks-schema.ts`. This module trusts its
+ * input: text is checked where it comes in (`validate.ts`), and the rules run
+ * inside the write lock through `changeResource`, so two changes at once
+ * cannot each pass a check the other breaks. Every write goes through the
+ * 1p.db write slot (`runPlayerOneDbWrite`), one transaction each, taking the
+ * lock first.
+ */
+
+import type { DatabaseSync } from "node:sqlite";
+import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { emitLockClaimsEnded } from "./claim-ended.js";
+import type { LockEndReason, LockKind, LockNotice, LockRow, LockState, LockWakeMode } from "./types.js";
+
+export const LOCKS_TABLE = "locks";
+
+/** Ended rows are the record of what happened for this long, then pruned. */
+export const LOCK_ENDED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+type Row = {
+  id: string;
+  resource: string;
+  kind: LockKind;
+  seats: number | null;
+  state: LockState;
+  session_key: string;
+  agent_id: string;
+  arc_team: string | null;
+  task: string | null;
+  reason: string;
+  wake_mode: LockWakeMode;
+  ttl_ms: number;
+  expires_at: number;
+  granted_at: number | null;
+  ended_at: number | null;
+  end_reason: LockEndReason | null;
+  end_note: string | null;
+  notice: LockNotice | null;
+  created_at: number;
+  updated_at: number;
+};
+
+const COLUMNS = [
+  "id",
+  "resource",
+  "kind",
+  "seats",
+  "state",
+  "session_key",
+  "agent_id",
+  "arc_team",
+  "task",
+  "reason",
+  "wake_mode",
+  "ttl_ms",
+  "expires_at",
+  "granted_at",
+  "ended_at",
+  "end_reason",
+  "end_note",
+  "notice",
+  "created_at",
+  "updated_at",
+] as const;
+
+/** Queue order: who came first, and the insert order for a tie. */
+const QUEUE_ORDER = "ORDER BY created_at, rowid";
+
+function fromRow(row: Row): LockRow {
+  return {
+    id: row.id,
+    resource: row.resource,
+    kind: row.kind,
+    ...(row.seats === null ? {} : { seats: Number(row.seats) }),
+    state: row.state,
+    sessionKey: row.session_key,
+    agentId: row.agent_id,
+    ...(row.arc_team === null ? {} : { arcTeam: row.arc_team }),
+    ...(row.task === null ? {} : { task: row.task }),
+    reason: row.reason,
+    wakeMode: row.wake_mode,
+    ttlMs: Number(row.ttl_ms),
+    expiresAt: Number(row.expires_at),
+    ...(row.granted_at === null ? {} : { grantedAt: Number(row.granted_at) }),
+    ...(row.ended_at === null ? {} : { endedAt: Number(row.ended_at) }),
+    ...(row.end_reason === null ? {} : { endReason: row.end_reason }),
+    ...(row.end_note === null ? {} : { endNote: row.end_note }),
+    ...(row.notice === null ? {} : { notice: row.notice }),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function values(row: LockRow): Array<string | number | null> {
+  return [
+    row.id,
+    row.resource,
+    row.kind,
+    row.seats ?? null,
+    row.state,
+    row.sessionKey,
+    row.agentId,
+    row.arcTeam ?? null,
+    row.task ?? null,
+    row.reason,
+    row.wakeMode,
+    row.ttlMs,
+    row.expiresAt,
+    row.grantedAt ?? null,
+    row.endedAt ?? null,
+    row.endReason ?? null,
+    row.endNote ?? null,
+    row.notice ?? null,
+    row.createdAt,
+    row.updatedAt,
+  ];
+}
+
+function activeRows(db: DatabaseSync, resource: string): LockRow[] {
+  const rows = db
+    .prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE resource = ? AND state IN ('held', 'waiting') ${QUEUE_ORDER}`)
+    .all(resource) as Row[];
+  return rows.map(fromRow);
+}
+
+/** What a change writes: rows to add and rows to replace, whole. */
+export type LockWrite = { insert?: readonly LockRow[]; update?: readonly LockRow[] };
+
+/**
+ * Change one resource. `decide` sees its held and waiting rows in queue order
+ * inside the write lock and answers what to write and what to return; it must
+ * be pure, since a busy lock runs it again.
+ */
+export async function changeResource<R>(
+  resource: string,
+  decide: (rows: LockRow[]) => { write: LockWrite; result: R },
+): Promise<R> {
+  const db = getPlayerOneDb();
+  // The rows this change ended, from the attempt that committed; told once the slot is let go.
+  let ended: readonly LockRow[] = [];
+  const outcome = await runPlayerOneDbWrite(() => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const { write, result } = decide(activeRows(db, resource));
+      // Updates first: a row ending here frees its (resource, session) slot for a row inserted here.
+      const update = db.prepare(
+        `UPDATE ${LOCKS_TABLE} SET ${COLUMNS.slice(1)
+          .map((column) => `${column} = ?`)
+          .join(", ")} WHERE id = ?`,
+      );
+      for (const row of write.update ?? []) {
+        const [id, ...rest] = values(row);
+        update.run(...rest, id);
+      }
+      const insert = db.prepare(
+        `INSERT INTO ${LOCKS_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`,
+      );
+      for (const row of write.insert ?? []) {
+        insert.run(...values(row));
+      }
+      db.exec("COMMIT");
+      ended = (write.update ?? []).filter((row) => row.state === "ended");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  });
+  emitLockClaimsEnded(ended);
+  return outcome;
+}
+
+/** Held and waiting rows, of one resource or of all, in queue order. */
+export function listActiveLockRows(resource?: string): LockRow[] {
+  const db = getPlayerOneDb();
+  if (resource !== undefined) {
+    return activeRows(db, resource);
+  }
+  const rows = db
+    .prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE state IN ('held', 'waiting') ORDER BY resource, created_at, rowid`)
+    .all() as Row[];
+  return rows.map(fromRow);
+}
+
+/** The most recent ended rows of one resource, newest first. */
+export function listEndedLockRows(resource: string, limit: number): LockRow[] {
+  const rows = getPlayerOneDb()
+    .prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE resource = ? AND state = 'ended' ORDER BY ended_at DESC LIMIT ?`)
+    .all(resource, limit) as Row[];
+  return rows.map(fromRow);
+}
+
+/** Every row that owes its session a wake, oldest change first. */
+export function listOwedLockNotices(): LockRow[] {
+  const rows = getPlayerOneDb()
+    .prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE notice IS NOT NULL ORDER BY updated_at, rowid`)
+    .all() as Row[];
+  return rows.map(fromRow);
+}
+
+/** The wake was accepted: clear it, unless the row has since moved on to another. */
+export async function clearLockNotice(id: string, notice: LockNotice): Promise<void> {
+  const db = getPlayerOneDb();
+  await runPlayerOneDbWrite(() =>
+    db.prepare(`UPDATE ${LOCKS_TABLE} SET notice = NULL WHERE id = ? AND notice = ?`).run(id, notice),
+  );
+}
+
+/** The earliest time-out still to come, or undefined when nothing is held or queued. */
+export function nextLockDeadline(): number | undefined {
+  const row = getPlayerOneDb()
+    .prepare(`SELECT MIN(expires_at) AS at FROM ${LOCKS_TABLE} WHERE state IN ('held', 'waiting')`)
+    .get() as { at: number | null } | undefined;
+  return row?.at === null || row?.at === undefined ? undefined : Number(row.at);
+}
+
+/** Resources with a claim or a wait that has timed out by `now`. */
+export function listDueLockResources(now: number): string[] {
+  const rows = getPlayerOneDb()
+    .prepare(
+      `SELECT DISTINCT resource FROM ${LOCKS_TABLE} WHERE state IN ('held', 'waiting') AND expires_at <= ? ORDER BY resource`,
+    )
+    .all(now) as Array<{ resource: string }>;
+  return rows.map((row) => row.resource);
+}
+
+/** Forget ended rows older than the retention that owe nothing. */
+export async function pruneEndedLockRows(now: number): Promise<number> {
+  const db = getPlayerOneDb();
+  return runPlayerOneDbWrite(() =>
+    Number(
+      db
+        .prepare(`DELETE FROM ${LOCKS_TABLE} WHERE state = 'ended' AND notice IS NULL AND ended_at < ?`)
+        .run(now - LOCK_ENDED_RETENTION_MS).changes,
+    ),
+  );
+}

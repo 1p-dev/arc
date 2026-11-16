@@ -114,6 +114,16 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     normalIntervalMs: 0,
     rateLimitBackoffMs: 0,
   },
+  // An undocumented billing read (the Grok CLI's), so read it gently and
+  // back off hard when it pushes back.
+  xai: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 1,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 15 * MINUTE_MS,
+  },
   xiaomi: {
     enabled: true,
     scheduled: false,
@@ -412,7 +422,9 @@ export class ProviderUsageOrchestrator {
    * A manual refresh clears the floors WE chose: the poll cadence, the minimum
    * interval, our own exponential rate-limit backoff. The operator is standing
    * in front of the panel asking for a reading now, and is the one who carries
-   * the cost of asking. `force` reaches here from nothing but that button.
+   * the cost of asking. `force` reaches here from that button, and from the
+   * one confirm a burst of harness usage-limit failures makes before it
+   * switches the harness login (`agents/harness-login/failover.ts`).
    *
    * Two things it does not clear. A provider's own retryAt, read from its
    * Retry-After: when a provider has said "come back at T", ignoring it is how

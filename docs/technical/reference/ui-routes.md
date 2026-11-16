@@ -6,7 +6,7 @@ This page lists every route the web UI serves, where it sits in the menus, what 
 
 The web UI is a single-page React application. Its route table is `ui/src/App.tsx`, and the two menus are one shared tree in `ui/src/components/nav/nav-tree.ts`.
 
-**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard (a link and a section) and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Dashboard row is both a link and a group.
+**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard (a link and a section) and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Dashboard row is both a link and a group. Every Admin group is a link and a group too: its heading, and its icon on the compact rail, open the section's hub page (`/admin/installation` and its siblings), which the tree declares as the group's own route.
 
 **Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves, with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
 
@@ -22,13 +22,15 @@ A group whose children are all gated off disappears with them. One row, New chat
 
 **Compact presentation.** A chat route also takes `?presentation=compact`, which renders that one chat with all its widgets and drops the sidebar, top bar and navigation. It is what a native Sidekick window and the browser extension's side panel load, so the chat is the real web UI rather than a second implementation. The flag works on `/chat/<agentId>` and `/chat/<sessionPath>` and is ignored everywhere else. The same URL carries `surface=sidekick-desktop` or `surface=sidekick-browser`, which the window reports through surface presence, and the environment identifiers `os`, `osVersion`, `device`, `app`, `appVersion`, `browser` and `browserVersion`, each trimmed and capped at 64 characters and never credentials. Framing is still refused unless an operator lists an origin in `ui.frameAncestors`, which applies to this route alone.
 
+**Chat settings.** A chat route also takes `?settings=<section>/<page>`, which opens that chat's Chat settings modal on a page, for example `?settings=compaction/history`; `?settings=<section>` opens the section's first page, and the sections are `compaction` (pages `settings`, `history`), `pinned` (`items`, `add`) and `all` (`display`, `messages`). The modal has two areas, This chat and All chats, but the address names a section rather than an area, because section ids are unique across both. A value that names no section, or an empty one, opens This chat's first page, and a section's former ids still open it (`pinned-items`). It is a query and not a path segment because the chat's path is its session key and its depth varies. The modal is open while the parameter is present, opening pushes one history entry so Back closes it, and a page change replaces it. The gear beside the input, the actions menu's "Chat settings..." and a link in the information panel all open it. [The web UI page](../ui/README.md#the-chats-controls-and-the-chat-settings-modal) has its frame.
+
 **ID-bearing routes.** Routes are written exactly as `ui/src/App.tsx` declares them. A `:name` segment is a router parameter you replace with a real id, and a trailing `*` is a splat the page parses itself, so it covers more than one path. The two agent-facing route maps, the `web-ui-pages` and `admin-ui-pages` skills, write the same placeholders in angle brackets, as `/jobs/<jobId>`.
 
 Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which takes the worktree root as its one argument, and maintained by hand since; its routes were last checked against `ui/src/App.tsx` at `0bb49c25f`.
 
 ## Main menu routes
 
-12 rows. Sorted by route.
+13 rows. Sorted by route.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
@@ -42,6 +44,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/manage/contacts` | Manage > Contacts | none | The contacts directory. |
 | `/manage/flows` | Dashboard > Flows | none | Every flow, grouped by what needs attention, with what starts it and its recent runs; tabs for runs, providers and configs. |
 | `/manage/memories` | Manage > Memories | none | Memory Spaces: browse, edit and delete what agents saved. |
+| `/manage/teams` | Manage > Teams | none | The teams in the project on screen (every team in All projects or with Projects off), one row a team, with New team. |
 | `/project` | Manage > Project | `projects` and `concreteProject` | The selected project: its details, members and resources. |
 | `/workspaces` | Manage > Files | none | Workspaces: browse and edit files, upload, and connect cloud storage. |
 
@@ -49,13 +52,13 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 ## Admin routes
 
-32 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+38 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin` | Admin > Overview | none | The Admin landing page and a directory of every page under it. |
+| `/admin` | Admin > Overview | none | The Admin landing page: the installation's name, runtime state and version, then every section as a panel with its most-used pages as tiles and the rest listed, each panel's title linking to its hub. |
 
 ### Installation
 
@@ -65,30 +68,33 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Player One by code or to download. |
 | `/admin/branding` | Admin > Installation > Branding | none | The name, logo and app icon everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
+| `/admin/installation` | Admin > Installation | none | The section's hub page: Resources, Runtime and Usage as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |
 | `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line, picture, timezone and the notes your agents read live, and the theme for this browser. |
 
-### Models
+### AI Providers
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/embedding-models` | Admin > Models > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
-| `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
-| `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
-| `/admin/decision-models` | Admin > Models > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
-| `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
-| `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
+| `/admin/accounts` | Admin > AI Providers > Accounts | none | Your accounts with AI providers, what each is used for, and the order they are tried in. |
+| `/admin/ai-providers` | Admin > AI Providers | none | The section's hub page: Accounts, Agent Models and Voice Models as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
+| `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
+| `/admin/embedding-models` | Admin > AI Providers > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
+| `/admin/endpoints` | Admin > AI Providers > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
+| `/admin/images` | Admin > AI Providers > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
+| `/admin/models` | Admin > AI Providers > Agent Models | none | The model chain agents use when no routing rule matches. |
+| `/admin/voice` | Admin > AI Providers > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
 
 ### Communications
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: shared files, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
+| `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: files other agents work on with yours in a chat, read-only copies of chats for people, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
+| `/admin/communications` | Admin > Communications | none | The section's hub page: Sharing, Connections and Phone lines as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
 | `/admin/connections` | Admin > Communications > Connections | none | The accounts, storage and messaging apps agents can reach: state, connect, reconnect, test, inbound routing and disconnect. |
-| `/admin/mcp` | Admin > Communications > MCP | none | Connect a coding harness to this installation over MCP in three steps: a key (create one, or paste or reissue an existing one, held in the page's memory only), the harness (Claude Code first; one prompt that has it set itself up, or the lines by hand), and the line that has it watch. What a harness can do, the Player One skill and stdio-only clients sit in closed panels. |
+| `/admin/mcp` | Admin > Communications > MCP | none | The Access tab: the server address and a key (create one, or paste or reissue an existing one, held in the page's memory only) a coding harness connects to this installation with. The other tabs are `/admin/mcp/:tab`. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
 | `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
 
@@ -96,8 +102,9 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. |
+| `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. Below the LLM endpoints tab's keys, Seat keys: the operator's switch that lets agents make seat keys, and the seat keys they made, each with its machine, holder, team, task and expiry (`ui/src/components/api-keys/SeatKeysSection.tsx`). |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Sidekick computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
+| `/admin/security` | Admin > Security | none | The section's hub page: Vault and Devices as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
 ### Memory
@@ -106,6 +113,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/engram` | Admin > Memory > Engram | none | The Memory Space sleep coordinator: queue, runs and health. |
 | `/admin/fold` | Admin > Memory > Fold | none | Search indexing across Fold items: health, contents and controls. |
+| `/admin/memory` | Admin > Memory | none | The section's hub page: Engram and Skills as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
 | `/admin/search` | Admin > Memory > Chat Index | `advanced` | Chat cache and full-text index diagnostics, and the rebuild controls. |
 | `/admin/skills` | Admin > Memory > Skills | none | The shared skill catalogue: browse, search and preview. |
 
@@ -113,16 +121,17 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces, including disk-health simulation. |
+| `/admin/developer` | Admin > Developer | none | The section's hub page: every Developer page with its line under Pages (it has no tiles), or, while Advanced is off, a note that they are hidden with a link to Runtime. |
+| `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces: the Viewport card and disk-health simulation. |
 | `/admin/logs` | Admin > Developer > System Logs | `advanced` | Live-tailing log viewer with filters and time ranges. |
 | `/admin/observe` | Admin > Developer > Observe | `development` and `promptCapture` | Read-only trace viewer: prompts, tools loaded and token counts per turn. A debug surface: it appears when `diagnostics.promptCapture` is on, and there is nothing to view when it is off. |
 | `/admin/voice-harness` | Admin > Developer > Voice Harness | `advanced` | A standalone voice chat page for voice-only use and diagnostics. |
 
-The Admin menu, the Admin overview page and the Admin search box are all rendered from the same tree, so a gated row is absent from all three at once. Vault is declared as `/admin/vault/*`; its tabs and item routes are listed under Routes with no menu row.
+The Admin menu, its compact rail with each section's quick menu, the Admin Overview, the section hub pages and their routes are all rendered from the same tree (`ADMIN_NAV`, with each section's `summary` and its most-used pages marked `common`), so a gated row is absent from all of them at once. Vault is declared as `/admin/vault/*`; its tabs and item routes are listed under Routes with no menu row.
 
 ## Routes with no menu row
 
-51 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+56 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -135,18 +144,21 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/backups/restore/chosen` | Import chosen items in the Backups "..." menu, and the button on a full restore refused on an instance in use. | Import chosen items: the merge review of a backup into an instance in use, inside the Restore tab. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
-| `/admin/images/vision` | A tab on Admin > Models > Image Models. | Vision: the model that describes images agents are sent. |
-| `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
-| `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
-| `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
-| `/admin/models/web-search` | A tab on Admin > Models > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
+| `/admin/images/vision` | A tab on Admin > AI Providers > Image Models. | Vision: the model that describes images agents are sent. |
+| `/admin/mcp/:tab` | A tab on Admin > Communications > MCP. | One MCP tab: `harnesses` (one prompt or the lines by hand to set up a harness, the Player One skill, clients that run only local servers), `watch`, `permissions` or `signed-connections` (the outside services its agents sign in to). Access is the bare route, and an old link's hash (`#signed-connections`, `#mcp-step-key`, `#mcp-step-harness`, `#mcp-step-watch`) lands on its tab. |
+| `/admin/models/effort` | A tab on Admin > AI Providers > Agent Models. | Thinking effort defaults, global and per model. |
+| `/admin/models/routing` | A tab on Admin > AI Providers > Agent Models. | First-match rules sending particular work to particular models. |
+| `/admin/models/simulate` | A tab on Admin > AI Providers > Agent Models. | Try a request without sending it and see which rule and model would take it. |
+| `/admin/models/web-search` | A tab on Admin > AI Providers > Agent Models. | The model agents search the web with, one per search provider that runs a model. |
 | `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. Behind `diagnostics.promptCapture` with the rest of the page; the same raw-transcript viewer is at `/debug/sessions`. |
 | `/admin/search/index` | A tab on Admin > Memory > Chat Index. | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |
 | `/admin/vault/*` | Tabs on Admin > Security > Vault, and an item card there. | The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it. |
-| `/admin/voice/health` | A tab on Admin > Models > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
-| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Info, Skills and Advanced take a second segment: Info `role` (the bare tab) or `agents`; Skills `select` (the bare tab), `strengths` or `import`; Advanced `permissions` (the bare tab, except for the reserved Engram agent, whose Advanced tab is Models alone), `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. A deep link opens the tab and sub-tab it names. |
+| `/admin/voice/calls` | A tab on Admin > AI Providers > Voice Models. | Live calls: the providers a call starts on, in order, with the models each listens and speaks with, and Fast voice. |
+| `/admin/voice/health` | A tab on Admin > AI Providers > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
+| `/admin/voice/transcription` | A tab on Admin > AI Providers > Voice Models. | Transcription: the models voice notes, recordings and audio attachments are transcribed with, in order. |
+| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route, labelled with the agent's name), `workspace`, `skills`, `settings`, `projects` and `advanced`; Info, Skills, Settings and Advanced take a second segment: Info `role` (the bare tab), `instructions` or `strengths`; Skills `select` (the bare tab) or `import`; Settings `permissions` (the bare tab, except for the reserved Engram agent, whose Settings tab is Models alone), `models`, `voice` or `memory`; Advanced `tools` (the bare tab), `prompt` or `dangerous`. A deep link opens the tab and section it names; older links (`/advanced/permissions`, `/advanced/models`, `/advanced/voice`, `/advanced/memory`, `/skills/strengths`, `/info/agents`) are rewritten to their new place. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/automations/:view` | A feed tab on the Active page. | One feed of the Active page: `overview`, `active`, `completed` or `failed`. |
@@ -154,6 +166,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/connect-device` | The Sidekick companion opens it in the default browser during sign-in, and the Sidekick browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Sidekick's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Sidekick is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
 | `/sidekick`, `/sidekick/:agentId`, `/sidekick/:agentId/:sessionId` | The Sidekick companion's side panel web view, with `presentation=sidebar`, and the frame inside the Sidekick browser extension's side panel. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. Framed by the extension it offers no pin, its close asks the extension to close the browser's side panel, and it follows the person's tabs, a chat per tab. |
 | `/sidekick/view` | Opened by the panel in a new window, which the companion turns into a native viewer window; `presentation=viewer`. | One file or image in the site's viewer, full bleed, with Download and Open in browser. |
+| `/read/:token` | A read-only copy's link, for a copy stored as open only to people signed in to this instance (a choice taken out before release, 16 Nov 2026: copies made now are open to anyone with the link), sends a reader here when they carry no session for it. It renders outside the app shell, behind the normal login. | Asks for the copy's one-time code on the person's own connection and leaves for the copy's page, which sets a cookie for that copy alone. |
 | `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job's page: its facts, its runs and what it does. |
 | `/cron/:jobId/:runTs` | A run in Recent runs, a failing job's notice, or the Dashboard. | A scheduled job's page with that past run opened. |
 | `/debug/sessions` | By URL only. | The conversation inspector: raw sessions as the runtime stores them. |
@@ -169,7 +182,9 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/manage/flows/runs` | A tab on the Flows page. | Every flow run, live ones first. |
 | `/manage/memories/:slug` | A Memory Space card on the Memories page. | One Memory Space, on its Readme tab. |
 | `/manage/memories/:slug/:tab` | A tab inside one Memory Space. | One tab of a Memory Space: `read`, `write`, `files`, `fold`, `access`, `sleep` and, when Projects is on, `projects`. |
-| `/project/*` | A tab on Manage > Project. | The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources) with `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`. |
+| `/manage/teams/:teamId` | A team's row, or Open in its menu, on the Teams page; New team opens the new team here. | One team, on its first tab, labelled with the team's name: the team with Edit team, its description and projects, its members as rows with Add member, and a small read-only chart beside them. The team and its members are edited in sheets. |
+| `/manage/teams/:teamId/:tab` | The Projects tab on a team's page, or Change beside the team's projects. | `projects`, when Projects is on: the projects the team is in. Any other segment, `members` (the old Members tab) included, and `projects` with Projects off, goes to the team's first tab. |
+| `/project/*` | A tab on Manage > Project. | The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources: contact lists) with `team` (Teams) and `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`. |
 | `/search` | The search box in the header. | Cross-index search over jobs, agents, chats and files. |
 | `/test-bootstrap` | By URL only. It renders outside the app shell, so there is no menu or header. | The first-run bootstrap chat, rendered outside the app shell. |
 | `/test-voice` | By URL only. | A voice test page. |
@@ -184,7 +199,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 A redirect replaces the history entry rather than adding one, so the Back button does not bounce between the old path and the new. Sub-paths are preserved: `/manage/vault/requests` lands on `/admin/vault/requests`, not on the Vault default tab.
 
-### Permanent map (32 paths)
+### Permanent map (33 paths)
 
 Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the path itself and for everything under it. These paths are in shipped skills, in links agents have already written into transcripts, and in bookmarks, so they are kept indefinitely.
 
@@ -194,6 +209,7 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 | `/admin/backups/imports` | `/admin/backups/restore` |
 | `/admin/maintenance` | `/admin/gateway` |
 | `/admin/memory-models` | `/admin/embedding-models` |
+| `/admin/providers` | `/admin/accounts` |
 | `/admin/site` | `/admin/branding` |
 | `/backups` | `/admin/backups` |
 | `/debug/logs` | `/admin/logs` |
@@ -215,7 +231,7 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 | `/settings/gateway` | `/admin/gateway` |
 | `/settings/images` | `/admin/images` |
 | `/settings/models` | `/admin/models` |
-| `/settings/providers` | `/admin/providers` |
+| `/settings/providers` | `/admin/accounts` |
 | `/settings/search` | `/admin/search` |
 | `/settings/site` | `/admin/branding` |
 | `/settings/vault` | `/admin/vault` |

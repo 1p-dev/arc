@@ -168,7 +168,8 @@ let serial = 0;
  * rows). As cards, an option's badge has a top line of its own (the demo's
  * Recommended, an idea's kind), then the title, the meta line (a stay's area,
  * an idea's time), the price and the description; the badge never sits over
- * the title, where the corner badge ran over long ones. With a row template child each option draws its slot of it
+ * the title, where the corner badge ran over long ones, nor over the overline, which shares its line and wraps
+ * before it. With a row template child each option draws its slot of it
  * instead of its own fields (the flights grid); a key or a click on a control
  * inside a slot (a Fare rules toggle, a link) stays that control's.
  */
@@ -438,7 +439,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                   ) : null}
                   {/* A picture card is the demo's stay: its name, the meta line under it, the price, the words, and
                       its badge on a line of its own at the foot. A card with no picture is its question: the meta as
-                      the overline over the name, the badge in the corner. */}
+                      the overline over the name, the badge at the end of its line. */}
                   {!pictured && (o.meta || badge) ? (
                     <span className="uc-choice-top">
                       {o.meta ? (

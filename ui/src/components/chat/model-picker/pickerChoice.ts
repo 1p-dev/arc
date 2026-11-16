@@ -1,0 +1,31 @@
+import type { ModelEffortState } from "@/hooks/useModelEffortState";
+
+/**
+ * What the picker's bottom bar can apply to a chat: one model of the
+ * operator's choosing, whatever the operator's routing gives, or (a new chat
+ * only) Auto, which asks the decision model after the first message.
+ *
+ * Choosing a row or a segment only highlights a choice; Use applies it.
+ */
+export type PickerChoice = { kind: "model"; ref: string } | { kind: "routing" } | { kind: "auto" };
+
+/** The choice the chat is on now, which the picker opens highlighting. */
+export function currentChoice(
+  state: Pick<ModelEffortState, "activeModel" | "autoModel" | "routeIsAutoPick">,
+): PickerChoice {
+  if (state.activeModel !== null) return { kind: "model", ref: state.activeModel };
+  // A route that is itself an Auto pick means Auto when the chat follows it,
+  // so it reads as routing, not as a second way to be on Auto.
+  if (state.autoModel && !state.routeIsAutoPick) return { kind: "auto" };
+  return { kind: "routing" };
+}
+
+export function sameChoice(a: PickerChoice, b: PickerChoice): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind !== "model" || b.kind !== "model" || a.ref === b.ref;
+}
+
+/** A stable string for a choice, to notice when the chat's own choice moved. */
+export function choiceKey(choice: PickerChoice): string {
+  return choice.kind === "model" ? `model:${choice.ref}` : choice.kind;
+}

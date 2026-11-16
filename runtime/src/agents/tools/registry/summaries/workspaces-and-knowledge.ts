@@ -59,7 +59,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   project_admin:
     "Operator-only: creates, renames, re-parents, deletes and repairs projects and sets their default workspace. For project structure; moving things between projects is project_membership or project_sessions.",
   project_membership:
-    "Operator-level: inspects or changes which projects an existing agent, job, flow, scheduled task or contact list belongs to. Shared memory and workspaces are linked through context_connections instead.",
+    "Operator-level: inspects or changes which projects an existing agent, job, flow, scheduled task, contact list or team belongs to. Shared memory and workspaces are linked through context_connections instead.",
   project_sessions:
     "Operator-only: inspects or assigns up to 500 existing chats to a project by session key, moving each chat's team with it, with a dry run. To switch only the current chat use project_current.",
   project_skills:
@@ -71,7 +71,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
 
   // ── Memory and knowledge ──────────────────────────────────────────────
   save_memory:
-    "Saves a learning: appends a lesson to a skill's NOTES.md, or returns a Memory Space's write guide so a dated note can go in its inbox. Use when a save trigger fires.",
+    "Saves a learning: appends a lesson to a skill's NOTES.md, or says where a memory may be saved and how: the memory systems in use and each Memory Space the agent may save to, most specific first. Use when a save trigger fires.",
   memory_system_create:
     "Creates a new Memory Space with inbox, library and read and write guidance, and makes it searchable through a Fold index. Shared spaces need an explicit project or global scope. An existing folder is memory_system_register.",
   memory_system_list:
@@ -106,6 +106,14 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
     "Lists and manages custom Fold sources (extra Fold projects) added for a Player One project: create, update, delete. Not for sources derived from Memory Spaces and Workspaces.",
   engram_status:
     "Reads the Engram coordinator snapshot: pause and circuit state, queue counts, scheduling and per-space sleep faults. Read-only; it cannot clear cooldowns or re-enable Engram.",
+  import_conversations:
+    "Owner only: packs conversation files you wrote from another assistant's export (ChatGPT, Claude, others) into a staged, previewed import, reporting each file packed or refused. Load the import-export skill first.",
+  import_archive:
+    "Owner only: stages and previews a backup archive the Backups page exported, from its parts in a workspace. Load the import-export skill first.",
+  import_plan:
+    "Owner only: shows what applying an import would do (added, replaced, kept, skipped, projects created) and its warnings. Changes nothing.",
+  import_apply:
+    "Owner only: applies a planned import after the operator presses Import on the confirm card it hands out; show that card with ui_show as given.",
   backup_status:
     "Owner only, main only: reads this instance's backups, imports, restores and audit trail with links to the exact pages. Read-only; starting a backup, a move or a restore stays with the operator in the UI.",
   sandbox_memory_search:
@@ -169,7 +177,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   models:
     "The model catalogue and model switching: list connected providers' models with grades, get the router's pick for a need, switch this session's model or effort. Instance-wide changes are main only. Switch only when asked.",
   providers:
-    "Main and owner only: each account's cooldown with the time its rate or weekly limit resets, and clearing one; also lists, connects, discovers, reorders and disconnects providers by a captured credential reference. Never takes a raw key.",
+    "Main and owner only: account cooldowns with their reset times, and clearing one; lists, connects, discovers, reorders and disconnects providers by the ref of any API-key item in the Vault, captured or already there. Never takes a raw key.",
   routing:
     "The Model Router: reads and simulates which models serve which agents, surfaces and tasks, and sets the default chain, per-agent chains, rules and this chat's route. Writes are instance-wide except set_chat.",
   whoami:

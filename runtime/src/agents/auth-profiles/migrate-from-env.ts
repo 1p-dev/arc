@@ -41,13 +41,13 @@ const PROVIDER_ENV_VARS: Record<string, string[]> = (() => {
 
 /**
  * The endpoint a migrated key connects to, where the provider's keys are bound
- * to a region. A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used today in
- * the host's region (resolveAmazonBedrockRegion: `models.bedrockDiscovery.region`,
+ * to a region. A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK was used in the
+ * host's region (resolveAmazonBedrockRegion: `models.bedrockDiscovery.region`,
  * then AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1), so it connects
  * there when the card offers that region. Any other region is refused rather
  * than connected at the card's default: the key works only where it was
- * created, so moving it would turn a working key into a dead connection.
- * Every other provider takes its default.
+ * created, so connecting it elsewhere would make a dead connection. Every
+ * other provider takes its default.
  */
 export function migratedConnectionEndpoint(
   provider: string,
@@ -66,7 +66,7 @@ export function migratedConnectionEndpoint(
     ok: false,
     error:
       `The Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is used in ${region}, which the Amazon Bedrock card does not ` +
-      `offer, so it stays in the environment, where it keeps working. ${resolved.error}`,
+      `offer, so it was not imported: connect it on the card in the region it was created in. ${resolved.error}`,
   };
 }
 
@@ -189,7 +189,7 @@ export async function handleMigrateProviderFromEnv(opts: {
     } catch (error) {
       return {
         ok: false,
-        error: `The key in ${keyVar} could not be stored in the vault, so it stays in the environment, where it keeps working. ${errorMessage(error)}`,
+        error: `The key in ${keyVar} could not be stored in the vault, so it stays in the environment, where nothing uses it until it is connected. ${errorMessage(error)}`,
       };
     }
     // 2b. Connect with the reference.
@@ -220,7 +220,7 @@ export async function handleMigrateProviderFromEnv(opts: {
       }
       return {
         ok: false,
-        error: `${canonical} could not be connected with the key from ${keyVar}, so it stays in the environment, where it keeps working. ${errorMessage(error)}`,
+        error: `${canonical} could not be connected with the key from ${keyVar}, so it stays in the environment, where nothing uses it until it is connected. ${errorMessage(error)}`,
       };
     }
   }

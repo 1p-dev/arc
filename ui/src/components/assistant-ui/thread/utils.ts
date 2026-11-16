@@ -9,17 +9,19 @@ export function formatMessageTime(date: Date, now: Date = new Date()): string {
 
   if (diffMin < 1) return "just now";
   if (diffMin < 60) return `${diffMin}m ago`;
+  return formatClockTime(date, now);
+}
 
+/** The time of day, with the date when it is not today's: for a moment that
+ *  is a fact about the past (when a response was interrupted), where "3m ago"
+ *  would need a tick to stay true. */
+export function formatClockTime(date: Date, now: Date = new Date()): string {
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const sameDay =
     date.getDate() === now.getDate() &&
     date.getMonth() === now.getMonth() &&
     date.getFullYear() === now.getFullYear();
-
-  if (sameDay) {
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  }
-
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (sameDay) return time;
   const dateStr = date.toLocaleDateString([], { day: "numeric", month: "short" });
   return `${time} (${dateStr})`;
 }

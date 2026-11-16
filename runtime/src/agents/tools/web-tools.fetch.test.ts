@@ -2,10 +2,43 @@ import { EnvHttpProxyAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ssrf from "../../infra/net/ssrf.js";
 import { resolveRequestUrl } from "../../plugin-sdk/request-url.js";
+import type { WebSearchConnection } from "../../plugins/types.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
 import { __testing as webFetchTesting } from "./web-fetch.js";
 import { makeFetchHeaders } from "./web-fetch.test-harness.js";
 import { createWebFetchTool } from "./web-tools.js";
+
+// The Firecrawl connection as each test sets it: web fetch's Firecrawl step
+// reads it through the provider access seam when the step runs, and is skipped
+// while it cannot serve. Unset means not connected.
+const firecrawlAccess = vi.hoisted(() => ({
+  connection: undefined as WebSearchConnection | undefined,
+  asked: [] as Array<{ tool: string; provider: string; use?: unknown }>,
+}));
+
+// The trusted endpoint fetch (Firecrawl's) resolves its host itself: a made-up
+// store-row endpoint resolves to a public address, never a real lookup.
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  return { ...actual, lookup: async () => [{ address: "93.184.216.34", family: 4 }] };
+});
+
+vi.mock("../../web-search/connection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../web-search/connection.js")>();
+  return {
+    ...actual,
+    resolveWebToolConnection: async (params: { tool: string; provider: string; use?: unknown }) => {
+      firecrawlAccess.asked.push({ tool: params.tool, provider: params.provider, use: params.use });
+      return firecrawlAccess.connection
+        ? { ok: true, connection: firecrawlAccess.connection }
+        : {
+            ok: false,
+            reason: "not-connected",
+            result: actual.connectionUnavailableResult({ ...params, reason: "not-connected" }),
+          };
+    },
+  };
+});
 
 type MockResponse = {
   ok: boolean;
@@ -25,8 +58,6 @@ function htmlResponse(html: string, url = "https://example.com/"): MockResponse 
     text: async () => html,
   };
 }
-
-const apiKeyField = ["api", "Key"].join("");
 
 function firecrawlResponse(markdown: string, url = "https://example.com/"): MockResponse {
   return {
@@ -112,12 +143,14 @@ function installPlainTextFetch(text: string) {
   );
 }
 
-function createFirecrawlTool(apiKey = defaultFirecrawlApiKey()) {
-  return createFetchTool({ firecrawl: { [apiKeyField]: apiKey } });
-}
+const FIRECRAWL_CONNECTION_KEY = "fixture-firecrawl-connection-key"; // secret-scan-ok: inert fixture
 
-function defaultFirecrawlApiKey() {
-  return "firecrawl-test"; // pragma: allowlist secret
+/** A web fetch tool whose Firecrawl step is on, with the Firecrawl connection connected. */
+const FIRECRAWL_CONNECTION: WebSearchConnection = { apiKey: FIRECRAWL_CONNECTION_KEY }; // secret-scan-ok: inert fixture
+
+function createFirecrawlTool(connection: WebSearchConnection = FIRECRAWL_CONNECTION) {
+  firecrawlAccess.connection = connection;
+  return createFetchTool({ firecrawl: { enabled: true } });
 }
 
 async function executeFetch(
@@ -153,6 +186,8 @@ describe("web_fetch extraction fallbacks", () => {
 
   afterEach(() => {
     global.fetch = priorFetch;
+    firecrawlAccess.connection = undefined;
+    firecrawlAccess.asked = [];
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -289,35 +324,90 @@ describe("web_fetch extraction fallbacks", () => {
     expect(details.text).toContain("firecrawl content");
   });
 
-  it("normalizes firecrawl Authorization header values", async () => {
+  it("runs the Firecrawl step on the Firecrawl connection's key, read when the step runs", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fixture-firecrawl-environment-key"); // secret-scan-ok: inert fixture
     const fetchSpy = installMockFetch((input: RequestInfo | URL) => {
       const url = resolveRequestUrl(input);
       if (url.includes("api.firecrawl.dev/v2/scrape")) {
-        return Promise.resolve(firecrawlResponse("firecrawl normalized")) as Promise<Response>;
+        return Promise.resolve(firecrawlResponse("firecrawl on the connection")) as Promise<Response>;
       }
       return Promise.resolve(
         htmlResponse("<!doctype html><html><head></head><body></body></html>", url),
       ) as Promise<Response>;
     });
 
-    const tool = createFirecrawlTool("firecrawl-test-\r\nkey");
-    const result = await executeFetch(tool, {
-      url: "https://example.com/firecrawl",
-      extractMode: "text",
-    });
+    const tool = createFirecrawlTool();
+    const result = await executeFetch(tool, { url: "https://example.com/firecrawl", extractMode: "text" });
 
     expect(result?.details).toMatchObject({ extractor: "firecrawl" });
+    // The agent named web_fetch: its Firecrawl step asks for a web search account on purpose.
+    expect(firecrawlAccess.asked).toEqual([
+      {
+        tool: "web_fetch",
+        provider: "firecrawl",
+        use: { kind: "web-search", onPurpose: true, automatic: false },
+      },
+    ]);
     const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
-    expect(firecrawlCall).toBeTruthy();
-    const init = firecrawlCall?.[1];
-    const authHeader = new Headers(init?.headers).get("Authorization");
-    expect(authHeader).toBe("Bearer firecrawl-test-key");
+    expect(resolveRequestUrl(firecrawlCall?.[0] ?? "")).toBe("https://api.firecrawl.dev/v2/scrape");
+    expect(new Headers(firecrawlCall?.[1]?.headers).get("Authorization")).toBe(`Bearer ${FIRECRAWL_CONNECTION_KEY}`);
   });
 
-  it("uses FIRECRAWL_BASE_URL env var when firecrawl.baseUrl is unset", async () => {
-    vi.stubEnv("FIRECRAWL_BASE_URL", "https://fc.example.com");
+  it("honours the connection's store-row endpoint, trailing slashes taken off, and never a configured or environment one", async () => {
+    vi.stubEnv("FIRECRAWL_BASE_URL", "https://env-endpoint.example.test");
+    const fetchSpy = installMockFetch((input: RequestInfo | URL) => {
+      const url = resolveRequestUrl(input);
+      if (url.includes("/v2/scrape")) {
+        return Promise.resolve(firecrawlResponse("firecrawl via proxy")) as Promise<Response>;
+      }
+      return Promise.resolve(
+        htmlResponse("<!doctype html><html><head></head><body></body></html>", url),
+      ) as Promise<Response>;
+    });
 
-    expect(webFetchTesting.resolveFirecrawlBaseUrl({})).toBe("https://fc.example.com");
+    firecrawlAccess.connection = {
+      apiKey: FIRECRAWL_CONNECTION_KEY, // secret-scan-ok: inert fixture or the connection's key passed on
+      baseUrl: "https://fc-proxy.example.test/firecrawl//",
+    };
+    const tool = createFetchTool({
+      // Retired settings a stale config may still carry: never read.
+      firecrawl: {
+        enabled: true,
+        apiKey: "fixture-firecrawl-config-key", // secret-scan-ok: inert fixture or the connection's key passed on
+        baseUrl: "https://config-endpoint.example.test",
+      }, // secret-scan-ok: inert fixture
+    });
+    await executeFetch(tool, { url: "https://example.com/firecrawl-proxy" });
+
+    const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
+    expect(resolveRequestUrl(firecrawlCall?.[0] ?? "")).toBe("https://fc-proxy.example.test/firecrawl/v2/scrape");
+    expect(new Headers(firecrawlCall?.[1]?.headers).get("Authorization")).toBe(`Bearer ${FIRECRAWL_CONNECTION_KEY}`);
+    expect(
+      webFetchTesting.firecrawlScrapeEndpoint({
+        apiKey: FIRECRAWL_CONNECTION_KEY, // secret-scan-ok: inert fixture or the connection's key passed on
+        baseUrl: "https://fc.example.test///",
+      }),
+    ).toBe("https://fc.example.test/v2/scrape");
+  });
+
+  it("skips the Firecrawl step while Firecrawl is not connected, even with a key in the environment", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fixture-firecrawl-environment-key"); // secret-scan-ok: inert fixture
+    const fetchSpy = installMockFetch((input: RequestInfo | URL) =>
+      Promise.resolve({
+        ok: false,
+        status: 403,
+        headers: makeFetchHeaders({ "content-type": "text/html" }),
+        text: async () => "blocked",
+        url: resolveRequestUrl(input),
+      } as Response),
+    );
+
+    const tool = createFetchTool({ firecrawl: { enabled: true } });
+    await expect(tool?.execute?.("call", { url: "https://example.com/not-connected" })).rejects.toThrow(
+      "Web fetch failed (403)",
+    );
+    expect(firecrawlAccess.asked).toEqual([expect.objectContaining({ tool: "web_fetch", provider: "firecrawl" })]);
+    expect(fetchSpy.mock.calls.some((call) => resolveRequestUrl(call[0]).includes("firecrawl"))).toBe(false);
   });
 
   it("uses guarded endpoint fetch for firecrawl requests", async () => {
@@ -413,9 +503,7 @@ describe("web_fetch extraction fallbacks", () => {
       } as Response);
     });
 
-    const tool = createFetchTool({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
-    });
+    const tool = createFirecrawlTool();
 
     const result = await tool?.execute?.("call", { url: "https://example.com/blocked" });
     const details = result?.details as { extractor?: string; text?: string };
@@ -503,9 +591,7 @@ describe("web_fetch extraction fallbacks", () => {
       return Promise.reject(new Error("network down"));
     });
 
-    const tool = createFetchTool({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
-    });
+    const tool = createFirecrawlTool();
 
     const message = await captureToolErrorMessage({
       tool,

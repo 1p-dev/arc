@@ -58,6 +58,37 @@ function placed(plan: HydratePlan): Record<string, string> {
   );
 }
 
+describe("ranked-walk with a source the call named", () => {
+  const named = (id: string, probability: number, size: number) =>
+    item("memory", id, probability, size, { named: true });
+  const tight = { budget: { aimBytes: 10_000, ceilingBytes: 12_000, toleranceBytes: 0 } };
+
+  it("walks the named source's items first, so they take the room, then the rest best first", () => {
+    const plan = walk([note("other", 0.94, 6_000), named("asked", 0.9, 6_000), named("asked-2", 0.87, 3_000)], tight);
+    expect(plan.decisions.map((d) => d.judged.candidate.id)).toEqual(["asked", "asked-2", "other"]);
+    expect(placed(plan)).toEqual({
+      asked: "inline fits 6000",
+      "asked-2": "inline fits 3000",
+      other: "pointer over-aim 0",
+    });
+    // The account's top is the best score, wherever it sits in the walk.
+    expect(plan.account.topProbability).toBe(0.94);
+  });
+
+  it("walks by score alone when nothing is named", () => {
+    const plan = walk([note("other", 0.94, 6_000), note("asked", 0.9, 6_000), note("asked-2", 0.87, 3_000)], tight);
+    expect(placed(plan)["asked-2"]).toBe("pointer over-aim 0");
+  });
+
+  it("does not let a named note yield its share to a rival from a source the call did not name", () => {
+    // Two 8 kB notes pass memory's 15 kB share; a skill close behind competes.
+    const rival = skill("s", 0.88, 1_000);
+    expect(placed(walk([named("a", 0.9, 8_000), named("b", 0.89, 8_000), rival])).b).toBe("inline fits 8000");
+    // The same notes from a source nobody named lean to the skill, as before.
+    expect(placed(walk([note("a", 0.9, 8_000), note("b", 0.89, 8_000), rival])).b).toBe("pointer over-share 0");
+  });
+});
+
 describe("ranked-walk", () => {
   it("is the registered default", () => {
     expect(resolveHydrateSelector()).toBe(rankedWalk);

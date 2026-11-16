@@ -17,51 +17,12 @@ describe("common router (the map moved out of nano-common-router, 2026-11-07)", 
       "Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.",
     );
     expect(map).toContain(
-      "Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access or change a Vault grant → `vault-router`.",
+      "Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access, change a Vault grant, or replace or delete a saved one → `vault-router`.",
     );
     expect(map).not.toContain("`vault-use`");
     expect(vault).toContain(
       "Create, search, list, use or import an item; understand references; request or manage durable assignment | `vault-use`",
     );
-  });
-});
-
-// #767: main began a paid-media intake itself although the team page routed that
-// work to a specialist. The rule lives in nano-team (one home, force-loaded); the
-// router map sends team members there before any domain router.
-describe("team first at intake (#767)", () => {
-  const router = read("runtime/assets/skills/common-router/SKILL.md");
-  const team = read("runtime/assets/skill-data/nano-team/SKILL.md");
-  const management = read("runtime/assets/skills/team-management/SKILL.md");
-  const body = bodyOf;
-
-  it("the router sends team members to the Team section before any domain router", () => {
-    const teamFirst = router.indexOf("**Team first.**");
-    expect(teamFirst).toBeGreaterThan(-1);
-    expect(teamFirst).toBeLessThan(router.indexOf("- Coding"));
-    expect(teamFirst).toBeLessThan(router.indexOf("- Make or process media"));
-    const line = router.slice(teamFirst, router.indexOf("\n", teamFirst));
-    expect(line).toContain("Team section");
-    // One line, and the rule itself stays in nano-team.
-    expect(line.length).toBeLessThan(260);
-  });
-
-  it("nano-team checks team-skill before specialist work starts, and main is not exempt", () => {
-    expect(team).toContain("**Team first.**");
-    expect(team).not.toContain("asked for work outside your role");
-    expect(team).toContain("for main any specialist work");
-    for (const kind of ["ads and campaigns", "media", "paid generation"]) expect(team).toContain(kind);
-    expect(team).toContain("before any intake question, domain skill or action");
-    expect(team).toContain("main heads every team");
-    // Kept: the model choice stays with routing, and unattended runs do not re-route.
-    expect(team).toContain("leave that to routing");
-    expect(team).toContain("Don't re-route");
-    // Every agent pays for this body on every turn.
-    expect(Buffer.byteLength(body(team))).toBeLessThan(1500);
-  });
-
-  it("team-management gives main its own Team block", () => {
-    expect(management).toContain("your own `AGENTS.md` gets a Team block too");
   });
 });
 
@@ -96,14 +57,22 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     }
   });
 
-  it("nano-common-router keeps only the authority boundary and the remote: true marker", () => {
+  it("nano-common-router holds the world every agent shares, the authority boundary and the remote: true marker", () => {
     const nano = bodyOf(read("runtime/assets/skill-data/nano-common-router/SKILL.md"));
+    // Frank, 2026-11-13: one short line per tool the whole system shares, so
+    // every agent knows its world ("you have a journal, you can check work
+    // going on below you or from colleagues"); the how stays in each tool's skill.
+    for (const line of ["Journal (`journal`)", "Tree (`oc_subagents`)", "Teammates (`teammate`)", "Pins (`pins`)", "Memory (`context_search`, `save_memory`)", "Locks (`lock`)"]) {
+      expect(nano, line).toContain(line);
+    }
+    expect(nano).not.toContain("ombudsman");
     expect(nano).toContain("only main does that");
     expect(nano).toContain("a `teammate` result says `remote: true` → `remote-agent-writing`");
     for (const route of ["`coding-router`", "`schedule-router`", "`work-router`", "`heal`", "https://docs.1p.dev"]) {
       expect(nano, route).not.toContain(route);
     }
-    expect(Buffer.byteLength(nano)).toBeLessThan(600);
+    // Every agent pays for this on every call: 332 bytes before the world lines, 999 after.
+    expect(Buffer.byteLength(nano)).toBeLessThan(1_100);
     const help = read("runtime/assets/skills/player-one-help-router/SKILL.md");
     expect(help).toContain("load `heal` before guessing or proposing a fix");
     expect(help).toContain("never state that it is one");

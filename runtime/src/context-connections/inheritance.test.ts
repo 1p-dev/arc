@@ -175,6 +175,42 @@ describe("context_connections with project parents", () => {
     expect(exportKnowledgeSettings()).toEqual([]);
   });
 
+  it("the totals leave out a row the project stopped getting, even a Global one, and ignore the filter", async () => {
+    const { acme } = tree();
+    const inspected = async (membership: "linked" | "available" | "all") =>
+      (await getContextConnectionsService()).inspect(
+        { project: acme.id, kind: "workspaces", membership },
+        { actor: "test" },
+      );
+
+    // Its own row, two from above, one unconnected.
+    expect((await inspected("all")).totals).toEqual({ linked: 3, all: 4 });
+
+    // Europe's row is switched off here: the list folds it into a line, so it is
+    // neither in the project nor among the rows. The linked filter still lists
+    // it, which is why `total` and `totals.linked` differ.
+    await update({ project: acme.id, itemType: "workspace", itemId: "ws-europe", access: "none" });
+    const linked = await inspected("linked");
+    expect(linked.items.map((row) => row.id)).toContain("ws-europe");
+    expect(linked.total).toBe(3);
+    expect(linked.totals).toEqual({ linked: 2, all: 3 });
+    const available = await inspected("available");
+    expect(available.total).toBe(1);
+    expect(available.totals).toEqual({ linked: 2, all: 3 });
+
+    // A removed row Global still reaches is `linked`, and still folds away.
+    setGlobalLink({ entityType: "workspace", entityId: "ws-group", access: "use" });
+    await update({ project: acme.id, itemType: "workspace", itemId: "ws-group", access: "none" });
+    const row = (await workspaces(acme.id, "all")).find((item) => item.id === "ws-group");
+    expect(row).toMatchObject({ linked: true, membership: "from_project", fromProject: { access: "none" } });
+    expect((await inspected("all")).totals).toEqual({ linked: 1, all: 2 });
+
+    // Show brings both back.
+    await update({ project: acme.id, itemType: "workspace", itemId: "ws-europe", access: "use" });
+    await update({ project: acme.id, itemType: "workspace", itemId: "ws-group", access: "use" });
+    expect((await inspected("linked")).totals).toEqual({ linked: 3, all: 4 });
+  });
+
   it("an item that is Global and connected to a parent keeps the parent's control on both pages", async () => {
     const { g1, europe, acme } = tree();
     setGlobalLink({ entityType: "workspace", entityId: "ws-group", access: "use" });

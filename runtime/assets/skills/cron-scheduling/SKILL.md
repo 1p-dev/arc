@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Read this whenever you create, edit, or advise on a scheduled task. It covers the parts of the `oc_cron` tool that bite: delivery, session targets, model pins, and how a run's outcome is reported.
 
-This is the **CRON tier** in `work-router`: one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. If the recurring work needs ordering, state across steps, approvals, branching, or multi-party steps -- or it runs often enough that building the logic once is cheaper than re-running an agent every time -- it is a flow, not a scheduled task. See `work-router` for the boundary.
+This is the **CRON tier** in `work-router`: one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. Recurring work with steps, waits or branches, or that runs more often than a scheduled task should, is a flow, not a scheduled task; `work-router` draws that line. A scheduled task that grows into that later becomes a scheduled flow, a cron trigger that fires a `FLOW.md` (`flow-select`): propose it and let the operator decide.
 
 Whether a deferred request belongs on this precise lane at all -- versus the approximate, coarse-interval Sentry lane ("remind me sometime later", recurring ambient checks) -- is decided in `schedule-router`. This skill is the contract for the precise lane once you are already here; it does not re-make that lane choice.
 
@@ -24,8 +24,8 @@ Whether a deferred request belongs on this precise lane at all -- versus the app
 
 A recurring task spends tokens **every time it fires, and keeps firing until someone disables it.** Each run is a full agent turn, and the bill is run-frequency times per-run cost -- a 5-minute interval is roughly 288 runs a day, every day. That adds up silently. Treat creating a recurring task as committing the operator to an ongoing spend:
 
-- **Warn the operator about the running cost** in plain terms before you create it ("this runs about N times a day and uses tokens each run"). Confirm they want the standing commitment, not just the one-off outcome.
-- **Keep the interval as long as the goal allows.** Default to the least frequent schedule that still works: set clock times (`times`, or a `cron` expression for daily or weekly) beat an `every` interval; hourly beats sub-hourly. **Never default to minute-level intervals** -- only use them on an explicit, stated need. They are the quickest way to drain a token budget.
+- **Tell the operator the running cost** in plain terms as you create it ("this runs about N times a day and uses tokens each run"): a single prompt on a timer is set up without asking which mechanism (`work-router`), but they should know it is a standing spend.
+- **Keep the interval as long as the goal allows.** Default to the least frequent schedule that still works: set clock times (`times`, or a `cron` expression for daily or weekly) beat an `every` interval; hourly beats sub-hourly. **Never default to minute-level intervals** -- only use them on an explicit, stated need. Recurring work, as against a plain reminder, that runs more often than `work-router` allows a scheduled task is a flow. They are the quickest way to drain a token budget.
 - **One-shot for one-time needs.** "Remind me at 3pm" is a single `at` job with `deleteAfterRun`, not a schedule that fires forever.
 - **Pin down where it runs and where output goes.** Confirm the `agentId`: a *missing* one uses the default agent, while an explicit unknown id is rejected. If a task's registered agent is later deleted, the task fails closed until it is repointed or deleted. Confirm the delivery target too (channel + recipient). A task that runs but delivers nowhere, or to the wrong chat, is pure waste -- see the announce rule below.
 - **Cheap nudges go on `main`, not `isolated`.** A `main` + `systemEvent` rides the next Sentry pass instead of spawning a fresh agent turn; reserve the costlier `isolated` + `agentTurn` for tasks that must produce output.
@@ -71,6 +71,7 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 | `none` | Agent runs, no output is sent anywhere | Health checks, state updates, main-session nudges |
 | `announce` | Agent output is delivered to a messaging channel | Briefings, reports, digests -- anything the user should see |
 | `webhook` | Agent output is POSTed to a URL | External integrations, pipelines |
+| `chat` | Each answer is posted back into the web chat the task was made in, as your message marked with the task's name; it starts no turn there | A recurring isolated task asked for in the web chat, where the person will read it |
 
 **A scheduled delivery fires on every run, quiet ones included.** A run that turns up nothing notable still arrives, as `Nothing to report. (Morning briefing, job 1667be77)`. The label names the schedule, which is what lets a reader or an agent attribute the message when several quiet jobs share a channel. Where the agent wrote its own narration around the Sentry ack token, that narration is delivered instead, unlabelled, since it already identifies itself. The token is stripped either way and only ever reaches the agent's own lane. This is deliberate: a report that silently fails to arrive is indistinguishable from a dead schedule or a broken channel, and the heartbeat is half the value of scheduling one. Set `delivery.deliverWhenQuiet: false` when the operator explicitly wants to hear from a task only when it has something to say. A run that **failed** never gets a quiet notice -- failures stay failures and go through `failureAlert` / the run's error.
 
@@ -80,26 +81,30 @@ A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays 
 
 `webhook` requires `delivery.to` to be an http(s) URL, and the POST runs through an SSRF guard: it blocks private, loopback, link-local and other special-use IPs plus cloud-metadata hosts (e.g. `metadata.google.internal`), checking both the literal host and where its DNS resolves, including across redirects. A blocked target is logged and the delivery is dropped, not sent. There is no positive *allowlist* though -- any reachable public endpoint is allowed -- so still point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
-## `announce` needs an explicit channel on multi-channel runtimes
+## Where a task that names no channel delivers
 
-When `announce` cannot resolve a single destination -- the runtime has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- **the task is refused when you create it**, with the resolver's own message:
+A task that names no `delivery.channel` and no `delivery.to` delivers to the conversation it belongs to: the chat it was made in. When that chat is on a messaging channel (a Telegram or WhatsApp direct chat, say), each run's answer is sent there. When it is a person's web chat, an isolated task gets delivery `chat`: each run's final answer is posted back into that chat as your message, marked with the task's name, and a failed run posts one short line; it starts no turn, so nobody is woken and you are not asked to reply. When there is no chat to post into (the CLI, a helper's or worker's chat, a task bound to its chat with `current`), the task is created with delivery `none`: each run's answer is kept in its run history (`oc_cron action:"runs"` with its `jobId`, and the task's runs on the Scheduled Tasks page) and nothing is sent. The `add` and `update` answers carry `resultsGoTo`, one sentence saying where the answers go: tell the operator, and offer a channel when they will want to be pinged.
+
+A `chat` delivery posts only into the chat the task was made in: you cannot point it at another chat (that is refused), and it never falls back to the chat you spoke in last. If that chat is deleted or moved to the Trash, runs carry on and their answers stay in the run history, marked not delivered with the reason. To switch a task, update its delivery: `{ mode: "none" }` to keep answers in the run history only, a channel and recipient to send them, or `{ mode: "chat" }` to post them back into the task's own web chat. Tasks saved with `none` before `chat` existed keep `none` until changed.
+
+A destination you **name** is checked when you create or edit the task, and one that cannot resolve is refused with the resolver's own message, for example when several channels are configured and `delivery.to` came without `delivery.channel`:
 
 > "this task has nowhere to deliver: Channel is required when multiple channels are configured"
 
-Read that as "name the channel", not "scheduling is broken". A task saved before this check existed fails later instead, at delivery: the agent turn runs, and the run is marked **`error`** with `errorKind: "delivery-target"` -- output produced with nowhere valid to send it.
+Read that as "name a channel that exists here". A task saved before this check existed fails at delivery instead: the agent turn runs, and the run is marked **`error`** with `errorKind: "delivery-target"`.
 
 What to do:
 
-1. Set `delivery.channel` explicitly for any `announce` job (e.g. `"discord"`, `"telegram"`, `"slack"`) unless the runtime has exactly one channel.
+1. When the answers must reach a particular place, set `delivery.channel` (and `delivery.to`) explicitly, e.g. `"discord"`, `"telegram"`, `"email"`.
 2. If the user does not say which channel, check what is configured (runtime status) or ask.
-3. `"last"` is only safe when the task's **own** bound conversation has a known previous channel. It means "the conversation this task belongs to", never "whatever the agent spoke in most recently": a task that names no channel and is bound to no conversation is refused rather than delivered somewhere unrelated.
+3. An unnamed channel or `"last"` means "the conversation this task belongs to", never "whatever the agent spoke in most recently".
 4. If a missing target should be tolerated rather than fail the run, set `delivery.bestEffort: true`.
 
 ```json
 { "delivery": { "mode": "announce", "channel": "discord", "to": "general" } }
 ```
 
-**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will actually notice it, and the web chat does not notify them -- there is no web push, so a reminder delivered "back to the web UI" goes unseen unless something else pings them. `webchat` is not an outbound `announce` channel either: a reminder raised in the web UI and `announce`d to the current web surface fails with the delivery-target error above (a real case -- the configured channels were `telegram, email`, and "the current channel" resolved to `webchat`, which is none of them). So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …) -- never default to the web surface.
+**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will notice it, and the web chat does not notify them: there is no web push. A task asked for in the web chat with no channel named posts its answers back into that chat, where they wait until the operator opens it; nobody is pinged. So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …). For a report they will read when they next look, the chat is fine.
 
 **`"last"` also drifts when it does resolve.** On a multi-channel runtime it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel runtime, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel runtimes.
 
@@ -131,7 +136,8 @@ Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channe
 | Session target | Delivery mode | Result |
 |---------------|--------------|--------|
 | `isolated` | `announce` | Runs in isolation, result delivered to channel. Standard pattern. |
-| `isolated` | `none` | Runs but output goes nowhere. Useful only if the agent writes to a workspace or external system. |
+| `isolated` | `chat` | Runs; each answer is posted back into the web chat the task was made in, with no turn started. What an isolated task made in the web chat gets when it names no channel. |
+| `isolated` | `none` | Runs; each answer is kept in the run history and nothing is sent. What an isolated task made with no chat to post into gets when it names no channel. |
 | `current` / `session:<id>` | `none` (the default) | Runs in that conversation; the answer is in its transcript, waiting to be read. This is what a task asked for inside a chat should normally be. |
 | `main` | `announce` | Runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Runs in main session. Output visible only in chat. |

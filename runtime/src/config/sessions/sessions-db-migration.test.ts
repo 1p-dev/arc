@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import {
   closeSessionsDb,
   dbCountEntries,
@@ -334,8 +334,51 @@ describe("sessions sqlite store", () => {
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(7);
+    expect(Number(JSON.parse(ver.value_json))).toBe(8);
     check.close();
+  });
+
+  it("renames a row's arcRole to role once, keeping a role a row already has, and never again", async () => {
+    // The unified role (2026-11-11): role is a core field and the stored Arc
+    // role is renamed to it with no alias, so nothing reads the old name.
+    const dbFile = path.join(root, "sessions.db");
+    const storePath = agentStorePath(root, "main");
+    await saveSessionStore(storePath, { "agent:main:seed": entry("s0", 1) });
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const raw = (key: string, data: Record<string, unknown>) => {
+      const db = new DatabaseSync(dbFile);
+      db.prepare(`INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES ('main', ?, 1, ?)`).run(
+        key,
+        JSON.stringify(data),
+      );
+      db.close();
+    };
+    const stored = (key: string) => {
+      const db = new DatabaseSync(dbFile);
+      const row = db.prepare(`SELECT data_json FROM sessions WHERE session_key = ?`).get(key) as { data_json: string };
+      db.close();
+      return JSON.parse(row.data_json) as Record<string, unknown>;
+    };
+    // As a store from before the rename: the rows carry arcRole and no marker is set.
+    const db = new DatabaseSync(dbFile);
+    db.exec(`DELETE FROM sessions_meta WHERE key = 'arc_role_renamed_to_role'`);
+    db.close();
+    raw("agent:main:lead", { sessionId: "s1", updatedAt: 1, arcTeam: "team-arc", arcRole: "manager" });
+    raw("agent:main:both", { sessionId: "s2", updatedAt: 1, role: "specialist", arcRole: "worker" });
+
+    setSessionsDbPathForTests(dbFile);
+    expect(dbReadEntry(storePath, "agent:main:lead")).toMatchObject({ arcTeam: "team-arc", role: "manager" });
+    closeSessionsDb();
+    expect(stored("agent:main:lead")).not.toHaveProperty("arcRole");
+    expect(stored("agent:main:both")).toEqual({ sessionId: "s2", updatedAt: 1, role: "specialist" });
+    expect(stored("agent:main:seed")).not.toHaveProperty("role");
+
+    // Once only: a row written with the old name after the marker is left as it is.
+    raw("agent:main:late", { sessionId: "s3", updatedAt: 1, arcRole: "manager" });
+    setSessionsDbPathForTests(dbFile);
+    expect(dbReadEntry(storePath, "agent:main:late")).not.toHaveProperty("role");
+    expect(dbGetMeta("arc_role_renamed_to_role")).toBeDefined();
   });
 
   it("lists the rows that carry acp through the partial index, per namespace", async () => {

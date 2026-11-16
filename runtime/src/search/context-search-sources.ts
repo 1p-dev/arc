@@ -410,7 +410,7 @@ const SEARCHABLE_LISTED = 8;
 export function unreachableSourcesNote(
   resolution: Pick<EffectiveContextSources, "rejected">,
   searchable: readonly string[],
-  context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
+  context?: RejectionContext,
 ): string {
   const listed = searchable.slice(0, SEARCHABLE_LISTED);
   const more = searchable.length - listed.length;
@@ -429,10 +429,17 @@ export function formatSourceRejections(
   return formatError(`${heading}: ${describeSourceRejections(resolution, context)}`);
 }
 
+type RejectionContext = {
+  projectId?: string;
+  snapshot?: ContextSourceResourceSnapshot;
+  /** The name a search shows a source id by (`foldSourceRef`). */
+  shownAs?: (sourceId: string) => string;
+};
+
 /** Each rejected source with its reason: `fold:x (reason), fold:y (reason)`. */
 function describeSourceRejections(
   resolution: Pick<EffectiveContextSources, "rejected">,
-  context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
+  context?: RejectionContext,
 ): string {
   const reasonText: Record<EffectiveContextSources["rejected"][number]["reason"], string> = {
     unknown_source: "unknown source",
@@ -461,7 +468,7 @@ function describeSourceRejections(
             ? describeUnconnectedSourceRejection(entry, context)
             : null;
       const text = described ?? reasonText[entry.reason];
-      return `${entry.sourceId} (${text})`;
+      return `${context?.shownAs?.(entry.sourceId) ?? entry.sourceId} (${text})`;
     })
     .join(", ");
   return details;

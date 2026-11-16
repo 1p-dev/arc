@@ -3,7 +3,7 @@ import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
-import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
+import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { SessionInputQueueStore } from "./store.js";
@@ -91,6 +91,13 @@ export type SessionInputDeliveryDeps = {
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  /**
+   * Whether the gateway is draining for a stop or a restart. From then on the
+   * service claims nothing, and a turn that fails before its input reaches the
+   * transcript goes back on the queue untouched, so the next process delivers
+   * it with every retry still in hand.
+   */
+  isGatewayDraining?: () => boolean;
   logger: Logger;
   now?: () => number;
   leaseMs?: number;
@@ -103,6 +110,9 @@ export type SessionInputDeliveryDeps = {
 };
 
 export type SessionInputDeliveryService = ReturnType<typeof createSessionInputDeliveryService>;
+
+/** Logged once for each input a gateway drain leaves in the queue for the next process. */
+export const SESSION_INPUT_HELD_FOR_RESTART_EVENT = "session-input-held-for-restart";
 
 /** Signals that part of a compound input persisted and only its missing entry may be retried. */
 export class SessionInputPersistenceRepairError extends Error {
@@ -169,7 +179,7 @@ function assertInput(input: unknown): asserts input is SessionInput {
     throw new Error("session input kind must be user or system");
   }
   cleanRequiredString(input.text, "session input text");
-  if (typeof input.type !== "string" || !(SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)) {
+  if (typeof input.type !== "string" || !(INBOUND_SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)) {
     throw new Error("session system input type is invalid");
   }
   if (
@@ -466,6 +476,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const retryDelayMs = deps.retryDelayMs ?? defaultRetryDelayMs;
   const receiptRetentionMs = Math.max(24 * 60 * 60_000, deps.receiptRetentionMs ?? DEFAULT_RECEIPT_RETENTION_MS);
   const deadLetterTimeoutMs = Math.max(100, deps.deadLetterTimeoutMs ?? DEFAULT_DEAD_LETTER_TIMEOUT_MS);
+  const isGatewayDraining = deps.isGatewayDraining ?? (() => false);
 
   let started = false;
   let stopped = false;
@@ -542,6 +553,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         kickInterrupt(result.deliveryId, normalized.sessionKey);
       }
       kick();
+    }
+    if (result.status === "queued" && isGatewayDraining()) {
+      // Accepted, and not claimed until the next process starts the queue.
+      deps.logger.info?.(
+        `evt=${SESSION_INPUT_HELD_FOR_RESTART_EVENT} deliveryId=${result.deliveryId} ` +
+          `sessionKey=${normalized.sessionKey} reason=arrived-during-drain`,
+      );
     }
     return result;
   };
@@ -665,6 +683,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
+  /**
+   * A turn the drain kept from running is not a delivery. Its row goes back
+   * on the queue as it was, its attempts unspent, and waits there for the next
+   * process: this one claims nothing more. The failed-turn writers leave an
+   * input the drain refused at admission out of the transcript
+   * (`drain-hold.ts`), so the next process runs it, and writes it, once. A
+   * turn that started and then failed is written by them as ever; its row is
+   * released here all the same when the transcript check cannot finish during
+   * the drain, and the next process settles it from the transcript without
+   * running it. A consume-on-claim row has no row left to hold and keeps its
+   * own rule.
+   */
+  const holdForNextProcess = (item: QueuedSessionInput, reason: string): boolean => {
+    if (item.consumedOnClaim || !isGatewayDraining()) {
+      return false;
+    }
+    if (stopped) {
+      // The lease runs out on its own; the next process claims the row then.
+      return true;
+    }
+    const released = deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+    deps.logger.info?.(
+      `evt=${SESSION_INPUT_HELD_FOR_RESTART_EVENT} deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+        `reason=${reason} attempts=${item.attempts} released=${released}`,
+    );
+    return true;
+  };
+
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
     if (!validateStoredPayload(item.payload)) {
       await fail(item, new Error("stored session input payload is invalid"));
@@ -778,7 +824,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return;
       }
       if (steerOutcome === "ended" || steerOutcome === "aborted") {
+        if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
+          return;
+        }
         await fail(item, new Error(`active steer was lost (${steerOutcome})`));
+        return;
+      }
+      // Claimed before the drain began: dispatching now only earns a refusal.
+      if (holdForNextProcess(item, "before-dispatch")) {
         return;
       }
 
@@ -802,6 +855,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             return;
           }
           // Without durable proof, use the bounded retry path below.
+        }
+        if (holdForNextProcess(item, "turn-failed-during-drain")) {
+          return;
         }
         await fail(item, error);
       }
@@ -837,7 +893,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    *   the next message by a whole reply cycle.
    */
   const processInterrupt = async (deliveryId: string, onSteerPushed?: () => void): Promise<void> => {
-    if (!started || stopped) {
+    // A drain claims nothing: the row waits in the queue for the next process.
+    if (!started || stopped || isGatewayDraining()) {
       return;
     }
     const item = deps.store.claimForInterrupt({
@@ -1109,7 +1166,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const drainNow = async (): Promise<void> => {
-    if (!started || stopped || draining) {
+    // Once the gateway drains for a stop or a restart, anything claimed now
+    // would only be refused (mai, 2026-11-10): what arrives waits in 1p.db, and
+    // the next process delivers it when it starts the queue.
+    if (!started || stopped || draining || isGatewayDraining()) {
       return;
     }
     // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a

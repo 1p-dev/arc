@@ -1,4 +1,5 @@
 import type { VaultRef } from "../../vault/types.js";
+import type { FoldSourceBackend } from "./fold-space.js";
 
 export type FoldSourceProjectSummary = {
   id: string;
@@ -8,8 +9,14 @@ export type FoldSourceProjectSummary = {
 export type ManualFoldSourceItem = {
   id: string;
   displayName: string;
+  /** Which service answers for it: Fold Opensource, or Fold Spaces. */
+  backend: FoldSourceBackend;
+  /** For a Fold Space, its query address. */
   endpointUrl: string;
+  /** For a Fold Space, its space id. */
   foldProjectId: string;
+  /** For a Fold Space, its control address, where writes will go. */
+  controlUrl?: string;
   hasApiKey: boolean;
   linkedToProject: boolean;
   linkedProjectCount: number;
@@ -33,8 +40,11 @@ export type FoldSourcesListResult = {
 export type FoldSourceCreateInput = {
   project?: string;
   displayName: string;
+  /** Defaults to "fold". */
+  backend?: FoldSourceBackend;
   endpointUrl: string;
   foldProjectId: string;
+  controlUrl?: string;
   credentialRef?: VaultRef;
   linkToProject?: boolean;
 };
@@ -43,8 +53,11 @@ export type FoldSourceUpdateInput = {
   project?: string;
   id: string;
   displayName?: string;
+  /** A source keeps its backend; naming another one is refused. */
+  backend?: FoldSourceBackend;
   endpointUrl?: string;
   foldProjectId?: string;
+  controlUrl?: string;
   credentialRef?: VaultRef;
   linkToProject?: boolean;
 };

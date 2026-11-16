@@ -4,9 +4,11 @@ import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { optionalStringEnum } from "../schema/typebox.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainAliasTargetKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -75,6 +77,8 @@ export type TimerToolOptions = {
   agentAccountId?: string;
   agentTo?: string;
   agentThreadId?: string | number;
+  /** The turn setting the timer: its callback carries this turn's origin (`agents/turn-origin.ts`). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 type TimerToolDeps = {
@@ -277,6 +281,9 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
                 : {}),
             }
           : undefined;
+      const settingOrigin = (
+        options?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(options?.operatorDeviceTurn?.runId ?? undefined)
+      ).origin;
       const created = await callGateway<{
         id?: string;
         state?: { nextRunAtMs?: number };
@@ -298,6 +305,9 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
             uiMessage,
             maxRuns: repeatCountValue,
             ...(route ? { route } : {}),
+            // Each callback's turn carries the origin of the turn setting it;
+            // one with none is outside.
+            ...(settingOrigin ? { origin: settingOrigin } : {}),
           },
           delivery: { mode: "none" },
           failureAlert: false,

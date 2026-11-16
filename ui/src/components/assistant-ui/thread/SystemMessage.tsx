@@ -7,6 +7,7 @@
 // dedicated card. Model-only and unknown system entries render nothing.
 
 import { memo, useContext, useRef, useState } from "react";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -82,7 +83,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         provider?: string;
         modelId?: string;
         credentialType?: string;
-        initiatedBy?: "agent";
+        initiatedBy?: ModelInitiatedBy;
         thinkingLevel?: string;
       }
     | undefined;
@@ -105,7 +106,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   }
 
   const system = custom?.system as
-    | { type: string; severity: "info" | "warn" | "error"; data?: Record<string, unknown> }
+    | { type: string; severity: "info" | "warn" | "error"; rollupKey?: string; data?: Record<string, unknown> }
     | undefined;
   if (system) {
     // Surface-scoped suppression: a stream can opt to hide notices by `type`
@@ -165,7 +166,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
     // The free-floating live banner is gone (2026-09-16): one component per
     // episode, rendered at the request's position, is the whole surface. There
     // is no second place saying the same thing for this row to stand down for.
-    return <SystemNoticeCard system={system} text={text} {...(episode ? { episode } : {})} />;
+    return <SystemNoticeCard system={system} text={text} createdAt={createdAt} {...(episode ? { episode } : {})} />;
   }
   return null;
 });

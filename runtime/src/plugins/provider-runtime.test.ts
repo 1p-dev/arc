@@ -25,7 +25,6 @@ let buildProviderAuthDoctorHintWithPlugin: typeof import("./provider-runtime.js"
 let buildProviderMissingAuthMessageWithPlugin: typeof import("./provider-runtime.js").buildProviderMissingAuthMessageWithPlugin;
 let formatProviderAuthProfileApiKeyWithPlugin: typeof import("./provider-runtime.js").formatProviderAuthProfileApiKeyWithPlugin;
 let prepareProviderExtraParams: typeof import("./provider-runtime.js").prepareProviderExtraParams;
-let resolveProviderCacheTtlEligibility: typeof import("./provider-runtime.js").resolveProviderCacheTtlEligibility;
 let resolveProviderBinaryThinking: typeof import("./provider-runtime.js").resolveProviderBinaryThinking;
 let resolveProviderBuiltInModelSuppression: typeof import("./provider-runtime.js").resolveProviderBuiltInModelSuppression;
 let resolveProviderDefaultThinkingLevel: typeof import("./provider-runtime.js").resolveProviderDefaultThinkingLevel;
@@ -73,7 +72,6 @@ describe("provider-runtime", () => {
       buildProviderMissingAuthMessageWithPlugin,
       formatProviderAuthProfileApiKeyWithPlugin,
       prepareProviderExtraParams,
-      resolveProviderCacheTtlEligibility,
       resolveProviderBinaryThinking,
       resolveProviderBuiltInModelSuppression,
       resolveProviderDefaultThinkingLevel,
@@ -233,7 +231,6 @@ describe("provider-runtime", () => {
           prepareRuntimeAuth,
           resolveUsageAuth,
           fetchUsageSnapshot,
-          isCacheTtlEligible: ({ modelId }) => modelId.startsWith("anthropic/"),
           isBinaryThinking: () => true,
           supportsXHighThinking: ({ modelId }) => modelId === "gpt-5.4",
           resolveDefaultThinkingLevel: ({ reasoning }) => (reasoning ? "low" : "off"),
@@ -428,16 +425,6 @@ describe("provider-runtime", () => {
       provider: "zai",
       windows: [{ label: "Day", usedPercent: 25 }],
     });
-
-    expect(
-      resolveProviderCacheTtlEligibility({
-        provider: "demo",
-        context: {
-          provider: "demo",
-          modelId: "anthropic/claude-sonnet-4-5",
-        },
-      }),
-    ).toBe(true);
 
     expect(
       resolveProviderBinaryThinking({

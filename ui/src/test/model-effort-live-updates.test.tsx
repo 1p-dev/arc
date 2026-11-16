@@ -53,6 +53,12 @@ const state = vi.hoisted(() => {
      *  with the ladder tier that set it. */
     defaultRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
     agentRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
+    /** Whether models.purposes reports a usable decision model. */
+    decisionReady: false,
+    /** Whether routing.test reports the route as an Auto pick. */
+    routeAutoPick: false,
+    /** models.purposes' `auto.routable`: whether Auto has a chat model used automatically. Undefined: left out. */
+    autoRoutable: undefined as boolean | undefined,
   };
 });
 
@@ -123,18 +129,38 @@ beforeEach(() => {
   state.list = [FLAGSHIP, THINKER, PLAN];
   state.defaultRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
   state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
+  state.decisionReady = false;
+  state.routeAutoPick = false;
+  state.autoRoutable = undefined;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
     const rows = state.list as ModelChoice[];
     switch (method) {
       case "routing.test": {
         const agent = (params.context as { agentId?: string } | undefined)?.agentId;
-        return { ok: true, payload: routePayload(agent ? state.agentRoute : state.defaultRoute) };
+        const payload = routePayload(agent ? state.agentRoute : state.defaultRoute);
+        return {
+          ok: true,
+          payload: state.routeAutoPick ? { ...payload, route: { ...payload.route, autoPick: { models: [] } } } : payload,
+        };
       }
       case "models.list":
         return { ok: true, payload: { models: rows } };
       case "onboard.status":
         return { ok: true, payload: { providers: [] } };
+      case "models.purposes":
+        return {
+          ok: true,
+          payload: {
+            revision: 1,
+            purposes: {
+              judgement: {
+                providers: state.decisionReady ? [{ provider: "typesafe", usable: true, default: { id: "jev-1.13.0" } }] : [],
+              },
+            },
+            ...(state.autoRoutable === undefined ? {} : { auto: { routable: state.autoRoutable } }),
+          },
+        };
       case "models.get":
         return {
           ok: true,
@@ -170,19 +196,20 @@ async function renderOpenPicker() {
   await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
 }
 
+const bar = () => document.querySelector<HTMLElement>("[data-model-use-bar]");
 const routingTestCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "routing.test").length;
 const listCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "models.list").length;
 
 describe("the open picker follows the gateway", () => {
-  it("re-resolves the route on a routing-table change: trigger, Follow routing and the star move", async () => {
+  it("re-resolves the route on a routing-table change: trigger, the bar and the star move", async () => {
     await renderOpenPicker();
-    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${FLAGSHIP.name}`);
+    expect(bar()).toHaveTextContent(`It gives ${FLAGSHIP.name} now.`);
 
     state.agentRoute = { primary: ref(THINKER), efforts: { [ref(THINKER)]: "adaptive" } };
     emit("routing.event", { type: "route.table_updated" });
 
     await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
-    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${THINKER.name}`);
+    expect(bar()).toHaveTextContent(`It gives ${THINKER.name} now.`);
     await waitFor(() => expect(within(row(THINKER)!).getByLabelText("routing default")).toBeInTheDocument());
     expect(effortLabel()).toBe("Auto");
   });
@@ -254,13 +281,13 @@ describe("the open picker follows the gateway", () => {
     act(() => context!.restoreModel(ref(PLAN)));
     await waitFor(() => expect(modelLabel()).toBe(PLAN.name));
     await waitFor(() => expect(row(PLAN)!.querySelector("[data-picker-item]")).toHaveAttribute("aria-current", "true"));
-    expect(document.querySelector("[data-follow-routing]")).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("radio", { name: "This model" })).toHaveAttribute("aria-checked", "true");
     // The effort area now offers the switch PLAN has.
     expect(screen.getByRole("switch", { name: "Thinking" })).toBeInTheDocument();
 
     act(() => context!.restoreModel(null));
     await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
-    expect(document.querySelector("[data-follow-routing]")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("radio", { name: "Your routing" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("shows a fallback when it starts and clears it when it ends", async () => {
@@ -399,7 +426,19 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
   }
 
-  const pick = (m: ModelChoice) => fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
+  const applyButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
+  /** Highlight the row, then press Use (a click alone only highlights). */
+  /** Use closes the modal, so a pick after the first opens it again. */
+  async function ensureOpen() {
+    if (applyButton()) return;
+    fireEvent.click(trigger());
+    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+  }
+  const pick = async (m: ModelChoice) => {
+    await ensureOpen();
+    fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
+    fireEvent.click(applyButton());
+  };
 
   it("shows the session's own level after a new chat's first turn, once the pin read back is confirmed", async () => {
     const { setServerPin } = await renderChat();
@@ -446,11 +485,11 @@ describe("the picker against the chat's own session", () => {
     await renderChat();
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
-    pick(OTHER);
+    await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(effortLabel()).toBe("Extra");
 
-    pick(NARROW);
+    await pick(NARROW);
     await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
     // The trigger shows NARROW's own level, and the first message asks for
     // exactly that: no Extra for the runtime to clamp onto NARROW.
@@ -462,6 +501,134 @@ describe("the picker against the chat's own session", () => {
     expect(draft).toStrictEqual({ model: ref(NARROW) });
   });
 
+  const autoRow = () => screen.queryByRole("radio", { name: "Auto" });
+  const chooseAuto = async () => {
+    await ensureOpen();
+    fireEvent.click(autoRow()!);
+    fireEvent.click(applyButton());
+  };
+  const followRouting = async () => {
+    await ensureOpen();
+    fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
+    fireEvent.click(applyButton());
+  };
+  const actorLabel = () => trigger().querySelector("[data-composer-model-actor]")?.textContent ?? null;
+
+  it("says on the chip who pinned the chat's model, while it shows that pin", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(OTHER));
+    act(() => context!.restorePinActor(ref(OTHER), "auto"));
+    await waitFor(() => expect(actorLabel()).toBe("chosen by Auto"));
+    act(() => context!.restorePinActor(ref(OTHER), "agent"));
+    await waitFor(() => expect(actorLabel()).toBe("pinned by the agent"));
+    // A pick of this tab is the operator's: the server's actor no longer describes it.
+    act(() => context!.selectModel(ref(NARROW)));
+    await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
+    expect(actorLabel()).toBeNull();
+  });
+
+  it("says nothing for the operator's own pin", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(OTHER));
+    act(() => context!.restorePinActor(ref(OTHER), null));
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    expect(actorLabel()).toBeNull();
+  });
+
+
+  it("offers Auto on a new chat while a decision model is ready, and the first message carries Auto alone", async () => {
+    state.decisionReady = true;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    await chooseAuto();
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    expect(effortLabel()).toBeNull();
+    let draft: Record<string, unknown> = {};
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    // Auto picks the effort too, so a level drafted before it is not sent.
+    expect(draft).toStrictEqual({ autoModel: true });
+    expect(context!.autoModel).toBe(false);
+  });
+
+  it("takes Auto off when a model is picked, or routing followed", async () => {
+    state.decisionReady = true;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    await chooseAuto();
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    await pick(OTHER);
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    await chooseAuto();
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    await followRouting();
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    let draft: Record<string, unknown> = {};
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toStrictEqual({});
+  });
+
+  it("reads Auto on a new chat whose route is an Auto pick, and Your routing says so", async () => {
+    state.decisionReady = true;
+    state.routeAutoPick = true;
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <Probe />
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
+    fireEvent.click(trigger());
+    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+    expect(bar()?.textContent).toContain("Auto pick");
+    // Your routing already means Auto, so the separate Auto segment is not offered.
+    expect(autoRow()).toBeNull();
+    // Picking a model still takes the chat off Auto.
+    await pick(THINKER);
+    await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
+  });
+
+  it("reads the routed model, not Auto, once the chat has started", async () => {
+    state.routeAutoPick = true;
+    await renderChat({ live: true });
+    expect(modelLabel()).toBe(FLAGSHIP.name);
+  });
+
+  it("shows Auto but will not take it, saying why, while no model is used automatically", async () => {
+    state.decisionReady = true;
+    state.autoRoutable = false;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    await waitFor(() => expect(autoRow()).toBeDisabled());
+    expect(document.querySelector("[data-auto-unavailable]")?.textContent).toBe(
+      "Auto needs a model that is used automatically, and none is now.",
+    );
+    fireEvent.click(autoRow()!);
+    expect(context!.autoModel).toBe(false);
+  });
+
+  it("does not offer Auto with no decision model, nor on a chat that has started", async () => {
+    await renderChat();
+    await openPanel();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(autoRow()).toBeNull();
+    cleanup();
+    state.decisionReady = true;
+    await renderChat({ live: true });
+    await openPanel();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(autoRow()).toBeNull();
+  });
+
   it("takes a queued level off a live chat's waiting change when the new model lacks it", async () => {
     await renderChat({ live: true });
     act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default" }));
@@ -469,7 +636,7 @@ describe("the picker against the chat's own session", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
     expect(queued.at(-1)).toStrictEqual({ thinkingLevel: "xhigh" });
 
-    pick(NARROW);
+    await pick(NARROW);
     await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
     const change = queued.at(-1)!;
     // undefined takes the field off the waiting change (useChatSync merges).
@@ -498,7 +665,7 @@ describe("the picker against the chat's own session", () => {
     expect(context!.activeEffortIsOverride).toBe(true);
     expect(context!.activeFast).toBe(true);
 
-    pick(OTHER);
+    await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(queued.at(-1)).toStrictEqual({ model: ref(OTHER), thinkingLevel: "max" });
   });
@@ -517,7 +684,7 @@ describe("the picker against the chat's own session", () => {
     expect(context!.pendingApply).toBe(true);
 
     // Clicking the model in use retracts the waiting change.
-    pick(FLAGSHIP);
+    await pick(FLAGSHIP);
     await waitFor(() => expect(effortLabel()).toBe("High"));
     expect(context!.activeEffortIsOverride).toBe(false);
     expect(context!.activeFast).toBe(false);

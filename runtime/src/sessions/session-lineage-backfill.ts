@@ -7,7 +7,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import { chatKindSqlCase } from "./session-kind.js";
+import { chatKindSqlCase, harnessModeOf } from "./session-kind.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import {
   isTeamExcludedSessionKey,
@@ -67,9 +67,12 @@ const log = createSubsystemLogger("session-lineage-backfill");
 // disproves is counted and logged, not overwritten.
 // Each version's key makes every install sweep once more; the second pass
 // writes nothing.
+// v4: the sweep also copies a harness chat's mode (`acp.mode`) onto its row, so
+// the chats the operator can type into list as chats. Rows that predate the
+// column held no mode.
 const META_PREFIX = "session_lineage_backfill";
-const CURSOR_KEY = `${META_PREFIX}:v3:cursor`;
-const DONE_KEY = `${META_PREFIX}:v3:done`;
+const CURSOR_KEY = `${META_PREFIX}:v4:cursor`;
+const DONE_KEY = `${META_PREFIX}:v4:done`;
 
 function cursorKeyFor(storePath: string): string {
   return `${CURSOR_KEY}:${sessionStoreNamespace(storePath)}`;
@@ -247,6 +250,12 @@ export function backfillLineageChunk(params: {
         AND (leadKey IS NOT ? OR rootKey IS NOT ? OR depth IS NOT ?)`,
   );
 
+  // The harness mode, written only where it differs, so `changes` counts real
+  // changes here too. The kinds pass that follows reads it.
+  const fillHarnessMode = db.prepare(
+    "UPDATE session_index SET harnessMode = ? WHERE sessionKey = ? AND harnessMode IS NOT ?",
+  );
+
   let projected = 0;
   let corrected = 0;
   const staleStamps: string[] = [];
@@ -262,6 +271,10 @@ export function backfillLineageChunk(params: {
     for (const row of page.rows) {
       const key = row.sessionKey;
       const entry = row.entry;
+      const harnessMode = harnessModeOf(entry.acp?.mode);
+      if (harnessMode && Number(fillHarnessMode.run(...sqlParams(harnessMode, key, harnessMode)).changes ?? 0) > 0) {
+        projected += 1;
+      }
       // Through the shared rule, NOT leadKeyOf directly: a scheduled run
       // started from a chat carries spawnedBy, and reading it here would file
       // thousands of nightly runs as that chat's helpers. This is exactly the

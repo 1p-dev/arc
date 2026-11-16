@@ -21,7 +21,8 @@ describe("exec SecretRef id parity", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "exec", provider: "vault", id },
+            // A behaviour header's: a provider's inline apiKey is retired.
+            headers: { "X-Tenant-Route": { source: "exec", provider: "vault", id } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },
@@ -38,9 +39,9 @@ describe("exec SecretRef id parity", () => {
       generatedBy: "manual",
       targets: [
         {
-          type: "talk.apiKey",
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          type: "cron.webhookToken",
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           ref: { source: "exec", provider: "vault", id },
         },
       ],
@@ -93,15 +94,6 @@ describe("exec SecretRef id parity", () => {
     }
     if (id.startsWith("talk.")) {
       return "talk";
-    }
-    if (id.startsWith("tools.web.fetch.")) {
-      return "tools.web.fetch";
-    }
-    if (id.startsWith("plugins.entries.") && id.includes(".config.webSearch.apiKey")) {
-      return "tools.web.search";
-    }
-    if (id.startsWith("tools.web.search.")) {
-      return "tools.web.search";
     }
     if (id.startsWith("plugins.entries.voice-call.")) {
       return "plugins.voice-call";

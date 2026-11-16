@@ -56,6 +56,8 @@ const state = vi.hoisted(() => ({
   preloadSkills: {} as Record<string, string[]>,
   surfaceContext: undefined as string | undefined,
   dynamicSurfaces: new Set<string>(),
+  /** The catalogue's read of a chat's last person message throws. */
+  lastPersonMessageReadFails: false,
   asks: {} as Record<string, unknown[]>,
   uploads: [] as Array<{ path: string; workspaceRoot: string; sizeBytes: number; isArchive: boolean; recordedAt: number }>,
   updateDirective: "",
@@ -174,7 +176,6 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
 vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({
   resolveRoleHint: (agentId: string) =>
     agentId === "coordinator" ? "coordinator" : agentId === "main" ? "main" : "worker",
-  resolveSkillsRoleHint: () => "general",
 }));
 
 vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
@@ -285,10 +286,19 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
     state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
   buildSurfaceContext: () => state.surfaceContext,
 }));
-vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/chat-catalog/session-index.js")>()),
-  sessionIndexGet: () => null,
-}));
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/chat-catalog/session-index.js")>();
+  return {
+    ...actual,
+    sessionIndexGet: () => null,
+    sessionIndexGetLastExternalUserAt: (sessionKey: string) => {
+      if (state.lastPersonMessageReadFails) {
+        throw new Error("database is locked");
+      }
+      return actual.sessionIndexGetLastExternalUserAt(sessionKey);
+    },
+  };
+});
 vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/pending-asks.js")>()),
   listOpenAsksForMediator: (sessionKey: string) => structuredClone(state.asks[sessionKey] ?? []),
@@ -392,6 +402,7 @@ import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setSidekickPromptNodeSource } from "../../runtime/src/infra/sidekick-node-prompt.js";
+import { holdRunTurnOrigin } from "../../runtime/src/agents/turn-origin.js";
 import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
@@ -404,6 +415,8 @@ import { SessionStore } from "../../runtime/src/config/sessions/session-store.js
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { recordExternalUserActivity } from "../../runtime/src/chat-catalog/store.js";
+import { runtimeNoticeInputProvenance } from "../../runtime/src/sessions/input-provenance.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 import { saveFrom } from "../../runtime/src/ui-cards/recipes/saved.test-helpers.js";
 
@@ -434,7 +447,7 @@ const ASSISTANT_WS = "/workspaces/assistant";
 
 type PromptConfigShape = {
   version: 2;
-  basePrompt: { mode: "full" | "minimal" | "none" | "custom"; customText?: string };
+  basePrompt: { mode: "none" | "custom"; customText?: string };
   bootstrap: { standard: Record<string, boolean>; custom: Array<{ path: string; enabled: boolean }> };
   plugin: { jobContext: boolean; skillPreload: boolean; prependText?: string; appendText?: string };
 };
@@ -885,6 +898,7 @@ beforeEach(() => {
   state.preloadSkills = {};
   state.surfaceContext = undefined;
   state.dynamicSurfaces = new Set();
+  state.lastPersonMessageReadFails = false;
   state.asks = {};
   state.uploads = [];
   state.updateDirective = "";
@@ -1432,6 +1446,48 @@ describe("channels and voice", () => {
     });
   }
 
+  // Re-check of 2026-11-11: iMessage, Matrix, Google Chat and Zalo have no
+  // skill of their own, so once `nano-narration` went a turn there was told
+  // nothing about `[*]` notes.
+  it("a channel with no skill of its own loads channel-other, and a channel with one does not", async () => {
+    const bundled = fs.readFileSync(
+      nodePath.resolve(import.meta.dirname, "../../runtime/assets/skills/channel-other/SKILL.md"),
+      "utf8",
+    );
+    expect(bundled).toMatch(/^---\nname: channel-other\n/);
+    for (const [channel, session] of [
+      ["imessage", "agent:assistant:imessage:default:direct:1"],
+      ["matrix", "agent:assistant:matrix:1"],
+      ["googlechat", "agent:assistant:googlechat:default:direct:1"],
+      ["zalo", "agent:assistant:zalo:default:direct:1"],
+      ["zalouser", "agent:assistant:zalouser:default:direct:1"],
+    ] as const) {
+      fullFixture();
+      state.skillFiles["channel-other"] = "# Other Channels";
+      const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+      expect(result.appendFinalSystemContext, channel).toContain(skillBlock("channel-other", "# Other Channels"));
+    }
+
+    fullFixture();
+    state.skillFiles["channel-other"] = "# Other Channels";
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    state.skillResolveCalls = [];
+    const telegram = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:telegram:42",
+      config: CONFIG,
+    });
+    expect(telegram.appendFinalSystemContext).toContain(skillBlock("channel-telegram", "# Telegram Guidance"));
+    expect(telegram.appendFinalSystemContext).not.toContain("# Other Channels");
+    // A helper's relayed turn and a cron run name no channel: neither asks for it.
+    state.skillResolveCalls = [];
+    for (const sessionKey of ["agent:assistant:subagent:job-9d6100cf", "agent:assistant:cron:nightly"]) {
+      const background = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey, config: CONFIG });
+      expect(background.appendFinalSystemContext, sessionKey).not.toContain("# Other Channels");
+    }
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-other");
+  });
+
   it("voice-call: no channel skill is inferred (the call registry owns channel-voice) and the footer says voice", async () => {
     fullFixture();
     forgeActiveSessions.clear();
@@ -1448,6 +1504,71 @@ describe("channels and voice", () => {
     expect(result.appendFinalSystemContext).toContain(
       runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "voice", channel: "voice-call" }),
     );
+  });
+
+  it("a Telegram chat continued in the web: its web turn reads the web chat's skill, its Telegram turn Telegram's", async () => {
+    fullFixture();
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const session = "agent:assistant:telegram:42";
+    const web = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-webchat");
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-telegram");
+    expect(web.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    state.skillResolveCalls.length = 0;
+    const telegram = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: session,
+      config: CONFIG,
+      channelId: "telegram",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-telegram");
+    expect(state.skillResolveCalls.map(([name]) => name)).not.toContain("channel-webchat");
+    expect(telegram.appendFinalSystemContext).toContain("| source=`channel` | channel=`telegram`\n");
+  });
+
+  // Measured on mai, 2026-11-10: a relay hands a helper the sender's web chat
+  // channel, so every teammate- and job-started session read the web chat's
+  // skill, the narration rules among them, on every call nobody read.
+  it("a helper's relayed turn reads no channel skill and no narration; a person typing into the same chat from the web reads the web chat's", async () => {
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const helper = "agent:assistant:subagent:a2a-0f2b6c1d";
+    const relayed = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: helper,
+      config: CONFIG,
+      channelId: "webchat",
+      messageProvider: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name).filter((name) => name.startsWith("channel-"))).toEqual([]);
+    expect(relayed.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+    // The narration rules ride the web chat's skill and nothing else, so the
+    // relayed turn's prompt holds none of them.
+    expect(JSON.stringify(relayed)).not.toContain("# Webchat Guidance");
+
+    state.skillResolveCalls.length = 0;
+    const typed = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: helper,
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "external_user",
+    });
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-webchat");
+    expect(typed.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+    expect(JSON.stringify(typed)).toContain("# Webchat Guidance");
   });
 
   it("the live channel context wins over the session key", async () => {
@@ -1616,66 +1737,6 @@ describe("a sandboxed agent", () => {
     );
     expect(main.appendFinalSystemContext).not.toContain("The sky is blue.");
   });
-
-  it("the legacy builder gives a sandboxed forge agent its KNOWLEDGE after the agent tail, before the append text ([BEHAVIOUR] F5)", async () => {
-    fullFixture();
-    forgeActiveSessions.clear();
-    flowEditorSessions.clear();
-    state.dynamicSurfaces = new Set();
-    state.uploads = [];
-    state.asks = {};
-    state.notFoundWarning = null;
-    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
-    state.files = {};
-    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
-    state.surfaceContext = undefined;
-    state.conversationMode = undefined;
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
-    expect(result.systemPrompt).toBeUndefined();
-    expect(result.appendSystemContext).toBe(
-      [
-        skillBlock("channel-webchat", "# Webchat Guidance"), // the channel skill: role bucket, first for a sandboxed agent
-        SYSTEM_PATHS_SHARED,
-        "Prepend text.",
-        agentWorkspaceSection("/workspaces/jailbot"),
-        "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
-        "Append text.",
-      ].join("\n\n"),
-    );
-    expect(result.appendFinalSystemContext).toBeUndefined();
-    expect(result.appendTrailingModelContext).toBe(tail());
-    expect(state.jobListCalls).toBe(0);
-  });
-});
-
-describe("the legacy (non-custom) builder", () => {
-  it("keeps the cache-first order in appendSystemContext with the agent tail as the final context", async () => {
-    fullFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-
-    expect(result.systemPrompt).toBeUndefined();
-    expect(result.appendSystemContext).toBe(
-      [
-        SHARED_SKILLS,
-        SYSTEM_PATHS_SHARED,
-        ROLE_SKILLS,
-        "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
-        "Prepend text.",
-        TOOLS_PROMPT,
-        state.instructionsText,
-        agentWorkspaceSection(ASSISTANT_WS),
-        "Append text.",
-      ].join("\n\n"),
-    );
-    expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join(FILE_RULE));
-    // The legacy `parts` array is a different array from `sections`; the tail
-    // has to ride it too, or it silently drops for every agent served here.
-    expect(result.appendTrailingModelContext).toBe(
-      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
-    );
-  });
 });
 
 describe("job context for orchestration agents", () => {
@@ -1807,14 +1868,6 @@ describe("job context for orchestration agents", () => {
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     const other = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(other.appendTrailingModelContext).toBe(tail(DISK_DIRECTIVE, HEAL_BLOCK));
-  });
-
-  it("legacy mode carries the job context on the tail as well", async () => {
-    jobFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
-    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
-    expect(result.appendTrailingModelContext).toContain('[Job "Rollout" status:');
-    expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
   });
 
   it("shares the tail with the surfaces, with the Sidekick lines out of it, in one block", async () => {
@@ -2000,7 +2053,6 @@ async function buildWholePrompt(agentId: string, sessionKey: string): Promise<st
     result.systemPrompt,
     result.appendFinalSystemContext,
     result.appendTrailingModelContext,
-    result.appendSystemContext,
   ]
     .filter((half): half is string => typeof half === "string" && half.length > 0)
     .join("\n\n");
@@ -2119,17 +2171,12 @@ describe("the Sidekick standing line", () => {
     expect(result.appendTrailingModelContext).not.toContain("Sidekick");
   });
 
-  it("rides the legacy builder's return and the orchestration agent's too, which are different arrays", async () => {
+  it("rides the orchestration agent's return too, which is a different one", async () => {
     reachingFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    const legacy = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(entryTexts(legacy)).toEqual([MAC_LINE, PC_LINE]);
-    expect(legacy.appendSystemContext).not.toContain("Sidekick on");
-
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
+    state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     const coordinator = await installHandler().handler(TOLD_NOTHING, ctxFor("coordinator", "agent:coordinator:aa:c1"));
     expect(entryTexts(coordinator)).toEqual([MAC_LINE, PC_LINE]);
-    const cached = [coordinator.appendSystemContext, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
+    const cached = [coordinator.systemPrompt, coordinator.appendFinalSystemContext].filter(Boolean).join("\n\n");
     expect(`${cached}\n\n${coordinator.appendTrailingModelContext ?? ""}`).not.toContain("Sidekick on");
   });
 
@@ -2198,21 +2245,36 @@ describe("the Sidekick standing line", () => {
     // The decider (`agents/tools/policy/operator-devices.ts`) is what refuses
     // exec, the nodes tool and the browser tool on the operator's devices; a
     // turn it denies is not told about them either. The runner hands the prompt
-    // build the facts it reads: the owner verdict and the parent chat.
+    // build its run, whose origin the run holds from its start
+    // (`agents/turn-origin.ts`): a channel contact's, then the operator's.
     reachingFixture();
     const GROUP = "agent:assistant:telegram:acct:group:-100123";
+    const releaseStranger = holdRunTurnOrigin("run-sidekick-stranger", { origin: "contact", passedOn: false });
+    const releaseOwner = holdRunTurnOrigin("run-sidekick-owner", { origin: "operator", passedOn: false });
 
     const stranger = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: false }),
+      ctxFor("assistant", GROUP, {
+        channelId: "telegram",
+        messageProvider: "telegram",
+        senderIsOwner: false,
+        runId: "run-sidekick-stranger",
+      }),
     );
     expect(stranger.transcriptSystemEntries).toBeUndefined();
 
     const owner = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: true }),
+      ctxFor("assistant", GROUP, {
+        channelId: "telegram",
+        messageProvider: "telegram",
+        senderIsOwner: true,
+        runId: "run-sidekick-owner",
+      }),
     );
     expect(entryTexts(owner)).toEqual([MAC_LINE, PC_LINE]);
+    releaseStranger();
+    releaseOwner();
   });
 
   it("stays out of a turn that gets only the operator's name: a sandboxed agent's, and a chat somebody on another instance started", async () => {
@@ -2358,6 +2420,163 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(entryOf("assistant", ASSISTANT_SESSION)).not.toHaveProperty("uiQuickList");
   });
 
+  it("carries it only on a turn a card can be seen on: a helper's or a job's relayed turn, an email turn and a Slack turn have none, a Telegram turn and a hosted chat's turn have it", async () => {
+    fullFixture();
+    holdUiShow();
+    const turn = (sessionKey: string, extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey, config: CONFIG, ...extra });
+
+    const relayed = await turn("agent:assistant:subagent:a2a-cards", {
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(relayed.appendFinalSystemContext).not.toContain("## Cards");
+    const job = await turn("agent:assistant:subagent:job-9d6100cf", {
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(job.appendFinalSystemContext).not.toContain("## Cards");
+    const email = await turn("agent:assistant:email:default:direct:someone", { channelId: "email" });
+    expect(email.appendFinalSystemContext).not.toContain("## Cards");
+    const slack = await turn("agent:assistant:slack:channel:c0123", { channelId: "slack" });
+    expect(slack.appendFinalSystemContext).not.toContain("## Cards");
+    const telegram = await turn("agent:assistant:telegram:42", { channelId: "telegram" });
+    expect(telegram.appendFinalSystemContext).toContain(CARDS);
+    // A chat another instance opened (or a public link), which still holds
+    // ui_show, keeps the section as it had it.
+    const hosted = await turn("agent:assistant:a2a:3f9c0d1e2b", {});
+    expect(hosted.appendFinalSystemContext).toContain(CARDS);
+  });
+
+  // Review of 2026-11-11: a helper's chat a person talks in (Talk to worker)
+  // read as web chat on their turns and as nobody's on the relayed and system
+  // turns between them, so its cached final block, the channel skill, the
+  // Cards section and the footer with it, changed back and forth every turn.
+  it("a helper's chat builds one cached block from the first message a person sends: their turn and the relayed and system turns after it", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:a2a-engaged";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+    const cached = (result: { systemPrompt?: string; appendFinalSystemContext?: string }) => [
+      result.systemPrompt,
+      result.appendFinalSystemContext,
+    ];
+
+    // Control: before anyone writes, a relayed turn is nobody's.
+    const before = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(before.appendFinalSystemContext).not.toContain("## Cards");
+    expect(before.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+
+    // The agent RPC records the person's message before their run starts.
+    await recordExternalUserActivity({ sessionKey: helper, agentId: "assistant" });
+    const person = await turn({ channelId: "webchat", inputProvenanceKind: "external_user" });
+    expect(person.appendFinalSystemContext).toContain(CARDS);
+    expect(person.appendFinalSystemContext).toContain("# Webchat Guidance");
+    expect(person.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    const relayed = await turn({ channelId: "webchat", messageProvider: "webchat", inputProvenanceKind: "inter_session" });
+    const system = await turn({ inputProvenanceKind: "internal_system" });
+    const fromTelegramSender = await turn({ channelId: "telegram", inputProvenanceKind: "inter_session" });
+    expect(cached(relayed)).toEqual(cached(person));
+    expect(cached(system)).toEqual(cached(person));
+    expect(cached(fromTelegramSender)).toEqual(cached(person));
+  });
+
+  // Re-check of 2026-11-11: the runtime's own notices (the silent-exit
+  // reminder, a job's resume prompt, the resume after a reload, a stop, a
+  // helper's first task) went in undeclared, were taken for a person's
+  // message and turned the helper's chat into the web chat for good. They now
+  // say what they are (`runtimeNoticeInputProvenance`); the agent method's own
+  // classing of one is pinned in gateway/server-methods/agent.test.ts.
+  it("a helper's chat builds the same cached block before and after one of the runtime's own notices", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:job-reminded";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+    const cached = (result: { systemPrompt?: string; appendFinalSystemContext?: string }) => [
+      result.systemPrompt,
+      result.appendFinalSystemContext,
+    ];
+
+    const before = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(before.appendFinalSystemContext).not.toContain("## Cards");
+    expect(before.appendFinalSystemContext).not.toContain("# Webchat Guidance");
+    expect(before.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+
+    // The reminder's own turn, on the channel its relay carries, and the relayed turn after it.
+    const reminder = await turn({
+      channelId: "webchat",
+      messageProvider: "webchat",
+      inputProvenanceKind: runtimeNoticeInputProvenance("silent_exit_reminder").kind,
+    });
+    const after = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(cached(reminder)).toEqual(cached(before));
+    expect(cached(after)).toEqual(cached(before));
+  });
+
+  // Re-check of 2026-11-11: a read of the column that failed answered no, so a
+  // helper's chat a person talks in read as nobody's for that one turn and as
+  // the web chat again on the next: its block moved twice for one bad read.
+  it("a helper's chat a person has written in stays the web chat on a turn where the read of that fails", async () => {
+    fullFixture();
+    holdUiShow();
+    const helper = "agent:assistant:subagent:a2a-read-fails";
+    const turn = (extra: Record<string, unknown>) =>
+      installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: helper, config: CONFIG, ...extra });
+
+    await recordExternalUserActivity({ sessionKey: helper, agentId: "assistant" });
+    const relayed = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(relayed.appendFinalSystemContext).toContain("| source=`webchat` | channel=`webchat`\n");
+
+    state.lastPersonMessageReadFails = true;
+    const duringFailure = await turn({ channelId: "webchat", inputProvenanceKind: "inter_session" });
+    expect(duringFailure.systemPrompt).toBe(relayed.systemPrompt);
+    expect(duringFailure.appendFinalSystemContext).toBe(relayed.appendFinalSystemContext);
+
+    // Control: a chat nobody is known to have written in reads as nobody's when the read fails.
+    const unknown = await installHandler().handler(LATER_TURN, {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:subagent:a2a-never-read",
+      config: CONFIG,
+      channelId: "webchat",
+      inputProvenanceKind: "inter_session",
+    });
+    expect(unknown.appendFinalSystemContext).toContain("| source=`subagent` | channel=`subagent`\n");
+  });
+
+  // Review of 2026-11-11: the main chat's timer turn named no channel and read
+  // as `channel`, so it lost the web chat's skill and the Cards section its
+  // card is drawn beside, and its block flipped against the web turn's.
+  it("the main chat reads a turn that names no channel as the web chat, and switches only for a turn on a real channel", async () => {
+    fullFixture();
+    holdUiShow();
+    state.skillFiles["channel-telegram"] = "# Telegram Guidance";
+    // The `main` agent's main chat, and the configured default agent's (CONFIG names `assistant`).
+    for (const [agentId, sessionKey] of [
+      ["main", "agent:main:main"],
+      ["assistant", "agent:assistant:main"],
+    ] as const) {
+      const turn = (extra: Record<string, unknown>) =>
+        installHandler().handler(LATER_TURN, { agentId, sessionKey, config: CONFIG, ...extra });
+      const web = await turn({ channelId: "webchat", inputProvenanceKind: "external_user" });
+      expect(web.appendFinalSystemContext, sessionKey).toContain(CARDS);
+      expect(web.appendFinalSystemContext, sessionKey).toContain("# Webchat Guidance");
+      expect(web.appendFinalSystemContext, sessionKey).toContain("| source=`webchat` | channel=`webchat`\n");
+
+      const timer = await turn({ inputProvenanceKind: "internal_system" });
+      expect(timer.systemPrompt, sessionKey).toBe(web.systemPrompt);
+      expect(timer.appendFinalSystemContext, sessionKey).toBe(web.appendFinalSystemContext);
+
+      const telegram = await turn({ channelId: "telegram", inputProvenanceKind: "external_user" });
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain("# Telegram Guidance");
+      expect(telegram.appendFinalSystemContext, sessionKey).not.toContain("# Webchat Guidance");
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain("| source=`channel` | channel=`telegram`\n");
+      expect(telegram.appendFinalSystemContext, sessionKey).toContain(CARDS);
+    }
+  });
+
   it("an agent without ui_show carries none of it", async () => {
     fullFixture();
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
@@ -2416,20 +2635,12 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(await turn()).toBe(first);
   });
 
-  it("rides the orchestration agent's return and both legacy returns, which are different arrays", async () => {
+  it("rides the orchestration agent's return too, and a custom base text carries none", async () => {
     fullFixture();
     holdUiShow();
-    // Custom builder, orchestration agent: after its tools table.
+    // The orchestration agent: after its tools table.
     const coordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
     expect(coordinator.appendFinalSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n`);
-
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
-    // Legacy builder, ordinary agent: after its tools table.
-    const legacy = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    expect(legacy.appendSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n${state.instructionsText}`);
-    // Legacy builder, orchestration agent: after the prepend text.
-    const legacyCoordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
-    expect(legacyCoordinator.appendSystemContext).toContain(`Prepend text.\n\n${CARDS}\n\n${state.instructionsText}`);
 
     // The custom base text carries no tools or skills, and no cards either.
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "custom", customText: "Custom base." } });

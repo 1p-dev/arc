@@ -16,3 +16,6 @@ export const SIDEBAR_PANEL_CMDK_SELECTED =
   "[&_[cmdk-item][data-selected=true]]:bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_90%,hsl(var(--sidebar-foreground)))] [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground";
 export const SIDEBAR_PANEL_HAIRLINE_TONE =
   "bg-[color-mix(in_srgb,hsl(var(--sidebar-background))_86%,hsl(var(--sidebar-foreground)))]";
+/** The same hairline as a border's colour, for an edge an element draws with its own border. */
+export const SIDEBAR_PANEL_HAIRLINE_BORDER =
+  "border-[color:color-mix(in_srgb,hsl(var(--sidebar-background))_86%,hsl(var(--sidebar-foreground)))]";

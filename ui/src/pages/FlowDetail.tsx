@@ -335,9 +335,8 @@ export default function FlowDetail() {
       ) : tab === "definition" ? (
         <FlowDefinition flow={flow} now={now} onEdit={() => openEditor(flow)} />
       ) : (
-        <FlowSurface title="Projects">
-          <EntityProjectsTab entityType="flow" entityId={flowKey(flow)} entityLabel={`flow '${flow.name}'`} />
-        </FlowSurface>
+        // The tab brings its own heading and its own card (EntityProjectsTab).
+        <EntityProjectsTab entityType="flow" entityId={flowKey(flow)} entityLabel={`flow '${flow.name}'`} />
       )}
       {runStarter.dialog}
       {flowDelete.dialog}

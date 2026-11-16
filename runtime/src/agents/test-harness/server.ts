@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import { zstdDecompressSync } from "node:zlib";
 import {
   HARNESS_COOLDOWN_UNTIL_HEADER,
   HARNESS_RUN_HEADER,
@@ -7,6 +8,7 @@ import {
 } from "../../canon/wire-headers.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_HEADINGS,
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
   parseProvisionalCompactionEntryMarkers,
@@ -23,9 +25,12 @@ import {
   type TestHarnessUsage,
   parseTestHarnessScenario,
 } from "./scenario.js";
+import { isBedrockWirePath, parseBedrockRequest, writeBedrockError, writeBedrockReply } from "./wire-bedrock.js";
+import { isGoogleWirePath, parseGoogleRequest, writeGoogleError, writeGoogleReply } from "./wire-google.js";
+import { isOllamaWirePath, parseOllamaRequest, writeOllamaError, writeOllamaReply } from "./wire-ollama.js";
+import { requestItems, type HarnessReply, type WireProtocol } from "./wire-protocols.js";
 
 type Logger = { info: (message: string) => void; warn: (message: string) => void };
-type WireProtocol = TestHarnessCapture["protocol"];
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const DEFAULT_REFUSAL = "This request was declined by the test harness.";
@@ -131,23 +136,31 @@ function responseError(res: http.ServerResponse, status: number, message: string
   responseJson(res, status, { error: { message } });
 }
 
+/**
+ * The request body as text. Codex sends its body zstd-compressed (pi-ai's
+ * Codex adapter, over HTTP), so a `content-encoding: zstd` body is decoded,
+ * held to the same size bound as a plain one.
+ */
 async function readBody(req: http.IncomingMessage): Promise<string> {
-  return await new Promise<string>((resolve, reject) => {
-    let body = "";
+  const raw = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
     let bytes = 0;
-    req.setEncoding("utf8");
-    req.on("data", (chunk: string) => {
-      bytes += Buffer.byteLength(chunk);
+    req.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
       if (bytes > MAX_BODY_BYTES) {
         reject(new Error(`request body exceeds ${MAX_BODY_BYTES} bytes`));
         req.destroy();
         return;
       }
-      body += chunk;
+      chunks.push(chunk);
     });
-    req.on("end", () => resolve(body));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
+  if (headerValue(req, "content-encoding")?.toLowerCase() === "zstd") {
+    return zstdDecompressSync(raw, { maxOutputLength: MAX_BODY_BYTES }).toString("utf8");
+  }
+  return raw.toString("utf8");
 }
 
 function parseJsonObject(rawBody: string): Record<string, unknown> {
@@ -270,10 +283,7 @@ function allRoleText(items: unknown, roles: readonly string[]): string {
  * arrived, and `cleanUserText` exists to strip exactly that kind of framing.
  */
 function userMessageTexts(protocol: WireProtocol, body: unknown): string[] {
-  if (!isRecord(body)) {
-    return [];
-  }
-  const items = protocol === "openai-responses" ? body.input : body.messages;
+  const items = requestItems(protocol, body);
   if (typeof items === "string") {
     const text = items.trim();
     return text ? [text] : [];
@@ -341,7 +351,18 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
       maxOutputTokens: outputCap(body.max_completion_tokens, body.max_tokens),
     };
   }
-  if (pathname === "/v1/responses") {
+  const newer = isGoogleWirePath(pathname)
+    ? parseGoogleRequest(pathname, body)
+    : isOllamaWirePath(pathname)
+      ? parseOllamaRequest(body)
+      : isBedrockWirePath(pathname)
+        ? parseBedrockRequest(pathname, body)
+        : undefined;
+  if (newer) {
+    return { body, rawBody, ...newer, userText: cueUserText(requestItems(newer.protocol, body)) };
+  }
+  // Codex's requests are Responses requests on a path of their own.
+  if (pathname === "/v1/responses" || isCodexWirePath(pathname)) {
     return {
       body,
       rawBody,
@@ -509,8 +530,14 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
  */
 function isCompactionRequest(wire: WireRequest): boolean {
   return (
-    wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) &&
-    wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)
+    (wire.systemText.includes(PLAYER_ONE_COMPACTION_PURPOSE_MARKER) &&
+      wire.userText.includes(PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG)) ||
+    // A compaction call that reuses the turn's request keeps the agent's own
+    // system prompt, so it is told by its instruction's marker anywhere in the
+    // trailing user text, which on some wires also holds the tool results
+    // before it. Looser than the first form: a test that quotes the marker in
+    // its last user text is read as this call.
+    wire.userText.includes(PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER)
   );
 }
 
@@ -1208,6 +1235,18 @@ function writeFailure(
     responseJson(res, spec.status, { type: "error", error: { type: spec.type, message: spec.message } }, headers);
     return;
   }
+  if (protocol === "google-generative-ai") {
+    writeGoogleError(res, spec.status, spec.message, headers);
+    return;
+  }
+  if (protocol === "ollama") {
+    writeOllamaError(res, spec.status, spec.message, headers);
+    return;
+  }
+  if (protocol === "bedrock-converse-stream") {
+    writeBedrockError(res, spec.status, spec.message, headers);
+    return;
+  }
   responseJson(
     res,
     spec.status,
@@ -1260,6 +1299,48 @@ function overflowFailure(protocol: WireProtocol, estimate: number, window: numbe
     code: "context_window_exceeded",
     message: `Prompt of ~${estimate} tokens exceeds the context_window_exceeded limit of ${window} for model ${modelId}.`,
   };
+}
+
+const NEWER_WIRE_WRITERS: Partial<
+  Record<WireProtocol, (res: http.ServerResponse, reply: HarnessReply) => Promise<void>>
+> = {
+  "google-generative-ai": writeGoogleReply,
+  ollama: writeOllamaReply,
+  "bedrock-converse-stream": writeBedrockReply,
+};
+
+/**
+ * A step's reply in the terms the newer wires write: text in its streamed
+ * pieces, or one tool call. A refusal is its explanation as text, since these
+ * wires have no refusal of their own, and a disconnect streams partial pieces
+ * as the chat wire's does.
+ */
+function harnessReply(wire: WireRequest, step: TestHarnessStep, output: ResolvedOutput): HarnessReply {
+  const base = {
+    modelId: wire.modelId,
+    truncated: output.truncated,
+    usage: output,
+    delayMs: stepDelay(step),
+    chunkDelayMs: chunkDelay(step),
+  };
+  if (step.type === "disconnect") {
+    const count = Math.max(1, step.afterChunks ?? 1);
+    return {
+      ...base,
+      pieces: Array.from({ length: count }, (_, index) => `partial-${index + 1}`),
+      disconnectAfter: count,
+      disconnectDelayMs: step.delayMs ?? 0,
+    };
+  }
+  if (step.type === "tool_call" || step.type === "malformed_tool_call") {
+    const args = step.type === "tool_call" ? inlineToolArguments(step) : {};
+    return {
+      ...base,
+      pieces: [],
+      toolCall: { id: step.id ?? randomId("call_harness"), name: step.name, arguments: args },
+    };
+  }
+  return { ...base, pieces: textChunks(step, output) };
 }
 
 async function respondToWireRequest(
@@ -1322,6 +1403,11 @@ async function respondToWireRequest(
     }
     return;
   }
+  const newerWriter = NEWER_WIRE_WRITERS[wire.protocol];
+  if (newerWriter) {
+    await newerWriter(res, harnessReply(wire, step, output));
+    return;
+  }
   if (wire.stream || step.type === "disconnect") {
     await streamAnthropic(res, wire, step, output);
   } else {
@@ -1366,7 +1452,15 @@ async function handleControl(
   if (url.pathname === "/control" && req.method === "GET") {
     responseJson(res, 200, {
       provider: "player-one-test-harness",
-      endpoints: ["/v1/chat/completions", "/v1/responses", "/v1/messages"],
+      endpoints: [
+        "/v1/chat/completions",
+        "/v1/responses",
+        "/v1/messages",
+        "/v1/codex/responses",
+        "/v1beta/models/<model>:streamGenerateContent",
+        "/api/chat",
+        "/model/<model>/converse-stream",
+      ],
       commands: [
         "FAIL 401",
         "COOLDOWN <minutes>",
@@ -1429,12 +1523,21 @@ async function handleControl(
   return false;
 }
 
+/** Where pi-ai's Codex adapter posts, under a base URL with or without `/v1`. */
+function isCodexWirePath(pathname: string): boolean {
+  return pathname === "/v1/codex/responses" || pathname === "/codex/responses";
+}
+
 function isWirePath(pathname: string): boolean {
   return (
     pathname === "/v1/chat/completions" ||
     pathname === "/v1/responses" ||
     pathname === "/v1/messages" ||
-    pathname === "/messages"
+    pathname === "/messages" ||
+    isCodexWirePath(pathname) ||
+    isGoogleWirePath(pathname) ||
+    isOllamaWirePath(pathname) ||
+    isBedrockWirePath(pathname)
   );
 }
 

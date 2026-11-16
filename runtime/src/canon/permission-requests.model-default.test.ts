@@ -99,7 +99,7 @@ describe("a model-default request", () => {
       "Nova asks to make Fixture Mini at low the fast model for background jobs",
     );
     expect(describePermissionRequest(nova, { ...speech, setting: "embedding" })).toBe(
-      "Nova asks to make Fixture Voice Speech Fast the embedding model, so anything already embedded is embedded again with the new model",
+      "Nova asks to make Fixture Voice Speech Fast the embedding model, which rebuilds a search index built on another model: every file is embedded again, the provider is billed, and search is blind until it finishes",
     );
   });
 
@@ -113,5 +113,74 @@ describe("a model-default request", () => {
     expect(describePermissionRequestOutcome(nova, speech, "expired")).toContain(
       "Nobody answered the request to make Fixture Voice Speech Fast the default speech model in time",
     );
+  });
+
+  it("asks for a chat route that puts a row that bills per use ahead of the plan, carrying the chain it writes", () => {
+    const route: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "chat-route",
+      provider: "player-one-fixture-key",
+      model: "fixture-pro",
+      label: "Fixture Pro",
+      accountKind: "api",
+      route: { target: "agent:helper", models: ["player-one-fixture-key/fixture-pro[high]", "fixture-plan/fixture-a"] },
+    };
+    expect(normalizePermissionRequestChange(route)).toEqual({ ok: true, change: route });
+    expect(describePermissionRequest(nova, route)).toBe(
+      "Nova asks to put Fixture Pro, which bills per use, ahead of the models in your plan in agent helper's chat route, so that it reads player-one-fixture-key/fixture-pro[high], fixture-plan/fixture-a",
+    );
+    expect(describePermissionRequestOutcome(nova, route, "approved")).toBe(
+      "The operator approved your request: agent helper's chat route now tries Fixture Pro before the models in your plan. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(nova, route, "denied")).toContain("Nothing changed");
+  });
+
+  it("asks for a provider order that puts a provider billing per use ahead of the plan's, carrying the order it writes", () => {
+    const order: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "provider-order",
+      provider: "player-one-fixture-key",
+      model: "player-one-fixture-key",
+      label: "Fixture Key",
+      accountKind: "api",
+      order: ["player-one-fixture-key", "fixture-plan"],
+    };
+    expect(normalizePermissionRequestChange(order)).toEqual({ ok: true, change: order });
+    expect(describePermissionRequest(nova, order)).toBe(
+      "Nova asks to put Fixture Key, which bills per use, ahead of the providers in your plan in the provider order, so that it reads player-one-fixture-key, fixture-plan",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "approved")).toBe(
+      "The operator approved your request: the provider order now puts Fixture Key before the providers in your plan. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "denied")).toContain("Nothing changed");
+    // A clear asks too: the implicit default then leads with its own preferred providers, whatever they bill.
+    const clear = { ...order, order: [] };
+    expect(normalizePermissionRequestChange(clear)).toEqual({ ok: true, change: clear });
+    expect(describePermissionRequest(nova, clear)).toBe(
+      "Nova asks to clear the provider order, which puts Fixture Key, which bills per use, ahead of the providers in your plan",
+    );
+    for (const bad of [undefined, ["a b"], Array.from({ length: 51 }, (_, index) => `p${index}`)]) {
+      expect(normalizePermissionRequestChange({ ...order, order: bad }).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(normalizePermissionRequestChange({ ...order, model: "fixture-pro" }).ok).toBe(false);
+  });
+
+  it("refuses a chat route with no route, a target it does not know, or a chain it cannot write", () => {
+    const base = {
+      kind: "model-default",
+      setting: "chat-route",
+      provider: "player-one-fixture-key",
+      model: "fixture-pro",
+      label: "Fixture Pro",
+    };
+    for (const route of [
+      undefined,
+      { target: "everywhere", models: ["a/b"] },
+      { target: "default", models: [] },
+      { target: "default", models: ["a/b c"] },
+      { target: "default", models: Array.from({ length: 21 }, (_, index) => `a/m${index}`) },
+    ]) {
+      expect(normalizePermissionRequestChange({ ...base, route }).ok, JSON.stringify(route)).toBe(false);
+    }
   });
 });

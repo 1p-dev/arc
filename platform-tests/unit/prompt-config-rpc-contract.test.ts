@@ -3,7 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_CONFIGS, getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { recordChosenAgentProfile, recordGuessedAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
+import {
+  DEFAULT_CONFIGS,
+  getDefaultConfig,
+  getDefaultForceLoadedSkills,
+  getDefaultHintedSkills,
+  getEffectiveSkillsConfig,
+} from "../../runtime/src/agents/prompt-config/config.js";
 import {
   captureCacheKey,
   getLlmInputCache,
@@ -11,6 +18,7 @@ import {
 } from "../../runtime/src/agents/prompt-config/capture.js";
 import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 /**
  * CHUNK 13 PIN -- the nine `prompt-config.*` runtime methods, the surface the
@@ -205,6 +213,59 @@ describe("prompt-config.defaults and .skill-defaults", () => {
     expect(res.body.forceLoaded).toContain("job-worker-code");
     expect(res.body.hinted).toEqual([]);
   });
+
+  it("resets an agent the coding profile was chosen for to that profile's own skills, not the shared layer", async () => {
+    // Agent profiles phase 3. The agent's id still says coder, so without the
+    // row's answer the Prompt tab's reset would save the coder's whole stack
+    // onto an agent made to carry seven nano skills and the craft rules.
+    closePlayerOneDb();
+    try {
+      await recordChosenAgentProfile({ agentId: "coder", profile: "coding" });
+      expect(await call("prompt-config.skill-defaults", { agentId: "coder" })).toEqual({
+        ok: true,
+        body: {
+          forceLoaded: [
+            "nano-skill-loading",
+            "nano-tool-list",
+            "nano-guard",
+            "nano-boundaries",
+            "nano-pins",
+            "nano-context-notices",
+            "nano-agent-security",
+            "coding-best-practices",
+          ],
+          hinted: [],
+        },
+      });
+      // Control: a chosen worker row moves nothing, the id's role still answers.
+      await recordChosenAgentProfile({ agentId: "bob", profile: "worker" });
+      const worker = await call("prompt-config.skill-defaults", { agentId: "bob" });
+      expect(worker.body.forceLoaded).toEqual(expect.arrayContaining(["nano-loop", "nano-delegate"]));
+    } finally {
+      closePlayerOneDb();
+    }
+  });
+
+  it("resets a worker to the kind its profile row records, and one with no row to a general worker", async () => {
+    // Words on an agent's card once chose its kind; a row written then keeps
+    // it, and the reset reads the row (operator, 2026-11-12).
+    closePlayerOneDb();
+    try {
+      await recordGuessedAgentProfile({ agentId: "stella", profile: "worker", workerKind: "designer" });
+      expect(await call("prompt-config.skill-defaults", { agentId: "stella" })).toEqual({
+        ok: true,
+        body: { forceLoaded: getDefaultForceLoadedSkills("designer"), hinted: getDefaultHintedSkills("designer") },
+      });
+      expect(getDefaultForceLoadedSkills("designer")).toContain("job-worker-creative");
+
+      expect(await call("prompt-config.skill-defaults", { agentId: "bob" })).toEqual({
+        ok: true,
+        body: { forceLoaded: getDefaultForceLoadedSkills("general"), hinted: getDefaultHintedSkills("general") },
+      });
+    } finally {
+      closePlayerOneDb();
+    }
+  });
 });
 
 describe("prompt-config.update-skills", () => {
@@ -228,6 +289,42 @@ describe("prompt-config.update-skills", () => {
     const res = await call("prompt-config.get", { agentId: AGENT });
     expect(res.body.config.skills).toEqual({ forceLoaded: ["a"], hinted: ["b"] });
     expect(res.body.config.plugin.prependText).toBe("keep me");
+  });
+
+  // Frank, 2026-11-13: "can agents turn it off if users want their own ones?"
+  // The agent page's Skills > Select reads the defaults, and saves the list
+  // less a removed skill; the turn then carries that list.
+  it("takes the craft rules off a coding agent, or puts the operator's own in their place, and keeps its nano skills", async () => {
+    closePlayerOneDb();
+    try {
+      await recordChosenAgentProfile({ agentId: AGENT, profile: "coding" });
+      const defaults = (await call("prompt-config.skill-defaults", { agentId: AGENT })).body as {
+        forceLoaded: string[];
+      };
+      expect(defaults.forceLoaded).toContain("coding-best-practices");
+      const nano = defaults.forceLoaded.filter((name) => name !== "coding-best-practices");
+      const carried = async () =>
+        getEffectiveSkillsConfig((await call("prompt-config.get", { agentId: AGENT })).body.config, AGENT, false)
+          .forceLoaded;
+
+      await call("prompt-config.update-skills", { agentId: AGENT, skills: { forceLoaded: nano, hinted: [] } });
+      expect(await carried()).toEqual(nano);
+
+      await call("prompt-config.update-skills", {
+        agentId: AGENT,
+        skills: { forceLoaded: [...nano, "house-coding-rules"], hinted: [] },
+      });
+      expect(await carried()).toEqual([...nano, "house-coding-rules"]);
+
+      // A list that leaves out a nano skill does not take it off.
+      await call("prompt-config.update-skills", {
+        agentId: AGENT,
+        skills: { forceLoaded: ["house-coding-rules"], hinted: [] },
+      });
+      expect(await carried()).toEqual([...nano, "house-coding-rules"]);
+    } finally {
+      closePlayerOneDb();
+    }
   });
 
   it("defaults a half-supplied skills block to empty lists rather than undefined", async () => {

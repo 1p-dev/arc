@@ -16,6 +16,7 @@ import {
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
 import type { ModelAvailabilityInfo } from "../lib/modelAvailability";
+import type { ModelNotRoutable } from "../lib/notRoutable";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -348,7 +349,6 @@ export interface ToolGroupInfo {
   id: string;
   label: string;
   description: string;
-  deprecated: boolean;
   notes?: string;
   template: ResolvedToolConfig;
 }
@@ -659,6 +659,13 @@ export interface ModelChoice {
    * absent = usable-as-today (older runtimes too) — show nothing. Rendering
    * rules live in `@/lib/modelAvailability`. */
   availability?: ModelAvailabilityInfo;
+  /** From models.list (routable model lists plan): Player One never picks this
+   * model by itself, because the operator put it in the Not routable list
+   * (`level: "model"`) or every account of its provider is kept out of
+   * automatic use (`level: "account"`). It stays selectable and serves when
+   * chosen on purpose, so this is a mark, never an unavailable state. Absent =
+   * routable (older runtimes too). Copy lives in `@/lib/notRoutable`. */
+  notRoutable?: ModelNotRoutable;
 }
 
 /** A row's list price as models.list carries it, USD per million tokens. */
@@ -798,6 +805,8 @@ export interface ProviderMeta {
   catalogueBilling?: unknown;
   /** The provider is the platform's own, provided with Player One. */
   catalogueIncluded?: boolean;
+  /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
+  billing?: unknown;
 }
 
 export interface ConnectedModelsResult {
@@ -1169,6 +1178,16 @@ export interface SessionGroupMemberRow {
   /** One sentence saying what this chat is for, from the agent that spawned
    * it. Shown under the title on the strip popup, the tree and the sidebar. */
   description?: string;
+  /** The chat's own role, free text such as "manager", "worker" or
+   * "specialist" (`runtime/src/sessions/session-role.ts`); `role` above is its
+   * place in this group. With Arc's teams (`runtime/src/sessions/arc-team.ts`):
+   * the team it is a member of and the team it leads, absent outside an arc. */
+  sessionRole?: string;
+  arcTeam?: string;
+  arcTeamsLed?: string[];
+  /** The operator's go-ahead for the arc this chat leads, when given
+   * (`runtime/src/sessions/arc-approval.ts`); absent otherwise. */
+  arcApprovedAt?: number;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -2382,7 +2401,7 @@ export type SkillsConfig = {
 export type PromptConfig = {
   version: 1 | 2;
   basePrompt: {
-    mode: "full" | "minimal" | "none" | "custom";
+    mode: "none" | "custom";
     customText?: string;
   };
   bootstrap: {

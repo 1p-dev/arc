@@ -201,11 +201,10 @@ export function sessionIndexReadScopeId(scope: { projectId?: string; agentId?: s
 }
 
 /**
- * Broadcast when a session is about to be compacted. Fires for BOTH manual
- * `/compact` and in-run overflow auto-compaction (both call sites go through
- * the embedded runner's `before_compaction` hook), so clients can promptly
- * reconcile the durable typed status row. `payload.trigger` carries
- * `"manual" | "overflow" | "hook"` for downstream classification.
+ * Broadcast once when a compaction episode of a session opens, whoever started
+ * it, so clients show it and reconcile the durable typed status rows promptly.
+ * The one caller is agents/compaction-activity.ts, whose
+ * `ChatCompactionStartPayload` is the payload.
  */
 export function emitChatCompactionStart(sessionKey: string, payload?: Record<string, unknown>): void {
   dispatch({
@@ -217,7 +216,10 @@ export function emitChatCompactionStart(sessionKey: string, payload?: Record<str
   });
 }
 
-/** Pair to {@link emitChatCompactionStart}; fires from `after_compaction`. */
+/**
+ * Pair to {@link emitChatCompactionStart}: once per episode, when it ends in
+ * any way, with `ChatCompactionEndPayload` (agents/compaction-activity.ts).
+ */
 export function emitChatCompactionEnd(sessionKey: string, payload?: Record<string, unknown>): void {
   dispatch({
     type: "chat.compaction.end",

@@ -2,15 +2,9 @@ import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { curatedAliasFor, curatedRowIdForSpelling, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { DEFAULT_AGENT_MAX_CONCURRENT, DEFAULT_SUBAGENT_MAX_CONCURRENT } from "./agent-limits.js";
-import {
-  DEFAULT_TALK_PROVIDER,
-  normalizeTalkConfig,
-  resolveActiveTalkProviderConfig,
-  resolveTalkApiKey,
-} from "./talk.js";
+import { normalizeTalkConfig } from "./talk.js";
 import type { PlayerOneConfig } from "./types.js";
 import type { ModelDefinitionConfig } from "./types.models.js";
-import { hasConfiguredSecretInput } from "./types.secrets.js";
 
 type WarnState = { warned: boolean };
 
@@ -99,12 +93,7 @@ function resolveAnthropicDefaultAuthMode(cfg: PlayerOneConfig): AnthropicAuthDef
     return "oauth";
   }
 
-  if (process.env.ANTHROPIC_OAUTH_TOKEN?.trim()) {
-    return "oauth";
-  }
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    return "api_key";
-  }
+  // A key in the environment is no connection: it never calls a provider (plan one-provider-connection, phase 7).
   return null;
 }
 
@@ -149,43 +138,6 @@ export function applySessionDefaults(cfg: PlayerOneConfig, options: SessionDefau
   }
 
   return next;
-}
-
-export function applyTalkApiKey(config: PlayerOneConfig): PlayerOneConfig {
-  const normalized = normalizeTalkConfig(config);
-  const resolved = resolveTalkApiKey();
-  if (!resolved) {
-    return normalized;
-  }
-
-  const talk = normalized.talk;
-  const active = resolveActiveTalkProviderConfig(talk);
-  if (active?.provider && active.provider !== DEFAULT_TALK_PROVIDER) {
-    return normalized;
-  }
-
-  const existingProviderApiKeyConfigured = hasConfiguredSecretInput(active?.config?.apiKey);
-  const existingLegacyApiKeyConfigured = hasConfiguredSecretInput(talk?.apiKey);
-  if (existingProviderApiKeyConfigured || existingLegacyApiKeyConfigured) {
-    return normalized;
-  }
-
-  const providerId = active?.provider ?? DEFAULT_TALK_PROVIDER;
-  const providers = { ...talk?.providers };
-  const providerConfig = { ...providers[providerId], apiKey: resolved };
-  providers[providerId] = providerConfig;
-
-  const nextTalk = {
-    ...talk,
-    apiKey: resolved,
-    provider: talk?.provider ?? providerId,
-    providers,
-  };
-
-  return {
-    ...normalized,
-    talk: nextTalk,
-  };
 }
 
 export function applyTalkConfigNormalization(config: PlayerOneConfig): PlayerOneConfig {
@@ -392,7 +344,18 @@ export function applyLoggingDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   };
 }
 
-export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
+/**
+ * Sentry defaults for an instance whose default sign-in is Anthropic: a coarse
+ * 1h interval, and isolated sessions so each beat is cheap (a fresh session
+ * that does not carry the whole transcript). Both are applied only when the
+ * operator has not set them explicitly.
+ *
+ * This applier used to switch context pruning on as well (`mode: "cache-ttl"`),
+ * which trimmed old tool results once the provider's cache had expired and left
+ * the agent without them. The option is removed (operator, 2026-11-11), and a
+ * stored copy is stripped on load (legacy.migrations.part-3.ts).
+ */
+export function applySentryDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   const defaults = cfg.agents?.defaults;
   if (!defaults) {
     return cfg;
@@ -402,35 +365,9 @@ export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConf
     return cfg;
   }
 
-  let mutated = false;
-  const nextDefaults = { ...defaults };
-  const contextPruning = defaults.contextPruning ?? {};
-  const sentry = defaults.sentry ?? {};
-
-  if (defaults.contextPruning?.mode === undefined) {
-    nextDefaults.contextPruning = {
-      ...contextPruning,
-      mode: "cache-ttl",
-      ttl: defaults.contextPruning?.ttl ?? "1h",
-    };
-    mutated = true;
-  }
-
-  // Sentry defaults: a coarse 1h interval, and isolated sessions so each beat is
-  // cheap (a fresh session that does not carry the whole transcript). Both are
-  // applied only when the operator has not set them explicitly.
   const sentryNeedsEvery = defaults.sentry?.every === undefined;
   const sentryNeedsIsolated = defaults.sentry?.isolatedSession === undefined;
-  if (sentryNeedsEvery || sentryNeedsIsolated) {
-    nextDefaults.sentry = {
-      ...sentry,
-      ...(sentryNeedsEvery ? { every: "1h" } : {}),
-      ...(sentryNeedsIsolated ? { isolatedSession: true } : {}),
-    };
-    mutated = true;
-  }
-
-  if (!mutated) {
+  if (!sentryNeedsEvery && !sentryNeedsIsolated) {
     return cfg;
   }
 
@@ -438,7 +375,14 @@ export function applyContextPruningDefaults(cfg: PlayerOneConfig): PlayerOneConf
     ...cfg,
     agents: {
       ...cfg.agents,
-      defaults: nextDefaults,
+      defaults: {
+        ...defaults,
+        sentry: {
+          ...defaults.sentry,
+          ...(sentryNeedsEvery ? { every: "1h" } : {}),
+          ...(sentryNeedsIsolated ? { isolatedSession: true } : {}),
+        },
+      },
     },
   };
 }

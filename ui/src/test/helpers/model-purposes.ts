@@ -15,3 +15,20 @@ const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", 
 export function fixtureModelPurposes(): ModelPurposes {
   return JSON.parse(readFileSync(FIXTURE, "utf8")) as ModelPurposes;
 }
+
+import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
+
+/** One row of a kind's list, usable and unplaced unless the case says otherwise. */
+export function listRow(over: Partial<PurposeListRow> & Pick<PurposeListRow, "key" | "provider" | "name">): PurposeListRow {
+  return { usable: true, placed: false, ...over };
+}
+
+/** A kind's two lists, in the answer's own shape, with the rows turned off for the kind when a test gives some. */
+export function kindLists(
+  routable: PurposeListRow[],
+  notRoutable: PurposeListRow[] = [],
+  customised = false,
+  off: PurposeListRow[] = [],
+): PurposeLists {
+  return { routable, notRoutable, off, customised };
+}

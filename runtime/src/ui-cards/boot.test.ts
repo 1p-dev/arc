@@ -99,7 +99,13 @@ describe("installUiCardsAtBoot", () => {
   it("leaves the prompt's recipe names to the recipe set: the same before the install, after it and after it is gone", async () => {
     const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
     const build = () =>
-      buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
+      buildUiCardsSection({
+        agentId: "main",
+        sessionKey: "agent:main:aa:cards",
+        sandboxed: false,
+        tools,
+        surface: { promptSource: "webchat", gatewayChannel: "webchat", chatSource: "webchat" },
+      });
     const before = await build();
     expect(before).toContain("Recipes: picture-tiles (");
     expect(before).not.toMatch(/template/i);

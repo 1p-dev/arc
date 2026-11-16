@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migrateUsageDb } from "./schema.js";
 
 // Usage accounting lives in its own SQLite file, deliberately not in 1p.db.

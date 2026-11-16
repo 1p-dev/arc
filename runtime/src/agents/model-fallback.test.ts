@@ -11,10 +11,10 @@ import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { GatewayDrainingError } from "../process/command-queue.js";
 import { MANAGED_GROQ_PROFILE_ID, MANAGED_GROQ_PROFILE_MARKER } from "../vault/managed-infrastructure-credentials.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
-import { saveAuthProfileStore } from "./auth-profiles.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
 import { FailoverError } from "./failover-error.js";
-import { isAnthropicBillingError } from "./live-auth-keys.js";
+import { isAnthropicBillingError } from "./live-test-keys.js";
 import {
   combineModelFallbackAbortSignals,
   runWithImageModelFallback,
@@ -23,6 +23,7 @@ import {
   shouldPromoteFallback,
   formatFallbackAttemptReason,
 } from "./model-fallback.js";
+import { setModelSwitch } from "./routing/store.js";
 import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
@@ -33,6 +34,11 @@ const makeCfg = makeModelFallbackCfg;
 
 afterEach(() => {
   resetModelFallbackFixture();
+  // The instance keeps ONE credential store, so a test that saves accounts "to its own dir" saves them
+  // to the store every later test reads. The router counts that store's accounts as connected providers
+  // (791ee6553b), so one test's Groq account left the next test's openai/anthropic chain unconnected.
+  saveAuthProfileStore({ version: AUTH_STORE_VERSION, profiles: {} });
+  clearRuntimeAuthProfileStoreSnapshots();
 });
 
 describe("combineModelFallbackAbortSignals", () => {
@@ -389,7 +395,7 @@ describe("run-level fallback failure event", () => {
           expect(event?.data?.error).toContain("OpenAI is connected");
           expect(event?.data?.modelFailure).toMatchObject({
             reason: "auth",
-            action: { path: "/admin/providers" },
+            action: { path: "/admin/accounts" },
             availableProviders: [{ provider: "openai", label: "OpenAI" }],
           });
         } finally {
@@ -1700,9 +1706,12 @@ describe("runWithModelFallback", () => {
 
   // Tests for Bug B fix: Rate limit vs auth/billing cooldown distinction
   describe("fallback behavior with provider cooldowns", () => {
+    // `alsoConnected` are providers that hold an account and are not cooling down. A fallback to a provider with
+    // no account is not tried (the router counts only connected providers), so a test that walks on to one names it.
     async function makeAuthStoreWithCooldown(
       provider: string,
       reason: "rate_limit" | "overloaded" | "auth" | "billing",
+      alsoConnected: string[] = [],
     ): Promise<{ store: AuthProfileStore; dir: string }> {
       const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-"));
       const now = Date.now();
@@ -1710,6 +1719,12 @@ describe("runWithModelFallback", () => {
         version: AUTH_STORE_VERSION,
         profiles: {
           [`${provider}:default`]: { type: "api_key", provider, key: "test-key" },
+          ...Object.fromEntries(
+            alsoConnected.map((other) => [
+              `${other}:default`,
+              { type: "api_key" as const, provider: other, key: "test-key" },
+            ]),
+          ),
         },
         usageStats: {
           [`${provider}:default`]:
@@ -1791,8 +1806,8 @@ describe("runWithModelFallback", () => {
       });
     });
 
-    it("skips same-provider models on auth cooldown but still tries no-profile fallback providers", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "auth");
+    it("skips same-provider models on auth cooldown but still tries a fallback provider that has an account", async () => {
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "auth", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
@@ -1819,8 +1834,8 @@ describe("runWithModelFallback", () => {
       expect(run).toHaveBeenNthCalledWith(1, "groq", "llama-3.3-70b-versatile");
     });
 
-    it("skips same-provider models on billing cooldown but still tries no-profile fallback providers", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "billing");
+    it("skips same-provider models on billing cooldown but still tries a fallback provider that has an account", async () => {
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "billing", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
@@ -1900,7 +1915,7 @@ describe("runWithModelFallback", () => {
     });
 
     it("limits cooldown probes to one per provider before moving to cross-provider fallback", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "rate_limit");
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "rate_limit", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
@@ -2051,14 +2066,51 @@ describe("runWithImageModelFallback", () => {
 
     const result = await runWithImageModelFallback({
       cfg,
+      kind: "image-description",
       run,
     });
 
     expect(result.result).toBe("ok");
+    // Each call is told whether its model was chosen on purpose: these are the config's own, chosen by itself.
     expect(run.mock.calls).toEqual([
-      ["openai", "gpt-image-1"],
-      ["google", "gemini-2.5-flash-image-preview"],
+      ["openai", "gpt-image-1", { onPurpose: false }],
+      ["google", "gemini-2.5-flash-image-preview", { onPurpose: false }],
     ]);
+  });
+
+  // Frank, 2026-11-15: a model turned off for one kind serves nothing there, the one a call names included.
+  it("refuses a model turned off for the kind when the call names it, and runs nothing", async () => {
+    // makeCfg seeds a fresh routing store, so the switch is written after it.
+    const cfg = makeCfg();
+    setModelSwitch("image-description", "openai/gpt-image-1", "off");
+    const run = vi.fn().mockResolvedValue("ok");
+
+    await expect(
+      runWithImageModelFallback({ cfg, modelOverride: "openai/gpt-image-1", kind: "image-description", run }),
+    ).rejects.toThrow("openai/gpt-image-1 is turned off for describing images");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("passes over a model turned off for its kind and no other kind's: the next model serves", async () => {
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          imageModel: { primary: "openai/gpt-image-1", fallbacks: ["google/gemini-2.5-flash-image-preview"] },
+        },
+      },
+    });
+    setModelSwitch("image-description", "openai/gpt-image-1", "off");
+    const described = vi.fn().mockResolvedValue("ok");
+    const result = await runWithImageModelFallback({ cfg, kind: "image-description", run: described });
+    expect(result.result).toBe("ok");
+    expect(described.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual([
+      "google/gemini-2.5-flash-image-preview",
+    ]);
+
+    // Reading PDFs is another kind: the same model still serves it.
+    const read = vi.fn().mockResolvedValue("ok");
+    await runWithImageModelFallback({ cfg, modelOverride: "openai/gpt-image-1", kind: "pdf-reading", run: read });
+    expect(read.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual(["openai/gpt-image-1"]);
   });
 });
 

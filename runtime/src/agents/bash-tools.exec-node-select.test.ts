@@ -66,6 +66,31 @@ describe("selectExecNode", () => {
     expect(!selection.ok && selection.message).toContain("no attached node can run commands");
   });
 
+  it("keeps the desktop sentence word for word when no paired node is Linux", () => {
+    const selection = selectExecNode({ nodes: [phone] });
+    expect(!selection.ok && selection.message).toContain(
+      "A computer must be connected and running Sidekick with Run commands ticked or in Full access, or be a node host that supports system.run.",
+    );
+  });
+
+  it("names the sudo command, not a tick, when the only paired node is Linux", () => {
+    const selection = selectExecNode({ nodes: [{ ...headless, commands: [], platform: "linux" }] });
+    const message = !selection.ok ? selection.message : "";
+    expect(message).toContain('"sudo sidekick access change"');
+    expect(message).not.toContain("ticked");
+  });
+
+  it("names both ways when a Linux node is paired beside a desktop, and the tick alone for a desktop", () => {
+    const linux = { ...headless, nodeId: "web-1", commands: [], platform: "linux" };
+    const desktop = { ...phone, nodeId: "pc-1", platform: "win32" };
+    const mixed = selectExecNode({ nodes: [linux, desktop] });
+    expect(!mixed.ok && mixed.message).toContain("Run commands ticked or in Full access");
+    expect(!mixed.ok && mixed.message).toContain("sudo sidekick access change");
+    const alone = selectExecNode({ nodes: [desktop] });
+    expect(!alone.ok && alone.message).toContain("Run commands ticked or in Full access");
+    expect(!alone.ok && alone.message).not.toContain("sudo");
+  });
+
   it("resolves a named node by id or display name", () => {
     expect(selectExecNode({ nodes: [firstSidekick, secondSidekick], query: "sidekick-2" }).ok).toBe(true);
     expect(selectExecNode({ nodes: [firstSidekick, secondSidekick], query: "frank's mac" }).ok).toBe(true);

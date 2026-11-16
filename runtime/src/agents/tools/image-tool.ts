@@ -1,8 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
-import { defaultImageModelFor } from "../../media-understanding/defaults.js";
+import { mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
@@ -13,6 +11,7 @@ import {
   coerceImageAssistantText,
   coerceImageModelConfig,
   decodeDataUrl,
+  listedImageModelConfig,
   type ImageModelConfig,
   resolveProviderVisionModelFromConfig,
 } from "./image-tool.helpers.js";
@@ -22,6 +21,7 @@ import {
   describeMediaToolLocalRoots,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
+  allowedRowsOf,
   resolveMediaToolLocalRoots,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -41,34 +41,6 @@ import {
 
 const DEFAULT_PROMPT = "Describe the image.";
 const DEFAULT_MAX_IMAGES = 20;
-
-// Providers whose bundled media-understanding adapter can describe images.
-// Candidate MODEL refs are derived from the curated catalogue — never pin a
-// model id here (see curatedMediaFallbackChain in
-// catalog/curated-models.ts); this set only trims the catalogue list to
-// providers the image path can actually execute.
-const IMAGE_CAPABLE_MEDIA_PROVIDERS: ReadonlySet<string> = new Set(
-  BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS.filter(
-    (provider) => (provider.capabilities ?? []).includes("image") && typeof provider.describeImage === "function",
-  ).map((provider) => provider.id),
-);
-
-/**
- * One candidate per provider that can describe images, in catalogue order:
- * the provider's image-description model (`defaultImageModelFor`, the one
- * inbound images are described with and Admin > Image Models marks as the
- * default), else the first row of the provider that takes images.
- */
-function curatedImageModelCandidates(): string[] {
-  return curatedMediaFallbackChain("image").flatMap((ref) => {
-    const provider = ref.slice(0, ref.indexOf("/"));
-    if (!IMAGE_CAPABLE_MEDIA_PROVIDERS.has(provider)) {
-      return [];
-    }
-    const described = defaultImageModelFor(provider);
-    return [described ? `${provider}/${described}` : ref];
-  });
-}
 
 const imageToolProviderDeps = {
   buildProviderRegistry,
@@ -97,12 +69,11 @@ function resolveImageToolMaxTokens(modelMaxTokens: number | undefined, requested
 }
 
 /**
- * Resolve the effective image model config for the `image` tool.
- *
- * - Prefer explicit config (`agents.defaults.imageModel`).
- * - Otherwise, try to "pair" the primary model with an image-capable model:
- *   - same provider (best effort)
- *   - then the curated catalogue's image-capable flagship per provider
+ * Resolve the effective image model config for the `image` tool: the models the
+ * Vision tab's Images routable list holds that can serve now, in its order
+ * (media-understanding/media-kind.ts), the one order for describing an image.
+ * With the list unable to serve, a vision model a custom provider of the chat
+ * model declares in the config is the last resort.
  */
 export function resolveImageModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
@@ -112,38 +83,18 @@ export function resolveImageModelConfigForTool(params: {
   // Even when the primary model supports images, we keep the tool available
   // because images are auto-injected into prompts (see attempt.ts detectAndLoadPromptImages).
   // The tool description is adjusted via modelHasVision to discourage redundant usage.
-  const explicit = coerceImageModelConfig(params.cfg);
-  if (hasToolModelConfig(explicit)) {
-    return explicit;
+  const listed = listedImageModelConfig(params.cfg, params.agentDir);
+  if (hasToolModelConfig(listed)) {
+    return listed;
   }
-
   const primary = resolveDefaultModelRef(params.cfg);
-
   const providerVisionFromConfig = primary
-    ? resolveProviderVisionModelFromConfig({
-        cfg: params.cfg,
-        provider: primary.provider,
-      })
+    ? resolveProviderVisionModelFromConfig({ cfg: params.cfg, provider: primary.provider })
     : undefined;
-  // Candidates come from the curated catalogue (capability-routed, never
-  // pinned): the primary provider's image-capable flagship first, then one
-  // flagship per remaining provider. buildToolModelConfigFromCandidates
-  // dedupes and drops providers without credentials.
-  const curatedCandidates = curatedImageModelCandidates();
-  const primaryCandidates = (() => {
-    if (!primary) {
-      return [];
-    }
-    if (providerVisionFromConfig) {
-      return [providerVisionFromConfig];
-    }
-    return curatedCandidates.filter((ref) => ref.startsWith(`${primary.provider}/`));
-  })();
-
   return buildToolModelConfigFromCandidates({
-    explicit,
+    explicit: {},
     agentDir: params.agentDir,
-    candidates: [...primaryCandidates, ...curatedCandidates],
+    candidates: [providerVisionFromConfig],
   });
 }
 
@@ -166,6 +117,7 @@ type ImageSandboxConfig = {
 async function runImagePrompt(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The list's models, or none when the call names its model: a named model has nothing behind it. */
   imageModelConfig: ImageModelConfig;
   modelOverride?: string;
   prompt: string;
@@ -184,7 +136,13 @@ async function runImagePrompt(params: {
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
-    run: async (provider, modelId) => {
+    // The kind the description provider's key pick names (media-understanding's image.ts).
+    kind: "image-description",
+    // The model the call named is chosen on purpose; one the operator allowed runs on a key kept out of describing
+    // images only if it cannot bill; the list's other rows never run on one.
+    onPurpose: allowedRowsOf(mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir })),
+    run: async (provider, modelId, attempt) => {
+      const chosenOnPurpose = attempt.onPurpose;
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(
         provider,
         providerRegistry as Map<string, MediaUnderstandingProvider>,
@@ -206,6 +164,8 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -225,6 +185,8 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -242,6 +204,8 @@ async function runImagePrompt(params: {
           timeoutMs: 30_000,
           cfg: providerCfg,
           agentDir: params.agentDir,
+          ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         parts.push(`Image ${index + 1}:\n${described.text.trim()}`);
       }
@@ -279,17 +243,14 @@ export function createImageTool(options?: {
 }): AnyAgentTool | null {
   const agentDir = options?.agentDir?.trim();
   if (!agentDir) {
-    const explicit = coerceImageModelConfig(options?.config);
+    const explicit = coerceImageModelConfig(options?.config, options?.agentDir);
     if (hasToolModelConfig(explicit)) {
       throw new Error("createImageTool requires agentDir when enabled");
     }
     return null;
   }
-  const imageModelConfig = resolveImageModelConfigForTool({
-    cfg: options?.config,
-    agentDir,
-  });
-  if (!imageModelConfig) {
+  // Offered only where a model can describe an image now; the list is asked again at each call.
+  if (!resolveImageModelConfigForTool({ cfg: options?.config, agentDir })) {
     return null;
   }
 
@@ -500,6 +461,13 @@ export function createImageTool(options?: {
       }
 
       // MARK: - Run image prompt with all loaded images
+      // A model the call names is the only one tried. Otherwise the Images list, as it is now.
+      const imageModelConfig = modelOverride ? {} : resolveImageModelConfigForTool({ cfg: options?.config, agentDir });
+      if (!imageModelConfig) {
+        throw new Error(
+          "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
+        );
+      }
       const result = await runImagePrompt({
         cfg: options?.config,
         agentDir,

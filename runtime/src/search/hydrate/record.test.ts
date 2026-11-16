@@ -8,6 +8,7 @@ import {
   dropChangedSkills,
   emptyHydratedRecord,
   mergeHydratedRecord,
+  promptCarriedSkills,
   type SessionHydratedRecord,
 } from "./record.js";
 
@@ -128,5 +129,16 @@ describe("dropChangedSkills", () => {
 
   it("has nothing to drop from an empty window", () => {
     expect(dropChangedSkills(EMPTY_ALREADY_HAVE, RECORD, new Map([["skill-a", "other"]]))).toBe(EMPTY_ALREADY_HAVE);
+  });
+});
+
+describe("promptCarriedSkills", () => {
+  it("leaves out the loaded skills the window holds and keeps the others, in their order", () => {
+    expect(promptCarriedSkills(["a", "b", "c"], new Set(["b"]))).toEqual(["a", "c"]);
+  });
+
+  it("carries every loaded skill when the window holds none, which is what a compaction leaves", () => {
+    expect(promptCarriedSkills(["a", "b"], new Set())).toEqual(["a", "b"]);
+    expect(promptCarriedSkills([], new Set(["a"]))).toEqual([]);
   });
 });

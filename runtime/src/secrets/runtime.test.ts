@@ -6,8 +6,9 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
-type WebProviderUnderTest = "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "firecrawl";
-
+// Web search holds no key in the snapshot any more (its keys were retired,
+// 2026-11-12): the snapshot only reports the configured provider, so these
+// providers carry nothing but their ids.
 const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } = vi.hoisted(() => ({
   resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
   resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
@@ -27,66 +28,24 @@ function asConfig(value: unknown): PlayerOneConfig {
   return value as PlayerOneConfig;
 }
 
-function createTestProvider(params: {
-  id: WebProviderUnderTest;
-  pluginId: string;
-  order: number;
-}): PluginWebSearchProviderEntry {
-  const credentialPath = `plugins.entries.${params.pluginId}.config.webSearch.apiKey`;
-  const readSearchConfigKey = (searchConfig?: Record<string, unknown>): unknown => {
-    const providerConfig =
-      searchConfig?.[params.id] && typeof searchConfig[params.id] === "object"
-        ? (searchConfig[params.id] as { apiKey?: unknown })
-        : undefined;
-    return providerConfig?.apiKey ?? searchConfig?.apiKey;
-  };
-  return {
-    pluginId: params.pluginId,
-    id: params.id,
-    label: params.id,
-    hint: `${params.id} test provider`,
-    envVars: [`${params.id.toUpperCase()}_API_KEY`],
-    placeholder: `${params.id}-...`,
-    signupUrl: `https://example.com/${params.id}`,
-    autoDetectOrder: params.order,
-    credentialPath,
-    inactiveSecretPaths: [credentialPath],
-    getCredentialValue: readSearchConfigKey,
-    setCredentialValue: (searchConfigTarget, value) => {
-      const providerConfig =
-        params.id === "brave" || params.id === "firecrawl"
-          ? searchConfigTarget
-          : ((searchConfigTarget[params.id] ??= {}) as { apiKey?: unknown });
-      providerConfig.apiKey = value;
-    },
-    getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })?.webSearch?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      const plugins = (configTarget.plugins ??= {}) as { entries?: Record<string, unknown> };
-      const entries = (plugins.entries ??= {});
-      const entry = (entries[params.pluginId] ??= {}) as { config?: Record<string, unknown> };
-      const config = (entry.config ??= {});
-      const webSearch = (config.webSearch ??= {}) as { apiKey?: unknown };
-      webSearch.apiKey = value;
-    },
-    resolveRuntimeMetadata:
-      params.id === "perplexity"
-        ? () => ({
-            perplexityTransport: "search_api" as const,
-          })
-        : undefined,
-    createTool: () => null,
-  };
-}
-
 function buildTestWebSearchProviders(): PluginWebSearchProviderEntry[] {
   return [
-    createTestProvider({ id: "brave", pluginId: "brave", order: 10 }),
-    createTestProvider({ id: "gemini", pluginId: "google", order: 20 }),
-    createTestProvider({ id: "grok", pluginId: "xai", order: 30 }),
-    createTestProvider({ id: "kimi", pluginId: "moonshot", order: 40 }),
-    createTestProvider({ id: "perplexity", pluginId: "perplexity", order: 50 }),
-    createTestProvider({ id: "firecrawl", pluginId: "firecrawl", order: 60 }),
+    {
+      id: "brave",
+      pluginId: "brave",
+      label: "brave",
+      hint: "brave test provider",
+      connection: "brave",
+      createTool: () => null,
+    },
+    {
+      id: "gemini",
+      pluginId: "google",
+      label: "gemini",
+      hint: "gemini test provider",
+      connection: "google",
+      createTool: () => null,
+    },
   ];
 }
 
@@ -98,12 +57,16 @@ let clearSecretsRuntimeSnapshot: typeof import("./runtime.js").clearSecretsRunti
 let getActiveRuntimeWebToolsMetadata: typeof import("./runtime.js").getActiveRuntimeWebToolsMetadata;
 let prepareSecretsRuntimeSnapshot: typeof import("./runtime.js").prepareSecretsRuntimeSnapshot;
 
+// A provider's inline apiKey is retired (one-provider-connection, phase 7):
+// its header is the model-provider secret target these cases resolve.
 function createOpenAiFileModelsConfig(): NonNullable<PlayerOneConfig["models"]> {
   return {
     providers: {
       openai: {
         baseUrl: "https://api.openai.com/v1",
-        apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
+        headers: {
+          Authorization: { source: "file", provider: "default", id: "/providers/openai/authHeader" },
+        },
         models: [],
       },
     },
@@ -147,27 +110,19 @@ describe("secrets runtime snapshot", () => {
     vi.resetModules();
   });
 
-  it("resolves env refs for config and auth profiles", async () => {
+  it("resolves env refs in the config, and drops auth profiles that only reference the environment", async () => {
     const config = asConfig({
-      agents: {
-        defaults: {
-          memorySearch: {
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "MEMORY_REMOTE_API_KEY" },
-            },
-          },
-        },
-      },
       models: {
         providers: {
           openai: {
+            // The inline apiKey, and a header named for a credential, are retired:
+            // a behaviour header is the provider's secret target here.
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
             headers: {
-              Authorization: {
+              "X-Tenant-Route": {
                 source: "env",
                 provider: "default",
-                id: "OPENAI_PROVIDER_AUTH_HEADER",
+                id: "OPENAI_TENANT_ROUTE",
               },
             },
             models: [],
@@ -190,13 +145,9 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      talk: {
-        apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
-        providers: {
-          elevenlabs: {
-            apiKey: { source: "env", provider: "default", id: "TALK_PROVIDER_API_KEY" },
-          },
-        },
+      // Talk's keys were retired for the provider's connection (one-provider-connection, phase 6).
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: "CRON_WEBHOOK_TOKEN_REF" },
       },
       gateway: {
         mode: "remote",
@@ -232,26 +183,17 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      tools: {
-        web: {
-          search: {
-            apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-          },
-        },
-      },
     });
 
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config,
       env: {
         OPENAI_API_KEY: "sk-env-openai", // pragma: allowlist secret
-        OPENAI_PROVIDER_AUTH_HEADER: "Bearer sk-env-header", // pragma: allowlist secret
+        OPENAI_TENANT_ROUTE: "tenant-route-env",
         GITHUB_TOKEN: "ghp-env-token", // pragma: allowlist secret
         REVIEW_SKILL_API_KEY: "sk-skill-ref", // pragma: allowlist secret
         REVIEW_SERVICE_TOKEN_REF: "review-service-ref", // pragma: allowlist secret
-        MEMORY_REMOTE_API_KEY: "mem-ref-key", // pragma: allowlist secret
-        TALK_API_KEY: "talk-ref-key", // pragma: allowlist secret
-        TALK_PROVIDER_API_KEY: "talk-provider-ref-key", // pragma: allowlist secret
+        CRON_WEBHOOK_TOKEN_REF: "cron-webhook-ref", // pragma: allowlist secret
         REMOTE_GATEWAY_TOKEN: "remote-token-ref",
         REMOTE_GATEWAY_PASSWORD: "remote-password-ref", // pragma: allowlist secret
         TELEGRAM_BOT_TOKEN_REF: "telegram-bot-ref",
@@ -260,7 +202,6 @@ describe("secrets runtime snapshot", () => {
         SLACK_SIGNING_SECRET_REF: "slack-signing-ref", // pragma: allowlist secret
         SLACK_WORK_BOT_TOKEN_REF: "slack-work-bot-ref",
         SLACK_WORK_APP_TOKEN_REF: "slack-work-app-ref",
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
@@ -282,19 +223,17 @@ describe("secrets runtime snapshot", () => {
             provider: "openai",
             key: "${OPENAI_API_KEY}",
           },
+          "openai:stored": { type: "api_key", provider: "openai", key: "sk-stored-openai" },
         }),
     });
 
-    expect(snapshot.config.models?.providers?.openai?.apiKey).toBe("sk-env-openai");
-    expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-env-header");
+    expect(snapshot.config.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("tenant-route-env");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.apiKey).toBe("sk-skill-ref");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.env).toEqual({
       REVIEW_SERVICE_TOKEN: "review-service-ref",
       REVIEW_REGION: "eu",
     });
-    expect(snapshot.config.agents?.defaults?.memorySearch?.remote?.apiKey).toBe("mem-ref-key");
-    expect(snapshot.config.talk?.apiKey).toBe("talk-ref-key");
-    expect(snapshot.config.talk?.providers?.elevenlabs?.apiKey).toBe("talk-provider-ref-key");
+    expect(snapshot.config.cron?.webhookToken).toBe("cron-webhook-ref");
     expect(snapshot.config.gateway?.remote?.token).toBe("remote-token-ref");
     expect(snapshot.config.gateway?.remote?.password).toBe("remote-password-ref");
     expect(snapshot.config.channels?.telegram?.botToken).toEqual({
@@ -311,28 +250,17 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "SLACK_WORK_APP_TOKEN_REF",
     });
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining(["channels.slack.accounts.work.appToken"]),
     );
-    expect(snapshot.authStores[0]?.store.profiles["openai:default"]).toMatchObject({
-      type: "api_key",
-      key: "sk-env-openai",
-    });
-    expect(snapshot.authStores[0]?.store.profiles["github-copilot:default"]).toMatchObject({
-      type: "token",
-      token: "ghp-env-token",
-    });
-    expect(snapshot.authStores[0]?.store.profiles["openai:inline"]).toMatchObject({
-      type: "api_key",
-      key: "sk-env-openai",
-    });
-    // After normalization, inline SecretRef string should be promoted to keyRef
-    expect((snapshot.authStores[0].store.profiles["openai:inline"] as Record<string, unknown>).keyRef).toEqual({
-      source: "env",
-      provider: "default",
-      id: "OPENAI_API_KEY",
-    });
+    // A profile whose key only references the environment is no connection
+    // (operator, 2026-11-13): never resolved, and gone from the runtime store,
+    // however the reference is written; a key the profile holds stays.
+    const profiles = snapshot.authStores[0]?.store.profiles ?? {};
+    expect(profiles["openai:default"]).toBeUndefined();
+    expect(profiles["github-copilot:default"]).toBeUndefined();
+    expect(profiles["openai:inline"]).toBeUndefined();
+    expect(profiles["openai:stored"]).toMatchObject({ type: "api_key", key: "sk-stored-openai" });
   });
 
   it("resolves sandbox ssh secret refs for active ssh backends", async () => {
@@ -408,272 +336,117 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("normalizes inline SecretRef object on token to tokenRef", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: { MY_TOKEN: "resolved-token-value" },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:inline-token": {
-            type: "token",
-            provider: "custom",
-            token: { source: "env", provider: "default", id: "MY_TOKEN" } as unknown as string,
+  // File references: one to the environment is no connection, and the
+  // collector drops such a profile (operator, 2026-11-13).
+  async function withFileSecrets<T>(
+    values: Record<string, string>,
+    run: (
+      config: PlayerOneConfig,
+      ref: (name: string) => { source: "file"; provider: string; id: string },
+    ) => Promise<T>,
+  ): Promise<T> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-inline-"));
+    try {
+      const file = path.join(dir, "secrets.json");
+      await fs.writeFile(file, `${JSON.stringify(values)}\n`, { encoding: "utf8", mode: 0o600 });
+      const config = asConfig({
+        models: {},
+        secrets: {
+          providers: {
+            default: {
+              source: "file",
+              path: file,
+              mode: "json",
+              ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
+            },
           },
-        }),
-    });
+        },
+      });
+      return await run(config, (name) => ({ source: "file", provider: "default", id: `/${name}` }));
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<string, unknown>;
-    // tokenRef should be set from the inline SecretRef
-    expect(profile.tokenRef).toEqual({ source: "env", provider: "default", id: "MY_TOKEN" });
-    // token should be resolved to the actual value after activation
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.token).toBe("resolved-token-value");
+  it("normalizes inline SecretRef object on token to tokenRef", async () => {
+    const secrets = { MY_TOKEN: "resolved-token-value" }; // secret-scan-ok: fake fixture
+    await withFileSecrets(secrets, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:inline-token": {
+              type: "token",
+              provider: "custom",
+              token: ref("MY_TOKEN") as unknown as string,
+            },
+          }),
+      });
+
+      const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<string, unknown>;
+      // tokenRef should be set from the inline SecretRef
+      expect(profile.tokenRef).toEqual(ref("MY_TOKEN"));
+      // token should be resolved to the actual value after activation
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.token).toBe("resolved-token-value");
+    });
   });
 
   it("normalizes inline SecretRef object on key to keyRef", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: { MY_KEY: "resolved-key-value" },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:inline-key": {
-            type: "api_key",
-            provider: "custom",
-            key: { source: "env", provider: "default", id: "MY_KEY" } as unknown as string,
-          },
-        }),
-    });
+    await withFileSecrets({ MY_KEY: "resolved-key-value" }, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:inline-key": {
+              type: "api_key",
+              provider: "custom",
+              key: ref("MY_KEY") as unknown as string,
+            },
+          }),
+      });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<string, unknown>;
-    // keyRef should be set from the inline SecretRef
-    expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "MY_KEY" });
-    // key should be resolved to the actual value after activation
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.key).toBe("resolved-key-value");
+      const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<string, unknown>;
+      // keyRef should be set from the inline SecretRef
+      expect(profile.keyRef).toEqual(ref("MY_KEY"));
+      // key should be resolved to the actual value after activation
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.key).toBe("resolved-key-value");
+    });
   });
 
   it("keeps explicit keyRef when inline key SecretRef is also present", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: {
-        PRIMARY_KEY: "primary-key-value",
-        SHADOW_KEY: "shadow-key-value",
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:explicit-keyref": {
-            type: "api_key",
-            provider: "custom",
-            keyRef: { source: "env", provider: "default", id: "PRIMARY_KEY" },
-            key: { source: "env", provider: "default", id: "SHADOW_KEY" } as unknown as string,
-          },
-        }),
-    });
-
-    const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<string, unknown>;
-    expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "PRIMARY_KEY" });
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.key).toBe("primary-key-value");
-  });
-
-  it("treats non-selected web search provider refs as inactive", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "brave",
-              apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-              grok: {
-                apiKey: { source: "env", provider: "default", id: "MISSING_GROK_API_KEY" },
-              },
+    await withFileSecrets({ PRIMARY_KEY: "primary-key-value", SHADOW_KEY: "shadow-key-value" }, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:explicit-keyref": {
+              type: "api_key",
+              provider: "custom",
+              keyRef: ref("PRIMARY_KEY"),
+              key: ref("SHADOW_KEY") as unknown as string,
             },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
+          }),
+      });
+
+      const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<string, unknown>;
+      expect(profile.keyRef).toEqual(ref("PRIMARY_KEY"));
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.key).toBe("primary-key-value");
     });
-
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
-    expect(snapshot.config.tools?.web?.search?.grok?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_GROK_API_KEY",
-    });
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
-          path: "plugins.entries.xai.config.webSearch.apiKey",
-        }),
-      ]),
-    );
-  });
-
-  it("keeps non-selected provider refs inactive in web search auto mode", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "WEB_SEARCH_GEMINI_API_KEY",
-    });
-    expect(snapshot.webTools.search.selectedProvider).toBe("brave");
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
-          path: "plugins.entries.google.config.webSearch.apiKey",
-        }),
-      ]),
-    );
-  });
-
-  it("resolves a migrated plugin web-search ref without a top-level search config", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        plugins: {
-          entries: {
-            google: {
-              enabled: true,
-              config: {
-                webSearch: {
-                  apiKey: { source: "env", provider: "default", id: "MIGRATED_GOOGLE_REF" },
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        MIGRATED_GOOGLE_REF: "migrated-google-key", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(
-      (
-        snapshot.config.plugins?.entries?.google?.config as {
-          webSearch?: { apiKey?: unknown };
-        }
-      )?.webSearch?.apiKey,
-    ).toBe("migrated-google-key");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBe("migrated-google-key");
-    expect(snapshot.webTools.search.providerSource).toBe("auto-detect");
-    expect(snapshot.webTools.search.selectedProvider).toBe("gemini");
-    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("secretRef");
-  });
-
-  it("resolves selected web search provider ref even when provider config is disabled", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                enabled: false,
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBe("web-search-gemini-ref");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "plugins.entries.google.config.webSearch.apiKey",
-    );
-  });
-
-  it("starts degraded when the selected web search provider ref is unresolved", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("missing");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBeUndefined();
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" })]),
-    );
   });
 
   it("exposes active runtime web tool metadata as a defensive clone", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              provider: "gemini",
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
+      config: asConfig({ tools: { web: { search: { provider: "gemini" } } } }),
+      env: {},
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
@@ -682,17 +455,14 @@ describe("secrets runtime snapshot", () => {
 
     const first = getActiveRuntimeWebToolsMetadata();
     expect(first?.search.providerConfigured).toBe("gemini");
-    expect(first?.search.selectedProvider).toBe("gemini");
-    expect(first?.search.selectedProviderKeySource).toBe("secretRef");
+    expect(first?.search.providerSource).toBe("configured");
     if (!first) {
       throw new Error("missing runtime web tools metadata");
     }
     first.search.providerConfigured = "brave";
-    first.search.selectedProvider = "brave";
 
     const second = getActiveRuntimeWebToolsMetadata();
     expect(second?.search.providerConfigured).toBe("gemini");
-    expect(second?.search.selectedProvider).toBe("gemini");
   });
 
   it("resolves file refs via configured file provider", async () => {
@@ -708,7 +478,7 @@ describe("secrets runtime snapshot", () => {
           {
             providers: {
               openai: {
-                apiKey: "sk-from-file-provider", // pragma: allowlist secret
+                authHeader: "Bearer sk-from-file-provider", // secret-scan-ok: inert fixture
               },
             },
           },
@@ -732,15 +502,7 @@ describe("secrets runtime snapshot", () => {
             file: "default",
           },
         },
-        models: {
-          providers: {
-            openai: {
-              baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
-              models: [],
-            },
-          },
-        },
+        models: createOpenAiFileModelsConfig(),
       });
 
       const snapshot = await prepareSecretsRuntimeSnapshot({
@@ -749,7 +511,7 @@ describe("secrets runtime snapshot", () => {
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
-      expect(snapshot.config.models?.providers?.openai?.apiKey).toBe("sk-from-file-provider");
+      expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-from-file-provider");
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -784,12 +546,12 @@ describe("secrets runtime snapshot", () => {
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
-      expect(snapshot.config.models?.providers?.openai?.apiKey).toBeUndefined();
+      expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBeUndefined();
       expect(snapshot.warnings).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             code: "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED",
-            path: "models.providers.openai.apiKey",
+            path: "models.providers.openai.headers.Authorization",
           }),
         ]),
       );
@@ -800,16 +562,6 @@ describe("secrets runtime snapshot", () => {
 
   it("skips inactive-surface refs and emits diagnostics", async () => {
     const config = asConfig({
-      agents: {
-        defaults: {
-          memorySearch: {
-            enabled: false,
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "DISABLED_MEMORY_API_KEY" },
-            },
-          },
-        },
-      },
       gateway: {
         auth: {
           mode: "token",
@@ -831,21 +583,6 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      tools: {
-        web: {
-          search: {
-            enabled: false,
-            apiKey: { source: "env", provider: "default", id: "DISABLED_WEB_SEARCH_API_KEY" },
-            gemini: {
-              apiKey: {
-                source: "env",
-                provider: "default",
-                id: "DISABLED_WEB_SEARCH_GEMINI_API_KEY",
-              },
-            },
-          },
-        },
-      },
     });
 
     const snapshot = await prepareSecretsRuntimeSnapshot({
@@ -861,16 +598,13 @@ describe("secrets runtime snapshot", () => {
       id: "DISABLED_TELEGRAM_BASE_TOKEN",
     });
     expect(snapshot.warnings.filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")).toHaveLength(
-      10,
+      3,
     );
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
-        "agents.defaults.memorySearch.remote.apiKey",
         "gateway.auth.password",
         "channels.telegram.botToken",
         "channels.telegram.accounts.disabled.botToken",
-        "plugins.entries.brave.config.webSearch.apiKey",
-        "plugins.entries.google.config.webSearch.apiKey",
       ]),
     );
   });
@@ -1064,8 +798,8 @@ describe("secrets runtime snapshot", () => {
   it("disables a consumer when an active exec ref id is invalid", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
-        talk: {
-          apiKey: { source: "exec", provider: "vault", id: "a/../b" },
+        cron: {
+          webhookToken: { source: "exec", provider: "vault", id: "a/../b" },
         },
         secrets: {
           providers: {
@@ -1081,12 +815,12 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.talk?.apiKey).toBeUndefined();
+    expect(snapshot.config.cron?.webhookToken).toBeUndefined();
     expect(snapshot.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           code: "SECRET_UNRESOLVED_DISABLED",
-          path: "talk.apiKey",
+          path: "cron.webhookToken",
         }),
       ]),
     );
@@ -1422,44 +1156,6 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.config.gateway?.remote?.password).toBe("tailscale-remote-password");
     expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.token");
     expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.password");
-  });
-
-  it("treats defaults memorySearch ref as inactive when all enabled agents disable memorySearch", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        agents: {
-          defaults: {
-            memorySearch: {
-              remote: {
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "DEFAULT_MEMORY_REMOTE_API_KEY",
-                },
-              },
-            },
-          },
-          list: [
-            {
-              enabled: true,
-              memorySearch: {
-                enabled: false,
-              },
-            },
-          ],
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "DEFAULT_MEMORY_REMOTE_API_KEY",
-    });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain("agents.defaults.memorySearch.remote.apiKey");
   });
 
   it("degrades (does not throw) when enabled channel surfaces contain unresolved refs", async () => {
@@ -1993,78 +1689,13 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.pluralkit.token");
   });
 
-  it("treats Discord voice TTS refs as inactive when voice is disabled", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        channels: {
-          discord: {
-            voice: {
-              enabled: false,
-              tts: {
-                openai: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "MISSING_DISCORD_VOICE_TTS_OPENAI",
-                  },
-                },
-              },
-            },
-            accounts: {
-              work: {
-                enabled: true,
-                voice: {
-                  enabled: false,
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "MISSING_DISCORD_WORK_VOICE_TTS_OPENAI",
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_DISCORD_VOICE_TTS_OPENAI",
-    });
-    expect(snapshot.config.channels?.discord?.accounts?.work?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_DISCORD_WORK_VOICE_TTS_OPENAI",
-    });
-    expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
-      expect.arrayContaining([
-        "channels.discord.voice.tts.openai.apiKey",
-        "channels.discord.accounts.work.voice.tts.openai.apiKey",
-      ]),
-    );
-  });
-
   it("handles Discord nested inheritance for enabled and disabled accounts", async () => {
+    // Discord's voice speech keys were retired (one-provider-connection, phase 6):
+    // PluralKit's token is the nested secret an account inherits or overrides.
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OPENAI" },
-                },
-              },
-            },
             pluralkit: {
               token: { source: "env", provider: "default", id: "DISCORD_BASE_PK_TOKEN" },
             },
@@ -2074,37 +1705,14 @@ describe("secrets runtime snapshot", () => {
               },
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_OVERRIDE_TTS_OPENAI",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_OVERRIDE_PK_TOKEN" },
                 },
               },
               disabledOverride: {
                 enabled: false,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_DISABLED_OVERRIDE_TTS_OPENAI",
-                      },
-                    },
-                  },
-                },
                 pluralkit: {
-                  token: {
-                    source: "env",
-                    provider: "default",
-                    id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
-                  },
+                  token: { source: "env", provider: "default", id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN" },
                 },
               },
             },
@@ -2112,66 +1720,40 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_BASE_TTS_OPENAI: "base-tts-openai",
         DISCORD_BASE_PK_TOKEN: "base-pk-token",
-        DISCORD_ENABLED_OVERRIDE_TTS_OPENAI: "enabled-override-tts-openai",
+        DISCORD_ENABLED_OVERRIDE_PK_TOKEN: "enabled-override-pk-token", // secret-scan-ok: inert fixture
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toBe("base-tts-openai");
     expect(snapshot.config.channels?.discord?.pluralkit?.token).toBe("base-pk-token");
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
-      "enabled-override-tts-openai",
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBe(
+      "enabled-override-pk-token",
     );
-    expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "DISCORD_DISABLED_OVERRIDE_TTS_OPENAI",
-    });
     expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.pluralkit?.token).toEqual({
       source: "env",
       provider: "default",
       id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
     });
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
-      expect.arrayContaining([
-        "channels.discord.accounts.disabledOverride.voice.tts.openai.apiKey",
-        "channels.discord.accounts.disabledOverride.pluralkit.token",
-      ]),
+      expect.arrayContaining(["channels.discord.accounts.disabledOverride.pluralkit.token"]),
     );
   });
 
-  it("skips top-level Discord voice refs when all enabled accounts override nested voice config", async () => {
+  it("skips top-level Discord PluralKit refs when all enabled accounts override it", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "DISCORD_UNUSED_BASE_TTS_OPENAI",
-                  },
-                },
-              },
+            pluralkit: {
+              token: { source: "env", provider: "default", id: "DISCORD_UNUSED_BASE_PK_TOKEN" },
             },
             accounts: {
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_ONLY_TTS_OPENAI",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_ONLY_PK_TOKEN" },
                 },
               },
               disabledInherited: {
@@ -2182,21 +1764,21 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_ENABLED_ONLY_TTS_OPENAI: "enabled-only-tts-openai",
+        DISCORD_ENABLED_ONLY_PK_TOKEN: "enabled-only-pk-token", // secret-scan-ok: inert fixture
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
-      "enabled-only-tts-openai",
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBe(
+      "enabled-only-pk-token",
     );
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toEqual({
+    expect(snapshot.config.channels?.discord?.pluralkit?.token).toEqual({
       source: "env",
       provider: "default",
-      id: "DISCORD_UNUSED_BASE_TTS_OPENAI",
+      id: "DISCORD_UNUSED_BASE_PK_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.voice.tts.openai.apiKey");
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.pluralkit.token");
   });
 
   it("degrades when an enabled Discord account override has an unresolved nested ref", async () => {
@@ -2204,26 +1786,14 @@ describe("secrets runtime snapshot", () => {
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OK" },
-                },
-              },
+            pluralkit: {
+              token: { source: "env", provider: "default", id: "DISCORD_BASE_PK_OK" },
             },
             accounts: {
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_OVERRIDE_TTS_MISSING",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_OVERRIDE_PK_MISSING" },
                 },
               },
             },
@@ -2231,7 +1801,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_BASE_TTS_OK: "base-tts-openai",
+        DISCORD_BASE_PK_OK: "base-pk-token",
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
@@ -2242,10 +1812,10 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings).toContainEqual(
       expect.objectContaining({
         code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
-        path: "channels.discord.accounts.enabledOverride.voice.tts.openai.apiKey",
+        path: "channels.discord.accounts.enabledOverride.pluralkit.token",
       }),
     );
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBeUndefined();
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBeUndefined();
   });
 
   it("does not write inherited auth stores during runtime secret activation", async () => {

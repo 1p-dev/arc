@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Providers page says what kind each connected account is, from the
+ * The Accounts page says what kind each connected account is, from the
  * account's own credential: "API" (an API key, billed per token by the
  * provider), "Subscription" (a plan or sign-in, not a pay-per-token key) or
  * "Included". Two accounts of one provider can differ: an Anthropic API key and
@@ -86,15 +86,76 @@ beforeEach(() => {
   });
 });
 
-describe("the Providers page's account cards", () => {
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-routing-row]")];
+
+describe("the Accounts page's account rows", () => {
   it("label each account from its own credential, and keep the kind out of the name", async () => {
     render(<ProvidersSection />);
-    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
-    const cards = screen.getAllByTitle("View provider details");
-    const kinds = cards.map((card) => card.querySelector("[data-account-kind]")?.textContent ?? null);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    const kinds = rows().map((row) => row.querySelector("[data-account-kind]")?.textContent ?? null);
     expect(kinds).toEqual(["API", "Subscription", "API", null, null]);
-    // The API-key account is "Claude", not "Claude Subscription".
-    expect(cards[0]?.textContent).toContain("Claude");
-    expect(cards[0]?.textContent).not.toContain("Claude Subscription");
+    // A key with no name or email reads as its provider, and the kind is the tag beside it, not a word in the name.
+    expect(rows()[0]?.querySelector("[data-rename-account]")?.textContent).toBe("Claude");
+    expect(rows()[0]?.textContent).not.toContain("Claude Subscription");
+    expect(rows()[0]?.textContent).not.toContain("Claude API key");
+  });
+});
+
+describe("the runtime's own answer for an account's kind", () => {
+  it("is the tag a row draws, for a sign-in whose catalogue facts did not come with it as for any other", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", ...SIGN_IN_IS_PLAN, accountKind: "subscription" },
+              { id: "openai-codex:plus", provider: "openai-codex", source: "profile", type: "oauth", accountKind: "subscription" },
+              { id: "openai:default", provider: "openai", source: "profile", type: "api_key", accountKind: "api" },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      return { ok: true, payload: {} };
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const kinds = rows().map((row) => row.querySelector("[data-account-kind]")?.textContent ?? null);
+    expect(kinds).toEqual(["Subscription", "Subscription", "API"]);
+  });
+});
+
+describe("what each account is used for", () => {
+  it("is never worked out on the page from what its provider offers: with no answer from the runtime, no kind is drawn", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", catalogueKinds: ["chat"] },
+              {
+                id: "voyage:default",
+                provider: "voyage",
+                source: "profile",
+                type: "api_key",
+                catalogueKinds: ["embedding"],
+              },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "providers.usedFor") return { ok: false, error: { message: "unavailable" } };
+      return { ok: true, payload: {} };
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(document.querySelector("[data-used-for]")).toBeNull();
+    expect(document.querySelector("[data-provider-offers]")).toBeNull();
+    expect(screen.queryByText(/^Serves /)).toBeNull();
+    // Nor does the top line claim nothing bills without the runtime's answer.
+    expect(document.querySelector("[data-bill-line]")).toBeNull();
   });
 });

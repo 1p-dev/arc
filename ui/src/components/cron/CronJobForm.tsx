@@ -21,6 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useChatDeliveryTitle } from "./useChatDeliveryTitle";
 import type {
   CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode, CronWeekday,
   CronFormTimesRule,
@@ -33,6 +34,8 @@ import {
   formatWeekday,
   suggestNextTime,
   PRESETS,
+  announceHasNoChannel,
+  chatDeliveryTarget,
   validateForm,
   hasErrors,
   formToCreatePayload,
@@ -186,7 +189,8 @@ export default function CronJobForm({
   }, [form.sessionTargetKind]);
 
   const applyPreset = (preset: CronPreset) => {
-    setForm({ ...DEFAULT_FORM, ...preset.form });
+    const next = { ...DEFAULT_FORM, ...preset.form };
+    setForm(next);
     setShowPresets(false);
     setErrors({});
   };
@@ -202,6 +206,13 @@ export default function CronJobForm({
 
   // Announce delivery needs an agent turn (which every non-main target runs).
   const canAnnounce = form.sessionTargetKind !== "main" && form.payloadKind === "agentTurn";
+  // An announce with no channel is allowed: the runtime keeps the result in the job's run history, so the form says so.
+  const keptInRunHistory = announceHasNoChannel(form);
+  // "This chat": a job an agent made in a web chat can post its answers back
+  // there. Only an isolated agent turn has an answer to post.
+  const chatKey = chatDeliveryTarget(editingJob);
+  const canPostToChat = !!chatKey && form.sessionTargetKind === "isolated" && form.payloadKind === "agentTurn";
+  const chatTitle = useChatDeliveryTitle(chatKey);
 
   return (
     <>
@@ -693,10 +704,19 @@ export default function CronJobForm({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No delivery</SelectItem>
+                    {(canPostToChat || form.deliveryMode === "chat") && (
+                      <SelectItem value="chat">This chat ({chatTitle})</SelectItem>
+                    )}
                     {canAnnounce && <SelectItem value="announce">Announce (channel message)</SelectItem>}
                     <SelectItem value="webhook">Webhook (HTTP POST)</SelectItem>
                   </SelectContent>
                 </Select>
+
+                {form.deliveryMode === "chat" && (
+                  <p className="text-xs text-muted-foreground" data-testid="cron-chat-delivery-note">
+                    Each answer is posted into {chatTitle} as the agent&apos;s message. It starts no turn there.
+                  </p>
+                )}
 
                 {form.deliveryMode === "webhook" && (
                   <div className="space-y-2">
@@ -713,13 +733,20 @@ export default function CronJobForm({
 
                 {form.deliveryMode === "announce" && (
                   <div className="space-y-2">
+                    {/* The channel is optional: with none, the runtime keeps results in the job's run history. */}
                     <Label htmlFor="delivery-channel">Channel (optional)</Label>
                     <Input
                       id="delivery-channel"
                       value={form.deliveryChannel}
                       onChange={(e) => patch({ deliveryChannel: e.target.value })}
                       placeholder="e.g. slack, telegram"
+                      aria-describedby={keptInRunHistory ? "delivery-channel-note" : undefined}
                     />
+                    {keptInRunHistory && (
+                      <p id="delivery-channel-note" className="text-xs text-muted-foreground">
+                        Results are kept in this task&apos;s run history
+                      </p>
+                    )}
                     <Label htmlFor="delivery-announce-to">To (optional)</Label>
                     <Input
                       id="delivery-announce-to"

@@ -112,6 +112,9 @@ describe("subagent-orphan-recovery", () => {
     expect(params.sessionKey).toBe("agent:main:subagent:test-session-1");
     expect(params.message).toContain("gateway reload");
     expect(params.message).toContain("Test task: implement feature X");
+    // The runtime's own resume, declared: undeclared, the agent method takes
+    // it for a person's message and the helper's chat for one a person wrote in.
+    expect(params.inputProvenance).toEqual({ kind: "inter_session", sourceTool: "subagent_orphan_recovery" });
     expect(subagentRegistry.replaceSubagentRunAfterSteer).toHaveBeenCalledWith(
       expect.objectContaining({
         previousRunId: "run-1",

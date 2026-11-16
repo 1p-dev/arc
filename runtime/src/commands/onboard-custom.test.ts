@@ -322,7 +322,7 @@ describe("promptCustomApiConfig", () => {
     expect(prompter.text).toHaveBeenCalledTimes(6);
   });
 
-  it("stores env SecretRef for custom provider when selected", async () => {
+  it("stores an env SecretRef as the custom endpoint's account when selected, never in the config", async () => {
     vi.stubEnv("CUSTOM_PROVIDER_API_KEY", "test-env-key");
     const prompter = createTestPrompter({
       text: ["https://example.com/v1", "CUSTOM_PROVIDER_API_KEY", "detected-model", "custom", ""],
@@ -332,7 +332,9 @@ describe("promptCustomApiConfig", () => {
 
     const result = await runPromptCustomApi(prompter);
 
-    expect(result.config.models?.providers?.custom?.apiKey).toEqual({
+    // The key is the endpoint's account, never the config's (one-provider-connection, phase 7).
+    expect(result.config.models?.providers?.custom).not.toHaveProperty("apiKey");
+    expect(result.customEndpointKey).toEqual({
       source: "env",
       provider: "default",
       id: "CUSTOM_PROVIDER_API_KEY",
@@ -372,7 +374,9 @@ describe("promptCustomApiConfig", () => {
       expect.stringContaining("Could not validate provider reference"),
       "Reference check failed",
     );
-    expect(result.config.models?.providers?.custom?.apiKey).toEqual({
+    // The key is the endpoint's account, never the config's (one-provider-connection, phase 7).
+    expect(result.config.models?.providers?.custom).not.toHaveProperty("apiKey");
+    expect(result.customEndpointKey).toEqual({
       source: "env",
       provider: "default",
       id: "CUSTOM_PROVIDER_API_KEY",
@@ -442,8 +446,11 @@ describe("applyCustomApiConfig", () => {
 
     expect(provider?.baseUrl).toBe("https://user123-resource.openai.azure.com/openai/v1");
     expect(provider?.api).toBe("openai-responses");
-    expect(provider?.authHeader).toBe(false);
-    expect(provider?.headers).toEqual({ "api-key": "abcd1234" });
+    // The key is the connection's, never a config header: every call puts it in
+    // Azure's api-key header itself (agents/endpoint-key-header.ts).
+    expect(provider?.authHeader).toBeUndefined();
+    expect(provider?.headers).toBeUndefined();
+    expect(result.customEndpointKey).toBe("abcd1234");
 
     const model = provider?.models?.find((m) => m.id === "o4-mini");
     expect(model?.input).toEqual(["text", "image"]);
@@ -467,8 +474,9 @@ describe("applyCustomApiConfig", () => {
 
     expect(provider?.baseUrl).toBe("https://my-resource.services.ai.azure.com/openai/v1");
     expect(provider?.api).toBe("openai-completions");
-    expect(provider?.authHeader).toBe(false);
-    expect(provider?.headers).toEqual({ "api-key": "key123" });
+    expect(provider?.authHeader).toBeUndefined();
+    expect(provider?.headers).toBeUndefined();
+    expect(result.customEndpointKey).toBe("key123");
 
     const model = provider?.models?.find((m) => m.id === "gpt-4.1");
     expect(model?.reasoning).toBe(false);
@@ -528,8 +536,8 @@ describe("applyCustomApiConfig", () => {
     const provider = result.config.models?.providers?.[oldProviderId];
     expect(provider?.baseUrl).toBe("https://my-resource.openai.azure.com/openai/v1");
     expect(provider?.api).toBe("openai-responses");
-    expect(provider?.authHeader).toBe(false);
-    expect(provider?.headers).toEqual({ "api-key": "key789" });
+    expect(provider?.headers).toBeUndefined();
+    expect(result.customEndpointKey).toBe("key789");
   });
 
   it("does not add azure fields for non-azure URLs", () => {

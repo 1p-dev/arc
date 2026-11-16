@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveAgentModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
@@ -61,5 +62,46 @@ describe("resolveCronModelSelection carries the route", () => {
       isGmailHook: false,
     });
     expect(result.ok && result.route?.thinking).toBeUndefined();
+  });
+});
+
+/**
+ * TODAY's answer for a job that names no model (the production sweep,
+ * private-repo/1p/plans/routable-model-lists/sections/06-production-sweep.md,
+ * surprise 1): its first model comes from the router asked with no agent, task
+ * or job, so neither its agent's own models nor a rule for jobs decides it,
+ * while its fallbacks come from the agent's own models (run.ts hands the walk
+ * `resolveAgentModelFallbacksOverride`). The decision "Does a scheduled job
+ * follow its agent's models and the rules for jobs?" may change this; that
+ * change edits this test on purpose.
+ */
+describe("a scheduled job with no model of its own, today", () => {
+  it("starts on the Default order, though a rule for its agent and a rule for jobs both match it", async () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        { id: "jobs", when: [{ provider: "task", value: "job" }], use: { models: [B] } },
+        { id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [B, A] } },
+      ],
+      default: { models: [A] },
+    });
+    const result = await resolveCronModelSelection({
+      cfg: {} as PlayerOneConfig,
+      cfgWithAgentDefaults: {} as PlayerOneConfig,
+      sessionEntry: {},
+      payload: { kind: "agentTurn", message: "digest" } as never,
+      isGmailHook: false,
+    });
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
+    expect(result.ok && result.route?.source).toBe("default");
+  });
+
+  it("falls back along its agent's own models, not the Default order", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: [B, A] } }],
+      default: { models: [A, B] },
+    });
+    expect(resolveAgentModelFallbacksOverride({} as PlayerOneConfig, "main")).toEqual([A]);
   });
 });

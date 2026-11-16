@@ -194,3 +194,86 @@ describe("a fast-voice call's transcript", () => {
     expect(sessions.getVoiceSession).not.toHaveBeenCalled();
   });
 });
+
+const { queueRealtimeVoiceTranscript } = await import("./realtime-transcript.js");
+const { enqueueCommandInLane } = await import("../process/command-queue.js");
+const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
+
+describe("a fast-voice line spoken while a turn runs in the chat", () => {
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  it("is written after the turn ends, in order, and the voice-bot is answered at once", async () => {
+    // The agent's turn for ask_agent holds the chat's lane, as a run does.
+    let endTurn: () => void = () => {};
+    const turn = enqueueCommandInLane(
+      resolveSessionLane(call.sessionKey),
+      async () => await new Promise<void>((resolve) => (endTurn = resolve)),
+    );
+
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Anything yet?", seq: 4 })).toEqual({
+      status: "queued",
+    });
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "assistant", text: "Still on it.", seq: 5 })).toEqual({
+      status: "queued",
+    });
+    await settle();
+    expect(append.appendUserTranscriptMessage).not.toHaveBeenCalled();
+    expect(append.appendAssistantTranscriptMessage).not.toHaveBeenCalled();
+
+    endTurn();
+    await turn;
+    await settle();
+    expect(append.appendUserTranscriptMessage).toHaveBeenCalledTimes(1);
+    expect(append.appendAssistantTranscriptMessage).toHaveBeenCalledTimes(1);
+    expect(append.appendUserTranscriptMessage.mock.invocationCallOrder[0]).toBeLessThan(
+      append.appendAssistantTranscriptMessage.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("is written for the call it was accepted for, though the call ends while it waits", async () => {
+    let endTurn: () => void = () => {};
+    const turn = enqueueCommandInLane(
+      resolveSessionLane(call.sessionKey),
+      async () => await new Promise<void>((resolve) => (endTurn = resolve)),
+    );
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Bye.", seq: 6 })).toEqual({ status: "queued" });
+    sessions.getVoiceSession.mockReturnValue(undefined);
+    endTurn();
+    await turn;
+    await settle();
+    expect(append.appendUserTranscriptMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: "voice-realtime:call-1:attempt-1:6" }),
+    );
+  });
+
+  it("is written at once, and answered with the write's own result, when no turn holds the chat", async () => {
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Hello", seq: 9 })).toEqual({
+      status: "appended",
+      messageId: "m-user",
+    });
+    // The lane lets go of a finished write a moment later; a call's next line comes later still.
+    await settle();
+    append.appendUserTranscriptMessage.mockReturnValue({ ok: false, error: "disk full" });
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Again", seq: 10 })).toMatchObject({
+      status: "refused",
+      reason: "write_failed",
+    });
+  });
+
+  it("is refused at once, not queued, when there is no live Fast voice call or the line is malformed", () => {
+    sessions.getVoiceSession.mockReturnValue(undefined);
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "hi", seq: 0 })).toMatchObject({
+      status: "refused",
+      reason: "not_realtime_call",
+    });
+    sessions.getVoiceSession.mockReturnValue(call);
+    expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "  ", seq: 0 })).toMatchObject({
+      status: "refused",
+      reason: "invalid_line",
+    });
+  });
+});

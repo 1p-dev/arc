@@ -16,7 +16,16 @@ import { type LocateCandidate, type LocateKind, optionLine } from "./candidates.
 export { fitsJudgeBudget, JUDGE_QUESTION_BUDGET_TOKENS, JUDGE_TOTAL_BUDGET_TOKENS } from "../../judge/budget.js";
 
 export type LocateStep = { kind: LocateKind; find: string };
-export type LocatePage = { title?: string; url?: string };
+/**
+ * Where the elements are. `content` is what the place shows, for one whose options carry little context of their
+ * own: a desktop window's elements have no landmarks or nearby text, and without the window's text in the state
+ * Jev put "Save" at 0.16 against none (Sidekick's desk bench, 2026-11-14). A web page carries it only when every
+ * step asked has a lone option, for the same reason (`judgedPage` in locate.runtime.ts).
+ */
+export type LocatePage = { title?: string; url?: string; content?: string };
+
+/** The phrase is the agent's description of one element, not a page of text. */
+export const LOCATE_FIND_MAX_CHARS = 300;
 
 /** One step's answer: the chosen ref (or "none"), its probability, and the runners-up. */
 export type LocateAnswer = { ref: string; p: number; ranked: Array<{ ref: string; p: number }> };
@@ -26,7 +35,8 @@ export const NONE_OPTION = "none";
 const VERB: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "chosen from" };
 
 export type LocateJudgeRequest = {
-  state: { page: { title: string; url: string } };
+  /** Locate's is the page's title and address; the goal loop's adds its task state. */
+  state: { [key: string]: unknown };
   questions: JudgementQuestions;
 };
 
@@ -53,7 +63,13 @@ export function buildLocateJudgeRequest(
       criteria,
     };
   });
-  return { state: { page: { title: page.title ?? "", url: page.url ?? "" } }, questions };
+  return {
+    state: {
+      page: { title: page.title ?? "", url: page.url ?? "" },
+      ...(page.content ? { content: page.content } : {}),
+    },
+    questions,
+  };
 }
 
 function ranked(probabilities: Record<string, number>): Array<{ ref: string; p: number }> {

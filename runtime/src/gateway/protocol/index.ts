@@ -178,6 +178,18 @@ import {
   RoutingGetParamsSchema,
   type RoutingModelSetIgnoredParams,
   RoutingModelSetIgnoredParamsSchema,
+  type RoutingKindResetParams,
+  RoutingKindResetParamsSchema,
+  type RoutingKindSetParams,
+  RoutingKindSetParamsSchema,
+  type RoutingKindOrderSetParams,
+  RoutingKindOrderSetParamsSchema,
+  type RoutingModelSetSwitchParams,
+  RoutingModelSetSwitchParamsSchema,
+  type RoutingAgentsMayAskSetParams,
+  RoutingAgentsMayAskSetParamsSchema,
+  type RoutingModelSetNotRoutableParams,
+  RoutingModelSetNotRoutableParamsSchema,
   type RoutingProvidersParams,
   RoutingProvidersParamsSchema,
   type RoutingSessionGetParams,
@@ -198,8 +210,6 @@ import {
   ProvidersDeleteParamsSchema,
   type ProvidersSetEnabledParams,
   ProvidersSetEnabledParamsSchema,
-  type ProvidersSetOrderParams,
-  ProvidersSetOrderParamsSchema,
   type ProvidersSetAccountOrderParams,
   ProvidersSetAccountOrderParamsSchema,
   type ProvidersSetAccountNameParams,
@@ -208,6 +218,14 @@ import {
   ProvidersSetAccountDisabledParamsSchema,
   type ProvidersClearAccountDisabledParams,
   ProvidersClearAccountDisabledParamsSchema,
+  type ProvidersSetAccountPlaceParams,
+  ProvidersSetAccountPlaceParamsSchema,
+  type ProvidersUsedForParams,
+  ProvidersUsedForParamsSchema,
+  type ProvidersConfirmPlacesParams,
+  ProvidersConfirmPlacesParamsSchema,
+  type ProvidersRedeemPlaceGrantParams,
+  ProvidersRedeemPlaceGrantParamsSchema,
   type ProvidersTestParams,
   ProvidersTestParamsSchema,
   type ProvidersDiscoverParams,
@@ -270,8 +288,6 @@ import {
   SessionsActiveParamsSchema,
   type SessionsAbortParams,
   SessionsAbortParamsSchema,
-  type SessionsCompactParams,
-  SessionsCompactParamsSchema,
   type SessionsCreateParams,
   SessionsCreateParamsSchema,
   type SessionsDeleteParams,
@@ -461,7 +477,6 @@ export const validateSessionsReloadParams = compileLazily<SessionsReloadParams>(
 export const validateSessionsRepointParams = compileLazily<SessionsRepointParams>(SessionsRepointParamsSchema);
 export const validateSessionsResetParams = compileLazily<SessionsResetParams>(SessionsResetParamsSchema);
 export const validateSessionsDeleteParams = compileLazily<SessionsDeleteParams>(SessionsDeleteParamsSchema);
-export const validateSessionsCompactParams = compileLazily<SessionsCompactParams>(SessionsCompactParamsSchema);
 export const validateSessionsUsageParams = compileLazily<SessionsUsageParams>(SessionsUsageParamsSchema);
 export const validateConfigGetParams = compileLazily<ConfigGetParams>(ConfigGetParamsSchema);
 export const validateConfigSetParams = compileLazily<ConfigSetParams>(ConfigSetParamsSchema);
@@ -493,6 +508,20 @@ export const validateRoutingSetParams = compileLazily<RoutingSetParams>(RoutingS
 export const validateRoutingModelSetIgnoredParams = compileLazily<RoutingModelSetIgnoredParams>(
   RoutingModelSetIgnoredParamsSchema,
 );
+export const validateRoutingModelSetNotRoutableParams = compileLazily<RoutingModelSetNotRoutableParams>(
+  RoutingModelSetNotRoutableParamsSchema,
+);
+export const validateRoutingKindSetParams = compileLazily<RoutingKindSetParams>(RoutingKindSetParamsSchema);
+export const validateRoutingKindOrderSetParams = compileLazily<RoutingKindOrderSetParams>(
+  RoutingKindOrderSetParamsSchema,
+);
+export const validateRoutingModelSetSwitchParams = compileLazily<RoutingModelSetSwitchParams>(
+  RoutingModelSetSwitchParamsSchema,
+);
+export const validateRoutingAgentsMayAskSetParams = compileLazily<RoutingAgentsMayAskSetParams>(
+  RoutingAgentsMayAskSetParamsSchema,
+);
+export const validateRoutingKindResetParams = compileLazily<RoutingKindResetParams>(RoutingKindResetParamsSchema);
 export const validateRoutingTestParams = compileLazily<RoutingTestParams>(RoutingTestParamsSchema);
 export const validateRoutingProvidersParams = compileLazily<RoutingProvidersParams>(RoutingProvidersParamsSchema);
 export const validateRoutingFlagshipsParams = compileLazily<RoutingFlagshipsParams>(RoutingFlagshipsParamsSchema);
@@ -507,7 +536,6 @@ export const validateProvidersDeleteParams = compileLazily<ProvidersDeleteParams
 export const validateProvidersSetEnabledParams = compileLazily<ProvidersSetEnabledParams>(
   ProvidersSetEnabledParamsSchema,
 );
-export const validateProvidersSetOrderParams = compileLazily<ProvidersSetOrderParams>(ProvidersSetOrderParamsSchema);
 export const validateProvidersSetAccountOrderParams = compileLazily<ProvidersSetAccountOrderParams>(
   ProvidersSetAccountOrderParamsSchema,
 );
@@ -519,6 +547,16 @@ export const validateProvidersSetAccountDisabledParams = compileLazily<Providers
 );
 export const validateProvidersClearAccountDisabledParams = compileLazily<ProvidersClearAccountDisabledParams>(
   ProvidersClearAccountDisabledParamsSchema,
+);
+export const validateProvidersSetAccountPlaceParams = compileLazily<ProvidersSetAccountPlaceParams>(
+  ProvidersSetAccountPlaceParamsSchema,
+);
+export const validateProvidersUsedForParams = compileLazily<ProvidersUsedForParams>(ProvidersUsedForParamsSchema);
+export const validateProvidersConfirmPlacesParams = compileLazily<ProvidersConfirmPlacesParams>(
+  ProvidersConfirmPlacesParamsSchema,
+);
+export const validateProvidersRedeemPlaceGrantParams = compileLazily<ProvidersRedeemPlaceGrantParams>(
+  ProvidersRedeemPlaceGrantParamsSchema,
 );
 export const validateProvidersTestParams = compileLazily<ProvidersTestParams>(ProvidersTestParamsSchema);
 export const validateProvidersDiscoverParams = compileLazily<ProvidersDiscoverParams>(ProvidersDiscoverParamsSchema);
@@ -662,7 +700,6 @@ export {
   SessionsRepointParamsSchema,
   SessionsResetParamsSchema,
   SessionsDeleteParamsSchema,
-  SessionsCompactParamsSchema,
   SessionsUsageParamsSchema,
   ConfigGetParamsSchema,
   ConfigSetParamsSchema,
@@ -854,7 +891,6 @@ export type {
   SessionsRepointParams,
   SessionsResetParams,
   SessionsDeleteParams,
-  SessionsCompactParams,
   SessionsUsageParams,
   CronJob,
   CronListParams,

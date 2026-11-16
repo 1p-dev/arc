@@ -162,6 +162,7 @@ describe("plugin contract registry", () => {
     expect(findWebSearchIdsForPlugin("firecrawl")).toEqual(["firecrawl"]);
     expect(findWebSearchIdsForPlugin("google")).toEqual(["gemini"]);
     expect(findWebSearchIdsForPlugin("moonshot")).toEqual(["kimi"]);
+    expect(findWebSearchIdsForPlugin("openrouter")).toEqual(["openrouter"]);
     expect(findWebSearchIdsForPlugin("perplexity")).toEqual(["perplexity"]);
     expect(findWebSearchIdsForPlugin("tavily")).toEqual(["tavily"]);
     // xai intentionally owns no web-search id: the extension ships no register()

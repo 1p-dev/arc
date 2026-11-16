@@ -1272,7 +1272,8 @@ describe("message-converter system entries", () => {
     expect(out).toHaveLength(1);
     expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
       {
-        id: "msg-seq-61",
+        // Keyed by the episode's operation id, so the card the live record draws and its entries are one node.
+        id: "msg-compaction-operation-2",
         custom: {
           system: {
             type: "compaction",
@@ -2314,6 +2315,16 @@ describe("message-converter model-change account metadata", () => {
       (convertToThreadMessages(mapped)[0].metadata?.custom?.modelChange as { initiatedBy?: string })
         ?.initiatedBy,
     ).toBe("agent");
+  });
+
+  it("carries Auto as the actor of a model it chose", () => {
+    const raw = {
+      role: "system",
+      content: "Switched model",
+      __playerOne: { id: "model-change-by-auto", seq: 7_103, kind: "model_change", provider: "openai", modelId: "gpt-5.5", initiatedBy: "auto" },
+    };
+    expect(extractSeedMeta(raw).modelChange?.initiatedBy).toBe("auto");
+    expect(mapRawChatMessages([raw])[0].modelChange?.initiatedBy).toBe("auto");
   });
 
   it("leaves an operator model switch unattributed", () => {

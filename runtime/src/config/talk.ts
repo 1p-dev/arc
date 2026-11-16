@@ -1,15 +1,14 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { ResolvedTalkConfig, TalkConfig, TalkConfigResponse, TalkProviderConfig } from "./types.gateway.js";
 import type { PlayerOneConfig } from "./types.js";
-import { coerceSecretRef } from "./types.secrets.js";
 
-type TalkApiKeyDeps = {
-  fs?: typeof fs;
-  os?: typeof os;
-  path?: typeof path;
-};
+/**
+ * Talk's provider settings: which provider speaks and with what voice. Talk
+ * keeps no key or endpoint of its own: `talk.speak` speaks on the provider's
+ * connection through the speech settings' path (tts/tts.ts), so `talk.apiKey`,
+ * `talk.providers.<id>.apiKey` and `.baseUrl` are retired and removed on load
+ * (config/retired-voice-keys.ts), and neither the environment nor the shell's
+ * profile files are read (plan one-provider-connection, phase 6).
+ */
 
 export const DEFAULT_TALK_PROVIDER = "elevenlabs";
 
@@ -39,20 +38,15 @@ function normalizeVoiceAliases(value: unknown): Record<string, string> | undefin
   return Object.keys(aliases).length > 0 ? aliases : undefined;
 }
 
-function normalizeTalkSecretInput(value: unknown): TalkProviderConfig["apiKey"] | undefined {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  }
-  return coerceSecretRef(value) ?? undefined;
-}
-
 function normalizeSilenceTimeoutMs(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     return undefined;
   }
   return value;
 }
+
+/** A Talk provider's own key and endpoint, retired for its connection; never carried into the resolved config. */
+const RETIRED_TALK_PROVIDER_FIELDS: ReadonlySet<string> = new Set(["apiKey", "baseUrl"]);
 
 function normalizeTalkProviderConfig(value: unknown): TalkProviderConfig | undefined {
   if (!isPlainObject(value)) {
@@ -71,11 +65,8 @@ function normalizeTalkProviderConfig(value: unknown): TalkProviderConfig | undef
       }
       continue;
     }
-    if (key === "apiKey") {
-      const normalized = normalizeTalkSecretInput(raw);
-      if (normalized !== undefined) {
-        provider.apiKey = normalized;
-      }
+    if (RETIRED_TALK_PROVIDER_FIELDS.has(key)) {
+      // Retired: the provider's connection holds the key and endpoint.
       continue;
     }
     if (key === "voiceId" || key === "modelId" || key === "outputFormat") {
@@ -128,10 +119,6 @@ function normalizedLegacyTalkFields(source: Record<string, unknown>): Partial<Ta
   if (outputFormat) {
     legacy.outputFormat = outputFormat;
   }
-  const apiKey = normalizeTalkSecretInput(source.apiKey);
-  if (apiKey !== undefined) {
-    legacy.apiKey = apiKey;
-  }
   const silenceTimeoutMs = normalizeSilenceTimeoutMs(source.silenceTimeoutMs);
   if (silenceTimeoutMs !== undefined) {
     legacy.silenceTimeoutMs = silenceTimeoutMs;
@@ -145,7 +132,6 @@ function legacyProviderConfigFromTalk(source: Record<string, unknown>): TalkProv
     voiceAliases: source.voiceAliases,
     modelId: source.modelId,
     outputFormat: source.outputFormat,
-    apiKey: source.apiKey,
   });
 }
 
@@ -181,9 +167,6 @@ function legacyTalkFieldsFromProviderConfig(config: TalkProviderConfig | undefin
   }
   if (typeof config.outputFormat === "string") {
     legacy.outputFormat = config.outputFormat;
-  }
-  if (config.apiKey !== undefined) {
-    legacy.apiKey = config.apiKey;
   }
   return legacy;
 }
@@ -295,37 +278,4 @@ export function buildTalkConfigResponse(value: unknown): TalkConfigResponse | un
   Object.assign(payload, compatibilityLegacy);
 
   return Object.keys(payload).length > 0 ? payload : undefined;
-}
-
-export function readTalkApiKeyFromProfile(deps: TalkApiKeyDeps = {}): string | null {
-  const fsImpl = deps.fs ?? fs;
-  const osImpl = deps.os ?? os;
-  const pathImpl = deps.path ?? path;
-
-  const home = osImpl.homedir();
-  const candidates = [".profile", ".zprofile", ".zshrc", ".bashrc"].map((name) => pathImpl.join(home, name));
-  for (const candidate of candidates) {
-    if (!fsImpl.existsSync(candidate)) {
-      continue;
-    }
-    try {
-      const text = fsImpl.readFileSync(candidate, "utf-8");
-      const match = text.match(/(?:^|\n)\s*(?:export\s+)?ELEVENLABS_API_KEY\s*=\s*["']?([^\n"']+)["']?/);
-      const value = match?.[1]?.trim();
-      if (value) {
-        return value;
-      }
-    } catch {
-      // Ignore profile read errors.
-    }
-  }
-  return null;
-}
-
-export function resolveTalkApiKey(env: NodeJS.ProcessEnv = process.env, deps: TalkApiKeyDeps = {}): string | null {
-  const envValue = (env.ELEVENLABS_API_KEY ?? "").trim();
-  if (envValue) {
-    return envValue;
-  }
-  return readTalkApiKeyFromProfile(deps);
 }

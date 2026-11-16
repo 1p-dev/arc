@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
+import {
+  formatNotRoutablePinRefusal,
+  resolveAgentNotRoutablePinRefusal,
+  spendAgentNotRoutablePinGrant,
+} from "../agents/model-pin-approval.js";
 import {
   type ModelPinRefusal,
   resolveAllowedModelRef,
@@ -16,7 +22,6 @@ import {
   resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
 } from "../agents/session-model-authority.js";
-import { isOperatorDeviceDenial } from "../agents/tools/policy/operator-device-denials.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -28,8 +33,10 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
+import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
+import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -37,6 +44,7 @@ import {
   parseAgentSessionKey,
 } from "../routing/session-key.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
+import { isMessageOrigin } from "../sessions/message-origin.js";
 import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
@@ -45,7 +53,9 @@ import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import type { SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
+import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
+import { sessionExistsRefusal } from "./session-create-only.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
   return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message) };
@@ -162,6 +172,18 @@ export async function applySessionsPatchToStore(params: {
     : undefined;
 
   const existing = store[storeKey];
+  // Create only. Checked here, inside the caller's store lock, so two patches
+  // racing for one key cannot both create it, and a key naming a session that
+  // already exists leaves that session exactly as it was.
+  if (patch.failIfExists === true && existing) {
+    return { ok: false, error: sessionExistsRefusal(storeKey) };
+  }
+  // An agent's write changes a session that exists: naming a key never makes
+  // one. The one exception is the create-only patch a spawn makes its child
+  // with, which makes exactly the row it names.
+  if (patch.initiatedBy === "agent" && !existing && patch.failIfExists !== true) {
+    return invalid(`session not found: ${storeKey}`);
+  }
   const next: SessionEntry = existing
     ? {
         ...existing,
@@ -177,6 +199,11 @@ export async function applySessionsPatchToStore(params: {
   // result so the caller can notify without dropping the turn.
   let modelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
   let acceptedModelSelection = false;
+  // Auto chooses the model and the effort, so a patch naming either beside it
+  // is refused before any arm runs (the Auto arm itself is below the model's).
+  if (patch.autoModel === true && (typeof patch.model === "string" || typeof patch.thinkingLevel === "string")) {
+    return invalid("autoModel chooses the model and the effort: name neither beside it.");
+  }
 
   if ("spawnedBy" in patch) {
     const raw = patch.spawnedBy;
@@ -250,27 +277,27 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  // A helper chat started by a turn that may not reach the operator's paired
-  // devices keeps that for good: set with its parentage, never cleared or
-  // changed (`agents/tools/policy/operator-devices.ts`).
-  if ("operatorDeviceDenial" in patch) {
-    const raw = patch.operatorDeviceDenial;
+  // The origin of the turn that started a helper chat (`sessions/message-origin.ts`):
+  // set with its parentage, never cleared or changed, and read for every later
+  // turn of it. A row an older build stamped with a device denial has its
+  // origin already.
+  if ("messageOrigin" in patch) {
+    const raw = patch.messageOrigin;
     if (raw === null) {
-      if (existing?.operatorDeviceDenial) {
-        return invalid("operatorDeviceDenial cannot be cleared once set");
+      if (existing?.messageOrigin || existing?.operatorDeviceDenial) {
+        return invalid("messageOrigin cannot be cleared once set");
       }
     } else if (raw !== undefined) {
       if (!supportsSpawnLineage(storeKey)) {
-        return invalid("operatorDeviceDenial is only supported for subagent:* or acp:* sessions");
+        return invalid("messageOrigin is only supported for subagent:* or acp:* sessions");
       }
-      const trimmed = raw.trim();
-      if (!isOperatorDeviceDenial(trimmed)) {
-        return invalid(`invalid operatorDeviceDenial: ${trimmed || "empty"}`);
+      if (!isMessageOrigin(raw)) {
+        return invalid(`invalid messageOrigin: ${String(raw) || "empty"}`);
       }
-      if (existing?.operatorDeviceDenial && existing.operatorDeviceDenial !== trimmed) {
-        return invalid("operatorDeviceDenial cannot be changed once set");
+      if ((existing?.messageOrigin && existing.messageOrigin !== raw) || existing?.operatorDeviceDenial) {
+        return invalid("messageOrigin cannot be changed once set");
       }
-      next.operatorDeviceDenial = trimmed;
+      next.messageOrigin = raw;
     }
   }
 
@@ -396,7 +423,13 @@ export async function applySessionsPatchToStore(params: {
       // map scan stays for callers that hand over a map and no path.
       if (params.storePath) {
         if (isSessionLabelTaken(params.storePath, parsed.label, storeKey)) {
-          return invalid(`label already in use: ${parsed.label}`);
+          const inTrash = trashedLabelHolderNote({
+            storePath: params.storePath,
+            agentId: sessionAgentId,
+            label: parsed.label,
+            exceptKey: storeKey,
+          });
+          return invalid(`label already in use: ${parsed.label}${inTrash ? `. ${inTrash}` : ""}`);
         }
       } else {
         for (const [key, entry] of Object.entries(store)) {
@@ -660,6 +693,16 @@ export async function applySessionsPatchToStore(params: {
             model: resolved.ref.model,
           }) ?? undefined;
       }
+      // The fifth arm, agent-only: a model the operator keeps out of automatic
+      // use is the operator's to allow an agent to pin, for itself or for what
+      // it starts (agents/model-pin-approval.ts). The operator's own pin, from
+      // the picker or /model, never meets this arm, and nor does one call that
+      // merely names a model.
+      if (!modelRefused && patch.initiatedBy === "agent") {
+        modelRefused =
+          resolveAgentNotRoutablePinRefusal({ provider: resolved.ref.provider, model: resolved.ref.model }) ??
+          undefined;
+      }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP
       // the switch and keep the current model rather than hard-failing. A hard
@@ -687,6 +730,17 @@ export async function applySessionsPatchToStore(params: {
           modelRefused = fit.refusal;
         }
       }
+      // The operator's yes is spent only now that the pin is going to be written,
+      // so a refusal above (the fit guard) costs the agent nothing. A grant spent
+      // by another pin in between refuses this one.
+      if (
+        !modelRefused &&
+        patch.initiatedBy === "agent" &&
+        !spendAgentNotRoutablePinGrant({ provider: resolved.ref.provider, model: resolved.ref.model })
+      ) {
+        const candidate = `${resolved.ref.provider}/${resolved.ref.model}`;
+        modelRefused = { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
+      }
       if (!modelRefused) {
         const selectionBefore = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;
         applyModelOverrideToSessionEntry({
@@ -711,6 +765,22 @@ export async function applySessionsPatchToStore(params: {
         }
       }
     }
+  }
+
+  // Auto for a chat that has not chosen: its next turn asks the decision
+  // model for its model and effort and pins the answer (commands/agent.ts).
+  // The spawns start their chats on Auto through here, so the refusals live
+  // here once (a model or effort named beside it is refused before any arm).
+  if (patch.autoModel === true) {
+    if (next.modelOverride) {
+      const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
+      return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
+    }
+    const unavailable = autoModelUnavailable({ cfg, agentId: sessionAgentId });
+    if (unavailable) {
+      return invalid(unavailable);
+    }
+    next.autoModelPending = true;
   }
 
   // Reconcile the thinking level against the effective model's catalogue effort
@@ -764,6 +834,36 @@ export async function applySessionsPatchToStore(params: {
       delete next.captureModelCopy;
     } else if (raw === true) {
       next.captureModelCopy = true;
+    }
+  }
+
+  // The session's compaction settings, the one writer of them: the UI calls it
+  // for the operator and the agent's tool as the agent. Type and range only; a
+  // combination that cannot work is clamped where it is used, never refused
+  // (agents/compaction-settings.ts, compaction-boundaries.ts).
+  if ("compaction" in patch && patch.compaction !== undefined) {
+    const applied = applyCompactionSettingsPatch(next.compaction, patch.compaction);
+    if (!applied.ok) {
+      return invalid(applied.error);
+    }
+    if (applied.settings) {
+      next.compaction = applied.settings;
+    } else {
+      delete next.compaction;
+    }
+  }
+
+  // The chat's own display of its messages between agents, over the
+  // operator's value for every chat. `null` goes back to following that value.
+  if ("teamChatDisplay" in patch) {
+    const raw = patch.teamChatDisplay;
+    if (raw === null) {
+      delete next.teamChatDisplay;
+    } else if (raw !== undefined) {
+      if (!isTeamChatDisplayMode(raw)) {
+        return invalid(`invalid teamChatDisplay (use ${TEAM_CHAT_DISPLAY_MODES.map((mode) => `"${mode}"`).join("|")})`);
+      }
+      next.teamChatDisplay = raw;
     }
   }
 

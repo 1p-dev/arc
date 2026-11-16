@@ -30,6 +30,7 @@
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../policy/teammate-tools.js";
 import { tableSummaryFor } from "./tool-summaries.js";
 import { listToolsets } from "./toolsets.js";
 
@@ -69,7 +70,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   { name: "edit", description: "Make precise edits to files" },
   { name: "exec", description: "Run shell commands (pty available for TTY-required CLIs)" },
   { name: "process", description: "Manage background exec sessions" },
-  { name: "web_search", description: "Search the web (Brave API)" },
+  { name: "web_search", description: "Search the web" },
   { name: "web_fetch", description: "Fetch and extract readable content from a URL" },
   {
     name: "gateway",
@@ -82,7 +83,12 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "decide",
     description:
-      "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
+      "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Accounts",
+  },
+  {
+    name: "embeddings",
+    description:
+      "Compare texts by meaning with the instance's embedding model: rank items against a query, find near-duplicates, or get the vectors",
   },
   {
     name: "connections",
@@ -145,6 +151,11 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     name: "teammate",
     description:
       "Start a new chat with an agent or send an explicit message to an exact existing agent session. Active recipients are steered and idle recipients start a turn.",
+  },
+  {
+    name: TEAMMATE_SEND_TOOL_NAME,
+    description:
+      "Send a message to an exact existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or in a shared chat by to. The send-only form of teammate: it starts no chat.",
   },
   {
     name: "chat_folders",

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   assertEngramExecutionAdmission,

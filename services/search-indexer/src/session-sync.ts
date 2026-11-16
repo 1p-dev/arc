@@ -1,4 +1,4 @@
-import { writeIndexVersion, type Database } from "./db.js";
+import { CURRENT_INDEX_VERSION, readIndexVersion, writeIndexVersion, type Database } from "./db.js";
 import { classifyFailure, failureBackoffMs, failureCode } from "./failure-policy.js";
 import {
   GatewayReaderHttpError,
@@ -20,6 +20,7 @@ import {
   clearIndexFailures,
   deleteScopeRows,
   deleteScopeRowsByType,
+  deleteSessionMessageRowsNotEmitted,
   deleteSessionMessageRowsOutsideLineage,
   deleteStaleDocumentRows,
   deleteSyncCursor,
@@ -36,7 +37,6 @@ import {
 } from "./tracking.js";
 
 const SESSION_CURSOR_VERSION = 1;
-const INDEX_VERSION = 5;
 const FULL_CATALOG_CURSOR_SOURCE = "reindex:v4:sessions";
 export const SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE = "reindex-scope:v4:sessions";
 const SESSION_SCOPE_PREFIX = "session:";
@@ -129,7 +129,7 @@ export function syncRunSummary(counters: SessionSyncCounters): string | undefine
 
 type SessionCursorValue = {
   version: 1;
-  indexVersion: 5;
+  indexVersion: typeof CURRENT_INDEX_VERSION;
   lineage: string | null;
   rev: string;
   /**
@@ -153,7 +153,7 @@ type SessionCursorValue = {
 
 type FullCatalogCursorValue = {
   version: 1;
-  indexVersion: 5;
+  indexVersion: typeof CURRENT_INDEX_VERSION;
   sweepId: string;
   nextCursor?: string;
   catalogComplete: boolean;
@@ -185,7 +185,7 @@ export async function streamGatewaySessions(params: {
     clearIndexFailures(params.db, SESSION_SCOPE_PREFIX);
     writeFullCatalogCursor(params.db, fullCursorSource, {
       version: SESSION_CURSOR_VERSION,
-      indexVersion: INDEX_VERSION,
+      indexVersion: CURRENT_INDEX_VERSION,
       sweepId,
       catalogComplete: false,
     });
@@ -216,6 +216,21 @@ export async function streamGatewaySessions(params: {
         catalogCursor = undefined;
         continue;
       }
+      recordCatalogFailure(params.db, error);
+      throw error;
+    }
+    if (
+      params.mode === "full" &&
+      !page.searchableMarks &&
+      readIndexVersion(params.db) < CURRENT_INDEX_VERSION
+    ) {
+      // Versions 6 and 7 leave out the rows the gateway marks unsearchable.
+      // Against a gateway too old to mark them, this rebuild would record the
+      // version and keep every row, and nothing would rebuild again. So it stops before reading a
+      // session; the index stays on its old version and still serves, and the
+      // retry and the hourly tick try again until the gateway has rolled.
+      // Gateway and indexer roll in no fixed order on a tenant.
+      const error = new Error("gateway_lacks_searchable_marks");
       recordCatalogFailure(params.db, error);
       throw error;
     }
@@ -269,7 +284,7 @@ export async function streamGatewaySessions(params: {
     if (params.mode === "full") {
       writeFullCatalogCursor(params.db, fullCursorSource, {
         version: SESSION_CURSOR_VERSION,
-        indexVersion: INDEX_VERSION,
+        indexVersion: CURRENT_INDEX_VERSION,
         sweepId,
         ...(catalogCursor ? { nextCursor: catalogCursor } : {}),
         catalogComplete,
@@ -292,7 +307,7 @@ export async function streamGatewaySessions(params: {
 export function finalizeFullSessionReindex(db: Database): void {
   db.exec("BEGIN");
   try {
-    writeIndexVersion(db, INDEX_VERSION);
+    writeIndexVersion(db, CURRENT_INDEX_VERSION);
     deleteSyncCursor(db, FULL_CATALOG_CURSOR_SOURCE);
     db.exec("COMMIT");
   } catch (error) {
@@ -634,7 +649,7 @@ async function syncCatalogSession(params: {
       catalogSweepId: params.catalogSweepId,
       value: {
         version: SESSION_CURSOR_VERSION,
-        indexVersion: INDEX_VERSION,
+        indexVersion: CURRENT_INDEX_VERSION,
         lineage: params.catalog.lineage,
         rev: params.catalog.rev,
         lastSeq: 0,
@@ -715,6 +730,10 @@ async function syncCatalogSession(params: {
   let latestSeq = after;
   let finalRev = params.catalog.rev;
   let restarts = 0;
+  // The window this read goes through whole, and every row it builds there,
+  // so the rows it no longer builds can go once it has finished.
+  let windowStart = after;
+  const emitted = new Set<string>();
   for (;;) {
     const page = await params.reader.readHistoryPage(params.catalog.sessionKey, after);
     const pageLineage = page.lineage ?? params.catalog.lineage;
@@ -728,6 +747,8 @@ async function syncCatalogSession(params: {
       restarts += 1;
       after = 0;
       latestSeq = 0;
+      windowStart = 0;
+      emitted.clear();
       lineage = pageLineage;
       continue;
     }
@@ -757,6 +778,7 @@ async function syncCatalogSession(params: {
     if (documents.length > 0) {
       await upsertDocumentRows({ db: params.db, documents });
     }
+    for (const document of documents) emitted.add(document.id);
     params.counters.processed += page.items.length;
     params.counters.upserted += documents.length;
 
@@ -772,7 +794,7 @@ async function syncCatalogSession(params: {
     assertCursorNotRestarted(params.db, sessionScope, params.catalog.sessionKey, known);
     known = {
       version: SESSION_CURSOR_VERSION,
-      indexVersion: INDEX_VERSION,
+      indexVersion: CURRENT_INDEX_VERSION,
       lineage,
       rev: finalRev,
       lastSeq: latestSeq,
@@ -794,6 +816,14 @@ async function syncCatalogSession(params: {
       scopeKey: sessionScope,
       lineage,
       latestSeq,
+    });
+    params.counters.deleted += await deleteSessionMessageRowsNotEmitted({
+      db: params.db,
+      scopeKey: sessionScope,
+      lineage,
+      afterSeq: windowStart,
+      throughSeq: latestSeq,
+      emitted,
     });
   } else {
     params.counters.deleted += await deleteScopeRowsByType({
@@ -825,7 +855,7 @@ async function syncCatalogSession(params: {
     catalogSweepId: params.catalogSweepId,
     value: {
       version: SESSION_CURSOR_VERSION,
-      indexVersion: INDEX_VERSION,
+      indexVersion: CURRENT_INDEX_VERSION,
       lineage,
       rev: finalRev,
       // Recording it here is what lets the NEXT pass skip the fetch. Omitted on a
@@ -1031,7 +1061,7 @@ function parseSessionCursor(value: string | undefined): SessionCursorValue | nul
     const parsed = JSON.parse(value) as Partial<SessionCursorValue>;
     if (
       parsed.version !== SESSION_CURSOR_VERSION ||
-      parsed.indexVersion !== INDEX_VERSION ||
+      parsed.indexVersion !== CURRENT_INDEX_VERSION ||
       typeof parsed.rev !== "string" ||
       !Number.isSafeInteger(parsed.lastSeq) ||
       (parsed.lastSeq ?? -1) < 0 ||
@@ -1054,7 +1084,7 @@ function parseFullCatalogCursor(value: string | undefined): FullCatalogCursorVal
     const parsed = JSON.parse(value) as Partial<FullCatalogCursorValue>;
     if (
       parsed.version !== SESSION_CURSOR_VERSION ||
-      parsed.indexVersion !== INDEX_VERSION ||
+      parsed.indexVersion !== CURRENT_INDEX_VERSION ||
       typeof parsed.sweepId !== "string" ||
       !parsed.sweepId ||
       typeof parsed.catalogComplete !== "boolean" ||

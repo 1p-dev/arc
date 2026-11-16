@@ -29,7 +29,7 @@ describe("presentTerminalModelFailure", () => {
       reason: "auth",
       provider: "anthropic",
       title: "Claude credentials rejected",
-      action: { label: "Reconnect provider", path: "/admin/providers" },
+      action: { label: "Reconnect provider", path: "/admin/accounts" },
     });
     expect(result.message).toContain("Reconnect this Claude account");
     expect(result.message).not.toContain("401");
@@ -39,12 +39,12 @@ describe("presentTerminalModelFailure", () => {
     {
       reason: "billing" as const,
       title: "Claude credits exhausted",
-      actionPath: "/admin/providers",
+      actionPath: "/admin/accounts",
     },
     {
       reason: "rate_limit" as const,
       title: "Claude usage limit reached",
-      actionPath: "/admin/providers",
+      actionPath: "/admin/accounts",
     },
     {
       reason: "model_not_found" as const,
@@ -332,11 +332,11 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Why: openai-codex/gpt-5.6-terra: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.5: signed out on every usable account, needs reconnecting. To: openai-codex/gpt-5.6-terra → openai-codex/gpt-5.5 (none served). No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");
-    expect(result.action.path).toBe("/admin/providers");
+    expect(result.action.path).toBe("/admin/accounts");
   });
 
   it("survives the error round-trip: the serialized presentation carries the same trace and why", () => {
@@ -359,6 +359,54 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       trace: [{ ref: "xai/grok-4.6", outcome: "failed", reason: "rate_limit" }],
       why: "No model could serve this turn. Why: xai/grok-4.6: rate-limited. To: xai/grok-4.6 (none served). What you can do: wait for it to recover, or pick another model.",
     });
+  });
+});
+
+describe("the limit card says when the limit lifts", () => {
+  const NOW = Date.parse("2026-11-14T09:10:00.000Z");
+  const limited = (until?: number, provider = "openai-codex") => ({
+    provider,
+    model: "gpt-6-sol",
+    error: "429 usage limit exceeded",
+    reason: "rate_limit" as const,
+    ...(until === undefined ? {} : { until }),
+  });
+
+  it("names the soonest reset as a clock, which stays true when the entry is read hours later", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [limited(NOW + 50 * 60_000), limited(NOW + 3 * 3_600_000)],
+      now: NOW,
+    });
+
+    expect(result.reason).toBe("rate_limit");
+    expect(result.message).toContain("to reset at 10:00 UTC, or switch to another connected provider.");
+    expect(result.message).not.toMatch(/minutes|hours/);
+  });
+
+  it("dates a reset that is not today", () => {
+    const result = presentTerminalModelFailure({ attempts: [limited(NOW + 26 * 3_600_000)], now: NOW });
+    expect(result.message).toContain("to reset on 2026-11-15 at 11:10 UTC, or");
+  });
+
+  it("with several providers, says the time is the first one's", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [limited(NOW + 50 * 60_000), limited(NOW + 3 * 3_600_000, "anthropic")],
+      now: NOW,
+    });
+    expect(result.message).toContain("to reset (the first at 10:00 UTC), or switch");
+  });
+
+  it("says nothing of a time it does not know, one already past, or one that is not a date", () => {
+    for (const attempts of [
+      [limited()],
+      [limited(NOW - 60_000)],
+      [limited(Number.POSITIVE_INFINITY)],
+      [limited(9e15)],
+    ]) {
+      const result = presentTerminalModelFailure({ attempts, now: NOW });
+      expect(result.message).toMatch(/to reset, or switch to another connected provider\./);
+      expect(result.message).not.toContain("UTC");
+    }
   });
 });
 
@@ -515,10 +563,10 @@ describe("noConnectedProviderFailure", () => {
     expect(failure.presentation.reason).toBe("auth");
     expect(failure.presentation.provider).toBeUndefined();
     expect(failure.presentation.title).toBe("Provider connections need attention");
-    expect(failure.presentation.message).toBe("Reconnect your provider under Settings → Providers.");
-    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/providers" });
+    expect(failure.presentation.message).toBe("Reconnect your provider under Admin → Accounts.");
+    expect(failure.presentation.action).toEqual({ label: "Reconnect provider", path: "/admin/accounts" });
     expect(formatTerminalModelFailureForUser(failure)).toBe(
-      "⚠️ Provider connections need attention. Reconnect your provider under Settings → Providers.",
+      "⚠️ Provider connections need attention. Reconnect your provider under Admin → Accounts.",
     );
   });
 

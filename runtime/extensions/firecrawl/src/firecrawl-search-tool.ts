@@ -5,7 +5,8 @@ import {
   readStringArrayParam,
   readStringParam,
 } from "player-one/plugin-sdk/agent-runtime";
-import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/plugin-entry";
+import { resolveWebToolConnection } from "player-one/plugin-sdk/provider-web-search";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 
 const FirecrawlSearchToolSchema = Type.Object(
@@ -43,7 +44,8 @@ const FirecrawlSearchToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlSearchTool(api: PlayerOnePluginApi) {
+/** The tool runs on the Firecrawl connection, read when it runs; not connected, it answers why. */
+export function createFirecrawlSearchTool(ctx: { config?: PlayerOneConfig }) {
   return {
     name: "firecrawl_search",
     label: "Firecrawl Search",
@@ -59,9 +61,20 @@ export function createFirecrawlSearchTool(api: PlayerOnePluginApi) {
       const categories = readStringArrayParam(rawParams, "categories");
       const scrapeResults = rawParams.scrapeResults === true;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
+      const resolved = await resolveWebToolConnection({
+        tool: "firecrawl_search",
+        provider: "firecrawl",
+        config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
+      });
+      if (!resolved.ok) {
+        return jsonResult(resolved.result);
+      }
       return jsonResult(
         await runFirecrawlSearch({
-          cfg: api.config,
+          connection: resolved.connection,
           query,
           count,
           timeoutSeconds,

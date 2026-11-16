@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -21,6 +21,7 @@ import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
+import { Favicon } from "./components/shell/Favicon";
 import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
@@ -40,14 +41,17 @@ import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
+import { ChatTextSizeSync } from "./components/ChatTextSizeSync";
 import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
-import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { preloadRouteChunks } from "./lib/route-preload";
-import { PROJECT_ROUTE } from "./lib/project-routes";
+import { startRoutePrefetch } from "./lib/route-prefetch";
+import { NEW_CHAT_PROJECT_ROUTE, PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
+import { ADMIN_NAV } from "./components/nav/nav-tree";
+import { adminSections } from "./components/nav/admin-sections";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
@@ -67,15 +71,17 @@ const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
+const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
 const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
-const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
+const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
 // Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
 const AdminMemoryModels = lazyWithRetry(() => import("./pages/admin/AdminMemoryModels"));
+const AdminChatMeaning = lazyWithRetry(() => import("./pages/admin/AdminChatMeaning"));
 const AdminDecisionModels = lazyWithRetry(() => import("./pages/admin/AdminDecisionModels"));
 const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
@@ -94,6 +100,8 @@ const FlowRunDetail = lazyWithRetry(() => import("./pages/FlowRunDetail"));
 const FlowDetail = lazyWithRetry(() => import("./pages/FlowDetail"));
 const Alerts = lazyWithRetry(() => import("./pages/Alerts"));
 const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
+const Teams = lazyWithRetry(() => import("./pages/Teams"));
+const TeamPage = lazyWithRetry(() => import("./pages/teams/TeamPage"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
 const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
@@ -112,8 +120,10 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
+const NewChatProject = lazyWithRetry(() => import("./pages/NewChatProject"));
 const SidekickPanel = lazyWithRetry(() => import("./pages/SidekickPanel"));
 const SidekickView = lazyWithRetry(() => import("./pages/SidekickView"));
+const ReadonlyCopyOpen = lazyWithRetry(() => import("./pages/ReadonlyCopyOpen"));
 const queryClient = new QueryClient();
 
 /**
@@ -177,6 +187,7 @@ export const appRoutes = (
         <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
       </Route>
       <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path={NEW_CHAT_PROJECT_ROUTE} element={<NewChatProject />} />
       <Route path="/agents" element={<Agents />} />
       {/* Static before the :name splat so `all` is the site-wide
           instructions tab, never an agent id. */}
@@ -223,6 +234,11 @@ export const appRoutes = (
       <Route path="/manage/flows/flow/:workspaceId/:flowName/:tab" element={<FlowDetail />} />
       <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
       <Route path="/manage/contacts" element={<Contacts />} />
+      {/* A team's tab is in the path: the chart at the bare path, then
+          /members and /projects. */}
+      <Route path="/manage/teams" element={<Teams />} />
+      <Route path="/manage/teams/:teamId" element={<TeamPage />} />
+      <Route path="/manage/teams/:teamId/:tab" element={<TeamPage />} />
       <Route
         path="/manage/active-agents"
         element={<Navigate to="/manage/active-agents/by-project" replace />}
@@ -239,6 +255,12 @@ export const appRoutes = (
           below a page is a real route too, so deep links and the
           browser Back button both work. */}
       <Route path="/admin" element={<AdminOverview />} />
+      {/* Each Admin section's hub page (/admin/installation and its
+          siblings), one for every group of the Admin tree, which owns
+          the paths: the routes cannot drift from the menu. */}
+      {adminSections(ADMIN_NAV).map((section) => (
+        <Route key={section.key} path={section.to} element={<AdminSectionHub route={section.to ?? "/admin"} />} />
+      ))}
       <Route path="/admin/skills" element={<Skills />} />
       <Route path="/admin/branding" element={<AdminSite />} />
       <Route path="/admin/user" element={<AdminUser />} />
@@ -256,7 +278,7 @@ export const appRoutes = (
       <Route path="/admin/resources" element={<SystemResources />} />
       <Route path="/admin/usage" element={<Usage />} />
       <Route path="/admin/usage/calls" element={<Usage />} />
-      <Route path="/admin/providers" element={<AdminProviders />} />
+      <Route path="/admin/accounts" element={<AdminAccounts />} />
       <Route path="/admin/models" element={<AdminModels />} />
       <Route path="/admin/models/effort" element={<AdminModels />} />
       <Route path="/admin/models/routing" element={<AdminModels />} />
@@ -266,6 +288,8 @@ export const appRoutes = (
       <Route path="/admin/images/vision" element={<AdminImages />} />
       <Route path="/admin/embedding-models" element={<AdminMemoryModels />} />
       <Route path="/admin/voice" element={<AdminVoice />} />
+      <Route path="/admin/voice/transcription" element={<AdminVoice />} />
+      <Route path="/admin/voice/calls" element={<AdminVoice />} />
       <Route path="/admin/voice/health" element={<AdminVoice />} />
       <Route path="/admin/decision-models" element={<AdminDecisionModels />} />
       <Route path="/admin/endpoints" element={<Endpoints />} />
@@ -281,10 +305,12 @@ export const appRoutes = (
       <Route path="/admin/agent-sharing" element={<Connections />} />
       <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
       <Route path="/admin/mcp" element={<Mcp />} />
+      <Route path="/admin/mcp/:tab" element={<Mcp />} />
       <Route path="/admin/engram" element={<EngramCoordinator />} />
       <Route path="/admin/engram/history" element={<EngramCoordinator />} />
       <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
       <Route path="/admin/fold" element={<Fold />} />
+      <Route path="/admin/chat-meaning" element={<AdminChatMeaning />} />
       <Route path="/admin/search" element={<AdminSearch />} />
       <Route path="/admin/search/index" element={<AdminSearch />} />
       <Route path="/admin/search/runs" element={<AdminSearch />} />
@@ -326,6 +352,10 @@ export const appRoutes = (
         still loads (chat-routes.ts, LEGACY_SIDEKICK_ROUTE). */}
     <Route path={LEGACY_SIDEKICK_VIEW_ROUTE} element={<SidekickView />} />
     <Route path={`${LEGACY_SIDEKICK_ROUTE}/*`} element={<SidekickPanel />} />
+    {/* A read-only copy open only to people signed in here: behind the app's
+        sign-in, outside <Layout>, it asks for the copy's one-time code and
+        leaves for the copy's own page (sharing/readonly/signin.ts). */}
+    <Route path="/read/:token" element={<ReadonlyCopyOpen />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
@@ -337,7 +367,11 @@ export const appRoutes = (
 // load (route-preload.ts).
 preloadRouteChunks(appRoutes.props.children, window.location.pathname);
 
-const App = () => (
+const App = () => {
+  // Then the pages likely next: a link's page as it is reached, and the chat and Admin once the page has gone quiet
+  // (route-prefetch.ts).
+  useEffect(() => startRoutePrefetch(appRoutes.props.children), []);
+  return (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
   <VoiceSettingsProvider>
   <DevModeProvider>
@@ -347,6 +381,8 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <OperatorIdentityProvider>
+        {/* The chat's text size, the operator's for every chat, kept the server's (lib/chat-text-size.ts). */}
+        <ChatTextSizeSync />
         {/* This browser's timezone, a hint for agents, once per connection. */}
         <BrowserTimezoneHint />
         <BrowserLanguageHint />
@@ -362,6 +398,9 @@ const App = () => (
             sign in from here, above the gate that would show the login form. */}
         <SidekickFrameBridge />
         <ProjectProvider>
+        {/* The browser tab's icon: the open agent's face, else the project's
+            icon, else Branding's, for every route and gate. */}
+        <Favicon />
         <PageSubtitleProvider>
         <SiteAssistProvider>
         <ReadinessProvider>
@@ -409,7 +448,6 @@ const App = () => (
                 </HeaderSearchProvider>
                 </ClipboardProvider>
                 <SiteAssistButton />
-                <SiteAssistMobileTabs />
                 <DeferredSiteAssistPanel />
                 <ChatDebugPanel />
                 <StickyLayer />
@@ -437,6 +475,7 @@ const App = () => (
   </DevModeProvider>
   </VoiceSettingsProvider>
   </ThemeProvider>
-);
+  );
+};
 
 export default App;

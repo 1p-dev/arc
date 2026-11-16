@@ -17,11 +17,13 @@
  * `hosted-chat`), so this tool has no `create` of kind chat.
  */
 
+import { getChat } from "../../../chat-catalog/store.js";
 import { holdShareAskLink, shareAskLinkDigest } from "../../../permission-requests/share-ask-links.js";
 import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
 import { SHARE_DEFAULT_EXPIRY_DAYS } from "../../../sharing/types.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import { askForAccess } from "../permission-request-tool.js";
 import {
   findChatShare,
@@ -47,6 +49,27 @@ function expiryOf(args: Args): number | null {
 }
 
 /**
+ * The turn `askForAccess` judges. A turn a member's words started carries the
+ * `remote` origin, which the device rule refuses, and this is the one place
+ * that turn may still ask: it was made in the operator's own chat, and the card
+ * names the member (`promptedBy`) and waits for the operator (finding 5, plan
+ * "a widening card raised in a remote_peer turn carries promptedBy"). Only a
+ * turn whose origin is exactly `remote` and not passed on from elsewhere is
+ * judged as the chat's own; a hosted chat, a sandboxed agent and work an
+ * outside turn handed on stay refused by the rest of the rule.
+ */
+function deviceTurnForAsk(ctx: ShareToolContext, sessionKey: string, agentId: string, memberPrompted: boolean) {
+  const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
+  if (!memberPrompted) {
+    return turn;
+  }
+  const held = turn.origin ?? readRunTurnOrigin(turn.runId ?? ctx.runId);
+  return held.origin === "remote" && !held.passedOn
+    ? { ...turn, origin: { origin: "operator" as const, passedOn: false } }
+    : turn;
+}
+
+/**
  * Raise the card; the reason is the agent's one sentence for the operator. The change is checked once, where it enters the registry
  * (`normalizePermissionRequestChange`), so what is built here is unknown to it.
  */
@@ -68,7 +91,7 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, a
     change,
     reason,
     sessionKey,
-    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+    operatorDeviceTurn: deviceTurnForAsk(ctx, sessionKey, agentId, promptedBy !== null),
     ...(promptedBy ? { promptedBy } : {}),
   });
   if (!asked.ok) {
@@ -77,18 +100,28 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, a
   return { asked };
 }
 
+function chatTitle(sessionKey: string): string | undefined {
+  return getChat(sessionKey)?.title?.trim() || undefined;
+}
+
 export async function shareCreate(ctx: ShareToolContext, sessionKey: string, args: Args) {
   if (args.kind === "agent") {
     return await shareCreateAgentLink(ctx, sessionKey, args);
   }
-  const picks = picksFromTabs(sessionKey, args.documents, Date.now());
+  if (args.kind === "readonly") {
+    return await shareCreateReadonly(ctx, sessionKey, args);
+  }
+  // A share may start with no files: the other agents join and work in the chat until some are added.
+  const named = Array.isArray(args.documents) && args.documents.length > 0;
+  const picks = named ? picksFromTabs(sessionKey, args.documents, Date.now()) : { ok: true as const, picks: [] };
   if (!picks.ok) {
     return shareRefused(
       "share_document_unknown",
       `No tab in this chat shows ${JSON.stringify(picks.unknown)}. Open the file in a tab (panels open) and name the tab or its path.`,
     );
   }
-  const name = text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? "Shared files";
+  // Never the chat's title as a default: the members read the name, and the conversation is never sent.
+  const name = text(args.name) ?? picks.picks[0]?.path.split("/").at(-1) ?? "Working together";
   const raised = await ask(
     ctx,
     sessionKey,
@@ -99,6 +132,31 @@ export async function shareCreate(ctx: ShareToolContext, sessionKey: string, arg
       name,
       documents: picks.picks,
       expiresInDays: expiryOf(args),
+    },
+    args,
+  );
+  return "asked" in raised ? shareWaiting({ ...raised.asked, message: raised.asked.message }) : raised;
+}
+
+/**
+ * A read-only copy of this chat for people (the Share dialog's first choice):
+ * only ever suggested, on the operator's card; the operator makes it there,
+ * and its link is the approved card's copy box, never this tool's text.
+ */
+async function shareCreateReadonly(ctx: ShareToolContext, sessionKey: string, args: Args) {
+  const agentName = ctx.agentId ? shareAgentName(ctx.agentId) : "the agent";
+  const raised = await ask(
+    ctx,
+    sessionKey,
+    {
+      kind: "share",
+      action: "create",
+      shareKind: "readonly",
+      name: (text(args.name) ?? chatTitle(sessionKey) ?? `Chat with ${agentName}`).slice(0, 200),
+      operatorLabel: args.operatorLabel === "operator" ? "operator" : "name",
+      // Live only ever turns on through this card, which the operator answers.
+      live: args.live === true,
+      expiresInDays: args.noExpiry === true || typeof args.expiresInDays !== "number" ? null : args.expiresInDays,
     },
     args,
   );

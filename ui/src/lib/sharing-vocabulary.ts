@@ -16,7 +16,8 @@
  * is English (Player One is used in every language; the page words its own).
  */
 
-export const SHARE_KINDS = ["files", "agent", "chat"] as const;
+/** `readonly` is a read-only copy of a chat for people (the Share dialog's first choice). */
+export const SHARE_KINDS = ["files", "agent", "chat", "readonly"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 
 export const SHARE_ROLES = ["owner", "member"] as const;
@@ -53,6 +54,7 @@ export const SHARES_RPC_METHODS = {
   send: "shares.send",
   wake: "shares.wake",
   sendsList: "shares.sends.list",
+  readonlySignin: "shares.readonly.signin",
 } as const;
 
 /** Refused to anything but a person's own page (finding 6); called only from a click. */
@@ -61,6 +63,7 @@ export const SHARES_HUMAN_ONLY_RPC_METHODS: readonly string[] = [
   SHARES_RPC_METHODS.join,
   SHARES_RPC_METHODS.requestsAnswer,
   SHARES_RPC_METHODS.wake,
+  SHARES_RPC_METHODS.readonlySignin,
 ];
 
 /** Refused to anything but a person's own page when the call widens (finding 6). */
@@ -146,7 +149,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   hard_link: "That file is a hard link and cannot be shared.",
   no_access: "This chat's agent cannot read that file.",
   too_large: "The file is larger than 64 MiB, the most a share takes.",
-  link_unavailable: "This link cannot be shown. Rotate makes a new one.",
+  link_unavailable: "This link cannot be shown. New link makes a new one.",
   link_unreadable: "That is not a share link.",
   own_share: "That link is for a share this instance owns.",
   owner_unreachable: "The share's owner could not be reached.",
@@ -257,6 +260,37 @@ export function isShareJoinLink(value: unknown): value is string {
   const params = [...url.searchParams.entries()];
   // A chat invite names its host agent; an `agent` with no value is no link the runtime reads.
   return params.length === 0 || (params.length === 1 && params[0][0] === "agent" && params[0][1] !== "");
+}
+
+/**
+ * What a read-only Copy's settings show that its snapshot does not yet, each
+ * waiting for Update copy (`runtime/src/sharing/readonly/types.ts`,
+ * `READONLY_WAITING_PARTS`; pinned by the parity test).
+ */
+export const READONLY_WAITING_PARTS = ["operator_name"] as const;
+export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
+
+/** A read-only copy's page (`runtime/src/sharing/readonly/types.ts`, `READONLY_ROUTE_PREFIX`). */
+export const READONLY_COPY_PATH_PREFIX = "/__a2a__/read/";
+const READONLY_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * Whether a value is a read-only copy's link the page may draw and copy: one
+ * line, `https:` (`http:` only to a loopback host), no credentials, query or
+ * fragment, the copy prefix and one token segment.
+ */
+export function isReadonlyCopyLink(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > LINK_MAX_CHARS || /\s/.test(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) return false;
+  if (url.username || url.password || url.hash || url.search || value.includes("#") || value.includes("?")) return false;
+  if (!url.pathname.startsWith(READONLY_COPY_PATH_PREFIX)) return false;
+  return READONLY_TOKEN_SHAPE.test(url.pathname.slice(READONLY_COPY_PATH_PREFIX.length));
 }
 
 /** UTF-8 length, for the note cap (A42). */

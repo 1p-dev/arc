@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions, JudgementState } from "../canon/judgement-contract.js";
-import { openAiDecisionsAdapter, openAiJudgementAdapter } from "./openai-adapter.js";
+import { judgementAdapters } from "./judgement-providers.js";
+import { openAiDecisionsAdapter } from "./openai-adapter.js";
 import { JudgementError } from "./types.js";
 
 const questions: JudgementQuestions = {
@@ -41,7 +42,16 @@ function answering(status: number, body: unknown) {
   return vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 }
 
-const call = (fetchFn: typeof fetch, state: JudgementState = "hello", model = "gpt-6-luna", baseUrl?: string) =>
+/** OpenAI's own Decisions API, as the judge builds it from OpenAI's catalogue file (judge/wires.ts). */
+const OPENAI_BASE = "https://api.openai.com/v1";
+const openAiJudgementAdapter = openAiDecisionsAdapter({ provider: "openai", vendor: "OpenAI" });
+
+const call = (
+  fetchFn: typeof fetch,
+  state: JudgementState = "hello",
+  model = "gpt-6-luna",
+  baseUrl: string = OPENAI_BASE,
+) =>
   openAiJudgementAdapter.judge({
     model,
     apiKey: "k",
@@ -49,7 +59,7 @@ const call = (fetchFn: typeof fetch, state: JudgementState = "hello", model = "g
     questions,
     signal: new AbortController().signal,
     fetchFn,
-    ...(baseUrl ? { baseUrl } : {}),
+    baseUrl,
   });
 
 function sent(fetchFn: typeof fetch) {
@@ -206,6 +216,7 @@ describe("the OpenAI judgement adapter", () => {
       .judge({
         model: "gpt-6-luna",
         apiKey: "k-secret-key",
+        baseUrl: OPENAI_BASE,
         state: "x",
         questions,
         signal: new AbortController().signal,
@@ -248,6 +259,7 @@ describe("the OpenAI judgement adapter", () => {
     const result = await openAiJudgementAdapter.judge({
       model: "gpt-6-luna",
       apiKey: "k",
+      baseUrl: OPENAI_BASE,
       state: "hello",
       questions: hostile,
       signal: new AbortController().signal,
@@ -279,21 +291,31 @@ describe("an adapter for another endpoint that speaks OpenAI's Decisions API", (
       ...(baseUrl ? { baseUrl } : {}),
     });
 
-  it("posts to its fixed base, whatever the connection names, and reads the same answers", async () => {
-    const fetchFn = answering(200, { model: "typesafe-ai/jev-1.13.0", answers });
-    const adapter = openAiDecisionsAdapter({
-      provider: "vercel-ai-gateway",
-      vendor: "Vercel AI Gateway",
-      fixedBaseUrl: "https://ai-gateway.vercel.sh/v1",
-    });
-    const result = await judgeWith(adapter, fetchFn, "https://ai-gateway.vercel.sh");
-    expect(sent(fetchFn).url).toBe("https://ai-gateway.vercel.sh/v1/decisions");
-    expect(sent(fetchFn).body.model).toBe("typesafe-ai/jev-1.13.0");
-    expect(result.answers.kind).toMatchObject({ choice: "billing" });
-    expect(adapter.provider).toBe("vercel-ai-gateway");
+  it("posts Vercel AI Gateway's decisions under /v1 of its connection's root, from its catalogue file alone", async () => {
+    // The connection's base is the root, where the Messages API lives; the file's `judgementPath` is `/v1/decisions`.
+    const adapter = judgementAdapters({ endpoints: () => [] }).find(
+      (candidate) => candidate.provider === "vercel-ai-gateway",
+    );
+    if (!adapter) {
+      throw new Error("the catalogue gives Vercel AI Gateway no decisions wire");
+    }
+    for (const base of [
+      "https://ai-gateway.vercel.sh",
+      "https://ai-gateway.vercel.sh/",
+      "https://ai-gateway.vercel.sh/v1",
+    ]) {
+      const fetchFn = answering(200, { model: "typesafe-ai/jev-1.13.0", answers });
+      const result = await judgeWith(adapter, fetchFn, base);
+      expect(sent(fetchFn).url, base).toBe("https://ai-gateway.vercel.sh/v1/decisions");
+      expect(sent(fetchFn).body.model).toBe("typesafe-ai/jev-1.13.0");
+      expect(result.answers.kind).toMatchObject({ choice: "billing" });
+    }
+    await expect(
+      judgeWith(adapter, answering(401, { error: { message: "bad key" } }), "https://ai-gateway.vercel.sh"),
+    ).rejects.toMatchObject({ kind: "auth", message: "Vercel AI Gateway: bad key" });
   });
 
-  it("posts to the connection's base when it has no fixed one, and names its vendor in a failure", async () => {
+  it("posts to {base}/decisions on the connection's base, and names its vendor in a failure", async () => {
     const fetchFn = answering(401, { error: { message: "bad key", code: "invalid_api_key" } });
     const adapter = openAiDecisionsAdapter({ provider: "acme-decide", vendor: "acme-decide" });
     await expect(judgeWith(adapter, fetchFn, "https://decide.acme.example/v1/")).rejects.toMatchObject({
@@ -303,10 +325,12 @@ describe("an adapter for another endpoint that speaks OpenAI's Decisions API", (
     expect(sent(fetchFn).url).toBe("https://decide.acme.example/v1/decisions");
   });
 
-  it("refuses to call anywhere when the connection names no endpoint and the adapter has none", async () => {
-    const fetchFn = answering(200, { answers });
+  it("refuses to call anywhere when the connection names no endpoint, or one that is not an http address", async () => {
     const adapter = openAiDecisionsAdapter({ provider: "acme-decide", vendor: "acme-decide" });
-    await expect(judgeWith(adapter, fetchFn)).rejects.toMatchObject({ kind: "not_connected" });
-    expect(fetchFn).not.toHaveBeenCalled();
+    for (const base of [undefined, "", "not a url", "file:///etc/passwd", "javascript:alert(1)"]) {
+      const fetchFn = answering(200, { answers });
+      await expect(judgeWith(adapter, fetchFn, base), String(base)).rejects.toMatchObject({ kind: "not_connected" });
+      expect(fetchFn).not.toHaveBeenCalled();
+    }
   });
 });

@@ -198,7 +198,7 @@ describe("resolvePluginProviders", () => {
   });
 
   // #824: the connectable list comes from the manifests, so the first
-  // Providers page open no longer loads every provider plugin.
+  // Accounts page open no longer loads every provider plugin.
   describe("resolveAvailableProviders", () => {
     function manifestPlugin(id: string, extra: Record<string, unknown> = {}) {
       return {

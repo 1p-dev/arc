@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, type ReactNode } from "react";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
@@ -39,6 +40,9 @@ export interface SessionOverridesDraft {
   thinkingLevel?: string;
   /** Fast-mode toggle (model-specific; ignored by models that don't use it). */
   fastMode?: boolean;
+  /** Start on Auto: the decision model picks the model and effort before the
+   *  first turn. Never beside `model`; start-time only, so never patched. */
+  autoModel?: true;
   [key: string]: unknown;
 }
 
@@ -107,12 +111,20 @@ interface ChatModelContextValue {
    *  tie-breaker when a bare model id matches more than one catalogue row
    *  (#573): it is the session's own routing verdict, not a guess. */
   routedModel: string | null;
+  /** This chat's route is an Auto pick: a new chat on it is chosen by the
+   *  decision model from its first message, so its chip reads "Auto". */
+  routeIsAutoPick: boolean;
   /** True once the authoritative route for this context has responded, so
    *  `effectiveModel` is the final value rather than a transient fallback. The
    *  picker keeps its trigger label hidden until this flips, so a fresh chat
    *  never flashes the global default (e.g. "haiku") before the agent's routed
    *  model lands. */
   modelReady: boolean;
+  /** Every connected account is kept out of automatic use, so following routing
+   *  names no model and the chat has no pin: the model control reads "Select a
+   *  model" and the send waits until one is picked, which pins it for this chat
+   *  (routable model lists plan, phase 1). */
+  needsModelSelection?: boolean;
   /** EFFECTIVE session thinking level (server value; null until known). */
   activeEffort: string | null;
   /** Whether activeEffort is an explicit chat override. False means the
@@ -161,6 +173,14 @@ interface ChatModelContextValue {
    *  a level this tab drafted or queued and has not sent, since the request
    *  must match what the picker shows. Left out, a waiting level is kept. */
   selectModel: (modelId: string | null, effort?: string | null) => void;
+  /** A new chat set to Auto: its first message asks the decision model for
+   *  the model and effort. False once the chat has started. */
+  autoModel: boolean;
+  /** Set a new chat to Auto. Does nothing on a started chat, which keeps its
+   *  model; picking a model or following routing takes Auto off. */
+  selectAuto: () => void;
+  /** Whether the chat has a live session yet, read when the picker opens. */
+  isChatStarted: () => boolean;
   /** Set the effort level. Patches live; defers on a new chat. */
   selectEffort: (level: string) => void;
   /** Toggle fast mode. Patches live; defers on a new chat. */
@@ -174,6 +194,12 @@ interface ChatModelContextValue {
   ) => Promise<boolean>;
   /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
+  /** Who pinned the server's pin (`pin`) when it was not the operator, read
+   *  from chat.activity. Kept with the pin it describes, so a pick of this tab
+   *  never inherits it. */
+  restorePinActor: (pin: string | null, actor: ModelInitiatedBy | null) => void;
+  /** The server's pin and who made it, as last restored. */
+  pinActor: { pin: string; actor: ModelInitiatedBy } | null;
   /** Whether a model pick of this tab is drafted or queued and the server has
    *  not answered for it, read when the server reports a pin
    *  (lib/sessionPinSync.ts). */
@@ -245,7 +271,12 @@ const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ curre
 const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ current: null });
 
 interface RoutingTestPayload {
-  route?: { primary?: { provider?: string; model?: string } };
+  route?: {
+    autoPick?: { models?: string[] };
+    primary?: { provider?: string; model?: string };
+    dropped?: Array<{ reason?: string }>;
+  };
+  passedOver?: Array<{ reason?: string }>;
   /** Per chain entry, primary first: the level the ladder resolves for it
    *  and the tier that set it. */
   effort?: Array<{ model?: string; level?: string | null; source?: string | null }>;
@@ -254,6 +285,20 @@ interface RoutingTestPayload {
 function routePrimary(payload: unknown): string | null {
   const primary = (payload as RoutingTestPayload | undefined)?.route?.primary;
   return primary?.provider && primary?.model ? `${primary.provider}/${primary.model}` : null;
+}
+
+/** The route names no model because every connected account was placed out of automatic use. */
+function routeHasNoRoutableModel(payload: unknown): boolean {
+  const body = payload as RoutingTestPayload | undefined;
+  if (routePrimary(payload) !== null) return false;
+  return [...(body?.route?.dropped ?? []), ...(body?.passedOver ?? [])].some(
+    (row) => row?.reason === "account_not_routable" || row?.reason === "model_not_routable",
+  );
+}
+
+/** Whether the route is an Auto pick: a new chat on it is chosen by the decision model (runtime agents/auto-model). */
+function routeIsAutoPick(payload: unknown): boolean {
+  return Boolean((payload as RoutingTestPayload | undefined)?.route?.autoPick);
 }
 
 /** The resolved level of the route's primary entry, when the payload has one. */
@@ -311,6 +356,11 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // retraction, or the first message carrying the draft settles them.
   const unansweredPickRef = useRef({ effort: false, fast: false });
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
+  const [autoModel, setAutoModel] = useState(false);
+  const [pinActor, setPinActor] = useState<{ pin: string; actor: ModelInitiatedBy } | null>(null);
+  const restorePinActor = useCallback((pin: string | null, actor: ModelInitiatedBy | null) => {
+    setPinActor(pin && actor ? { pin, actor } : null);
+  }, []);
   const [pendingApply, setPendingApply] = useState(false);
   /** The displayed model before a change was queued; `undefined` when nothing
    *  is queued. Restored if the operator retracts the queued change. */
@@ -349,6 +399,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
+  const [defaultAutoPick, setDefaultAutoPick] = useState(false);
+  const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
+  const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
+  const [routedAutoPick, setRoutedAutoPick] = useState<boolean | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
   const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
   const [defaultEntryEfforts, setDefaultEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
@@ -379,6 +433,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
+          setDefaultNoRoutable(routeHasNoRoutableModel(res.payload));
+          setDefaultAutoPick(routeIsAutoPick(res.payload));
           setDefaultEffort(routePrimaryEffort(res.payload));
           setDefaultEntryEfforts(routeEntryEfforts(res.payload));
         }
@@ -390,6 +446,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedModel(routePrimary(res.payload));
+            setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
+            setRoutedAutoPick(routeIsAutoPick(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
             setAgentEntryEfforts(routeEntryEfforts(res.payload));
           }
@@ -397,6 +455,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         });
       } else {
         setRoutedModel(null);
+        setRoutedNoRoutable(false);
+        setRoutedAutoPick(null);
         setRoutedAgentEffort(null);
         setAgentEntryEfforts(null);
       }
@@ -421,6 +481,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Resolution chain: session override > routed (agent rules) > legacy agent
   // field > global default.
   const routingModel = routedModel ?? agentModel ?? defaultModel;
+  // The same precedence: the agent's own route when it answered, else the default's.
+  const routeIsAutoPickNow = routedModel !== null ? routedAutoPick === true : defaultAutoPick;
   const effectiveModel = activeModel ?? routingModel;
   // The same order for the level the route lands on, agent route first.
   const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
@@ -432,6 +494,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // agent's own route, since the agent route outranks the default and lands a
   // beat later -- that lag is exactly the haiku-then-real flash.
   const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
+  const needsModelSelection =
+    modelReady && activeModel == null && routingModel === null && (routedNoRoutable || defaultNoRoutable);
 
   // Apply a settings patch to the live session. The response entry carries the
   // runtime's truth (levels clamped to the model's catalogue effort spec, fit
@@ -688,6 +752,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       }
       // New chat with no session yet: record it; the first message carries it
       // in the agent call's sessionOverrides so no command turn fires up front.
+      // Any pick, following routing included, takes Auto off.
+      delete pendingRef.current.autoModel;
+      setAutoModel(false);
       if (modelId) pendingRef.current.model = modelId;
       else delete pendingRef.current.model;
       if (typeof effort === "string") pendingRef.current.thinkingLevel = effort;
@@ -695,6 +762,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     },
     [queueOrApplyLivePatch, revertUnansweredEffort],
   );
+
+  const isChatStarted = useCallback(() => Boolean(chatStartedRef.current && sessionKeyRef.current), []);
+
+  const selectAuto = useCallback(() => {
+    if (chatStartedRef.current && sessionKeyRef.current) return;
+    // Auto picks the model and its effort, so a drafted model or level goes.
+    delete pendingRef.current.model;
+    delete pendingRef.current.thinkingLevel;
+    pendingRef.current.autoModel = true;
+    setActiveModel(null);
+    setModelFallback(null);
+    setAutoModel(true);
+  }, []);
 
   const selectEffort = useCallback(
     (level: string) => {
@@ -735,6 +815,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     // picker (lib/sessionPinSync.ts), and the read-back's level must show.
     preQueuedModelRef.current = undefined;
     unansweredPickRef.current = { effort: false, fast: false };
+    // The first message carries Auto; the session's read-back then shows the
+    // model it chose.
+    setAutoModel(false);
     return drained;
   }, []);
 
@@ -748,6 +831,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         const pending = { ...pendingRef.current };
         if (previous && sameSessionOverrides(previous, pending)) return pending;
         const patch: Record<string, unknown> = { ...pending };
+        // Auto is start-time only and not a sessions.patch key: a voice call
+        // runs on its own route, so the draft's Auto is simply not sent.
+        delete patch.autoModel;
         // The only removable pre-session setting today is the model. If the
         // user returns to the routed default while an earlier patch is in
         // flight, explicitly clear the model already written to the prepared
@@ -907,7 +993,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 routingModel,
                 defaultModel,
                 routedModel,
+                routeIsAutoPick: routeIsAutoPickNow,
                 modelReady,
+                needsModelSelection,
                 activeEffort,
                 activeEffortIsOverride,
                 activeEffortSource,
@@ -921,11 +1009,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 applyError,
                 modelFallback,
                 selectModel,
+                autoModel,
+                selectAuto,
+                isChatStarted,
                 selectEffort,
                 selectFast,
                 awaitPendingSessionSettings,
                 applyQueuedSessionSettings,
                 restoreModel,
+                restorePinActor,
+                pinActor,
                 isModelPickPending,
                 restoreSettings,
                 restoreFallback,

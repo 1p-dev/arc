@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import type * as LanceDB from "@lancedb/lancedb";
 import { Type } from "@sinclair/typebox";
 import OpenAI from "openai";
+import { describeConnectionUnavailable, resolveProviderAccess } from "player-one/plugin-sdk/provider-auth";
 import { definePluginEntry, type PlayerOnePluginApi } from "./api.js";
 import {
   DEFAULT_CAPTURE_MAX_CHARS,
@@ -148,19 +149,28 @@ class MemoryDB {
 // OpenAI Embeddings
 // ============================================================================
 
-class Embeddings {
-  private client: OpenAI;
+/**
+ * OpenAI embeddings on the OpenAI connection: its key and endpoint come from
+ * the provider access seam at each call, so connecting, switching off or
+ * re-keying OpenAI on the Accounts page takes effect without a restart, and
+ * no key of the plugin's own is read (plan one-provider-connection, phase 7).
+ */
+const OPENAI_API_BASE = "https://api.openai.com/v1";
 
+class Embeddings {
   constructor(
-    apiKey: string,
     private model: string,
-    baseUrl?: string,
-    private dimensions?: number,
-  ) {
-    this.client = new OpenAI({ apiKey, baseURL: baseUrl });
-  }
+    private dimensions: number | undefined,
+    private cfg: PlayerOnePluginApi["config"],
+  ) {}
 
   async embed(text: string): Promise<number[]> {
+    const access = await resolveProviderAccess({ provider: "openai", cfg: this.cfg });
+    if (!access.ok) {
+      throw new Error(describeConnectionUnavailable("openai", access.reason));
+    }
+    // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.
+    const client = new OpenAI({ apiKey: access.apiKey, baseURL: access.baseUrl ?? OPENAI_API_BASE }); // secret-scan-ok: variable, not a literal
     const params: { model: string; input: string; dimensions?: number } = {
       model: this.model,
       input: text,
@@ -168,7 +178,7 @@ class Embeddings {
     if (this.dimensions) {
       params.dimensions = this.dimensions;
     }
-    const response = await this.client.embeddings.create(params);
+    const response = await client.embeddings.create(params);
     return response.data[0].embedding;
   }
 }
@@ -285,11 +295,11 @@ export default definePluginEntry({
   register(api: PlayerOnePluginApi) {
     const cfg = memoryConfigSchema.parse(api.pluginConfig);
     const resolvedDbPath = api.resolvePath(cfg.dbPath!);
-    const { model, dimensions, apiKey, baseUrl } = cfg.embedding;
+    const { model, dimensions } = cfg.embedding;
 
     const vectorDim = dimensions ?? vectorDimsForModel(model);
     const db = new MemoryDB(resolvedDbPath, vectorDim);
-    const embeddings = new Embeddings(apiKey, model, baseUrl, dimensions);
+    const embeddings = new Embeddings(model, dimensions, api.config);
 
     api.logger.info(`memory-lancedb: plugin registered (db: ${resolvedDbPath}, lazy init)`);
 

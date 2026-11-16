@@ -1,0 +1,563 @@
+/**
+ * Which of a provider's accounts Player One may pick by itself, read from the
+ * auth profile store already in hand (routable model lists plan, phase 1).
+ *
+ * The rule is the canon's (`canon/account-routability.ts`): an account's stored
+ * place is the whole answer, and the place is decided once, when the account is
+ * added (`newAccountPlace`, called by the store's add). This module reads the
+ * place, and gathers what the add-time rule reads. It reads no file and takes no
+ * wall clock beyond the injectable `now`, so the router, the account order and
+ * the fallback walk can all ask it on the turn path.
+ *
+ * A leaf on purpose, like `account-plan-predicate.ts`: it imports neither the
+ * auth-profiles barrel nor the config module.
+ */
+
+import type { AccountKind } from "../../canon/account-kind.js";
+import {
+  type AccountPlace,
+  type AccountRoutability,
+  type NewAccountPlacement,
+  type NotRoutableReason,
+  placementsForNewAccount,
+  resolveAccountRoutability,
+  type RoutableKind,
+} from "../../canon/account-routability.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
+import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
+import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { kindsServedByAccount } from "../../catalog/provider-offers.js";
+import { accountKindForCredential } from "../account-plan-predicate.js";
+import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import type { AuthProfileStore } from "./types.js";
+
+/**
+ * THE ONE READER of an account's place (routing experience): where the account
+ * is placed for `kind`, or undefined when it never was (routable). Chat's place
+ * is the old `accountPlace` field, kept as it was so a rollback reads it; every
+ * other kind's is in `accountKindPlaces`. Nothing else reads either field.
+ */
+export function readAccountPlace(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+): AccountPlace | undefined {
+  return kind === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[kind];
+}
+
+/** Whether the last step of adding this account is still open: its uses that can bill are held off. */
+export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boolean {
+  return store.accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
+}
+
+/** The kinds a stored account serves: a key every kind its provider offers, a sign-in the kinds a plan runs. */
+export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return credential
+    ? kindsServedByAccount({
+        provider: credential.provider,
+        signIn: credential.type === "oauth" || credential.type === "token",
+      })
+    : [];
+}
+
+/** The accounts a provider has in the store, in store order. */
+export function profileIdsOfProvider(store: AuthProfileStore, provider: string): string[] {
+  const providerKey = normalizeProviderIdForAuth(provider);
+  return Object.entries(store.profiles ?? {})
+    .filter(([, credential]) => normalizeProviderIdForAuth(credential.provider) === providerKey)
+    .map(([profileId]) => profileId);
+}
+
+/** The kind of one stored account ("api", "subscription" or "included"), or undefined when the rule has no answer. */
+export function accountKindOfStoredProfile(store: AuthProfileStore, profileId: string): AccountKind | undefined {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return credential ? accountKindForCredential(credential.provider, credential) : undefined;
+}
+
+/**
+ * Whether a provider has chat models: it is not the voice-only provider, and
+ * either the catalogue lists chat rows for it or has no file for it (a custom
+ * endpoint the operator added, which serves chat).
+ */
+export function providerServesChat(provider: string): boolean {
+  if (isVoiceOnlyProvider(provider)) {
+    return false;
+  }
+  return (
+    curatedAutoModelRows(provider).length > 0 ||
+    curatedProviderBillingFacts(provider.trim().toLowerCase()) === undefined
+  );
+}
+
+/** Accounts that could serve at all: a credential that is not expired or malformed. */
+function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
+  return profileIdsOfProvider(store, provider).filter((profileId) => {
+    const eligibility = evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }); // secret-scan-ok -- typed runtime value, not a literal secret
+    return eligibility.eligible;
+  });
+}
+
+/**
+ * The verdict for each account of one provider that could serve, keyed by
+ * profile id: the stored place, nothing else.
+ */
+export function resolveProviderAccountRoutability(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  now?: number;
+}): Map<string, AccountRoutability> {
+  const now = params.now ?? Date.now();
+  const verdicts = new Map<string, AccountRoutability>();
+  for (const profileId of servingProfileIds(params.store, params.provider, now)) {
+    verdicts.set(
+      profileId,
+      resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(params.store, profileId, params.kind) }),
+    );
+  }
+  return verdicts;
+}
+
+/**
+ * Who chose the account's provider (Frank, 2026-11-14: "any other part of the
+ * automatic system cannot use non-routable models by its own choice"):
+ * `automatic`, Player One by itself from a kind's list; `on-purpose`, a call
+ * that names the model or the account; `allowed`, a model the operator allowed
+ * that Player One chose by itself, which a kept-out account serves only if it
+ * cannot bill (Frank, 2026-11-16: allowing a model is not the yes for an
+ * account that bills).
+ */
+export type AccountUse = "automatic" | "on-purpose" | "allowed";
+
+/**
+ * A key pick for a kind refused because Player One chose the provider by itself and every account it could take is
+ * kept out of the kind (`partitionRoutableProfiles`): the provider access seam's `kept-out`, as an error the walks
+ * record and pass over like any other provider that cannot serve.
+ */
+export class AccountKeptOutError extends Error {
+  readonly reason = "kept-out" as const;
+  readonly provider: string;
+  readonly kind: RoutableKind;
+  constructor(provider: string, kind: RoutableKind) {
+    // The provider access seam's own words for `kept-out`, so every refusal of the kind reads the same.
+    super(describeConnectionUnavailable(provider, "kept-out"));
+    this.name = "AccountKeptOutError";
+    this.provider = provider;
+    this.kind = kind;
+  }
+}
+
+/**
+ * The accounts of a provider that may be picked by themselves, plus the ones
+ * kept out and why. `named` accounts (the user's own pin for a chat) are chosen
+ * on purpose and always stay. When nothing in the order is routable:
+ *
+ * 1. the routable accounts among `outside` that serve the kind answer: the
+ *    provider's usable accounts a stale stored order leaves out, as the caller
+ *    found and ordered them (`resolveAuthProfileOrderForUse`), so a kept-out
+ *    key never serves while a routable account could;
+ * 2. else an `automatic` use gets nothing, and `refused` says it was the
+ *    kept-out accounts that stopped it (the caller words it as the provider
+ *    access seam's `kept-out`);
+ * 3. else the order is returned whole: the order of a provider a choice on
+ *    purpose already named (a pin on one of its models), which may use it. A
+ *    caller that does not say who chose (chat's account picks, which sit
+ *    behind the router's and the walk's own judging) gets this too.
+ *
+ * `only` narrows the accounts step 1 may add to those the call can carry (an
+ * API-key-only call), as the order was narrowed before it came here.
+ */
+export function partitionRoutableProfiles(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  /** The order to filter, as `resolveAuthProfileOrder` built it. */
+  order: readonly string[];
+  named?: readonly string[];
+  use?: AccountUse;
+  /** The provider's usable accounts the order leaves out, in the order to try them. Absent: none is considered. */
+  outside?: readonly string[];
+  only?: (profileId: string) => boolean;
+  now?: number;
+}): {
+  routable: string[];
+  keptOut: Array<{ profileId: string; reason: NotRoutableReason }>;
+  refused?: true;
+} {
+  const verdicts = resolveProviderAccountRoutability({
+    store: params.store,
+    provider: params.provider,
+    kind: params.kind,
+    now: params.now,
+  });
+  const named = new Set(params.named ?? []);
+  const routable: string[] = [];
+  const keptOut: Array<{ profileId: string; reason: NotRoutableReason }> = [];
+  for (const profileId of params.order) {
+    const verdict = verdicts.get(profileId);
+    if (!verdict || verdict.routable || named.has(profileId)) {
+      routable.push(profileId);
+    } else {
+      keptOut.push({ profileId, reason: verdict.reason });
+    }
+  }
+  if (routable.length > 0) {
+    return { routable, keptOut };
+  }
+  const inOrder = new Set(params.order);
+  const outside = (params.outside ?? []).filter(
+    (profileId) =>
+      !inOrder.has(profileId) &&
+      verdicts.get(profileId)?.routable === true &&
+      (params.only?.(profileId) ?? true) &&
+      servedKindsOfStoredProfile(params.store, profileId).includes(params.kind),
+  );
+  if (outside.length > 0) {
+    return { routable: outside, keptOut };
+  }
+  if (params.use === "allowed") {
+    // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
+    const free = params.order.filter((profileId) => !storedProfileCanBill(params.store, profileId));
+    return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
+  }
+  if (params.use === "automatic") {
+    return { routable: [], keptOut, refused: true };
+  }
+  return { routable: [...params.order], keptOut: [] };
+}
+
+/**
+ * A provider's answer for an automatic choice. Kept out, `canBill` says whether any account that keeps it out can add
+ * to a bill (canon `phraseCanBill`): an allowed model lifts only an account that cannot (canon `resolveRowRoutability`).
+ */
+export type ProviderRoutability =
+  | { routable: true }
+  | { routable: false; reason: NotRoutableReason; keptOut: string[]; canBill: boolean };
+
+/** How one stored account bills: its kind's phrase, free for a local endpoint's stand-in key. */
+export function billingPhraseOfStoredProfile(store: AuthProfileStore, profileId: string): BillingPhrase {
+  return billingPhraseOfRow({
+    accountKind: accountKindOfStoredProfile(store, profileId),
+    keyless: isKeylessStoredProfile(store, profileId),
+  });
+}
+
+/**
+ * The account the operator's OK would allow for a kind, for a provider kept out of it: the first of the accounts that
+ * keep it out that can bill, in store order. Undefined when the provider is not kept out or nothing there bills.
+ */
+export function needsOkAccountOf(store: AuthProfileStore, answer: ProviderRoutability): string | undefined {
+  return answer.routable ? undefined : answer.keptOut.find((profileId) => storedProfileCanBill(store, profileId));
+}
+
+/** Whether one stored account can add to a bill. An account the store does not hold is read as one that can. */
+export function storedProfileCanBill(store: AuthProfileStore, profileId: string): boolean {
+  return store.profiles?.[profileId] ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId)) : true;
+}
+
+/**
+ * Whether Player One may pick this provider by itself: it has no account the
+ * rule can judge (a keyless or local endpoint, one with no stored account), or
+ * at least one of its accounts is routable. Only an account that serves the
+ * kind has a say: a sign-in is no answer for a kind only a key serves (xAI's
+ * SuperGrok beside a key kept out of transcription keeps the provider out).
+ */
+export function providerRoutability(params: {
+  store: AuthProfileStore;
+  provider: string;
+  kind: RoutableKind;
+  now?: number;
+}): ProviderRoutability {
+  // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts). It bills
+  // nothing, so a model the operator allows of it is used automatically.
+  if (isFixtureProvider(params.provider)) {
+    return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
+  }
+  const verdicts = resolveProviderAccountRoutability(params);
+  for (const profileId of verdicts.keys()) {
+    if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
+      verdicts.delete(profileId);
+    }
+  }
+  if (verdicts.size === 0) {
+    return { routable: true };
+  }
+  const keptOut: string[] = [];
+  let canBill = false;
+  for (const [profileId, verdict] of verdicts) {
+    if (verdict.routable) {
+      return { routable: true };
+    }
+    keptOut.push(profileId);
+    canBill ||= storedProfileCanBill(params.store, profileId);
+  }
+  return { routable: false, reason: "placed_not_routable", keptOut, canBill };
+}
+
+/**
+ * The plan accounts that cover each kind: a subscription or included account,
+ * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
+ * sign-in that needs reconnecting is still the account the operator chose) and
+ * is not switched off. A cooling plan account counts. A free provider is no
+ * plan and covers nothing. Profile ids in store order.
+ */
+export function planCoverage(params: {
+  store: AuthProfileStore;
+  excludeProfileId?: string;
+  now?: number;
+}): Map<RoutableKind, string[]> {
+  const now = params.now ?? Date.now();
+  const covered = new Map<RoutableKind, string[]>();
+  for (const [profileId, credential] of Object.entries(params.store.profiles ?? {})) {
+    if (profileId === params.excludeProfileId) {
+      continue;
+    }
+    const kind = accountKindForCredential(credential.provider, credential);
+    if (kind !== "subscription" && kind !== "included") {
+      continue;
+    }
+    if (isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)) {
+      continue;
+    }
+    const eligibility = evaluateStoredCredentialEligibility({ credential, now });
+    if (!eligibility.eligible && eligibility.reasonCode !== "expired") {
+      continue;
+    }
+    for (const served of servedKindsOfStoredProfile(params.store, profileId)) {
+      covered.set(served, [...(covered.get(served) ?? []), profileId]);
+    }
+  }
+  return covered;
+}
+
+/** The kinds a plan covers ({@link planCoverage}): what the add-time rule asks, for each kind. */
+export function planCoveredKinds(params: {
+  store: AuthProfileStore;
+  excludeProfileId?: string;
+  now?: number;
+}): Set<RoutableKind> {
+  return new Set(planCoverage(params).keys());
+}
+
+/** Whether a plan account, other than `excludeProfileId`, serves chat: the phase 1 question, one kind of {@link planCoveredKinds}. */
+export function otherPlanAccountServesChat(params: {
+  store: AuthProfileStore;
+  excludeProfileId?: string;
+  now?: number;
+}): boolean {
+  return planCoveredKinds(params).has("chat");
+}
+
+/** Whether a stored API key is a local endpoint's stand-in: it bills nothing. */
+export function isKeylessStoredProfile(store: AuthProfileStore, profileId: string): boolean {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return (
+    credential?.type === "api_key" && typeof credential.key === "string" && isNonSecretApiKeyMarker(credential.key)
+  );
+}
+
+/**
+ * Where a newly added account goes, for each kind it serves (canon
+ * `placementsForNewAccount`), read from the store the account was just written
+ * to. With `holdBillingUses`, a use that can bill is held off until the last
+ * step of adding confirms it.
+ */
+export function newAccountPlacements(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  holdBillingUses?: boolean;
+  now?: number;
+}): NewAccountPlacement[] {
+  const credential = params.store.profiles?.[params.profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!credential) {
+    return [];
+  }
+  return placementsForNewAccount({
+    accountKind: accountKindForCredential(credential.provider, credential),
+    keyless: isKeylessStoredProfile(params.store, params.profileId),
+    servedKinds: servedKindsOfStoredProfile(params.store, params.profileId),
+    planCoveredKinds: planCoveredKinds({ store: params.store, excludeProfileId: params.profileId, now: params.now }),
+    holdBillingUses: params.holdBillingUses === true,
+  });
+}
+
+/**
+ * Store a newly added API key's places, one for each kind it serves, decided
+ * once. Mutates the store in hand (the writer holds the lock). A key that
+ * already has a place is left as it is: the add is a reconnect. Returns the
+ * placements written.
+ */
+export function writeNewAccountPlacements(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  holdBillingUses?: boolean;
+  now?: number;
+}): NewAccountPlacement[] {
+  const { store, profileId } = params;
+  if (store.accountPlace?.[profileId] !== undefined || store.accountKindPlaces?.[profileId] !== undefined) {
+    return [];
+  }
+  const placements = newAccountPlacements(params);
+  const places: Partial<Record<Exclude<RoutableKind, "chat">, AccountPlace>> = {};
+  let chatPlace: AccountPlace = "routable";
+  for (const placement of placements) {
+    if (placement.kind === "chat") {
+      chatPlace = placement.place;
+    } else {
+      places[placement.kind] = placement.place;
+    }
+  }
+  store.accountPlace = { ...store.accountPlace, [profileId]: chatPlace };
+  store.accountKindPlaces = {
+    ...store.accountKindPlaces,
+    [profileId]: {
+      places,
+      ...(placements.some((placement) => placement.held) ? { stepOpenAt: params.now ?? Date.now() } : {}),
+    },
+  };
+  return placements;
+}
+
+/** What a page or a tool says about one stored account's place for a kind. */
+export type ProfileKindRoutability = {
+  kind: RoutableKind;
+  /** Where the account was placed for this kind, when it was. */
+  place?: AccountPlace;
+  routable: boolean;
+  reason?: NotRoutableReason;
+};
+
+/** One account's verdict as an automatic choice for `kind` reads it: its stored place for the kind. */
+export function profileRoutabilityOfKind(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  kind: RoutableKind;
+}): ProfileKindRoutability | undefined {
+  if (!params.store.profiles?.[params.profileId]) {
+    return undefined;
+  }
+  const place = readAccountPlace(params.store, params.profileId, params.kind);
+  const verdict = resolveAccountRoutability({ kind: params.kind, place });
+  return {
+    kind: params.kind,
+    ...(place ? { place } : {}),
+    routable: verdict.routable,
+    ...(verdict.routable ? {} : { reason: verdict.reason }),
+  };
+}
+
+/** What a page or a tool says about one stored account's place for chat. */
+export type ProfileChatRoutability = Omit<ProfileKindRoutability, "kind">;
+
+/** One account's verdict as an automatic choice for chat reads it: its stored place. */
+export function chatRoutabilityOfProfile(params: {
+  store: AuthProfileStore;
+  profileId: string;
+}): ProfileChatRoutability | undefined {
+  const answer = profileRoutabilityOfKind({ ...params, kind: "chat" });
+  if (!answer) {
+    return undefined;
+  }
+  const { kind: _kind, ...rest } = answer;
+  return rest;
+}
+
+/** One row of an account's Used for answer: a kind it serves, where it is placed, and how the use bills. */
+export type AccountUsedForRow = {
+  kind: RoutableKind;
+  /** Where the account is placed for the kind now: the stored place, routable when never stored. */
+  place: AccountPlace;
+  /** Whether the account is used automatically for the kind (place is routable). */
+  routable: boolean;
+  /** How the use bills. */
+  phrase: BillingPhrase;
+  /** The phrase can add to a bill. */
+  canBill: boolean;
+  /** What the default proposes for the kind, for the last step of adding while its uses that can bill are held. */
+  proposed?: AccountPlace;
+  /** The use is held off until the last step of adding confirms it. */
+  held?: true;
+  reason?: NotRoutableReason;
+  /** The level of the rule that decided the row (canon `DecidingLevel`): the account's place, or nothing above it. */
+  decidedBy?: Extract<DecidingLevel, "account" | "nothing">;
+  /**
+   * Why a use is off, for the page's words: the last step of adding holds it,
+   * a plan account covers the kind (`coveredBy` names which), or it was placed
+   * off and no plan covers the kind.
+   */
+  why?: UsedForWhy;
+  /** The plan accounts that cover the kind, when `why` is `plan_covers`. */
+  coveredBy?: string[];
+};
+
+export const USED_FOR_WHYS = ["held", "plan_covers", "placed_off"] as const;
+export type UsedForWhy = (typeof USED_FOR_WHYS)[number];
+
+/**
+ * The Used for answer for one account: a row for each kind it serves, in the
+ * canon's order. While the last step of adding is open, `proposed` says what
+ * the default proposes for each use that is held, so the step can show its
+ * switches already set; `held` marks the uses that bill. The page draws the
+ * rows and derives none of them.
+ */
+export function accountUsedFor(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  now?: number;
+}): AccountUsedForRow[] | undefined {
+  const { store, profileId } = params;
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!credential) {
+    return undefined;
+  }
+  const stepOpen = isPlaceStepOpen(store, profileId);
+  const phrase = billingPhraseOfStoredProfile(store, profileId);
+  const canBill = phraseCanBill(phrase);
+  const proposals = stepOpen
+    ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
+    : undefined;
+  const coverage = planCoverage({ store, excludeProfileId: profileId, now: params.now });
+  return servedKindsOfStoredProfile(store, profileId).map((kind) => {
+    const place = readAccountPlace(store, profileId, kind) ?? "routable";
+    const verdict = resolveAccountRoutability({ kind, place });
+    const proposed = proposals?.get(kind);
+    const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
+    // The rule's own answer for the row at the account's level: its place decides, or nothing above it does.
+    const decidedBy = resolveRowRoutability({
+      kind,
+      modelKey: profileId,
+      accountReason: verdict.routable ? undefined : verdict.reason,
+    }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
+    // A plan account the operator switched off for this kind covers nothing of it here.
+    const coveredBy = (coverage.get(kind) ?? []).filter(
+      (planProfileId) => readAccountPlace(store, planProfileId, kind) !== "not_routable",
+    );
+    const why: UsedForWhy | undefined = verdict.routable
+      ? undefined
+      : held
+        ? "held"
+        : coveredBy.length > 0
+          ? "plan_covers"
+          : "placed_off";
+    return {
+      kind,
+      place,
+      routable: verdict.routable,
+      phrase,
+      canBill,
+      ...(proposed ? { proposed } : {}),
+      ...(held ? { held: true as const } : {}),
+      ...(verdict.routable ? {} : { reason: verdict.reason }),
+      decidedBy,
+      ...(why ? { why } : {}),
+      ...(why === "plan_covers" ? { coveredBy } : {}),
+    };
+  });
+}

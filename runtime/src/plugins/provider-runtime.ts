@@ -9,7 +9,6 @@ import type {
   ProviderAugmentModelCatalogContext,
   ProviderBuildMissingAuthMessageContext,
   ProviderBuiltInModelSuppressionContext,
-  ProviderCacheTtlEligibilityContext,
   ProviderDefaultThinkingPolicyContext,
   ProviderFetchUsageSnapshotContext,
   ProviderModernModelPolicyContext,
@@ -304,16 +303,6 @@ export async function buildProviderAuthDoctorHintWithPlugin(params: {
   context: ProviderAuthDoctorHintContext;
 }) {
   return await resolveProviderRuntimePlugin(params)?.buildAuthDoctorHint?.(params.context);
-}
-
-export function resolveProviderCacheTtlEligibility(params: {
-  provider: string;
-  config?: PlayerOneConfig;
-  workspaceDir?: string;
-  env?: NodeJS.ProcessEnv;
-  context: ProviderCacheTtlEligibilityContext;
-}) {
-  return resolveProviderRuntimePlugin(params)?.isCacheTtlEligible?.(params.context);
 }
 
 export function resolveProviderBinaryThinking(params: {

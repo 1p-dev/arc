@@ -88,7 +88,6 @@ describe("secrets CLI", () => {
       summary: {
         plaintextCount: 1,
         unresolvedRefCount: 0,
-        shadowedRefCount: 0,
         legacyResidueCount: 0,
       },
       resolution: {
@@ -117,7 +116,6 @@ describe("secrets CLI", () => {
       summary: {
         plaintextCount: 0,
         unresolvedRefCount: 0,
-        shadowedRefCount: 0,
         legacyResidueCount: 0,
       },
       resolution: {

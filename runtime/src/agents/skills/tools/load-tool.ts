@@ -10,6 +10,7 @@
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
 import { resolvePrefixHeldSkills } from "../prefix-held.js";
+import { promptCarriedAtStart } from "../prompt-carried.js";
 import { createSkillsLoadTool as createWithDeps, type SkillNoteSources } from "./load.js";
 
 export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
@@ -79,6 +80,7 @@ export function createSkillsLoadTool(
       resolveEffectiveHintedSkills,
       resolvePrefixHeldSkills,
       hydratedSkills,
+      promptCarriedAtStart,
       attachDeclaredTools,
       recordLoaded,
       readSkillNoteSources,

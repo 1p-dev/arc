@@ -1,17 +1,15 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
-import { readCompletedCompactionOperationId, readLatestCompletedCompactionMarker } from "./compaction-status.js";
+import { type CompactionGenerationScan, scanCompactionGeneration } from "./compaction-generation.js";
+import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
-import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
+import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
 const log = createSubsystemLogger("compaction-warning");
 
 export const COMPACTION_WARNING_ROLLUP_KEY = "compaction:warning";
 export const COMPACTION_WARNING_MECHANISM = "local";
-
-type DeliverCompactionWarning = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
 
 type CompactionWarningLogger = (message: string) => void;
 
@@ -33,124 +31,38 @@ export type CompactionWarningMonitorInitialState = {
   authoritativeRearmPending: boolean;
 };
 
-type CompactionWarningHistory = {
-  generation: string;
-  model: string;
-};
-
-function readCompactionWarningHistory(message: unknown): CompactionWarningHistory | undefined {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return undefined;
-  }
-  const meta = (message as { playerOneSystem?: unknown }).playerOneSystem;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
-    return undefined;
-  }
-  const typedMeta = meta as { type?: unknown; data?: unknown };
-  if (
-    typedMeta.type !== "compaction-warning" ||
-    !typedMeta.data ||
-    typeof typedMeta.data !== "object" ||
-    Array.isArray(typedMeta.data)
-  ) {
-    return undefined;
-  }
-  const data = typedMeta.data as Record<string, unknown>;
-  const generation = typeof data.generation === "string" ? data.generation.trim() : "";
-  const model = typeof data.model === "string" ? data.model.trim() : "";
-  return generation && model ? { generation, model } : undefined;
-}
-
-function readAssistantPromptObservation(message: unknown):
-  | {
-      model?: string;
-      promptTokens?: number;
-    }
-  | undefined {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return undefined;
-  }
-  const record = message as Record<string, unknown>;
-  if (record.role !== "assistant") {
-    return undefined;
-  }
-  const provider = typeof record.provider === "string" ? record.provider.trim() : "";
-  const model = typeof record.model === "string" ? record.model.trim() : "";
-  const usage =
-    record.usage && typeof record.usage === "object" && !Array.isArray(record.usage)
-      ? (record.usage as UsageLike)
-      : undefined;
-  const promptTokens = derivePromptTokens(normalizeUsage(usage)); // secret-scan-ok -- token count
-  return {
-    ...(provider && model ? { model: `${provider}/${model}` } : {}),
-    ...(promptTokens !== undefined ? { promptTokens } : {}),
-  };
-}
-
 export type CompactionWarningRuntimeState = {
   /** The marker, or the literal `"none"`. */
   compactionMarker: string;
   generation: string;
   initialState: CompactionWarningMonitorInitialState;
+  /** The branch read once for the whole ladder; the context notices decide from it too. */
+  scan: CompactionGenerationScan;
 };
 
 export function resolveCompactionWarningRuntimeState(params: {
-  sessionManager?: Pick<SessionManager, "getEntries">;
+  sessionManager?: Pick<SessionManager, "getBranch">;
   transcriptPath?: string;
   provider: string;
   model: string;
   boundaries: CompactionBoundaries;
 }): CompactionWarningRuntimeState {
-  const entries = params.sessionManager?.getEntries() ?? [];
   const currentModel = `${params.provider.trim()}/${params.model.trim()}`;
-  const rearmBoundaryTokens = Math.max(
-    0,
-    params.boundaries.warningBoundaryTokens -
-      Math.floor(params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO),
-  );
-  let latest: CompactionWarningHistory | undefined;
-  let latestAssistantModel: string | undefined;
-  let observedCurrentGenerationBelowRearm = false;
-  let compactionMarker: string | undefined;
-  let scanningCurrentGeneration = true;
-  let foundCurrentGenerationStart = false;
-  for (let index = entries.length - 1; index >= 0; index--) {
-    const entry = entries[index];
-    if (entry?.type !== "message") {
-      continue;
-    }
-    const assistant =
-      scanningCurrentGeneration || latestAssistantModel === undefined
-        ? readAssistantPromptObservation(entry.message)
-        : undefined;
-    if (assistant) {
-      latestAssistantModel ??= assistant.model;
-      if (
-        scanningCurrentGeneration &&
-        assistant.model === currentModel &&
-        assistant.promptTokens !== undefined &&
-        assistant.promptTokens < rearmBoundaryTokens
-      ) {
-        observedCurrentGenerationBelowRearm = true;
-      }
-    }
-    latest ??= readCompactionWarningHistory(entry.message);
-    const completedOperationId = readCompletedCompactionOperationId(entry.message);
-    if (scanningCurrentGeneration && completedOperationId) {
-      compactionMarker = completedOperationId;
-      scanningCurrentGeneration = false;
-      foundCurrentGenerationStart = true;
-    }
-    if (!scanningCurrentGeneration && latest && latestAssistantModel !== undefined) {
-      break;
-    }
-  }
-
+  const scan = scanCompactionGeneration({
+    // The branch, not every entry: a warning on a branch a rewind abandoned
+    // was never in this context (review finding 14).
+    entries: params.sessionManager?.getBranch() ?? [],
+    model: currentModel,
+    rearmBoundaryTokens: Math.max(
+      0,
+      params.boundaries.warningBoundaryTokens -
+        Math.floor(params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO),
+    ),
+  });
+  const latest = scan.latestWarning;
   const resolvedCompactionMarker =
-    compactionMarker ?? readLatestCompletedCompactionMarker({ transcriptPath: params.transcriptPath });
-  if (resolvedCompactionMarker === "none") {
-    foundCurrentGenerationStart = true;
-  }
+    scan.compactionMarker ?? readLatestCompletedCompactionMarker({ transcriptPath: params.transcriptPath });
+  const foundCurrentGenerationStart = scan.compactionMarker !== undefined || resolvedCompactionMarker === "none";
   const generation = buildCompactionWarningGeneration({
     compactionMarker: resolvedCompactionMarker,
     provider: params.provider,
@@ -160,9 +72,17 @@ export function resolveCompactionWarningRuntimeState(params: {
     compactionMarker: resolvedCompactionMarker,
     generation,
     initialState,
+    scan,
   });
 
-  if (latestAssistantModel && latestAssistantModel !== currentModel) {
+  // The chat already stood at or past the point when its last turn ended: no
+  // growth of this turn crossed it. The point moved under the chat (its
+  // trigger lowered, a smaller window), or the chat crossed it before and was
+  // warned then. It waits to fall below the re-arm band, as after a warning.
+  if (scan.latestPromptTokens !== undefined && scan.latestPromptTokens >= params.boundaries.warningBoundaryTokens) {
+    return result({ armed: false, emitted: latest?.generation === generation, authoritativeRearmPending: false });
+  }
+  if (scan.latestReplyModel && scan.latestReplyModel !== currentModel) {
     return result({ armed: true, emitted: false, authoritativeRearmPending: false });
   }
   if (!latest) {
@@ -173,7 +93,7 @@ export function resolveCompactionWarningRuntimeState(params: {
   }
   if (latest.model === currentModel) {
     return result(
-      foundCurrentGenerationStart && observedCurrentGenerationBelowRearm
+      foundCurrentGenerationStart && scan.observedBelowRearm
         ? { armed: true, emitted: false, authoritativeRearmPending: false }
         : { armed: false, emitted: false, authoritativeRearmPending: true },
     );
@@ -181,73 +101,136 @@ export function resolveCompactionWarningRuntimeState(params: {
   return result({ armed: true, emitted: false, authoritativeRearmPending: false });
 }
 
-function buildCompactionWarningText(remainingTokens: number): string {
+type FillBoundaries = Pick<CompactionBoundaries, "contextWindowTokens" | "compactionTriggerTokens">;
+
+/**
+ * Where automatic compaction starts: the model's window, unless an early
+ * trigger or an agent's context cap sets it lower. Every rung of the ladder
+ * (the context notices, then this warning) gives its figures as a share of it,
+ * so a capped session still has a ladder; on an ordinary session it is the
+ * window `oc_context_usage` divides by.
+ */
+export function compactionPoint(boundaries: FillBoundaries): number {
+  const trigger = boundaries.compactionTriggerTokens;
+  return trigger > 0 ? Math.min(trigger, boundaries.contextWindowTokens) : boundaries.contextWindowTokens;
+}
+
+export const formatTokens = (value: number): string => Math.round(value).toLocaleString("en-US");
+
+/** "context is 61% full, about 122,400 of 200,000 tokens": the figure every rung shows. */
+export function describeContextFill(usedTokens: number, boundaries: FillBoundaries): string {
+  const limit = compactionPoint(boundaries);
+  const pct = limit > 0 ? Math.min(100, Math.floor((usedTokens * 100) / limit)) : 100;
+  const lower =
+    limit < boundaries.contextWindowTokens
+      ? `, the point set for automatic compaction (the model's window is ${formatTokens(boundaries.contextWindowTokens)})`
+      : "";
+  return `context is ${pct}% full, about ${formatTokens(usedTokens)} of ${formatTokens(limit)} tokens${lower}`;
+}
+
+/**
+ * The last rung of the ladder the context notices start (`context-notices.ts`),
+ * so it shows the same figures. It names no tool: five thousand tokens from the
+ * automatic compaction an agent's own buys little (review of 2026-11-10,
+ * finding 3), and the offer to compact lives in the notices. Like them it is
+ * an entry, never a turn: crossed on a turn's last reply, it is read at the
+ * chat's next real turn (`emitCompactionWarning`).
+ */
+export function buildCompactionWarningText(params: {
+  projectedTokens: number;
+  boundaries: FillBoundaries;
+  remainingTokens: number;
+}): string {
   return `[Pre-compaction notice]
-Automatic context compaction is approaching. About ${remainingTokens} input tokens remain before the platform-managed trigger.
+Automatic context compaction is near: your ${describeContextFill(params.projectedTokens, params.boundaries)}, and about ${formatTokens(params.remainingTokens)} remain before the platform compacts it. It cannot be deferred or cancelled.
 
 If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
 
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`;
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`;
 }
 
-async function defaultDeliver(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
-  const { deliverSystemSessionInput } = await import("./session-input/system-delivery.runtime.js");
-  return await deliverSystemSessionInput(params);
-}
-
+/**
+ * The warning, as an entry for the model and never a turn (Frank, 2026-11-13:
+ * "those should not be turns"). With another model call to come in the
+ * running turn it joins at that call's seam; otherwise it is recorded with no
+ * turn and read at the chat's next real one. The chat shows nothing for it.
+ * It is dropped when a compaction has replaced the context it describes.
+ */
 export function emitCompactionWarning(params: {
   sessionKey: string;
+  /** The transcript the figures were measured on. */
+  sessionFile: string;
   generation: string;
+  /** The generation's latest completed compaction, or "none". */
+  compactionMarker: string;
   provider: string;
   model: string;
   projectedTokens: number;
   boundaries: CompactionBoundaries;
-  deliver?: DeliverCompactionWarning;
+  /** Another model call follows in this turn, so the entry can join it. */
+  callFollows: boolean;
+  deps?: PassiveEntryDeps & { readMarker?: (transcriptPath: string) => string };
   logWarn?: CompactionWarningLogger;
 }): void {
   const projectedTokens = Math.max(0, Math.floor(params.projectedTokens));
   const remainingTokens = Math.max(0, Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens));
-  const idempotencyKey = `compaction-warning:${params.sessionKey}:${params.generation}`;
-  const deliver = params.deliver ?? defaultDeliver;
   const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
-
-  void Promise.resolve()
-    .then(
-      async () =>
-        await deliver({
-          sessionKey: params.sessionKey,
-          idempotencyKey,
-          steerMode: "interrupt",
-          input: {
-            kind: "system",
-            type: "compaction-warning",
-            text: buildCompactionWarningText(remainingTokens),
-            severity: "warn",
-            rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
-            modelContextLimit: 1,
-            data: {
-              projectedTokens,
-              contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
-              warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
-              compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
-              ...(params.boundaries.diagnostics
-                ? {
-                    estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
-                  }
-                : {}),
-              remainingTokens,
-              model: `${params.provider}/${params.model}`,
-              mechanism: COMPACTION_WARNING_MECHANISM,
-              generation: params.generation,
+  const readMarker =
+    params.deps?.readMarker ?? ((transcriptPath: string) => readLatestCompletedCompactionMarker({ transcriptPath }));
+  const deliver = (passive: PassiveDelivery) => {
+    const append = params.deps?.append ?? passive.appendSystemEntryInSessionLane;
+    // A steer after the turn's last reply would make the run call the model again.
+    const steer = params.callFollows ? params.deps?.steer : () => false;
+    return passive.deliverPassiveSystemEntry(
+      {
+        sessionKey: params.sessionKey,
+        idempotencyKey: `compaction-warning:${params.sessionKey}:${params.generation}`,
+        type: "compaction-warning",
+        text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
+        severity: "warn",
+        rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
+        modelContextLimit: 1,
+        data: {
+          projectedTokens,
+          contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
+          warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
+          compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
+          ...(params.boundaries.diagnostics
+            ? {
+                estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+              }
+            : {}),
+          remainingTokens,
+          model: `${params.provider}/${params.model}`,
+          mechanism: COMPACTION_WARNING_MECHANISM,
+          generation: params.generation,
+        },
+      },
+      {
+        ...(steer ? { steer } : {}),
+        ...(params.deps?.resolveSessionId ? { resolveSessionId: params.deps.resolveSessionId } : {}),
+        append: (entry) =>
+          append(entry, {
+            beforeTranscriptWrite: () => {
+              if (readMarker(params.sessionFile) !== params.compactionMarker) {
+                throw new Error("compaction warning superseded by a compaction");
+              }
             },
-          },
-        }),
-    )
-    .catch((error) => {
+          }),
+      },
+    );
+  };
+  void loadPassiveDelivery()
+    .then(deliver)
+    .catch((error: unknown) => {
       logWarn(`compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`);
     });
+}
+
+type PassiveDelivery = typeof import("./session-input/passive-entry.runtime.js");
+
+async function loadPassiveDelivery(): Promise<PassiveDelivery> {
+  return await import("./session-input/passive-entry.runtime.js");
 }
 
 export type CompactionWarningMonitorSnapshot = {

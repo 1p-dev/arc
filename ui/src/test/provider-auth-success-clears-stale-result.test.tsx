@@ -109,6 +109,7 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
 describe("ProvidersSection credential changes", () => {
   beforeEach(() => {
@@ -139,35 +140,24 @@ describe("ProvidersSection credential changes", () => {
       if (method === "routing.flagships") {
         return { ok: true, payload: { flagships: {} } };
       }
-      if (method === "models.list") {
-        return {
-          ok: true,
-          payload: {
-            // `testModel: true` is what models.list stamps on the ONE model per
-            // provider the canon derivation nominates for connectivity tests
-            // (#500, 95e738916). `pickTestModel` requires the stamp, so a
-            // fixture without it makes the UI find no model, skip the probe
-            // entirely, and fail these tests for a reason unrelated to what
-            // they assert. The mock has to mirror the payload the contract
-            // now produces.
-            models: [
-              { id: "gpt-test", provider: "openai-codex", testModel: true },
-            ],
-          },
-        };
-      }
-      if (method === "providers.probe") {
+      if (method === "providers.testAccount") {
         return {
           ok: true,
           payload: {
             result: {
-              status: "error",
-              error: "refresh failed",
+              ok: false,
+              provider: "openai-codex",
+              account: "openai-codex:default",
+              via: "chat",
+              method: "Sent a one-line chat to openai-codex/gpt-test",
+              latencyMs: 40,
+              reason: "auth",
+              message: "refresh failed",
               issue: {
                 reason: "auth",
                 severity: "error",
                 title: "ChatGPT sign-in expired",
-                message: "Reconnect this ChatGPT account under Settings → Providers.",
+                message: "Reconnect this ChatGPT account under Admin → Accounts.",
                 action: "reconnect",
                 actionLabel: "Reconnect ChatGPT",
                 attention: true,
@@ -185,13 +175,20 @@ describe("ProvidersSection credential changes", () => {
   });
 
   it("removes the old failed probe as soon as a provider sign-in succeeds", async () => {
-    render(<ProvidersSection />);
+    render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <ProvidersSection />
+      </ProviderAddTriggerProvider>,
+    );
 
     await screen.findByText("ChatGPT");
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "ChatGPT Subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Complete provider sign-in" }));
 
     await waitFor(() => {
@@ -208,13 +205,13 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
 
     await waitFor(() => {
-      expect(state.request).toHaveBeenCalledWith("providers.probe", {
+      expect(state.request).toHaveBeenCalledWith("providers.testAccount", {
         provider: "openai-codex",
-        model: "openai-codex/gpt-test",
-        profileId: "openai-codex:default",
+        account: "openai-codex:default",
       });
     });
   });
@@ -232,7 +229,8 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Sign in to ChatGPT again" }));
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
 
     const signIn = await screen.findByRole("button", { name: "Complete provider sign-in" });
     expect(signIn).toHaveAttribute("data-setup", "codex");
@@ -244,18 +242,19 @@ describe("ProvidersSection credential changes", () => {
     render(<ProvidersSection />);
 
     await screen.findByText("ChatGPT");
-    expect(screen.queryByRole("button", { name: "Sign in to ChatGPT again" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /account actions$/ }));
+    expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
-  it("returns focus to Add provider when the provider picker closes", async () => {
+  it("returns focus to Add an account when the provider picker closes", async () => {
     render(<ProvidersSection embedded />);
 
     await screen.findByText("ChatGPT");
-    const addProvider = screen.getByRole("button", { name: "Add provider" });
+    const addProvider = screen.getByRole("button", { name: "Add an account" });
     addProvider.focus();
     fireEvent.click(addProvider);
 
-    expect(await screen.findByRole("heading", { name: "Add a provider" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Add an account" })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(addProvider).toHaveFocus();
@@ -299,6 +298,7 @@ describe("ProvidersSection credential changes", () => {
 
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     await screen.findByRole("button", { name: "Test" });
     expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
   });

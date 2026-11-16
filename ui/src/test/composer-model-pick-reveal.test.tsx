@@ -246,7 +246,7 @@ describe("a pick in the open picker, inside the real composer", () => {
     await act(async () => {
       fireEvent.click(trigger());
     });
-    await screen.findByRole("dialog", { name: "Model and effort" });
+    await screen.findByRole("dialog", { name: "Choose a model" });
 
     // Every value the wrapper's gate takes from here on, not only the last.
     const watch = new MutationObserver(() => {});
@@ -256,6 +256,7 @@ describe("a pick in the open picker, inside the real composer", () => {
       .querySelector<HTMLElement>(`[data-model-row="${ref(PICKED)}"]`)!
       .querySelector<HTMLButtonElement>("[data-picker-item]")!;
     fireEvent.click(pick);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-model-use]")!);
 
     const changes = watch.takeRecords();
     watch.disconnect();
@@ -270,7 +271,13 @@ describe("a pick in the open picker, inside the real composer", () => {
     expect(trigger()).toHaveAttribute("aria-busy", "false");
     expect(trigger().querySelector("[data-composer-model-label]")).toHaveTextContent("Mini-1 Row");
     expect(displayModelName({ id: PICKED.id, provider: PICKED.provider })).not.toBe("Mini-1 Row");
-    // The row's effort stands in too: the switch shape, not "no settings".
+    // Use closed the modal. Opened again, the row's effort stands in too:
+    // the switch shape, not "no settings".
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+    await screen.findByRole("dialog", { name: "Choose a model" });
     expect(document.querySelector("[data-effort-shape]")).toHaveAttribute("data-effort-shape", "switch");
   });
 });

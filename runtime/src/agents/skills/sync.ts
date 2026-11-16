@@ -275,6 +275,10 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "agent-sharing", // -> sharing, which also covers shares of files (private-repo/1p/plans/shared-documents/, 2026-10-26)
   "execution-shape-gate", // -> work-router, which carries the gate now that it is searchable (2026-11-08)
   "healthcheck", // -> host-hardening: a security audit and hardening of the host, not a health check (2026-11-08)
+  "arc-org", // -> arc-manager, the router every arc manager keeps (2026-11-10)
+  "arc-management", // -> split into arc-manager's children (2026-11-10)
+  "arc-manager", // -> moved to child (skill-data); arc-router is the searchable entry (2026-11-10)
+  "team-management", // -> team-manage and team-router: teams are kept in the database, not in team page skills (2026-11-11)
 ];
 
 /**
@@ -1121,10 +1125,10 @@ export function applySkillsConfigMutations(
     changed = true;
   }
 
-  // Disable the runtime's built-in memory plugin (memory-core). Player One uses
-  // Engram for memory, not the runtime's memory_search/memory_get tools. The
-  // memory-core plugin injects a "## Memory Recall" section into the system
-  // prompt that conflicts with our engram/memory.md bootstrap injection.
+  // Keep the memory plugin slot empty. Player One keeps memory in Engram and
+  // Memory Spaces; a memory plugin's "## Memory Recall" prompt section would
+  // conflict with the engram/memory.md bootstrap injection. (The built-in
+  // memory-core plugin, which this once switched off, was removed on 2026-11-15.)
   if (!config.plugins || typeof config.plugins !== "object") {
     config.plugins = {};
   }
@@ -1134,7 +1138,7 @@ export function applySkillsConfigMutations(
   if (config.plugins.slots.memory !== "none") {
     config.plugins.slots.memory = "none";
     changed = true;
-    log.info("skills-sync: disabled memory-core plugin (Player One uses Engram)");
+    log.info("skills-sync: emptied the memory plugin slot (Player One uses Engram)");
   }
 
   // Core skills + catalogue (children excluded -- the parent routes to them)

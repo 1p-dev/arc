@@ -19,6 +19,12 @@ import {
   type VaultGenerateSpec,
 } from "../../vault/generate.js";
 import { getVaultService } from "../../vault/runtime.js";
+import { VAULT_SEARCH_PATTERN_MAX_LENGTH } from "../../vault/search-pattern.js";
+import {
+  VAULT_SEARCH_MATCH_MODES,
+  VAULT_SEARCH_QUERY_MAX_LENGTH,
+  type VaultSearchMatchMode,
+} from "../../vault/search-ranking.js";
 import { VaultAccessDeniedError, type VaultSearchPage } from "../../vault/service.js";
 import {
   VAULT_HTTP_INJECTION_TYPES,
@@ -74,7 +80,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata, page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Stored values and broker capabilities are never returned; generate returns its newly created value once only when reveal is requested.",
+      "Fuzzy-search encrypted-vault metadata (any query word by default, match=all for every word; pattern is a glob over item names such as *eleven*), page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Stored values and broker capabilities are never returned; generate returns its newly created value once only when reveal is requested.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -124,8 +130,21 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         },
         query: {
           type: "string",
+          maxLength: VAULT_SEARCH_QUERY_MAX_LENGTH,
           description:
-            "Approximate words from title, description, tags, aliases or provenance. Matching is fuzzy. Omit to browse all discoverable items.",
+            "Approximate words from title, description, tags, aliases or provenance, matched in any case and as part of a word. Matching is fuzzy, and items matching more words come first. Omit query and pattern to browse all discoverable items.",
+        },
+        match: {
+          type: "string",
+          enum: [...VAULT_SEARCH_MATCH_MODES],
+          description:
+            "search: any (default) lists items matching at least one query word; all needs every word on one item.",
+        },
+        pattern: {
+          type: "string",
+          maxLength: VAULT_SEARCH_PATTERN_MAX_LENGTH,
+          description:
+            "search: a glob over item names (title, aliases, tags, provenance provider), whole name, any case: * is any run, ? one character, e.g. *eleven* or xai_*. Never matches stored values. Combines with query.",
         },
         kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
         tags: { type: "array", items: { type: "string" }, maxItems: 20 },
@@ -246,18 +265,52 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             consumer: "oc_vault",
             purpose: "discover secure items",
           });
+          for (const field of ["query", "pattern", "match"] as const) {
+            if (raw[field] !== undefined && typeof raw[field] !== "string") {
+              // A dropped filter would browse every item instead.
+              return errorResult("invalid_request", { reason: `${field}_must_be_a_string` });
+            }
+          }
+          if (typeof raw.query === "string" && raw.query.length > VAULT_SEARCH_QUERY_MAX_LENGTH) {
+            return errorResult("invalid_request", {
+              reason: "query_too_long",
+              message: `query is at most ${VAULT_SEARCH_QUERY_MAX_LENGTH} characters: search one name at a time.`,
+            });
+          }
+          const match = text(raw.match) ?? "any";
+          if (!(VAULT_SEARCH_MATCH_MODES as readonly string[]).includes(match)) {
+            return errorResult("invalid_request", {
+              reason: "unknown_match",
+              message: `match must be one of: ${VAULT_SEARCH_MATCH_MODES.join(", ")}`,
+            });
+          }
+          const pattern = text(raw.pattern);
+          if (pattern && pattern.length > VAULT_SEARCH_PATTERN_MAX_LENGTH) {
+            return errorResult("invalid_request", {
+              reason: "pattern_too_long",
+              message: `pattern is at most ${VAULT_SEARCH_PATTERN_MAX_LENGTH} characters.`,
+            });
+          }
           const service = await getVaultService();
           const query = text(raw.query);
           let page: VaultSearchPage;
           try {
             page = await service.searchPage(authorization, {
               query,
+              match: match as VaultSearchMatchMode,
+              pattern,
               kind: kind as VaultItemKind | undefined,
               tags,
               limit: typeof raw.limit === "number" ? raw.limit : undefined,
               cursor: text(raw.cursor),
             });
           } catch (error) {
+            if (error instanceof Error && error.message === "Invalid vault search pattern") {
+              return errorResult("invalid_request", {
+                reason: "pattern_too_long",
+                message: `pattern is at most ${VAULT_SEARCH_PATTERN_MAX_LENGTH} characters.`,
+              });
+            }
             if (error instanceof Error && error.message === "Invalid vault search cursor") {
               return errorResult("invalid_request", {
                 next: {
@@ -277,16 +330,18 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
                 cursor: page.nextCursor,
                 instruction: "Repeat search with the same filters and this cursor.",
               }
-            : items.length === 0 && query
+            : items.length === 0 && (query || pattern)
               ? {
                   action: "search",
-                  omit: ["query", "cursor"],
-                  instruction: "Browse all discoverable items because migrated names and descriptions may be generic.",
+                  omit: ["query", "pattern", "cursor"],
+                  instruction:
+                    "Nothing matched. Try one name per search, or a pattern such as *name*. Browsing everything (omit query and pattern, filter by kind) is the last resort, for migrated names that may be generic.",
                 }
               : undefined;
           return jsonResult({
             ok: true,
-            mode: query ? "fuzzy" : "browse",
+            mode: query ? "fuzzy" : pattern ? "pattern" : "browse",
+            ...(query ? { match } : {}),
             items,
             candidateCount: items.length,
             total: page.total,

@@ -55,7 +55,7 @@ describe("classifyErrorToSystemEntry", () => {
     expect(result.type).toBe("auth");
     expect(result.severity).toBe("error");
     expect(result.text).toContain("ChatGPT sign-in is no longer valid");
-    expect(result.text).toContain("Settings → Providers");
+    expect(result.text).toContain("Admin → Accounts");
     expect(result.text).not.toContain(raw);
     expect(result.data.rawError).toBe(raw);
     expect(classifyErrorToSystemEntry(result.text).type).toBe("auth");
@@ -104,8 +104,8 @@ describe("classifyRunErrorToSystemEntry", () => {
       reason: "auth" as const,
       provider: "anthropic",
       title: "Anthropic connection expired",
-      message: "Reconnect Anthropic under Settings → Providers.",
-      action: { label: "Reconnect provider", path: "/admin/providers" as const },
+      message: "Reconnect Anthropic under Admin → Accounts.",
+      action: { label: "Reconnect provider", path: "/admin/accounts" as const },
       attempts: [
         {
           provider: "anthropic",

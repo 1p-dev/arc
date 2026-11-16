@@ -94,6 +94,8 @@ describe("gateway session-reader wire contract", () => {
     });
     expect(page.sessions[0]?.rev).toBeTruthy();
     expect(page.nextCursor).toBeUndefined();
+    // The gateway says it marks the rows search leaves out; the v6 rebuild waits for this.
+    expect(page.searchableMarks).toBe(true);
   });
 
   it("parses the recorded history payload and keeps the durable locator", async () => {

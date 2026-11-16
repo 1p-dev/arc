@@ -29,6 +29,7 @@ Paths below are relative to the state directory. The third column names the func
 | `providers.db` | Connected provider accounts and their operator state | `runtime/src/agents/providers/store.ts` |
 | `routing.db` | The model routing order | `runtime/src/agents/routing/store.ts` |
 | `team-chat.db` | Team chat threads | `runtime/src/agents/team-chat/thread-store.ts` |
+| `journal.db` | The arc journal: the newest 50,000 entries of what sessions did | `resolveJournalDbFilePath` |
 | `resource-monitor/history.db` | The machine readings behind Admin > Resources (`/admin/resources`) | `runtime/src/infra/resource-store.ts` |
 | `agents/<agentId>/` | Per-agent registration, auth profiles, transcripts and per-agent indexes | `resolvePlayerOneAgentDir` |
 | `credentials/` | Channel credentials and the OAuth store | `resolveCredentialLayout`, `resolveOAuthDir` |
@@ -36,7 +37,7 @@ Paths below are relative to the state directory. The third column names the func
 | `cron/jobs.json` | Scheduled tasks: schedule, bound agent, session target, payload, delivery | `playerOneStatePath` |
 | `operator.json` | Which channel and address reach the operator | `runtime/src/channels/operator/store.ts` |
 | `site-mounts.json` | Published directories and supervised applications | `runtime/src/agents/tools/host-site.ts` |
-| `config-backups/` | The rolling backup ring for the config file | `runtime/src/agents/tools/site-admin.ts` |
+| `config-backups/` | The rolling backup ring for the config file, and the copy of each database taken before its schema migrates, three kept per database | `runtime/src/agents/tools/site-admin.ts`, `runtime/src/player-one-db/pre-migration-copy.ts` |
 | `logs/` | Rolling JSONL logs, including `config-audit.jsonl` | `playerOneStatePath` |
 | `migrations/` | One-off migration markers, the skills-sync hash and the custom-skills cache | `playerOneStatePath` |
 | `runtime-principals/keys/` | Legacy: SSH identities for the per-agent Linux users of the removed identity-separation model; unused since 0.3.206 and swept by a later release | `runtime/scripts/runtime-principal.sh` |
@@ -75,10 +76,10 @@ The runtime reports ready only when its boot is done. `/health`, which the image
 | Class | What | If it is lost |
 |---|---|---|
 | Tenant data | The config file, every `.db` under the state directory, `agents/`, `credentials/`, the vault and its key ring, `identity/`, `workspaces/`, `custom-skills/` | Gone. Nothing recreates it, and the vault database cannot be opened without its key ring. |
-| Derived, rebuilt in place | The search indexer database, the Fold index and its vector store, the per-agent `qmd` index | Rebuilt by reindexing. The cost is time. |
+| Derived, rebuilt in place | The search indexer database, the Fold index and its vector store | Rebuilt by reindexing. The cost is time. The retired per-agent memory index files under `<state>/memory/` stay on disk, read by nothing. |
 | Written afresh at every boot | `skills/`, `skill-data/` and `skills-<role>/` under the config home | Restored from the shipped assets at the next start. Edits made there do not survive, which is why agent-written skills live in `custom-skills/`. |
 | Cache | The package-manager caches under `tools/`, browser caches inside a managed profile | Refetched on next use. |
-| Retention-managed | `config-backups/`, rotated logs, `.trash/` | Already superseded or already deleted. Keep the newest few backups regardless of age. |
+| Retention-managed | `config-backups/`, rotated logs, `.trash/` | Already superseded or already deleted. Keep the newest few backups regardless of age. A database's copies before a migration (`<database>.pre-v<N>-<time>`) are rotated by the store that took them, three each, and are best left to it: the first copy for a schema is the one that holds the database as the older build left it ([Copies before a schema migration](../subsystems/backup-restore.md#copies-before-a-schema-migration)). |
 
 Two traps sit in that table. Most of `tools/` is installed software rather than cache: the package prefixes, the installed runtimes and the binaries on `PATH` are how the machine keeps what its user installed across restarts, and removing them uninstalls working software. And `usage.db` looks disposable because accounting is best-effort, but its rollups are permanent spend history, so it belongs in backups beside `1p.db`.
 

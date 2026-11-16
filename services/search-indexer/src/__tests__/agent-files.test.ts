@@ -49,7 +49,7 @@ afterEach(async () => {
 
 /** No sessions: these tests are about the agents and skills sources only. */
 const emptyGateway: GatewayHistoryReader = {
-  listCatalogPage: async () => ({ sessions: [] }),
+  listCatalogPage: async () => ({ sessions: [], searchableMarks: true as const }),
   getCatalogSession: async () => null,
   readHistoryPage: async () => {
     throw new Error("this fixture serves no sessions");
@@ -258,6 +258,7 @@ describe("agents registered by file", () => {
     const fixture = createFixture(undefined, {
       ...emptyGateway,
       listCatalogPage: async () => ({
+        searchableMarks: true as const,
         sessions: [{
           sessionKey: goneSession,
           sessionId: "gone-session",
@@ -466,7 +467,7 @@ describe("agents registered by file", () => {
       listCatalogPage: async () => {
         atSessions();
         await sessionsReleased;
-        return { sessions: [] };
+        return { sessions: [], searchableMarks: true as const };
       },
     });
     writeAgent(fixture, "alpha");

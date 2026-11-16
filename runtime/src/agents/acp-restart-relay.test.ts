@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { emitAgentEvent } from "../infra/agent-events.js";
+import { startHarnessRestartRelay } from "./acp-restart-relay.js";
+import { startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
+
+/**
+ * Roll 55 on mai: a gateway restart cut a harness's turn, its resume failed,
+ * and its manager was never told: the relay that would have told it died with
+ * the old process. A restart's resume gets the relay again, and says so.
+ */
+
+const HARNESS = "agent:claude:acp:h-1";
+const MANAGER = "agent:main:aa:manager-1";
+
+describe("a harness turn resumed after a gateway restart", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("tells the harness's manager when the resume fails, naming the restart", () => {
+    const deliver = vi.fn(async (_params: unknown) => ({ deliveryId: "d-1", status: "queued" as const }));
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "resume-run-1",
+      parentSessionKey: MANAGER,
+      childSessionKey: HARNESS,
+      agentId: "lc-harness-55b",
+      emitStartNotice: false,
+      streamProgress: false,
+      afterGatewayRestart: true,
+      deps: { deliverSystemSessionInput: deliver },
+    });
+
+    emitAgentEvent({
+      runId: "resume-run-1",
+      stream: "lifecycle",
+      data: { phase: "error", error: "ACP runtime backend is not configured." },
+    });
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: MANAGER,
+      steerMode: "interrupt",
+      input: {
+        type: "acp-progress",
+        text:
+          "A gateway restart cut lc-harness-55b's turn short, and resuming it failed: ACP runtime backend is not " +
+          "configured. Its chat and its work so far are kept: send it a message to have it carry on.",
+        data: { event: "error", childSessionKey: HARNESS },
+      },
+    });
+    relay.dispose();
+  });
+
+  it("is watched for the manager only when it is a restart's resume of a harness with a manager", () => {
+    const entry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "lc-harness-55b" };
+    expect(
+      startHarnessRestartRelay({
+        runId: "r-1",
+        sessionKey: HARNESS,
+        entry,
+        agentId: "claude",
+        systemEntries: [{ type: "lock" }],
+      }),
+    ).toBeUndefined();
+    expect(
+      startHarnessRestartRelay({
+        runId: "r-2",
+        sessionKey: HARNESS,
+        entry: { sessionId: "s-1", updatedAt: 1 },
+        agentId: "claude",
+        systemEntries: [{ type: "gateway-restart" }],
+      }),
+    ).toBeUndefined();
+    const relay = startHarnessRestartRelay({
+      runId: "r-3",
+      sessionKey: HARNESS,
+      entry,
+      agentId: "claude",
+      systemEntries: [{ type: "gateway-restart" }],
+    });
+    expect(relay).toBeDefined();
+    relay?.dispose();
+  });
+});

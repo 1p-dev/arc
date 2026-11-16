@@ -64,9 +64,13 @@ function createContext(connectedDeviceIds: string[] = []) {
   };
 }
 
-async function callDeviceHandler(method: keyof typeof deviceHandlers, params: Record<string, unknown>) {
+async function callDeviceHandler(
+  method: keyof typeof deviceHandlers,
+  params: Record<string, unknown>,
+  connectedDeviceIds: string[] = [],
+) {
   const respond = vi.fn();
-  const context = createContext();
+  const context = createContext(connectedDeviceIds);
   await deviceHandlers[method]({
     params,
     respond: respond as never,
@@ -143,5 +147,39 @@ describe("device removal and companion renewal keys", () => {
 
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, revoked: true }, undefined);
     expect(lastInfoLine(context)).toContain("companionKeys=0");
+  });
+});
+
+/**
+ * An operator's approval retires a reinstall's old row, and must not take a
+ * second computer for one: servers cloned from one image share a machine id
+ * (Sidekick plan, decided 2026-11-12).
+ */
+describe("the operator's approval and the devices connected right now", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
+    mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue({
+      revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+    } as unknown as PlayerOneAuthService);
+    mocks.approveDevicePairing.mockResolvedValue({
+      status: "approved",
+      requestId: "req-1",
+      device: { deviceId: "new-device", publicKey: "k", approvedAtMs: 1, createdAtMs: 1 },
+      replaced: ["old-device"],
+    });
+  });
+
+  it("tells the store which devices are connected, so a live clone's row is kept", async () => {
+    const { context } = await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, ["live-clone"]);
+
+    expect(mocks.approveDevicePairing).toHaveBeenCalledWith(
+      "req-1",
+      expect.objectContaining({ connectedDeviceIds: new Set(["live-clone"]) }),
+    );
+    // What it does retire loses its renewal key and its sockets.
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
+    expect(context.closeDeviceConnections).toHaveBeenCalledWith("old-device", 1008, "device replaced");
   });
 });

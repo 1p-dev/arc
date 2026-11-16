@@ -32,19 +32,32 @@ export function getProjectInitials(name: string): string {
   return `${words[0]![0] ?? ""}${words.at(-1)![0] ?? ""}`.toLocaleUpperCase();
 }
 
-const INITIALS_COLORS = [
-  "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200",
-  "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-200",
-  "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-200",
-  "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200",
-  "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-200",
-  "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200",
+/**
+ * The initials badge's colours, one entry per seed bucket: the classes the
+ * page draws it with, and the light pair as hexes for the tab icon's canvas,
+ * which sits outside the page's CSS (lib/favicon/favicon-face.ts). The hexes
+ * are Tailwind's own; `project-avatar.test.tsx` fails when they drift.
+ */
+export const INITIALS_PALETTE = [
+  { className: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200", fill: "#e0e7ff", ink: "#4338ca" },
+  { className: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-200", fill: "#ede9fe", ink: "#6d28d9" },
+  { className: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-200", fill: "#e0f2fe", ink: "#0369a1" },
+  { className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200", fill: "#d1fae5", ink: "#047857" },
+  { className: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-200", fill: "#fef3c7", ink: "#b45309" },
+  { className: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200", fill: "#ffe4e6", ink: "#be123c" },
 ] as const;
 
-export function getProjectInitialsColor(seed: string): string {
+export type InitialsColors = (typeof INITIALS_PALETTE)[number];
+
+/** The badge colours for a seed: stable, so a project keeps its colour. */
+export function getInitialsColors(seed: string): InitialsColors {
   let hash = 0;
   for (let index = 0; index < seed.length; index += 1) {
     hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
   }
-  return INITIALS_COLORS[hash % INITIALS_COLORS.length]!;
+  return INITIALS_PALETTE[hash % INITIALS_PALETTE.length]!;
+}
+
+export function getProjectInitialsColor(seed: string): string {
+  return getInitialsColors(seed).className;
 }

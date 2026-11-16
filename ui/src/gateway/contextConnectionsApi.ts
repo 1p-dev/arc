@@ -168,8 +168,19 @@ export type ContextConnectionsInspectResponse = {
   membership: ContextConnectionMembershipFilter;
   query: string;
   items: ContextConnectionInspectItem[];
+  /** The rows matching this filter and search, which the cursor pages through. */
   total: number;
+  /**
+   * The project's own rows and every row, whatever filter and search this
+   * page was asked with, both without the rows folded into removed lines.
+   */
+  totals: ContextConnectionInspectTotals;
   nextCursor: string | null;
+};
+
+export type ContextConnectionInspectTotals = {
+  linked: number;
+  all: number;
 };
 
 export type ContextConnectionEntityKind = Exclude<

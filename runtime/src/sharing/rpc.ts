@@ -24,6 +24,16 @@ import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session
 import { shareFilesHooks } from "./files-hooks.js";
 import { deriveShareLink, parseShareLink } from "./link.js";
 import { classifyOwnedShareUpdate } from "./owner-update.js";
+import {
+  createReadonlyShare,
+  endReadonlyShare,
+  readonlyLinkFor,
+  readonlyShareView,
+  rotateReadonlyShare,
+  updateReadonlyShare,
+} from "./readonly/arm.js";
+import { readonlySigninPath } from "./readonly/reader.js";
+import { getReadonlyCopy, listReadonlyCopies, listReadonlyCopiesForSession } from "./readonly/store.js";
 import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
 import * as service from "./service.js";
 import { listShareRequests } from "./store-requests.js";
@@ -112,16 +122,35 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         // A public link's refused-caller count is kept in memory so a refusal
         // never costs a write; it is written when somebody looks (fold).
         await flushA2aOpenRefusalTally();
-        return { ok: true, shares: views(listShares(), now) };
+        const copies = listReadonlyCopies().map((copy) => readonlyShareView(copy, now));
+        return { ok: true, shares: [...views(listShares(), now), ...copies] };
       }
       const sessionKey = sessionKeyOf(p.sessionKey);
       if (!sessionKey) {
-        return { ok: true, shares: [] };
+        return { ok: true, shares: [], readonlyCopies: [] };
       }
       const wake = shareFilesHooks().readShareChatWakeState(sessionKey);
-      return { ok: true, shares: views(listSharesForSession(sessionKey), now), ...(wake ? { wake } : {}) };
+      // A chat's read-only copies ride beside its shares, never among them: every
+      // reader of `shares` here draws files shares (the dialog, the pill, the faces).
+      const readonlyCopies = listReadonlyCopiesForSession(sessionKey).map((copy) => readonlyShareView(copy, now));
+      return {
+        ok: true,
+        shares: views(listSharesForSession(sessionKey), now),
+        readonlyCopies,
+        ...(wake ? { wake } : {}),
+      };
     }),
     [M.get]: handler(M.get, PARAMS.get, (p, authority) => {
+      const copy = getReadonlyCopy(p.shareId);
+      if (copy) {
+        const link = isPerson(authority) ? readonlyLinkFor(copy, authority) : null;
+        return {
+          ok: true,
+          share: readonlyShareView(copy, Date.now()),
+          requests: [],
+          ...(isPerson(authority) ? (link ? { link } : { linkUnavailable: true }) : {}),
+        };
+      }
       const found = service.lookupShare(p.shareId);
       if (!found.ok) {
         return found;
@@ -150,6 +179,15 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       if (kind !== "agent" && !sessionKey) {
         return { ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal;
       }
+      if (kind === "readonly" && sessionKey) {
+        const made = await createReadonlyShare(authority, {
+          sessionKey,
+          ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
+          ...(p.operatorLabel !== undefined ? { operatorLabel: p.operatorLabel } : {}),
+          ...(p.live !== undefined ? { live: p.live } : {}),
+        });
+        return made.ok ? { ok: true, share: made.view, link: made.link } : made;
+      }
       const created = await service.createShare(authority, {
         kind,
         ...(sessionKey ? { sessionKey } : {}),
@@ -170,6 +208,21 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           ? await service.setChatBudgetLimit({ authority, sessionKey, dailyWakeLimit: p.dailyWakeLimit })
           : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
       }
+      if (getReadonlyCopy(p.shareId)) {
+        // A change to a copy can publish more of the chat (Update copy, Live, files):
+        // a person's alone. Which change takes it again is `readonly/retake-rule.ts`.
+        if (!isPerson(authority)) {
+          return HUMAN_REQUIRED;
+        }
+        const updated = await updateReadonlyShare(authority, {
+          shareId: p.shareId,
+          ...(p.readonly?.operatorLabel !== undefined ? { operatorLabel: p.readonly.operatorLabel } : {}),
+          ...(p.readonly?.live !== undefined ? { live: p.readonly.live } : {}),
+          ...(p.readonly?.excluded !== undefined ? { excluded: p.readonly.excluded } : {}),
+          ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
+        });
+        return updated.ok ? { ok: true, share: updated.view } : updated;
+      }
       const found = service.lookupShare(p.shareId);
       if (found.ok && found.share.role === "owner" && !isPerson(authority)) {
         if (classifyOwnedShareUpdate(found.share, p, Date.now()) === "widening") {
@@ -179,6 +232,10 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       return shareAnswer(await service.updateShareSettings(authority, { shareId: p.shareId, patch: p }));
     }),
     [M.rotate]: handler(M.rotate, PARAMS.shareOnly, async (p, authority) => {
+      if (getReadonlyCopy(p.shareId)) {
+        const moved = await rotateReadonlyShare(authority, p);
+        return moved.ok ? { ok: true, share: moved.view, ...(moved.link ? { link: moved.link } : {}) } : moved;
+      }
       const rotated = await service.rotateShareLink(authority, p);
       return rotated.ok
         ? {
@@ -190,9 +247,13 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           }
         : rotated;
     }),
-    [M.end]: handler(M.end, PARAMS.shareOnly, async (p, authority) =>
-      shareAnswer(await service.endShare(authority, p)),
-    ),
+    [M.end]: handler(M.end, PARAMS.shareOnly, async (p, authority) => {
+      if (getReadonlyCopy(p.shareId)) {
+        const ended = await endReadonlyShare(authority, p);
+        return ended.ok ? { ok: true, share: ended.view } : ended;
+      }
+      return shareAnswer(await service.endShare(authority, p));
+    }),
     [M.leave]: handler(M.leave, PARAMS.shareOnly, async (p, authority) =>
       shareAnswer(await service.leaveShare(authority, p)),
     ),
@@ -281,6 +342,16 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       return sessionKey
         ? await service.wakeChat({ authority, sessionKey })
         : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
+    }),
+    [M.readonlySignin]: handler(M.readonlySignin, PARAMS.readonlySignin, (p) => {
+      const path = readonlySigninPath(p.token, Date.now());
+      return path
+        ? { ok: true, path }
+        : ({
+            ok: false,
+            code: "share_not_found",
+            message: "No read-only copy with that link here.",
+          } satisfies ShareRefusal);
     }),
     [M.sendsList]: handler(M.sendsList, PARAMS.sendsList, async (p) => {
       const sessionKey = sessionKeyOf(p.sessionKey);

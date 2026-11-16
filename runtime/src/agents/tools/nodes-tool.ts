@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import {
   type CameraFacing,
   cameraTempPath,
@@ -9,45 +10,52 @@ import {
   writeCameraClipPayloadToFile,
   writeCameraPayloadToFile,
 } from "../../cli/nodes-camera.js";
+import { asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
+import { SIDEKICK_CAPTURE_SHAPE_CAP } from "../../infra/sidekick-contract.js";
 import { readSidekickModeFromCaps, sidekickFileReachFromCaps, sidekickModeLabel } from "../../infra/sidekick-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
-import { resolveImageSanitizationLimits } from "../image-sanitization.js";
+import { DEFAULT_IMAGE_MAX_DIMENSION_PX, type ImageSanitizationLimits } from "../image-sanitization.js";
+import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
-import { sanitizeToolResultImages } from "../tool-images.js";
+import { fitImageBase64ToLimits, sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
+import { createNodeCallQueue } from "./node-call-queue.js";
+import {
+  type CaptureShapeRequest,
+  captureLinkRate,
+  capturePointsForSidekick,
+  captureScaleNote,
+  captureShapeParams,
+  asksForShape,
+  readCaptureShape,
+  recordCaptureTransfer,
+  rememberCaptureShrink,
+  SCREEN_CAPTURE_FORMATS,
+} from "./nodes-capture-shape.js";
 import {
   appendSidekickNotes,
-  clickParams,
   describeSidekickStep,
   describeSidekickVerify,
   describeUiSnapshot,
-  dragParams,
   findElementMatches,
-  INPUT_CLICK_COMMAND,
   INPUT_DRAG_COMMAND,
-  INPUT_KEY_COMMAND,
-  INPUT_SCROLL_COMMAND,
-  INPUT_TYPE_COMMAND,
   isSidekickStaleElementRefusal,
   isWindowId,
-  keyParams,
   parseSidekickActionPayload,
   parseSidekickVerifyPayload,
   parseUiSnapshotPayload,
   pickFoundElement,
-  readDragEnd,
-  readDragPath,
   readElementFind,
   readVerifyMatch,
   SIDEKICK_CLICK_BUTTONS,
@@ -67,9 +75,8 @@ import {
   type SidekickStepLeg,
   sidekickUndeliveredActionText,
   type SidekickVerifyPredicate,
-  scrollParams,
   slowLegSentence,
-  typeParams,
+  snapshotRowsFor,
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
   uiSnapshotParams,
@@ -104,6 +111,14 @@ import {
   sidekickFilesPayloadFailure,
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
+import { runSidekickFollowUps, type SidekickLegCall } from "./nodes-followups.js";
+import {
+  INPUT_ACTION_COMMANDS,
+  INPUT_STEP_KINDS,
+  INPUT_STEPS_MAX,
+  inputVerbParams,
+  readInputSteps,
+} from "./nodes-input.read.js";
 import {
   compactDisplays,
   compactWindows,
@@ -122,7 +137,12 @@ import {
   undeclaredCommandMessage,
   WINDOWS_LIST_COMMAND,
   writeScreenCapturePayloadToFile,
+  sidekickCodeInMessage,
+  sidekickRefusalCode,
 } from "./nodes-screen-capture.js";
+import { olderSidekickFor, readSidekickFeatures, type SidekickFeatures } from "./nodes-sidekick-older.js";
+import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
+import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
@@ -151,6 +171,7 @@ const NODES_TOOL_ACTIONS = [
   "input_type",
   "input_key",
   "input_scroll",
+  "input_steps",
   "fs_list",
   "fs_stat",
   "fs_read",
@@ -166,14 +187,19 @@ const NODES_TOOL_ACTIONS = [
   "invoke",
 ] as const;
 
-/** The five input verbs, by the action name the model asks for them under. */
-const INPUT_ACTION_COMMANDS = {
-  input_click: INPUT_CLICK_COMMAND,
-  input_drag: INPUT_DRAG_COMMAND,
-  input_type: INPUT_TYPE_COMMAND,
-  input_key: INPUT_KEY_COMMAND,
-  input_scroll: INPUT_SCROLL_COMMAND,
-} as const;
+/**
+ * The longest an input waits behind another chat's on the same computer. Longer than the browser's 30 s: one list
+ * of steps can hold a takeover prompt up for 30 s on its own.
+ */
+const SIDEKICK_COMPUTER_MAX_WAIT_MS = 60_000;
+const SIDEKICK_COMPUTER_QUEUE_CLOCK = { now: () => Date.now(), maxWaitMs: SIDEKICK_COMPUTER_MAX_WAIT_MS };
+
+/** Input calls to one computer, one at a time across chats (`node-call-queue.ts`). */
+const runOnComputer = createNodeCallQueue(
+  (seconds) =>
+    `The computer was busy with another chat's actions for ${seconds} seconds, so this call was not sent. ` +
+    "Look at the window again before acting.",
+);
 
 /** The four Files verbs, by the action name the model asks for them under. */
 const FILES_ACTION_COMMANDS = {
@@ -239,6 +265,10 @@ type SidekickComputer = {
   files: boolean;
   /** How far its file verbs reach, so a refusal can name it rather than guess. */
   roots: string;
+  /** The platform it declared: a Linux node is refused in Linux words. */
+  platform?: string;
+  /** What its Sidekick advertised it takes beyond its verbs (`nodes-sidekick-older.ts`). */
+  features: SidekickFeatures;
 };
 
 async function resolveSidekickComputer(
@@ -267,6 +297,8 @@ async function resolveSidekickComputer(
     // the granted folders are "none advertised" sends somebody to add a folder
     // on a connection page that offers no list to add it to.
     roots: sidekickFileReachFromCaps(resolved.caps),
+    ...(resolved.platform === undefined ? {} : { platform: resolved.platform }),
+    features: readSidekickFeatures(resolved.caps),
   };
 }
 
@@ -302,6 +334,20 @@ function unsupportedResult(computer: SidekickComputer, command: string) {
   return textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command });
 }
 
+/**
+ * A refusal the computer put in its payload, already in the agent's words, with the code it came under. The code
+ * is what `input_steps` reads to tell a person taking control from any other refusal; every other reader of it
+ * reads the message, which is what a plain `Error` carried before.
+ */
+class SidekickPayloadRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
 async function invokeSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
   computer: SidekickComputer;
@@ -312,7 +358,11 @@ async function invokeSidekickCommand(params: {
     gatewayOpts: params.gatewayOpts,
     nodeId: params.computer.node.nodeId,
     command: params.command,
-    commandParams: params.commandParams,
+    // Points in a capture the model saw shrunk are scaled back to Sidekick's image here, on every route an input
+    // verb leaves by: one action, a found one, and each step of a list.
+    commandParams: params.commandParams
+      ? capturePointsForSidekick(params.computer.node.nodeId, params.command, params.commandParams)
+      : undefined,
   });
   const { computer } = params;
   // An input verb asked for the foreground as `background: false`, and a
@@ -321,14 +371,29 @@ async function invokeSidekickCommand(params: {
   // general wording.
   const foreground = params.command !== INPUT_DRAG_COMMAND && params.commandParams?.background === false;
   const refusal = computer.files
-    ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
+    ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots, computer.platform)
     : computer.control
-      ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
-      : sidekickPayloadFailure(payload, computer.mode, computer.needs);
+      ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground, computer.platform)
+      : sidekickPayloadFailure(payload, computer.mode, computer.needs, computer.platform);
   if (refusal) {
-    throw new Error(refusal);
+    throw new SidekickPayloadRefusal(refusal, sidekickRefusalCode(asString(asRecord(asRecord(payload).error).code)));
   }
   return payload;
+}
+
+/**
+ * A refused leg of a list of steps, as the agent reads it and with its code: the payload's own, or the one a
+ * gateway error carries in its text, worded the way the call's own refusal would be.
+ */
+function sidekickStepRefusal(err: unknown, computer: SidekickComputer, foreground: boolean): StepRefusal {
+  const message = refusalText(err);
+  if (err instanceof SidekickPayloadRefusal) {
+    return { text: message, ...(err.code ? { code: err.code } : {}) };
+  }
+  const code = sidekickRefusalCode(sidekickCodeInMessage(message)?.[0]);
+  const text =
+    sidekickControlMessageFailure(message, computer.mode, computer.needs, foreground, computer.platform) ?? message;
+  return { text, ...(code ? { code } : {}) };
 }
 
 function parseInvokeParamsJson(raw: unknown): unknown {
@@ -345,9 +410,15 @@ function parseInvokeParamsJson(raw: unknown): unknown {
 }
 
 /**
- * `screen.capture` down the media path: the PNG goes to the managed temp dir
- * and the model gets a sentence, a `MEDIA:<path>` marker and -- only if it can
- * see -- the image itself. The base64 never reaches the transcript.
+ * `screen.capture` down the media path: the image goes to the managed temp dir
+ * and the model gets a sentence, the line that maps the image onto the window,
+ * a `MEDIA:<path>` marker and -- only if it can see -- the image itself, held to
+ * the model's limits. The base64 never reaches the transcript.
+ *
+ * A Sidekick advertising `sidekick.capture:shape` is asked for the shape the
+ * agent chose, or the defaults (`nodes-capture-shape.ts`); an older one is sent
+ * only what it always took, and a `region` it cannot crop is refused before
+ * anything is sent.
  */
 async function screenCaptureResult(params: {
   gatewayOpts: GatewayCallOptions;
@@ -355,8 +426,9 @@ async function screenCaptureResult(params: {
   display?: string;
   window?: string;
   maxWidth?: number;
+  shape?: CaptureShapeRequest;
   modelHasVision?: boolean;
-  imageSanitization: ReturnType<typeof resolveImageSanitizationLimits>;
+  imageSanitization: ImageSanitizationLimits;
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, SCREEN_CAPTURE_COMMAND);
   if (unsupported) {
@@ -365,6 +437,27 @@ async function screenCaptureResult(params: {
   if (params.display && params.window) {
     throw new Error("pass display or window, not both");
   }
+  const nodeId = params.computer.node.nodeId;
+  const shape = params.shape ?? {};
+  const shapes = params.computer.features.captureShape;
+  if (!shapes && shape.region) {
+    return textResult(
+      `update Sidekick (1.1.1 or later) to capture a region: the Sidekick on this computer does not take region (it does not advertise ${SIDEKICK_CAPTURE_SHAPE_CAP}), so nothing was sent. Ask the user to update Sidekick; until then, capture the whole window.`,
+      {
+        status: "unsupported",
+        nodeId,
+        command: SCREEN_CAPTURE_COMMAND,
+        param: "region",
+        cap: SIDEKICK_CAPTURE_SHAPE_CAP,
+      },
+    );
+  }
+  const shaped = shapes
+    ? captureShapeParams(shape, {
+        modelMaxLongEdge: params.imageSanitization.maxDimensionPx ?? DEFAULT_IMAGE_MAX_DIMENSION_PX,
+        linkBytesPerSec: captureLinkRate(nodeId),
+      })
+    : undefined;
   let windowTarget: string | number | undefined;
   if (params.window) {
     const listed = await invokeSidekickCommand({
@@ -375,6 +468,7 @@ async function screenCaptureResult(params: {
     const id = resolveWindowId(parseWindowsPayload(listed), params.window);
     windowTarget = /^-?\d+$/.test(id) ? Number(id) : id;
   }
+  const startedAt = Date.now();
   const raw = await invokeSidekickCommand({
     gatewayOpts: params.gatewayOpts,
     computer: params.computer,
@@ -383,36 +477,87 @@ async function screenCaptureResult(params: {
       display: params.display,
       window: windowTarget,
       maxWidth: params.maxWidth,
+      ...shaped?.params,
     },
   });
+  const roundTripMs = Date.now() - startedAt;
   const payload = parseScreenCapturePayload(raw);
-  if (payload.format.toLowerCase() !== "png") {
+  const format = payload.format.toLowerCase();
+  const jpeg = format === "jpeg" || format === "jpg";
+  if (!jpeg && format !== "png") {
     throw new Error(`unsupported screen.capture format: ${payload.format}`);
   }
-  const filePath = screenCaptureTempPath({ ext: "png" });
+  // Only an answer that says how long the computer took can be read for the link: an older one's capture time
+  // and pacing would count as transfer.
+  if (payload.tookMs !== undefined) {
+    recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
+  }
+  // The file keeps what the computer sent, for the person; the model sees it held to its own limits.
+  const filePath = screenCaptureTempPath({ ext: jpeg ? "jpg" : "png" });
   await writeScreenCapturePayloadToFile(filePath, payload.base64);
-  // The sentence lands whatever the model is; the picture only when it can see.
+  let shown = { width: payload.width, height: payload.height };
+  let image: { type: "image"; data: string; mimeType: string } | undefined;
+  if (params.modelHasVision) {
+    const mimeType = imageMimeFromFormat(payload.format) ?? (jpeg ? "image/jpeg" : "image/png");
+    image = { type: "image", data: payload.base64, mimeType };
+    try {
+      const fitted = await fitImageBase64ToLimits({
+        base64: payload.base64,
+        mimeType,
+        limits: params.imageSanitization,
+        label: "nodes:screen_capture",
+      });
+      image = { type: "image", data: fitted.base64, mimeType: fitted.mimeType };
+      // Only a shrink here changes what the model sees; otherwise the payload's own size stands.
+      const { width, height, sourceWidth, sourceHeight } = fitted;
+      if (
+        fitted.resized &&
+        width !== undefined &&
+        height !== undefined &&
+        (width !== sourceWidth || height !== sourceHeight)
+      ) {
+        shown = { width, height };
+      }
+    } catch {
+      // Left as sent: the sanitizer below replaces an image no size brings under the byte limit with its reason.
+    }
+  }
+  rememberCaptureShrink(nodeId, payload, shown);
+  // The sentence and the scale land whatever the model is; the picture only when it can see.
   const content: AgentToolResult<unknown>["content"] = [
     { type: "text", text: describeScreenCapture(payload) },
+    { type: "text", text: captureScaleNote(payload, shown) },
+    ...(shaped?.slowNote ? [{ type: "text" as const, text: shaped.slowNote }] : []),
+    ...(!shapes && asksForShape(shape)
+      ? [
+          {
+            type: "text" as const,
+            text: "This Sidekick sends a PNG at its own size (maxLongEdge, format and quality need Sidekick 1.1.1 or later).",
+          },
+        ]
+      : []),
     { type: "text", text: `MEDIA:${filePath}` },
+    ...(image ? [image] : []),
   ];
-  if (params.modelHasVision) {
-    content.push({
-      type: "image",
-      data: payload.base64,
-      mimeType: imageMimeFromFormat(payload.format) ?? "image/png",
-    });
-  }
   const result: AgentToolResult<unknown> = {
     content,
     details: {
       path: filePath,
       width: payload.width,
       height: payload.height,
+      ...(shown.width !== payload.width || shown.height !== payload.height ? { shown } : {}),
       ...(payload.scale === undefined ? {} : { scale: payload.scale }),
       ...(payload.target ? { target: payload.target } : {}),
       ...(payload.capturedAtMs === undefined ? {} : { capturedAtMs: payload.capturedAtMs }),
       ...(payload.downscaledFrom ? { downscaledFrom: payload.downscaledFrom } : {}),
+      ...(payload.captureId ? { captureId: payload.captureId } : {}),
+      format: jpeg ? "jpeg" : "png",
+      ...(payload.quality === undefined ? {} : { quality: payload.quality }),
+      ...(payload.bytes === undefined ? {} : { bytes: payload.bytes }),
+      ...(payload.region ? { region: payload.region } : {}),
+      ...(payload.targetSize ? { targetSize: payload.targetSize } : {}),
+      ...(payload.pixelScale ? { pixelScale: payload.pixelScale } : {}),
+      ...(payload.tookMs === undefined ? {} : { tookMs: payload.tookMs }),
       media: { mediaUrls: [filePath] },
     },
   };
@@ -528,58 +673,6 @@ async function resolveControlWindow(params: {
   return windowParam(resolveWindowId(parseWindowsPayload(listed), wanted));
 }
 
-type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
-
-/**
- * What each input verb sends, built from the flattened parameters the model
- * filled in.
- *
- * Every one of these throws rather than substituting a default, and the caller
- * builds them BEFORE resolving the window, so a malformed call is refused
- * before a `windows.list` has run on somebody's computer. A `find` is passed in
- * so the same rules decide it: the element it will resolve to is merged in
- * afterwards, and every other thing the call has to be right about -- a type
- * with no text above all -- is still settled here.
- */
-function inputVerbParams(
-  action: InputAction,
-  params: Record<string, unknown>,
-  find?: SidekickElementFind,
-): Record<string, unknown> {
-  const foreground = params.foreground === true;
-  const element = readStringParam(params, "element");
-  const button = readStringParam(params, "button");
-  const number = (key: string) => {
-    const raw = params[key];
-    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
-  };
-  switch (action) {
-    case "input_click":
-      return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
-    case "input_drag":
-      return dragParams({
-        from: readDragEnd(params, "from"),
-        to: readDragEnd(params, "to"),
-        path: readDragPath(params),
-        button,
-        durationMs: number("durationMs"),
-      });
-    case "input_type":
-      // The text is typed as given: a leading space is how " twice" gets
-      // appended to "find proof" as a second word, so nothing trims it here.
-      return typeParams({
-        text: readStringParam(params, "text", { trim: false }),
-        element,
-        foreground,
-        ...(find ? { find } : {}),
-      });
-    case "input_key":
-      return keyParams({ keys: readStringParam(params, "keys"), foreground });
-    case "input_scroll":
-      return scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
-  }
-}
-
 /**
  * A node call with a clock around it.
  *
@@ -598,6 +691,21 @@ async function timedSidekickCommand(params: {
   const startedAt = Date.now();
   const payload = await invokeSidekickCommand(params);
   return { payload, timing: sidekickLegTiming(params.leg, Date.now() - startedAt, payload) };
+}
+
+/**
+ * The legs of a composed step on this computer, each under its own verb's mode, so a refusal on a reading leg
+ * names what reading a window needs rather than what clicking in it needs.
+ */
+function sidekickLegCall(gatewayOpts: GatewayCallOptions, computer: SidekickComputer): SidekickLegCall {
+  return async (command, commandParams, leg) =>
+    await timedSidekickCommand({
+      gatewayOpts,
+      computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[command] ?? computer.needs },
+      command,
+      commandParams,
+      leg,
+    });
 }
 
 /**
@@ -631,6 +739,7 @@ async function sidekickFindElement(params: {
   computer: SidekickComputer;
   window: string | number;
   find: SidekickElementFind;
+  memory: SidekickSnapshotMemory;
 }): Promise<{ element: SidekickElement; timing: SidekickLegTiming }> {
   const { gatewayOpts, computer, find } = params;
   const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
@@ -650,6 +759,7 @@ async function sidekickFindElement(params: {
     leg: "find",
   });
   const snapshot = parseUiSnapshotPayload(payload);
+  params.memory.remember(computer.node.nodeId, snapshot);
   const matches = findElementMatches(snapshot.elements, find);
   const element = pickFoundElement(matches, find);
   if (!element) {
@@ -681,6 +791,7 @@ async function sidekickFoundAction(params: {
   window: string | number;
   verbParams: Record<string, unknown>;
   find: SidekickElementFind;
+  memory: SidekickSnapshotMemory;
 }): Promise<{ found: SidekickElement; legs: SidekickLegTiming[]; payload: unknown }> {
   const legs: SidekickLegTiming[] = [];
   for (let attempt = 1; ; attempt += 1) {
@@ -732,12 +843,24 @@ async function sidekickInputResult(params: {
   find?: SidekickElementFind;
   check?: { predicate: SidekickVerifyPredicate; timeoutMs?: number };
   snapshot?: { query?: string; maxElements?: number };
+  memory: SidekickSnapshotMemory;
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, params.command);
   if (unsupported) {
     return unsupported;
   }
   const { gatewayOpts, computer } = params;
+  // A param this computer's Sidekick is too old for is answered before anything is sent, the window listing too.
+  const older = olderSidekickFor(computer.features, params.command, params.verbParams);
+  if (older) {
+    return textResult(older.text, {
+      status: "unsupported",
+      nodeId: computer.node.nodeId,
+      command: params.command,
+      param: older.param,
+      cap: older.cap,
+    });
+  }
   const window = await resolveControlWindow({ gatewayOpts, computer, window: params.window });
   const timings: SidekickLegTiming[] = [];
   let found: SidekickElement | undefined;
@@ -750,6 +873,7 @@ async function sidekickInputResult(params: {
       window,
       verbParams: params.verbParams,
       find: params.find,
+      memory: params.memory,
     });
     found = acted.found;
     payload = acted.payload;
@@ -778,56 +902,29 @@ async function sidekickInputResult(params: {
       notes.push(slow);
     }
   }
-  if (params.check) {
-    const { predicate, timeoutMs } = params.check;
-    try {
-      const undeclared = sidekickUndeclaredMessage(computer.node, UI_VERIFY_COMMAND);
-      if (undeclared) {
-        throw new Error(undeclared);
-      }
-      const checked = await timedSidekickCommand({
-        gatewayOpts,
-        // The verb's own mode, not the action's: a refusal on this leg must
-        // name what reading a window needs, not what clicking in it needs.
-        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_VERIFY_COMMAND] ?? computer.needs },
-        command: UI_VERIFY_COMMAND,
-        commandParams: { window, ...verifyParams({ predicate, timeoutMs }) },
-        leg: "check",
-      });
-      timings.push(checked.timing);
-      const result = parseSidekickVerifyPayload(checked.payload);
-      step.check = { result, predicate };
-      const slowCheck = slowLegSentence(checked.timing, { checkSatisfied: result.status === "satisfied" });
-      if (slowCheck) {
-        notes.push(slowCheck);
-      }
-    } catch (err) {
-      step.checkUnrun = refusalText(err);
-    }
+  const followed = await runSidekickFollowUps({
+    call: sidekickLegCall(gatewayOpts, computer),
+    undeclared: (command) => sidekickUndeclaredMessage(computer.node, command),
+    refusalText,
+    window,
+    ...(params.check ? { check: params.check } : {}),
+    ...(params.snapshot ? { snapshot: params.snapshot } : {}),
+  });
+  timings.push(...followed.timings);
+  notes.push(...followed.notes);
+  if (followed.check) {
+    step.check = followed.check;
   }
-  if (params.snapshot) {
-    const { query, maxElements } = params.snapshot;
-    try {
-      const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
-      if (undeclared) {
-        throw new Error(undeclared);
-      }
-      const shot = await timedSidekickCommand({
-        gatewayOpts,
-        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
-        command: UI_SNAPSHOT_COMMAND,
-        commandParams: { window, ...uiSnapshotParams({ query, maxElements }) },
-        leg: "snapshot",
-      });
-      timings.push(shot.timing);
-      step.snapshot = parseUiSnapshotPayload(shot.payload);
-      const slowSnapshot = slowLegSentence(shot.timing, { hadQuery: query !== undefined });
-      if (slowSnapshot) {
-        notes.push(slowSnapshot);
-      }
-    } catch (err) {
-      step.snapshotUnrun = refusalText(err);
-    }
+  if (followed.checkUnrun !== undefined) {
+    step.checkUnrun = followed.checkUnrun;
+  }
+  if (followed.snapshot) {
+    step.snapshot = followed.snapshot;
+    step.snapshotRows = snapshotRowsFor(params.snapshot?.maxElements);
+    params.memory.remember(computer.node.nodeId, followed.snapshot);
+  }
+  if (followed.snapshotUnrun !== undefined) {
+    step.snapshotUnrun = followed.snapshotUnrun;
   }
   step.notes = notes;
   return textResult(describeSidekickStep(step), {
@@ -871,13 +968,18 @@ function readStepCheck(
   };
 }
 
-/** `ui_snapshot`'s two scoping params, which `snapshotAfter` reuses as they are. */
+/**
+ * `ui_snapshot`'s two scoping params, which `snapshotAfter` reuses as they are. `maxElements` asks the computer for
+ * that many and shows that many rows, up to `SNAPSHOT_ROWS_CEILING`.
+ */
 function readSnapshotScope(params: Record<string, unknown>): { query?: string; maxElements?: number } {
   const query = readStringParam(params, "query");
   const maxElements = params.maxElements;
   return {
     ...(query === undefined ? {} : { query }),
-    ...(typeof maxElements === "number" && Number.isFinite(maxElements) ? { maxElements } : {}),
+    ...(typeof maxElements === "number" && Number.isFinite(maxElements)
+      ? { maxElements: snapshotRowsFor(maxElements) }
+      : {}),
   };
 }
 
@@ -913,6 +1015,46 @@ function verifyElementSchema(description: string) {
   );
 }
 
+/** One step of `input_steps`: the input verb's own fields, named as on a single action. */
+const InputStepSchema = Type.Object({
+  kind: stringEnum(INPUT_STEP_KINDS),
+  find: Type.Optional(
+    Type.Unknown({
+      description:
+        'click and type: the element in your own words ("the Save button", "the email field"), or {role?, label} to match its label as ui_snapshot shows it.',
+    }),
+  ),
+  element: Type.Optional(
+    Type.String({
+      description: "click and type: a token from your last ui_snapshot of this window, in place of find.",
+    }),
+  ),
+  text: Type.Optional(Type.String({ description: "type: the text to type." })),
+  replace: Type.Optional(
+    Type.Boolean({ description: 'type: set the field to text instead of typing into it; "" clears it.' }),
+  ),
+  keys: Type.Optional(Type.String({ description: 'key: "tab", "ctrl+s"; modifiers first, one key last.' })),
+  dx: Type.Optional(Type.Number({ description: "scroll: lines, positive right." })),
+  dy: Type.Optional(Type.Number({ description: "scroll: lines, positive down." })),
+  x: Type.Optional(Type.Number({ description: "click: window pixels (image pixels with capture), with y." })),
+  y: Type.Optional(Type.Number({ description: "click: window pixels (image pixels with capture), with x." })),
+  capture: Type.Optional(
+    Type.String({ description: "click and drag: this step's points are in this capture's image pixels." }),
+  ),
+  button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS),
+  foreground: Type.Optional(Type.Boolean({ description: "Take the real pointer and keyboard for this step." })),
+  from: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
+  to: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
+  fromElement: Type.Optional(Type.String()),
+  toElement: Type.Optional(Type.String()),
+  dragPath: Type.Optional(
+    Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
+      description: "drag: 2 to 500 points, the whole stroke, in place of from and to.",
+    }),
+  ),
+  durationMs: Type.Optional(Type.Number({ description: "drag: the whole stroke's time, at most 10000." })),
+});
+
 // Flattened schema: runtime validates per-action requirements.
 const NodesToolSchema = Type.Object({
   action: stringEnum(NODES_TOOL_ACTIONS),
@@ -932,7 +1074,11 @@ const NodesToolSchema = Type.Object({
     description: "camera_snap: front/back/both; camera_clip: front/back only.",
   }),
   maxWidth: Type.Optional(Type.Number()),
-  quality: Type.Optional(Type.Number()),
+  quality: Type.Optional(
+    Type.Number({
+      description: "camera_snap: 0 to 1. screen_capture: JPEG quality 1 to 100, 80 by default.",
+    }),
+  ),
   delayMs: Type.Optional(Type.Number()),
   deviceId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number()),
@@ -940,7 +1086,8 @@ const NodesToolSchema = Type.Object({
   durationMs: Type.Optional(
     Type.Number({
       maximum: 300_000,
-      description: "camera_clip/screen_record: how long to record. input_drag: how long the pointer takes to travel.",
+      description:
+        "camera_clip/screen_record: how long to record. input_drag: how long the whole stroke takes, 400 by default, at most 10000.",
     }),
   ),
   includeAudio: Type.Optional(Type.Boolean()),
@@ -965,6 +1112,31 @@ const NodesToolSchema = Type.Object({
       description: "displays/windows: return every field the computer sent, bounds included.",
     }),
   ),
+  maxLongEdge: Type.Optional(
+    Type.Number({
+      description:
+        "screen_capture: the longest side the image may have, in px. Defaults to this model's own limit, so the image's pixels map straight onto the window's; 800 is enough for a rough look.",
+    }),
+  ),
+  format: optionalStringEnum(SCREEN_CAPTURE_FORMATS, {
+    description:
+      "screen_capture: jpeg (the default: small, for finding where to act) or png (lossless: to show the person, or for fine text).",
+  }),
+  region: Type.Optional(
+    Type.Object(
+      { x: Type.Number(), y: Type.Number(), width: Type.Number(), height: Type.Number() },
+      {
+        description:
+          "screen_capture: only this rectangle of the window's (or display's) own pixels, cropped at full resolution before any shrink: for reading small text.",
+      },
+    ),
+  ),
+  capture: Type.Optional(
+    Type.String({
+      description:
+        "input_click, input_drag and input_steps: a screen_capture's captureId (\"cap-17\"); every x and y in the call is then in that image's pixels and Sidekick maps them onto the window.",
+    }),
+  ),
   // ui_snapshot / ui_verify / input_* (Sidekick Control)
   query: Type.Optional(
     Type.String({
@@ -973,7 +1145,10 @@ const NodesToolSchema = Type.Object({
     }),
   ),
   maxElements: Type.Optional(
-    Type.Number({ description: "ui_snapshot and snapshotAfter: how many elements the computer sends back." }),
+    Type.Number({
+      description:
+        "ui_snapshot and snapshotAfter: how many elements the computer sends back and the table shows: 60 by default, up to 300.",
+    }),
   ),
   element: Type.Optional(
     Type.String({
@@ -998,8 +1173,12 @@ const NodesToolSchema = Type.Object({
       },
     ),
   ),
-  x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
-  y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
+  x: Type.Optional(
+    Type.Number({ description: "input_click: window pixels from its top-left (image pixels with capture), with y." }),
+  ),
+  y: Type.Optional(
+    Type.Number({ description: "input_click: window pixels from its top-left (image pixels with capture), with x." }),
+  ),
   button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS, { description: "input_click and input_drag: defaults to left." }),
   from: Type.Optional(
     Type.Object(
@@ -1021,10 +1200,17 @@ const NodesToolSchema = Type.Object({
   ),
   dragPath: Type.Optional(
     Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
-      description: "input_drag: points to travel through on the way, for a stroke that is not a straight line.",
+      description:
+        "input_drag: the whole stroke as 2 to 500 points in window pixels, pressed at the first and released at the last, in place of from and to: a curve, a signature, a shape.",
     }),
   ),
   text: Type.Optional(Type.String({ description: "input_type: the text to type." })),
+  replace: Type.Optional(
+    Type.Boolean({
+      description:
+        'input_type: set the field\'s value to text instead of typing into it, which is how to clear ("") or overwrite a field. Needs element or find; never with foreground.',
+    }),
+  ),
   keys: Type.Optional(Type.String({ description: 'input_key: "return", "ctrl+s"; modifiers first, one key last.' })),
   dx: Type.Optional(Type.Number({ description: "input_scroll: lines, positive right. One axis per call." })),
   dy: Type.Optional(Type.Number({ description: "input_scroll: lines, positive down. One axis per call." })),
@@ -1038,6 +1224,12 @@ const NodesToolSchema = Type.Object({
     Type.Boolean({
       description:
         "input_*: snapshot the same window after the action and return the element table with it, scoped by query and maxElements. Saves a second call.",
+    }),
+  ),
+  steps: Type.Optional(
+    Type.Array(InputStepSchema, {
+      maxItems: INPUT_STEPS_MAX,
+      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. A click or drag may name points instead (x and y, or from/to/dragPath), in a capture's image pixels with capture, which steps share when given beside them. Stops at the first step that fails or whose element is not clearly one, before a click on an element that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while a dialog or another window of the app is in front, which it shows. The check and snapshotAfter come after the last step.`,
     }),
   ),
   exists: Type.Optional(
@@ -1099,7 +1291,12 @@ export function createNodesTool(options?: {
   currentThreadTs?: string | number;
   config?: PlayerOneConfig;
   modelHasVision?: boolean;
+  /** The turn's model, whose image limits a capture is held to (`model-image-limits.ts`). */
+  modelProvider?: string;
+  modelId?: string;
   allowMediaInvokeCommands?: boolean;
+  /** The turn `input_steps` locates elements named in words for, and asks the commit question for. */
+  locate?: LocateContext;
 }): AnyAgentTool {
   const sessionKey = options?.agentSessionKey?.trim() || undefined;
   const turnSourceChannel = options?.agentChannel?.trim() || undefined;
@@ -1110,7 +1307,13 @@ export function createNodesTool(options?: {
     sessionKey: options?.agentSessionKey,
     config: options?.config,
   });
-  const imageSanitization = resolveImageSanitizationLimits(options?.config);
+  const imageSanitization = resolveImageSanitizationLimits(options?.config, {
+    provider: options?.modelProvider,
+    id: options?.modelId,
+  });
+  // One run's: the snapshots it has read, so a token can be named.
+  const memory = new SidekickSnapshotMemory();
+  const locate = options?.locate ?? null;
   return {
     label: "Nodes",
     name: "nodes",
@@ -1119,12 +1322,15 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
+      'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
-      "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
-      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
+      "input_steps runs a list of clicks, typing, keys, scrolls and drags on one window in one call (steps), each named in words or by token, and stops where it must, saying why. " +
+      "input_drag draws and drags between two points or elements, or along dragPath (2 to 500 points) for a curve or a shape: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
+      'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
+      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
-    execute: async (_toolCallId, args) => {
+    execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
       const gatewayOpts = readGatewayCallOptions(params);
@@ -1133,6 +1339,7 @@ export function createNodesTool(options?: {
       let sidekickMode: string | undefined;
       let sidekickNeeds: string | undefined;
       let sidekickRoots: string | undefined;
+      let sidekickPlatform: string | undefined;
       let sidekickCall = false;
       let sidekickControlCall = false;
       let sidekickFilesCall = false;
@@ -1141,6 +1348,7 @@ export function createNodesTool(options?: {
         sidekickMode = computer.mode;
         sidekickNeeds = computer.needs;
         sidekickRoots = computer.roots;
+        sidekickPlatform = computer.platform;
         sidekickCall = true;
         sidekickControlCall = computer.control;
         sidekickFilesCall = computer.files;
@@ -1531,7 +1739,12 @@ export function createNodesTool(options?: {
               },
               idempotencyKey: crypto.randomUUID(),
             });
-            const recordRefusal = sidekickPayloadFailure(raw?.payload, computer.mode, computer.needs);
+            const recordRefusal = sidekickPayloadFailure(
+              raw?.payload,
+              computer.mode,
+              computer.needs,
+              computer.platform,
+            );
             if (recordRefusal) {
               throw new Error(recordRefusal);
             }
@@ -1572,6 +1785,7 @@ export function createNodesTool(options?: {
               window: readStringOrNumberParam(params, "window"),
               maxWidth:
                 typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth) ? params.maxWidth : undefined,
+              shape: readCaptureShape(params),
               modelHasVision: options?.modelHasVision,
               imageSanitization,
             });
@@ -1610,11 +1824,12 @@ export function createNodesTool(options?: {
               leg: "snapshot",
             });
             const snapshot = parseUiSnapshotPayload(payload);
+            memory.remember(computer.node.nodeId, snapshot);
             const slow = slowLegSentence(timing, { hadQuery: scope.query !== undefined });
-            return textResult(appendSidekickNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
-              ...snapshot,
-              timings: [timing],
-            });
+            return textResult(
+              appendSidekickNotes(describeUiSnapshot(snapshot, snapshotRowsFor(scope.maxElements)), slow ? [slow] : []),
+              { ...snapshot, timings: [timing] },
+            );
           }
           case "ui_verify": {
             const computer = await sidekickComputer(UI_VERIFY_COMMAND);
@@ -1671,16 +1886,61 @@ export function createNodesTool(options?: {
             const find = readElementFind(params, command);
             const check = readStepCheck(params);
             const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
-            return await sidekickInputResult({
-              gatewayOpts,
-              computer,
-              command,
-              window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
-              verbParams: inputVerbParams(action, params, find),
-              ...(find ? { find } : {}),
-              ...(check ? { check } : {}),
-              ...(snapshot ? { snapshot } : {}),
-            });
+            const window = readStringOrNumberParam(params, "window", { required: true }) ?? "";
+            const verbParams = inputVerbParams(action, params, find);
+            return await runOnComputer(
+              computer.node.nodeId,
+              () =>
+                sidekickInputResult({
+                  gatewayOpts,
+                  computer,
+                  command,
+                  window,
+                  verbParams,
+                  ...(find ? { find } : {}),
+                  ...(check ? { check } : {}),
+                  ...(snapshot ? { snapshot } : {}),
+                  memory,
+                }),
+              SIDEKICK_COMPUTER_QUEUE_CLOCK,
+            );
+          }
+          case "input_steps": {
+            // The whole list, the check and the snapshot are read before the computer is asked anything.
+            const steps = readInputSteps(params);
+            const check = readStepCheck(params);
+            const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
+            const window = readStringOrNumberParam(params, "window", { required: true }) ?? "";
+            const computer = await sidekickComputer(steps[0].command);
+            const ran = await runOnComputer(
+              computer.node.nodeId,
+              () =>
+                runInputSteps(
+                  {
+                    call: sidekickLegCall(gatewayOpts, computer),
+                    undeclared: (verb) => sidekickUndeclaredMessage(computer.node, verb),
+                    refusal: (err, foreground) => sidekickStepRefusal(err, computer, foreground),
+                    features: computer.features,
+                    locate: async (wanted, candidates, page) => {
+                      const { locateAmong } = await import("../../browser/locate/locate.runtime.js");
+                      return await locateAmong(locate, { steps: wanted, candidates, page }, DESKTOP_LOCATE_JOB);
+                    },
+                    commits: (page, control) => askDesktopCommit(locate, page, control),
+                    memory,
+                    nodeId: computer.node.nodeId,
+                    now: Date.now,
+                  },
+                  {
+                    window,
+                    steps,
+                    ...(signal ? { signal } : {}),
+                    ...(check ? { check } : {}),
+                    ...(snapshot ? { snapshot } : {}),
+                  },
+                ),
+              SIDEKICK_COMPUTER_QUEUE_CLOCK,
+            );
+            return textResult(ran.text, ran.details);
           }
           case "fs_list":
           case "fs_stat":
@@ -1947,6 +2207,7 @@ export function createNodesTool(options?: {
                   typeof invokeArgs.maxWidth === "number" && Number.isFinite(invokeArgs.maxWidth)
                     ? invokeArgs.maxWidth
                     : undefined,
+                shape: readCaptureShape(invokeArgs),
                 modelHasVision: options?.modelHasVision,
                 imageSanitization,
               });
@@ -1990,10 +2251,16 @@ export function createNodesTool(options?: {
           const sidekickForeground = params.foreground === true && action !== "input_drag";
           message =
             (sidekickFilesCall
-              ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots)
+              ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots, sidekickPlatform)
               : sidekickControlCall
-                ? sidekickControlMessageFailure(message, sidekickMode, sidekickNeeds, sidekickForeground)
-                : sidekickMessageFailure(message, sidekickMode, sidekickNeeds)) ?? message;
+                ? sidekickControlMessageFailure(
+                    message,
+                    sidekickMode,
+                    sidekickNeeds,
+                    sidekickForeground,
+                    sidekickPlatform,
+                  )
+                : sidekickMessageFailure(message, sidekickMode, sidekickNeeds, sidekickPlatform)) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

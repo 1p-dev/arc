@@ -19,7 +19,7 @@
  * round"). The card is `external`, the relationship an agent another instance
  * shares with this one has, and it is made once the import is mapped; its
  * picture is the peer's (`../profile/imported-agent-picture.ts`). Removing the
- * import deletes the card (`forgetDeletedAgentRows`).
+ * import deletes the card (`removeAgentRecord`).
  *
  * THE LOCAL ID IS LOCAL AND IT IS STABLE. The peer's id is not used as ours --
  * `docs/access.md` is explicit that host ids are namespaced by authenticated
@@ -44,6 +44,7 @@
  * chosen against the roster the write is made on.
  */
 
+import { settleNewAgentRecord } from "../../agents/agent-record/settle.js";
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
 import {
   applyAgentConfig,
@@ -197,6 +198,9 @@ export async function registerImportedAgent(params: {
   );
   // The registration decides what is imported, and the cache reads it.
   invalidateImportedAgentCache();
+  // An import starts with nothing an earlier agent of this id left, and with
+  // its guessed profile row (agents/agent-record/settle.ts).
+  await settleNewAgentRecord(localAgentId);
 
   let registration: A2aImportedAgent;
   try {

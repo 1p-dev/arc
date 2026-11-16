@@ -1,23 +1,10 @@
 import type { PlayerOneConfig } from "../config/config.js";
-import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { listBundledWebSearchPluginIds } from "../plugins/bundled-web-search-ids.js";
 import { resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search-provider-ids.js";
-import type { PluginWebSearchProviderEntry, WebSearchCredentialResolutionSource } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
-import {
-  describeDisabledBundledWebSearchPlugin,
-  sortWebSearchProvidersForAutoDetect,
-} from "../plugins/web-search-providers.shared.js";
-import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
-import { secretRefKey } from "./ref-contract.js";
-import { describeSafeSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
-import {
-  pushInactiveSurfaceWarning,
-  pushWarning,
-  type ResolverContext,
-  type SecretDefaults,
-} from "./runtime-shared.js";
+import { describeDisabledBundledWebSearchPlugin } from "../plugins/web-search-providers.shared.js";
+import { pushWarning, type ResolverContext } from "./runtime-shared.js";
 import type {
   RuntimeWebDiagnostic,
   RuntimeWebDiagnosticCode,
@@ -25,9 +12,6 @@ import type {
   RuntimeWebSearchMetadata,
   RuntimeWebToolsMetadata,
 } from "./runtime-web-tools.types.js";
-import { createVaultResolverForSecretPath } from "./vault-resolution.js";
-
-type WebSearchProvider = string;
 
 export type {
   RuntimeWebDiagnostic,
@@ -37,38 +21,17 @@ export type {
   RuntimeWebToolsMetadata,
 };
 
-type FetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
-  ? Web extends { fetch?: infer Fetch }
-    ? Fetch
-    : undefined
-  : undefined;
-
-type SecretResolutionResult = {
-  value?: string;
-  source: WebSearchCredentialResolutionSource;
-  secretRefConfigured: boolean;
-  unresolvedRefReason?: string;
-  fallbackEnvVar?: string;
-  fallbackUsedAfterRefFailure: boolean;
-  nativeVaultRef?: boolean;
-};
+/**
+ * The web tools' part of the runtime snapshot. Web search and web fetch's
+ * Firecrawl step hold no key of their own any more: each runs on its
+ * provider's connection, read through the provider access seam when it runs
+ * (plan one-provider-connection, phase 4), so nothing here resolves a secret
+ * and "auto" is decided live. What is left is the configured provider and the
+ * warning when it names a provider no plugin serves.
+ */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function normalizeProvider(
-  value: unknown,
-  providers: ReturnType<typeof resolvePluginWebSearchProviders>,
-): WebSearchProvider | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const normalized = value.trim().toLowerCase();
-  if (providers.some((provider) => provider.id === normalized)) {
-    return normalized;
-  }
-  return undefined;
 }
 
 function hasCustomWebSearchPluginRisk(config: PlayerOneConfig): boolean {
@@ -82,223 +45,13 @@ function hasCustomWebSearchPluginRisk(config: PlayerOneConfig): boolean {
   if (plugins.installs && Object.keys(plugins.installs).length > 0) {
     return true;
   }
-
   const bundledPluginIds = new Set<string>(listBundledWebSearchPluginIds());
   const hasNonBundledPluginId = (pluginId: string) => !bundledPluginIds.has(pluginId.trim());
-  if (Array.isArray(plugins.allow) && plugins.allow.some(hasNonBundledPluginId)) {
-    return true;
-  }
-  if (Array.isArray(plugins.deny) && plugins.deny.some(hasNonBundledPluginId)) {
-    return true;
-  }
-  if (plugins.entries && Object.keys(plugins.entries).some(hasNonBundledPluginId)) {
-    return true;
-  }
-
-  return false;
-}
-
-function readNonEmptyEnvValue(env: NodeJS.ProcessEnv, names: string[]): { value?: string; envVar?: string } {
-  for (const envVar of names) {
-    const value = normalizeSecretInput(env[envVar]);
-    if (value) {
-      return { value, envVar };
-    }
-  }
-  return {};
-}
-
-function buildUnresolvedReason(params: {
-  path: string;
-  kind: "unresolved" | "non-string" | "empty";
-  refLabel: string;
-  safeDetail?: string;
-}): string {
-  if (params.kind === "non-string") {
-    return `${params.path} SecretRef resolved to a non-string value.`;
-  }
-  if (params.kind === "empty") {
-    return `${params.path} SecretRef resolved to an empty value.`;
-  }
-  const detail = params.safeDetail ? ` ${params.safeDetail}` : "";
-  return `${params.path} SecretRef is unresolved (${params.refLabel}).${detail}`;
-}
-
-async function resolveSecretInputWithEnvFallback(params: {
-  sourceConfig: PlayerOneConfig;
-  context: ResolverContext;
-  defaults: SecretDefaults | undefined;
-  value: unknown;
-  path: string;
-  envVars: string[];
-}): Promise<SecretResolutionResult> {
-  const { ref } = resolveSecretInputRef({
-    value: params.value,
-    defaults: params.defaults,
-  });
-
-  if (!ref) {
-    const configValue = normalizeSecretInput(params.value);
-    if (configValue) {
-      return {
-        value: configValue,
-        source: "config",
-        secretRefConfigured: false,
-        fallbackUsedAfterRefFailure: false,
-      };
-    }
-    const fallback = readNonEmptyEnvValue(params.context.env, params.envVars);
-    if (fallback.value) {
-      return {
-        value: fallback.value,
-        source: "env",
-        fallbackEnvVar: fallback.envVar,
-        secretRefConfigured: false,
-        fallbackUsedAfterRefFailure: false,
-      };
-    }
-    return {
-      source: "missing",
-      secretRefConfigured: false,
-      fallbackUsedAfterRefFailure: false,
-    };
-  }
-
-  const refLabel = `${ref.source}:${ref.provider}:${ref.id}`;
-  const nativeVaultRef = ref.source === "vault" && ref.provider === "player-one";
-  let resolvedFromRef: string | undefined;
-  let unresolvedRefReason: string | undefined;
-
-  try {
-    const resolved = await resolveSecretRefValues([ref], {
-      config: params.sourceConfig,
-      env: params.context.env,
-      cache: params.context.cache,
-      vaultResolver: createVaultResolverForSecretPath({ path: params.path }),
-    });
-    const resolvedValue = resolved.get(secretRefKey(ref));
-    if (typeof resolvedValue !== "string") {
-      unresolvedRefReason = buildUnresolvedReason({
-        path: params.path,
-        kind: "non-string",
-        refLabel,
-      });
-    } else {
-      resolvedFromRef = normalizeSecretInput(resolvedValue);
-      if (!resolvedFromRef) {
-        unresolvedRefReason = buildUnresolvedReason({
-          path: params.path,
-          kind: "empty",
-          refLabel,
-        });
-      }
-    }
-  } catch (error) {
-    unresolvedRefReason = buildUnresolvedReason({
-      path: params.path,
-      kind: "unresolved",
-      refLabel,
-      safeDetail: describeSafeSecretResolutionError(error),
-    });
-  }
-
-  if (resolvedFromRef) {
-    return {
-      value: resolvedFromRef,
-      source: "secretRef",
-      secretRefConfigured: true,
-      fallbackUsedAfterRefFailure: false,
-      nativeVaultRef,
-    };
-  }
-
-  const fallback = ref.source === "vault" ? {} : readNonEmptyEnvValue(params.context.env, params.envVars);
-  if (fallback.value) {
-    return {
-      value: fallback.value,
-      source: "env",
-      fallbackEnvVar: fallback.envVar,
-      unresolvedRefReason,
-      secretRefConfigured: true,
-      fallbackUsedAfterRefFailure: true,
-      nativeVaultRef,
-    };
-  }
-
-  return {
-    source: "missing",
-    unresolvedRefReason,
-    secretRefConfigured: true,
-    fallbackUsedAfterRefFailure: false,
-    nativeVaultRef,
-  };
-}
-
-function ensureObject(target: Record<string, unknown>, key: string): Record<string, unknown> {
-  const current = target[key];
-  if (isRecord(current)) {
-    return current;
-  }
-  const next: Record<string, unknown> = {};
-  target[key] = next;
-  return next;
-}
-
-function setResolvedWebSearchApiKey(params: {
-  resolvedConfig: PlayerOneConfig;
-  provider: PluginWebSearchProviderEntry;
-  value: unknown;
-}): void {
-  const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
-  const web = ensureObject(tools, "web");
-  const search = ensureObject(web, "search");
-  if (params.provider.setConfiguredCredentialValue) {
-    params.provider.setConfiguredCredentialValue(params.resolvedConfig, params.value);
-  }
-  params.provider.setCredentialValue(search, params.value);
-}
-
-function setResolvedFirecrawlApiKey(params: { resolvedConfig: PlayerOneConfig; value: unknown }): void {
-  const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
-  const web = ensureObject(tools, "web");
-  const fetch = ensureObject(web, "fetch");
-  const firecrawl = ensureObject(fetch, "firecrawl");
-  firecrawl.apiKey = params.value;
-}
-
-function keyPathForProvider(provider: PluginWebSearchProviderEntry): string {
-  return provider.credentialPath;
-}
-
-function inactivePathsForProvider(provider: PluginWebSearchProviderEntry): string[] {
-  if (provider.requiresCredential === false) {
-    return [];
-  }
-  return provider.inactiveSecretPaths?.length ? provider.inactiveSecretPaths : [provider.credentialPath];
-}
-
-function hasConfiguredSecretRef(value: unknown, defaults: SecretDefaults | undefined): boolean {
   return Boolean(
-    resolveSecretInputRef({
-      value,
-      defaults,
-    }).ref,
+    (Array.isArray(plugins.allow) && plugins.allow.some(hasNonBundledPluginId)) ||
+    (Array.isArray(plugins.deny) && plugins.deny.some(hasNonBundledPluginId)) ||
+    (plugins.entries && Object.keys(plugins.entries).some(hasNonBundledPluginId)),
   );
-}
-
-function hasConfiguredPluginWebSearchSecretRef(config: PlayerOneConfig, defaults: SecretDefaults | undefined): boolean {
-  const entries = config.plugins?.entries;
-  if (!isRecord(entries)) {
-    return false;
-  }
-  return Object.values(entries).some((entry) => {
-    if (!isRecord(entry)) {
-      return false;
-    }
-    const pluginConfig = isRecord(entry.config) ? entry.config : undefined;
-    const webSearch = isRecord(pluginConfig?.webSearch) ? pluginConfig.webSearch : undefined;
-    return hasConfiguredSecretRef(webSearch?.apiKey, defaults);
-  });
 }
 
 export async function resolveRuntimeWebTools(params: {
@@ -306,423 +59,62 @@ export async function resolveRuntimeWebTools(params: {
   resolvedConfig: PlayerOneConfig;
   context: ResolverContext;
 }): Promise<RuntimeWebToolsMetadata> {
-  const defaults = params.sourceConfig.secrets?.defaults;
   const diagnostics: RuntimeWebDiagnostic[] = [];
-
   const tools = isRecord(params.sourceConfig.tools) ? params.sourceConfig.tools : undefined;
   const web = isRecord(tools?.web) ? tools.web : undefined;
-  const search = isRecord(web?.search) ? web.search : undefined;
-  const shouldResolveSearch = Boolean(search) || hasConfiguredPluginWebSearchSecretRef(params.sourceConfig, defaults);
-  const searchConfig = search ?? {};
-  const rawProvider = typeof searchConfig.provider === "string" ? searchConfig.provider.trim().toLowerCase() : "";
-  const configuredBundledPluginId = resolveBundledWebSearchPluginId(rawProvider);
-  const providers = sortWebSearchProvidersForAutoDetect(
-    shouldResolveSearch
-      ? configuredBundledPluginId
-        ? resolveBundledPluginWebSearchProviders({
-            config: params.sourceConfig,
-            env: { ...process.env, ...params.context.env },
-            bundledAllowlistCompat: true,
-            onlyPluginIds: [configuredBundledPluginId],
-          })
-        : !hasCustomWebSearchPluginRisk(params.sourceConfig)
-          ? resolveBundledPluginWebSearchProviders({
-              config: params.sourceConfig,
-              env: { ...process.env, ...params.context.env },
-              bundledAllowlistCompat: true,
-            })
-          : resolvePluginWebSearchProviders({
-              config: params.sourceConfig,
-              env: { ...process.env, ...params.context.env },
-              bundledAllowlistCompat: true,
-            })
-      : [],
-  );
+  const search = isRecord(web?.search) ? web.search : {};
+  const searchMetadata: RuntimeWebSearchMetadata = { providerSource: "auto-detect", diagnostics: [] };
 
-  const searchMetadata: RuntimeWebSearchMetadata = {
-    providerSource: "none",
-    diagnostics: [],
-  };
-
-  const searchEnabled = searchConfig.enabled !== false;
-  const configuredProvider = normalizeProvider(rawProvider, providers);
-
-  if (rawProvider && !configuredProvider) {
-    // A bundled provider is missing from the list when its plugin is off: say so.
-    const disabledPlugin = configuredBundledPluginId
-      ? describeDisabledBundledWebSearchPlugin({
-          pluginId: configuredBundledPluginId,
+  const rawProvider = typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  if (rawProvider && search.enabled !== false) {
+    const env = { ...process.env, ...params.context.env };
+    const configuredBundledPluginId = resolveBundledWebSearchPluginId(rawProvider);
+    const providers = configuredBundledPluginId
+      ? resolveBundledPluginWebSearchProviders({
           config: params.sourceConfig,
-          env: { ...process.env, ...params.context.env },
+          env,
           bundledAllowlistCompat: true,
+          onlyPluginIds: [configuredBundledPluginId],
         })
-      : undefined;
-    const diagnostic: RuntimeWebDiagnostic = {
-      code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
-      message: disabledPlugin
-        ? `tools.web.search.provider is "${rawProvider}", but ${disabledPlugin}. Falling back to auto-detect precedence.`
-        : `tools.web.search.provider is "${rawProvider}". Falling back to auto-detect precedence.`,
-      path: "tools.web.search.provider",
-    };
-    diagnostics.push(diagnostic);
-    searchMetadata.diagnostics.push(diagnostic);
-    pushWarning(params.context, {
-      code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
-      path: "tools.web.search.provider",
-      message: diagnostic.message,
-    });
-  }
-
-  if (configuredProvider) {
-    searchMetadata.providerConfigured = configuredProvider;
-    searchMetadata.providerSource = "configured";
-  }
-
-  if (searchEnabled && shouldResolveSearch) {
-    const candidates = configuredProvider
-      ? providers.filter((provider) => provider.id === configuredProvider)
-      : providers;
-    const unresolvedWithoutFallback: Array<{
-      provider: WebSearchProvider;
-      path: string;
-      reason: string;
-      nativeVaultRef: boolean;
-    }> = [];
-
-    let selectedProvider: WebSearchProvider | undefined;
-    let selectedResolution: SecretResolutionResult | undefined;
-    let keylessFallbackProvider: PluginWebSearchProviderEntry | undefined;
-
-    for (const provider of candidates) {
-      if (provider.requiresCredential === false) {
-        if (!keylessFallbackProvider) {
-          keylessFallbackProvider = provider;
-        }
-        if (configuredProvider) {
-          selectedProvider = provider.id;
-          break;
-        }
-        continue;
-      }
-      const path = keyPathForProvider(provider);
-      const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
-      const resolution = await resolveSecretInputWithEnvFallback({
-        sourceConfig: params.sourceConfig,
-        context: params.context,
-        defaults,
-        value,
-        path,
-        envVars: provider.envVars,
-      });
-
-      if (resolution.secretRefConfigured && resolution.fallbackUsedAfterRefFailure) {
-        const diagnostic: RuntimeWebDiagnostic = {
-          code: "WEB_SEARCH_KEY_UNRESOLVED_FALLBACK_USED",
-          message:
-            `${path} SecretRef could not be resolved; using ${resolution.fallbackEnvVar ?? "env fallback"}. ` +
-            (resolution.unresolvedRefReason ?? "").trim(),
-          path,
-        };
-        diagnostics.push(diagnostic);
-        searchMetadata.diagnostics.push(diagnostic);
-        pushWarning(params.context, {
-          code: "WEB_SEARCH_KEY_UNRESOLVED_FALLBACK_USED",
-          path,
-          message: diagnostic.message,
-        });
-      }
-
-      if (resolution.secretRefConfigured && !resolution.value && resolution.unresolvedRefReason) {
-        unresolvedWithoutFallback.push({
-          provider: provider.id,
-          path,
-          reason: resolution.unresolvedRefReason,
-          nativeVaultRef: resolution.nativeVaultRef === true,
-        });
-      }
-
-      if (configuredProvider) {
-        selectedProvider = provider.id;
-        selectedResolution = resolution;
-        if (resolution.value) {
-          setResolvedWebSearchApiKey({
-            resolvedConfig: params.resolvedConfig,
-            provider,
-            value: resolution.value,
-          });
-        }
-        break;
-      }
-
-      if (resolution.value) {
-        selectedProvider = provider.id;
-        selectedResolution = resolution;
-        setResolvedWebSearchApiKey({
-          resolvedConfig: params.resolvedConfig,
-          provider,
-          value: resolution.value,
-        });
-        break;
-      }
-    }
-
-    // Auto-detect's order is resolveWebSearchProviderId's (web-search/runtime.ts):
-    // an explicit search key, then no key at all. A connected provider account
-    // never picks a provider, so connecting one for chat cannot silently switch
-    // search to a paid provider.
-    if (!selectedProvider && keylessFallbackProvider) {
-      selectedProvider = keylessFallbackProvider.id;
-      selectedResolution = {
-        source: "missing",
-        secretRefConfigured: false,
-        fallbackUsedAfterRefFailure: false,
-      };
-    }
-
-    const recordUnresolvedSearchNoFallback = (unresolved: { path: string; reason: string }) => {
+      : hasCustomWebSearchPluginRisk(params.sourceConfig)
+        ? resolvePluginWebSearchProviders({ config: params.sourceConfig, env, bundledAllowlistCompat: true })
+        : resolveBundledPluginWebSearchProviders({ config: params.sourceConfig, env, bundledAllowlistCompat: true });
+    if (providers.some((provider) => provider.id === rawProvider)) {
+      searchMetadata.providerConfigured = rawProvider;
+      searchMetadata.providerSource = "configured";
+    } else {
+      // A bundled provider is missing from the list when its plugin is off: say so.
+      const disabledPlugin = configuredBundledPluginId
+        ? describeDisabledBundledWebSearchPlugin({
+            pluginId: configuredBundledPluginId,
+            config: params.sourceConfig,
+            env,
+            bundledAllowlistCompat: true,
+          })
+        : undefined;
       const diagnostic: RuntimeWebDiagnostic = {
-        code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-        message: unresolved.reason,
-        path: unresolved.path,
+        code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
+        message: disabledPlugin
+          ? `tools.web.search.provider is "${rawProvider}", but ${disabledPlugin}. Falling back to auto-detect precedence.`
+          : `tools.web.search.provider is "${rawProvider}". Falling back to auto-detect precedence.`,
+        path: "tools.web.search.provider",
       };
       diagnostics.push(diagnostic);
       searchMetadata.diagnostics.push(diagnostic);
       pushWarning(params.context, {
-        code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-        path: unresolved.path,
-        message: unresolved.reason,
+        code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
+        path: "tools.web.search.provider",
+        message: diagnostic.message,
       });
-    };
-
-    if (configuredProvider) {
-      const unresolved = unresolvedWithoutFallback[0];
-      if (unresolved) {
-        const provider = providers.find((entry) => entry.id === unresolved.provider);
-        if (provider) {
-          setResolvedWebSearchApiKey({
-            resolvedConfig: params.resolvedConfig,
-            provider,
-            value: undefined,
-          });
-        }
-        recordUnresolvedSearchNoFallback(unresolved);
-      }
-    } else {
-      if (!selectedProvider && unresolvedWithoutFallback.length > 0) {
-        recordUnresolvedSearchNoFallback(unresolvedWithoutFallback[0]);
-      }
-
-      if (selectedProvider) {
-        const selectedProviderEntry = providers.find((entry) => entry.id === selectedProvider);
-        const selectedDetails =
-          selectedProviderEntry?.requiresCredential === false
-            ? `tools.web.search auto-detected keyless provider "${selectedProvider}" as the default fallback.`
-            : `tools.web.search auto-detected provider "${selectedProvider}" from available credentials.`;
-        const diagnostic: RuntimeWebDiagnostic = {
-          code: "WEB_SEARCH_AUTODETECT_SELECTED",
-          message: selectedDetails,
-          path: "tools.web.search.provider",
-        };
-        diagnostics.push(diagnostic);
-        searchMetadata.diagnostics.push(diagnostic);
-      }
-    }
-
-    if (selectedProvider) {
-      searchMetadata.selectedProvider = selectedProvider;
-      searchMetadata.selectedProviderKeySource = selectedResolution?.source;
-      if (!configuredProvider) {
-        searchMetadata.providerSource = "auto-detect";
-      }
-      const provider = providers.find((entry) => entry.id === selectedProvider);
-      if (provider?.resolveRuntimeMetadata) {
-        Object.assign(
-          searchMetadata,
-          await provider.resolveRuntimeMetadata({
-            config: params.sourceConfig,
-            searchConfig,
-            runtimeMetadata: searchMetadata,
-            resolvedCredential: selectedResolution
-              ? {
-                  value: selectedResolution.value,
-                  source: selectedResolution.source,
-                  fallbackEnvVar: selectedResolution.fallbackEnvVar,
-                }
-              : undefined,
-          }),
-        );
-      }
     }
   }
 
-  if (searchEnabled && shouldResolveSearch && !configuredProvider && searchMetadata.selectedProvider) {
-    for (const provider of providers) {
-      if (provider.id === searchMetadata.selectedProvider) {
-        continue;
-      }
-      const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
-      if (!hasConfiguredSecretRef(value, defaults)) {
-        continue;
-      }
-      for (const path of inactivePathsForProvider(provider)) {
-        pushInactiveSurfaceWarning({
-          context: params.context,
-          path,
-          details: `tools.web.search auto-detected provider is "${searchMetadata.selectedProvider}".`,
-        });
-      }
-    }
-  } else if (search && !searchEnabled) {
-    for (const provider of providers) {
-      const value = provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(search);
-      if (!hasConfiguredSecretRef(value, defaults)) {
-        continue;
-      }
-      for (const path of inactivePathsForProvider(provider)) {
-        pushInactiveSurfaceWarning({
-          context: params.context,
-          path,
-          details: "tools.web.search is disabled.",
-        });
-      }
-    }
-  }
-
-  if (searchEnabled && shouldResolveSearch && configuredProvider) {
-    for (const provider of providers) {
-      if (provider.id === configuredProvider) {
-        continue;
-      }
-      const value =
-        provider.getConfiguredCredentialValue?.(params.sourceConfig) ?? provider.getCredentialValue(searchConfig);
-      if (!hasConfiguredSecretRef(value, defaults)) {
-        continue;
-      }
-      for (const path of inactivePathsForProvider(provider)) {
-        pushInactiveSurfaceWarning({
-          context: params.context,
-          path,
-          details: `tools.web.search.provider is "${configuredProvider}".`,
-        });
-      }
-    }
-  }
-
-  const fetch = isRecord(web?.fetch) ? (web.fetch as FetchConfig) : undefined;
+  const fetch = isRecord(web?.fetch) ? web.fetch : undefined;
   const firecrawl = isRecord(fetch?.firecrawl) ? fetch.firecrawl : undefined;
-  const fetchEnabled = fetch?.enabled !== false;
-  const firecrawlEnabled = firecrawl?.enabled !== false;
-  const firecrawlActive = Boolean(fetchEnabled && firecrawlEnabled);
-  const firecrawlPath = "tools.web.fetch.firecrawl.apiKey";
-  let firecrawlResolution: SecretResolutionResult = {
-    source: "missing",
-    secretRefConfigured: false,
-    fallbackUsedAfterRefFailure: false,
-  };
-
-  const firecrawlDiagnostics: RuntimeWebDiagnostic[] = [];
-
-  if (firecrawlActive) {
-    firecrawlResolution = await resolveSecretInputWithEnvFallback({
-      sourceConfig: params.sourceConfig,
-      context: params.context,
-      defaults,
-      value: firecrawl?.apiKey,
-      path: firecrawlPath,
-      envVars: ["FIRECRAWL_API_KEY"],
-    });
-
-    if (firecrawlResolution.value) {
-      setResolvedFirecrawlApiKey({
-        resolvedConfig: params.resolvedConfig,
-        value: firecrawlResolution.value,
-      });
-    } else if (firecrawlResolution.secretRefConfigured) {
-      setResolvedFirecrawlApiKey({
-        resolvedConfig: params.resolvedConfig,
-        value: undefined,
-      });
-    }
-
-    if (firecrawlResolution.secretRefConfigured) {
-      if (firecrawlResolution.fallbackUsedAfterRefFailure) {
-        const diagnostic: RuntimeWebDiagnostic = {
-          code: "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_FALLBACK_USED",
-          message:
-            `${firecrawlPath} SecretRef could not be resolved; using ${firecrawlResolution.fallbackEnvVar ?? "env fallback"}. ` +
-            (firecrawlResolution.unresolvedRefReason ?? "").trim(),
-          path: firecrawlPath,
-        };
-        diagnostics.push(diagnostic);
-        firecrawlDiagnostics.push(diagnostic);
-        pushWarning(params.context, {
-          code: "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_FALLBACK_USED",
-          path: firecrawlPath,
-          message: diagnostic.message,
-        });
-      }
-
-      if (!firecrawlResolution.value && firecrawlResolution.unresolvedRefReason) {
-        const diagnostic: RuntimeWebDiagnostic = {
-          code: "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK",
-          message: firecrawlResolution.unresolvedRefReason,
-          path: firecrawlPath,
-        };
-        diagnostics.push(diagnostic);
-        firecrawlDiagnostics.push(diagnostic);
-        pushWarning(params.context, {
-          code: "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK",
-          path: firecrawlPath,
-          message: firecrawlResolution.unresolvedRefReason,
-        });
-      }
-    }
-  } else {
-    if (hasConfiguredSecretRef(firecrawl?.apiKey, defaults)) {
-      pushInactiveSurfaceWarning({
-        context: params.context,
-        path: firecrawlPath,
-        details: !fetchEnabled ? "tools.web.fetch is disabled." : "tools.web.fetch.firecrawl.enabled is false.",
-      });
-      firecrawlResolution = {
-        source: "secretRef",
-        secretRefConfigured: true,
-        fallbackUsedAfterRefFailure: false,
-      };
-    } else {
-      const configuredInlineValue = normalizeSecretInput(firecrawl?.apiKey);
-      if (configuredInlineValue) {
-        firecrawlResolution = {
-          value: configuredInlineValue,
-          source: "config",
-          secretRefConfigured: false,
-          fallbackUsedAfterRefFailure: false,
-        };
-      } else {
-        const envFallback = readNonEmptyEnvValue(params.context.env, ["FIRECRAWL_API_KEY"]);
-        if (envFallback.value) {
-          firecrawlResolution = {
-            value: envFallback.value,
-            source: "env",
-            fallbackEnvVar: envFallback.envVar,
-            secretRefConfigured: false,
-            fallbackUsedAfterRefFailure: false,
-          };
-        }
-      }
-    }
-  }
-
   return {
     search: searchMetadata,
     fetch: {
-      firecrawl: {
-        active: firecrawlActive,
-        apiKeySource: firecrawlResolution.source,
-        diagnostics: firecrawlDiagnostics,
-      },
+      firecrawl: { active: fetch?.enabled !== false && firecrawl?.enabled !== false, diagnostics: [] },
     },
     diagnostics,
   };

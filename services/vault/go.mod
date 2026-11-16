@@ -1,6 +1,6 @@
 module github.com/1p-dev/1p/services/vault
 
-go 1.26.10
+go 1.26.11
 
 require (
 	github.com/creack/pty v1.1.24

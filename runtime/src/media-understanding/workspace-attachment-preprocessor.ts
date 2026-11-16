@@ -309,7 +309,7 @@ async function defaultTranscribeAudio(params: {
   language?: string;
 }): Promise<{ text?: string }> {
   // Every provider in the chain gets the same hint; the next is tried only
-  // when one is out of billing or quota (recording-transcriber.ts).
+  // when one cannot serve on its account (recording-transcriber.ts).
   return await transcribeWithRecordingChain(resolveRecordingTranscribers(params.cfg), (transcriber) =>
     transcribeAudioFileWithProvider({
       filePath: params.filePath,

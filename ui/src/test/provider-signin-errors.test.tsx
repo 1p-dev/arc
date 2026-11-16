@@ -84,7 +84,6 @@ function gatewayAnswers(finish: () => Promise<Answer>) {
 function renderSignIn(props: { onSuccess?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
   return render(
     <ProviderSetupScreen
-      embedded
       recheck={() => {}}
       initialProviderId="claude-code"
       initialProfileId="anthropic:d3"

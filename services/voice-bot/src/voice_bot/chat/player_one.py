@@ -11,17 +11,38 @@ from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_player_one_target
 
 
 class TunnelLLMService(OpenAILLMService):
-    """OpenAILLMService that routes HTTP through a gateway tunnel."""
+    """OpenAILLMService that routes HTTP through a gateway tunnel.
+
+    Only a caller's interruption stops the run behind a reply (operator,
+    2026-11-13). Pipecat ends a reply in flight two ways, and both cancel this
+    service's frame-processing task: an InterruptionFrame (the caller barged
+    in) through `_start_interruption`, and a CancelFrame (the call ended, the
+    pipeline was cancelled) through the processor's cancel. The interruption
+    is marked here while Pipecat cancels and awaits that task, so the reply's
+    tunnel stream, released as the task unwinds, sends the runtime a cancel
+    then and at no other time (tunnel/connection.py).
+    """
 
     def __init__(self, gateway_id: str, **kwargs):
         self._gateway_id = gateway_id
+        self._interrupting = False
         super().__init__(**kwargs)
+
+    def _is_interrupting(self) -> bool:
+        return self._interrupting
+
+    async def _start_interruption(self):
+        self._interrupting = True
+        try:
+            await super()._start_interruption()
+        finally:
+            self._interrupting = False
 
     def create_client(self, *, api_key, base_url, **kwargs):
         from voice_bot.tunnel.registry import get_registry
         from voice_bot.tunnel.transport import TunnelTransport
 
-        transport = TunnelTransport(self._gateway_id, get_registry())
+        transport = TunnelTransport(self._gateway_id, get_registry(), interrupted=self._is_interrupting)
         return AsyncOpenAI(
             api_key=api_key,
             base_url=base_url,

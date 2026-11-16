@@ -38,6 +38,9 @@ function writeRawAgentFile(agentDirName: string, content: string): string {
   return filePath;
 }
 
+/** Not a key: only its absence from what is written is checked. */
+const apiKey = "fixture-memory-key-value"; // secret-scan-ok: fake fixture
+
 function writeAgentFile(agentDirName: string, agent: Record<string, unknown>): string {
   return writeRawAgentFile(
     agentDirName,
@@ -228,6 +231,51 @@ describe("composeAgentsListFromFiles", () => {
     });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "helper", "good"]);
     expect(warnings.length).toBe(6);
+  });
+
+  it("loads an agent whose file still carries the retired memorySearch, without it", () => {
+    // Retired with the per-agent memory index (2026-11-15): the strict schema
+    // would refuse the file and the agent would go missing, so the reader drops it.
+    writeAgentFile("helper", {
+      id: "helper",
+      name: "FromFile",
+      memorySearch: {
+        provider: "gemini",
+        remote: {
+          apiKey: { source: "vault", provider: "player-one", id: "fixture-item" },
+          baseUrl: "https://proxy.example/v1",
+          headers: { "X-Tenant": "a" },
+          batch: { enabled: true },
+        },
+      },
+    });
+    const warnings: string[] = [];
+    const composed = composeAgentsListFromFiles(baseConfig(), {
+      env,
+      logger: { warn: (msg: string) => warnings.push(msg) },
+    });
+    expect(warnings).toEqual([]);
+    const helper = composed.agents?.list?.find((entry) => entry.id === "helper");
+    expect(helper?.name).toBe("FromFile");
+    expect(helper).not.toHaveProperty("memorySearch");
+    expect(listAgentEntryFiles(env).issues).toEqual([]);
+  });
+
+  it("names the retired settings it dropped from an agent's file, never their values, for the re-add check", () => {
+    writeAgentFile("helper", {
+      id: "helper",
+      memorySearch: {
+        provider: "openai",
+        remote: { apiKey, baseUrl: "https://proxy.example/v1" },
+      },
+    });
+    writeAgentFile("good", { id: "good", memorySearch: { provider: "openai" } });
+    const read = listAgentEntryFiles(env);
+    expect(read.retired).toEqual([
+      "agents.list[helper].memorySearch.remote.apiKey",
+      "agents.list[helper].memorySearch.remote.baseUrl",
+    ]);
+    expect(JSON.stringify(read.retired)).not.toContain("fixture-memory-key");
   });
 
   it("allows file-only agents that share another agent's workspace", () => {
@@ -901,16 +949,25 @@ describe("agentsDirFingerprint", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-fingerprint-"));
     const env = { PLAYER_ONE_STATE_DIR: dir, PLAYER_ONE_TEST_FAST: "1", PLAYER_ONE_AGENT_FILES: "only" };
     try {
-      fs.mkdirSync(path.join(dir, "agents"), { recursive: true });
-      const empty = agentsDirFingerprint(env);
+      const agentsDir = path.join(dir, "agents");
+      fs.mkdirSync(agentsDir, { recursive: true });
+      // A directory's mtime comes from the coarse clock and its size stays
+      // 4096, so two changes inside one tick read the same: start each step
+      // from a time the change itself cannot produce.
+      const fromEpoch = () => {
+        fs.utimesSync(agentsDir, new Date(0), new Date(0));
+        return agentsDirFingerprint(env);
+      };
+      const empty = fromEpoch();
 
-      fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
+      fs.mkdirSync(path.join(agentsDir, "wanda"), { recursive: true });
       const created = agentsDirFingerprint(env);
       expect(created).not.toBe(empty);
 
-      fs.rmSync(path.join(dir, "agents", "wanda"), { recursive: true, force: true });
+      const before = fromEpoch();
+      fs.rmSync(path.join(agentsDir, "wanda"), { recursive: true, force: true });
       const removed = agentsDirFingerprint(env);
-      expect(removed).not.toBe(created);
+      expect(removed).not.toBe(before);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

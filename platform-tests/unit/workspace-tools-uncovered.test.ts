@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +9,9 @@ import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrches
 import { createProject, setProjectLink, setSessionProjectId } from "player-one/plugin-sdk/projects";
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
+  createWorkspaceEditFileTool,
   createWorkspaceListFilesTool,
+  createWorkspaceReadFileTool,
   createWorkspaceSearchTool,
   createWorkspaceUpdateTool,
 } from "../../runtime/src/workspaces/tools.js";
@@ -146,5 +148,78 @@ describe("workspace_search", () => {
       }).execute("1", { workspaceId: workspace.id, query: "needle" }),
     );
     expect(hits.map((hit) => hit.path)).toContain("found.md");
+  });
+});
+
+describe("the file tools never name or read what a link points at outside the workspace", () => {
+  async function linkedWorkspace(): Promise<{ workspace: Workspace; context: { agentId: string; sessionKey: string } }> {
+    const project = createProject({ name: "Linked tools project" });
+    const workspace = await createWorkspace({ name: "Linked tools", projectIds: [project.id] });
+    const root = join(directory, "linked-tools");
+    const outside = join(directory, "outside-tools");
+    mkdirSync(join(root, "docs"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(root, "docs", "inner-needle.md"), "needle\n");
+    writeFileSync(join(outside, "outer-needle.md"), "needle\n");
+    symlinkSync(outside, join(root, "out"));
+    symlinkSync(join(outside, "outer-needle.md"), join(root, "out-file.md"));
+    symlinkSync(join(root, "docs"), join(root, "in"));
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: workspace.id, access: "manage" });
+    setSessionProjectId("agent:worker-a:current", project.id);
+    return { workspace, context: { agentId: "worker-a", sessionKey: "agent:worker-a:current" } };
+  }
+
+  it("workspace_list_files skips an outside link, keeps an inside one and refuses a path that links out", async () => {
+    const { workspace, context } = await linkedWorkspace();
+    const listed = payload<Array<{ name: string }>>(
+      await createWorkspaceListFilesTool(context).execute("1", { workspaceId: workspace.id }),
+    );
+    const names = listed.map((entry) => entry.name);
+    expect(names).not.toContain("out");
+    expect(names).not.toContain("out-file.md");
+    expect(names).toEqual(expect.arrayContaining(["docs", "in"]));
+
+    const refused = payload<{ status: string; error: string }>(
+      await createWorkspaceListFilesTool(context).execute("2", { workspaceId: workspace.id, path: "out" }),
+    );
+    expect(refused.status).toBe("error");
+    expect(refused.error).toBe("workspace_list_files_failed");
+  });
+
+  it("workspace_search names nothing from outside and refuses a start path that links out", async () => {
+    const { workspace, context } = await linkedWorkspace();
+    const hits = payload<Array<{ path: string }>>(
+      await createWorkspaceSearchTool(context).execute("1", { workspaceId: workspace.id, query: "needle" }),
+    );
+    expect(hits.map((hit) => hit.path)).toEqual(["docs/inner-needle.md"]);
+
+    const refused = payload<{ status: string; error: string }>(
+      await createWorkspaceSearchTool(context).execute("2", { workspaceId: workspace.id, query: "needle", path: "out" }),
+    );
+    expect(refused.status).toBe("error");
+    expect(refused.error).toBe("workspace_search_failed");
+  });
+
+  it("workspace_read_file and workspace_edit_file refuse a file reached through a link that points outside", async () => {
+    const { workspace, context } = await linkedWorkspace();
+    for (const path of ["out-file.md", "out/outer-needle.md"]) {
+      const read = payload<{ status: string; error: string }>(
+        await createWorkspaceReadFileTool(context).execute("1", { workspaceId: workspace.id, path }),
+      );
+      expect(read.status, path).toBe("error");
+      expect(JSON.stringify(read), path).not.toContain("needle\n");
+
+      const edit = payload<{ status: string }>(
+        await createWorkspaceEditFileTool(context).execute("2", {
+          workspaceId: workspace.id, path, old_string: "needle", new_string: "changed",
+        }),
+      );
+      expect(edit.status, path).toBe("error");
+      expect(JSON.stringify(edit), path).not.toContain("access");
+    }
+    const inside = payload<{ content?: string }>(
+      await createWorkspaceReadFileTool(context).execute("3", { workspaceId: workspace.id, path: "in/inner-needle.md" }),
+    );
+    expect(JSON.stringify(inside)).toContain("needle");
   });
 });

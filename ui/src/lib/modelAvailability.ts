@@ -116,7 +116,8 @@ export const UNAVAILABLE_CONFIG_ROW_CLASSES = "bg-muted/40 text-muted-foreground
  * subtree, so dimming the container would wash out the label saying why and
  * the control for putting it back.
  */
-export const GROUP_SWITCHED_OFF_ROW_CLASSES = "bg-muted/70 text-muted-foreground";
+export const GROUP_SWITCHED_OFF_ROW_CLASSES =
+  "bg-[color-mix(in_srgb,hsl(var(--muted))_55%,hsl(var(--card)))] text-muted-foreground";
 
 /** Mute a brand logo inside a switched-off group. A filter on the `img` alone,
  * so the mark greys without the cascade reaching the chip beside it. */
@@ -180,7 +181,7 @@ export function availabilityPresentation(
       text: "Off",
       tone: "intent",
       title:
-        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Settings → Providers.",
+        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
     };
     unusable = true;
   } else if (a.reason === "model_ignored") {
@@ -195,7 +196,7 @@ export function availabilityPresentation(
     chip = {
       text: `Off${untilText}`,
       tone: "intent",
-      title: `You turned this provider's accounts off${untilText}. Turn them back on in Settings → Providers, or reconnect the account.`,
+      title: `You turned this provider's accounts off${untilText}. Turn them back on in Admin → Accounts, or reconnect the account.`,
     };
     unusable = true;
   } else if (a.reason === "account_disabled") {
@@ -203,7 +204,7 @@ export function availabilityPresentation(
       text: `Locked${untilText}`,
       tone: "automatic",
       title:
-        "This provider's accounts are locked out (billing or sign-in problem). Check Settings → Providers.",
+        "This provider's accounts are locked out (billing or sign-in problem). Check Admin → Accounts.",
     };
   } else if (a.reason === "cooled") {
     chip = {

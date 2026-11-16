@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { SentrySchema, AgentSandboxSchema, AgentModelSchema, MemorySearchSchema } from "./zod-schema.agent-runtime.js";
+import {
+  COMPACTION_IDLE_PERCENT_RANGE,
+  COMPACTION_SUMMARY_PERCENT_RANGE,
+  COMPACTION_SUMMARY_TOKENS_RANGE,
+  COMPACTION_TRIGGER_PERCENT_RANGE,
+} from "./compaction-settings.js";
+import { SentrySchema, AgentSandboxSchema, AgentModelSchema } from "./zod-schema.agent-runtime.js";
 import {
   BlockStreamingChunkSchema,
   BlockStreamingCoalesceSchema,
@@ -8,6 +14,26 @@ import {
   TypingModeSchema,
 } from "./zod-schema.core.js";
 import { ChainEntrySchema } from "./zod-schema.model-routing.js";
+
+const integerIn = (range: { min: number; max: number }) => z.number().int().min(range.min).max(range.max);
+
+// The one shape of a session's compaction settings (compaction-settings.ts):
+// the ranges are its own, so this file, the session's record and sessions.patch
+// check the same values.
+const CompactionTriggerSchema = z.union([
+  z.literal("full"),
+  z.object({ percent: integerIn(COMPACTION_TRIGGER_PERCENT_RANGE) }).strict(),
+]);
+const CompactionSummarySchema = z.union([
+  z.object({ tokens: integerIn(COMPACTION_SUMMARY_TOKENS_RANGE) }).strict(), // secret-scan-ok -- token count
+  z.object({ percent: integerIn(COMPACTION_SUMMARY_PERCENT_RANGE) }).strict(),
+]);
+const CompactionIdleSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    percent: integerIn(COMPACTION_IDLE_PERCENT_RANGE).optional(),
+  })
+  .strict();
 
 export const AgentDefaultsSchema = z
   .object({
@@ -30,14 +56,6 @@ export const AgentDefaultsSchema = z
       })
       .strict()
       .optional(),
-    // The installation's judgement model, `provider/model`: the judge's choice when a
-    // call pins none and that provider is usable. No catalogue check, as above.
-    judgementModel: z
-      .string()
-      .trim()
-      .regex(/^[^/\s]+\/\S+$/, "judgementModel must be provider/model")
-      .optional(),
-    pdfModel: AgentModelSchema.optional(),
     modelPicks: z
       .object({
         fast: ChainEntrySchema.optional(),
@@ -74,47 +92,14 @@ export const AgentDefaultsSchema = z
     envelopeElapsed: z.union([z.literal("on"), z.literal("off")]).optional(),
     contextTokens: z.number().int().positive().optional(),
     cliBackends: z.record(z.string(), CliBackendSchema).optional(),
-    memorySearch: MemorySearchSchema,
-    contextPruning: z
-      .object({
-        mode: z.union([z.literal("off"), z.literal("cache-ttl")]).optional(),
-        ttl: z.string().optional(),
-        keepLastAssistants: z.number().int().nonnegative().optional(),
-        softTrimRatio: z.number().min(0).max(1).optional(),
-        hardClearRatio: z.number().min(0).max(1).optional(),
-        minPrunableToolChars: z.number().int().nonnegative().optional(),
-        tools: z
-          .object({
-            allow: z.array(z.string()).optional(),
-            deny: z.array(z.string()).optional(),
-          })
-          .strict()
-          .optional(),
-        softTrim: z
-          .object({
-            maxChars: z.number().int().nonnegative().optional(),
-            headChars: z.number().int().nonnegative().optional(),
-            tailChars: z.number().int().nonnegative().optional(),
-          })
-          .strict()
-          .optional(),
-        hardClear: z
-          .object({
-            enabled: z.boolean().optional(),
-            placeholder: z.string().optional(),
-          })
-          .strict()
-          .optional(),
-      })
-      .strict()
-      .optional(),
     compaction: z
       .object({
         mode: z.union([z.literal("default"), z.literal("safeguard")]).optional(),
         reserveTokens: z.number().int().nonnegative().optional(),
         keepRecentTokens: z.number().int().positive().optional(),
-        triggerTokens: z.number().int().nonnegative().optional(),
-        checkpointOutputAllowanceTokens: z.number().int().positive().optional(),
+        trigger: CompactionTriggerSchema.optional(),
+        summary: CompactionSummarySchema.optional(),
+        idle: CompactionIdleSchema.optional(),
         reportOutputAllowanceTokens: z.number().int().positive().optional(),
         reportInstructions: z.string().max(4000).optional(),
         openaiServerCompaction: z.boolean().optional(),
@@ -131,7 +116,6 @@ export const AgentDefaultsSchema = z
           })
           .strict()
           .optional(),
-        postIndexSync: z.enum(["off", "async", "await"]).optional(),
         postCompactionSections: z.array(z.string()).optional(),
         /** @deprecated Retained for configuration compatibility and ignored. */
         model: z.string().optional().meta({ deprecated: true }),

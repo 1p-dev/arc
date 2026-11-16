@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, Plus, Route as RouteIcon, Search } from "lucide-react";
+import { AlertTriangle, Check, Plus, Search, X } from "lucide-react";
+import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { decisionModelReadiness } from "@/components/chat-home/notices/decision-model-readiness";
 import {
   matchesModelRef,
   useModelCatalogRevision,
@@ -17,11 +20,14 @@ import { splitModelRef } from "@/monitors/hooks";
 import { cn } from "@/lib/utils";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
+import { ModelUseBar } from "./ModelUseBar";
+import { choiceKey, currentChoice, sameChoice, type PickerChoice } from "./pickerChoice";
 import { ProviderLogo } from "./ProviderLogo";
 import {
   buildPickerFamilies,
   modelMatchesQuery,
   modelRowFacts,
+  providerQueryRank,
   splitByAgentic,
   type PickerFamily,
 } from "./pickerRows";
@@ -185,11 +191,20 @@ export function ModelPickerPanel({
   const q = query.trim();
   const matches = useMemo(() => {
     if (!q) return null;
-    return families.flatMap((family) =>
-      family.models.filter((m) => modelMatchesQuery(m, q)).map((m) => ({ family, model: m })),
-    );
+    // A family the query names (exact provider first, then a start of one)
+    // lists all its models; every family also lists the models that match by
+    // name. Providers named by the query lead, the rest keep their order.
+    const ranked = families.map((family) => {
+      const rank = providerQueryRank(family, q);
+      const rows = family.models.filter((m) => rank !== null || modelMatchesQuery(m, q)).map((m) => ({ family, model: m }));
+      return { rank: rank ?? 2, rows };
+    });
+    return ranked
+      .map((r, i) => ({ ...r, i }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .flatMap((r) => r.rows);
   }, [families, q]);
-  const visibleFamilies = matches ? families.filter((f) => matches.some((r) => r.family.id === f.id)) : families;
+  const visibleFamilies = matches ? [...new Set(matches.map((r) => r.family))] : families;
 
   const rowOf = (ref: string) => models.find((m) => `${m.provider}/${m.id}` === ref);
   const routingRow = routingModel
@@ -202,7 +217,96 @@ export function ModelPickerPanel({
       : routingModel
         ? displayModelName({ id: splitModelRef(routingModel)[1] ?? routingModel, provider: splitModelRef(routingModel)[0] ?? undefined })
         : null;
-  const following = activeModel === null;
+  // A new chat whose route is an Auto pick follows routing into Auto.
+  const routeIsAutoPick = state.routeIsAutoPick;
+  // Auto is a new chat's choice, and only while a decision model can answer
+  // (the new-chat notice reads the same readiness).
+  const { purposes } = useModelPurposes();
+  const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
+  // Follow routing already means Auto when the route is an Auto pick.
+  const offerAuto = state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
+  // Auto chooses only among models used automatically; with none it does not start, so it cannot be chosen (the
+  // runtime's answer, runtime agents/auto-model/available.ts). A chat already on Auto keeps the choice it made.
+  const autoUnavailable =
+    purposes?.auto?.routable === false && !state.autoModel
+      ? "Auto needs a model that is used automatically, and none is now."
+      : undefined;
+
+  // What a click highlights and Use applies. It opens on the chat's own
+  // choice and goes back to it whenever that moves (a Use, or the server).
+  const current = currentChoice(state);
+  const currentKey = choiceKey(current);
+  const [highlight, setHighlight] = useState<{ seed: string; choice: PickerChoice; lastModel: string | null }>({
+    seed: currentKey,
+    choice: current,
+    lastModel: null,
+  });
+  let draft = highlight.choice;
+  if (highlight.seed !== currentKey) {
+    draft = current;
+    setHighlight({ seed: currentKey, choice: current, lastModel: highlight.lastModel });
+  }
+  const choose = (choice: PickerChoice) =>
+    setHighlight({
+      seed: currentKey,
+      choice,
+      lastModel: choice.kind === "model" ? choice.ref : highlight.lastModel,
+    });
+  // Effort set here for a choice the chat is not on yet goes with it when Use
+  // applies it: the level and Fast belong to the highlighted model.
+  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
+  const effortRefOf = (choice: PickerChoice) =>
+    choice.kind === "model" ? choice.ref : choice.kind === "routing" ? routingModel : null;
+  const apply = (choice: PickerChoice) => {
+    const ref = effortRefOf(choice);
+    const edit = ref && effortEdit?.ref === ref ? effortEdit : null;
+    if (choice.kind === "model") state.pickModel(choice.ref, rowOf, edit?.level);
+    else if (choice.kind === "routing") state.pickModel(null, rowOf, edit?.level);
+    else state.pickAuto();
+    if (edit?.fast !== undefined && choice.kind !== "auto") state.setFast(edit.fast);
+  };
+  /** Enter on a row, and the Use button: apply what is highlighted, then close. */
+  const use = (choice: PickerChoice) => {
+    if (!sameChoice(choice, current)) {
+      choose(choice);
+      apply(choice);
+    }
+    onClose();
+  };
+  const draftIsCurrent = sameChoice(draft, current);
+  const nameOfRef = (ref: string) => {
+    const row = rowOf(ref);
+    if (row) return displayModelName(row);
+    if (matchesModelRef(ref, effectiveModel)) return state.label;
+    const [provider, id] = splitModelRef(ref);
+    return displayModelName({ id: id ?? ref, provider: provider ?? undefined });
+  };
+  const barDescription: ReactNode =
+    draft.kind === "model" ? (
+      <>
+        <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.
+      </>
+    ) : draft.kind === "auto" ? (
+      "Reads your first message, then picks the model and effort."
+    ) : routeIsAutoPick ? (
+      "Your routing is an Auto pick: it chooses from your first message."
+    ) : routingLabel ? (
+      <>
+        Your routing chooses the model. It gives <b className="font-semibold">{routingLabel}</b> now.
+      </>
+    ) : (
+      "Your routing chooses the model. It has not answered yet."
+    );
+  const onBarChoose = (kind: PickerChoice["kind"]) => {
+    if (kind === "model") {
+      const ref =
+        highlight.lastModel ??
+        (current.kind === "model" ? current.ref : null) ??
+        effectiveModel ??
+        (shownFamily?.models[0] ? `${shownFamily.models[0].provider}/${shownFamily.models[0].id}` : null);
+      if (ref) choose({ kind: "model", ref });
+    } else choose({ kind });
+  };
 
   const now = Date.now();
   const factsFor = (m: ModelChoice) =>
@@ -233,7 +337,9 @@ export function ModelPickerPanel({
           accountKind={accountKindOf(model.provider)}
           expanded={expanded === facts.fullId}
           onToggleExpanded={() => setExpanded((cur) => (cur === facts.fullId ? null : facts.fullId))}
-          onPick={() => state.pickModel(facts.fullId, rowOf)}
+          highlighted={draft.kind === "model" && matchesModelRef(facts.fullId, draft.ref)}
+          onPick={() => choose({ kind: "model", ref: facts.fullId })}
+          onApply={() => use({ kind: "model", ref: facts.fullId })}
           onCompact={
             onCompactRequest
               ? () => {
@@ -378,9 +484,6 @@ export function ModelPickerPanel({
           setProviderStop(family.id);
           if (!q) setChosenFamily(family.id);
         }}
-        onMouseEnter={() => {
-          if (!q && !stacked) setChosenFamily(family.id);
-        }}
         onClick={() => {
           setChosenFamily(family.id);
           setQuery("");
@@ -421,7 +524,7 @@ export function ModelPickerPanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onSearchKeyDown}
-        placeholder="Search all models"
+        placeholder="Choose a model or search"
         aria-label="Search all models"
         // Positioned, so it paints over the touch reach and a tap still
         // places the caret.
@@ -430,55 +533,44 @@ export function ModelPickerPanel({
     </label>
   );
 
-  const followRow = (
-    <button
-      type="button"
-      data-follow-routing
-      aria-current={following ? "true" : undefined}
-      onClick={() => {
-        state.pickModel(null, rowOf);
-      }}
-      title={[
-        following
-          ? "This chat follows routing. Pick a model to pin it instead."
-          : "Stop pinning and follow routing again.",
-        routingModel ? `Currently ${routingModel}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n")}
-      // shrink-0: ROW_BASE's 32px min-height would otherwise let a panel
-      // capped by the room above the composer squash the two-line row.
-      className={cn(ROW_BASE, "shrink-0", following ? ROW_CURRENT : ROW_HOVER)}
-    >
-      <RouteIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block">Follow routing</span>
-        <span className={cn("block truncate text-muted-foreground", TEXT_11)}>
-          {routingLabel ? `Currently ${routingLabel}, chosen by your routing` : "Routing has not answered yet"}
-        </span>
-      </span>
-      {following && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="following routing" />}
-    </button>
-  );
-
-  const effort = (
-    <EffortControl
-      modelName={state.label}
-      spec={state.spec}
-      level={state.level}
-      routeLevel={state.routeLevel}
-      fast={state.fast}
-      pendingApply={state.pendingApply}
-      onPick={state.pickEffort}
-      onFast={state.setFast}
-    />
-  );
+  // A highlighted choice the chat is not on yet shows ITS effort (levels,
+  // recommended level, Fast), drafted until Use; the choice the chat is on
+  // keeps the live control, which applies as it is set.
+  const drafting = !draftIsCurrent && draft.kind !== "auto";
+  const effortRef = effortRefOf(draft);
+  const draftRow =
+    drafting && effortRef ? (rowOf(effortRef) ?? (matchesModelRef(effortRef, effectiveModel) ? state.current : null)) : null;
+  const edit = effortRef && effortEdit?.ref === effortRef ? effortEdit : null;
+  const effort =
+    drafting && effortRef && draftRow ? (
+      <EffortControl
+        modelName={displayModelName(draftRow)}
+        spec={draftRow.effort}
+        level={edit?.level ?? state.levelOn(effortRef, draftRow)}
+        routeLevel={state.routeLevelFor(effortRef)}
+        fast={edit?.fast ?? (matchesModelRef(effortRef, effectiveModel) && state.fast)}
+        pendingApply={false}
+        onPick={(level) => setEffortEdit({ ref: effortRef, level, fast: edit?.fast })}
+        onFast={(on) => setEffortEdit({ ref: effortRef, level: edit?.level, fast: on })}
+      />
+    ) : drafting ? null : (
+      <EffortControl
+        modelName={state.label}
+        spec={state.spec}
+        level={state.level}
+        routeLevel={state.routeLevel}
+        fast={state.fast}
+        pendingApply={state.pendingApply}
+        onPick={state.pickEffort}
+        onFast={state.setFast}
+      />
+    );
 
   const addProvider = !q ? (
     <Link
-      to="/admin/providers"
+      to="/admin/accounts"
       onClick={onClose}
-      title="Admin, Providers: connect another model provider"
+      title="Admin, Accounts: connect another account with a model provider"
       className={cn(
         ROW_BASE,
         ROW_HOVER,
@@ -488,76 +580,110 @@ export function ModelPickerPanel({
     >
       {stacked && pillReach}
       <Plus className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="truncate">Add provider</span>
+      <span className="truncate">Add an account</span>
     </Link>
   ) : null;
 
-  if (stacked) {
-    // Mock under 700px: the same panel, the providers a row of 34px pills
-    // over the list, the two together 340px tall. The strip's 4px top
-    // padding stands in for the divider's bottom margin, so a pill's touch
-    // reach stays inside the scroller without moving anything.
-    return (
-      <div data-model-picker-panel="stacked" className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]">
-        {warn}
-        <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
-        {followRow}
-        <div aria-hidden className="mx-1.5 mt-1 h-px shrink-0 bg-input" />
-        <div className="grid h-[344px] min-h-[124px] shrink grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5">
-          <div
-            ref={providersRef}
-            role="group"
-            aria-label="Providers"
-            onKeyDown={onProvidersKeyDown}
-            className={cn("flex gap-1 overflow-x-auto pb-1 pr-0.5 pt-1", FAINT_SCROLL)}
-          >
-            {providerItems}
-            {addProvider}
-          </div>
-          <div
-            ref={modelsRef}
-            role="group"
-            aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
-            onKeyDown={onModelsKeyDown}
-            className={cn("min-h-0 overflow-y-auto", FAINT_SCROLL)}
-          >
-            {modelsBody}
-          </div>
-        </div>
-        {effort}
+  // No title: the search field's placeholder says what the modal is for, and
+  // the dialog is named by the picker (aria-label on the content, with a
+  // title for Radix to find, out of sight).
+  const header = (
+    <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-4">
+      <DialogTitle className="sr-only">Choose a model</DialogTitle>
+      <DialogDescription className="sr-only">
+        Highlight a model, then press Use to switch this chat to it.
+      </DialogDescription>
+      {search}
+      <DialogClose
+        aria-label="Close"
+        className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span aria-hidden className={cn(TOUCH_REACH, "-inset-1.5")} />
+        <X className="h-4 w-4" aria-hidden />
+      </DialogClose>
+    </div>
+  );
+
+  const bar = (
+    <ModelUseBar
+      draft={draft}
+      offerAuto={offerAuto}
+      autoUnavailable={autoUnavailable}
+      description={barDescription}
+      canUse={!draftIsCurrent}
+      inUse={draftIsCurrent}
+      onChoose={onBarChoose}
+      onUse={() => use(draft)}
+    />
+  );
+
+  const effortArea = (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
+
+  const lists = stacked ? (
+    // The providers a row of 34px pills over the list (the mock under
+    // 700px). The strip's 4px top padding stands in for the divider's bottom
+    // margin, so a pill's touch reach stays inside the scroller.
+    <div className="grid min-h-[170px] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5">
+      <div
+        ref={providersRef}
+        role="group"
+        aria-label="Providers"
+        onKeyDown={onProvidersKeyDown}
+        className={cn("flex gap-1 overflow-x-auto pb-1 pr-0.5 pt-1", FAINT_SCROLL)}
+      >
+        {providerItems}
+        {addProvider}
       </div>
-    );
-  }
+      <div
+        ref={modelsRef}
+        role="group"
+        aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
+        onKeyDown={onModelsKeyDown}
+        className={cn("min-h-0 overflow-y-auto", FAINT_SCROLL)}
+      >
+        {modelsBody}
+      </div>
+    </div>
+  ) : (
+    <div className="grid min-h-[200px] flex-1 grid-cols-[220px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5">
+      <div
+        ref={providersRef}
+        role="group"
+        aria-label="Providers"
+        onKeyDown={onProvidersKeyDown}
+        className={cn("min-h-0 overflow-y-auto pr-0.5", FAINT_SCROLL)}
+      >
+        <div className={GROUP_LABEL}>Providers</div>
+        {providerItems}
+        {addProvider}
+      </div>
+      <div
+        ref={modelsRef}
+        role="group"
+        aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
+        onKeyDown={onModelsKeyDown}
+        className={cn("min-h-0 overflow-auto border-l border-input pl-1.5", FAINT_SCROLL)}
+      >
+        {modelsBody}
+      </div>
+    </div>
+  );
 
   return (
-    <div data-model-picker-panel="columns" className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]">
-      {warn}
-      <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
-      {followRow}
-      <div aria-hidden className="mx-1.5 my-1 h-px shrink-0 bg-input" />
-      <div className="grid h-[300px] min-h-[120px] shrink grid-cols-[196px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5">
-        <div
-          ref={providersRef}
-          role="group"
-          aria-label="Providers"
-          onKeyDown={onProvidersKeyDown}
-          className={cn("min-h-0 overflow-y-auto pr-0.5", FAINT_SCROLL)}
-        >
-          <div className={GROUP_LABEL}>Providers</div>
-          {providerItems}
-          {addProvider}
-        </div>
-        <div
-          ref={modelsRef}
-          role="group"
-          aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
-          onKeyDown={onModelsKeyDown}
-          className={cn("min-h-0 overflow-auto border-l border-input pl-1.5", FAINT_SCROLL)}
-        >
-          {modelsBody}
-        </div>
+    <div
+      data-model-picker-panel={stacked ? "stacked" : "columns"}
+      className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]"
+    >
+      {header}
+      <div aria-hidden className="mx-4 mb-1 h-px shrink-0 bg-input" />
+      {/* Everything above the bar scrolls as one if the room runs out (a phone
+          with its keyboard up); the lists take what is left. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
+        {warn}
+        {lists}
+        {effortArea}
       </div>
-      {effort}
+      {bar}
     </div>
   );
 }

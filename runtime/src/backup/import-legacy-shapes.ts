@@ -87,6 +87,8 @@ export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: 
     throw new Error(`invalid V${master.schemaVersion} project link policy section`);
   }
   const sourceProjectIds = new Set(master.projects!.map((project) => project.sourceId));
+  // The archive's project entity types; `team` is not one (teams travel only in
+  // a full backup's `instance` part, without their project links).
   const entityTypeByProjectType: Record<string, EntityType> = {
     agent: "agent",
     workspace: "workspace",

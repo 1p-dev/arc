@@ -12,7 +12,8 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-border bg-card hover:bg-accent hover:text-accent-foreground",
+        // --button-border, not --border, and --button-hover, not --accent: in dark both sit at the card's own tone, so the button lost its edge and its hover there.
+        outline: "border border-[hsl(var(--button-border))] bg-card text-foreground hover:bg-[hsl(var(--button-hover))] hover:text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline rounded-none",

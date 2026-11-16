@@ -54,6 +54,7 @@ const project = {
     flow: 0,
     scheduled_task: 0,
     contact_list: 0,
+    team: 0,
   },
 };
 
@@ -161,7 +162,7 @@ describe("FoldSourcesPanel", () => {
 
     expect(await screen.findByText("No standalone Fold sources")).toBeInTheDocument();
     expect(
-      screen.getByText(/Sources attached to a Memory Space or Workspace follow that resource/),
+      screen.getByText(/a source attached to a Memory Space or Workspace follows that resource/),
     ).toBeInTheDocument();
     expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.list", {
       project: project.id,
@@ -190,6 +191,7 @@ describe("FoldSourcesPanel", () => {
       expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.create", {
         project: project.id,
         displayName: "Research Index",
+        backend: "fold",
         endpointUrl: "https://research.example.com",
         foldProjectId: "22222222-2222-4222-8222-222222222222",
         credentialRef: { source: "vault", provider: "player-one", id: "captured-fold-key" },
@@ -197,6 +199,79 @@ describe("FoldSourcesPanel", () => {
       }),
     );
     expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("secret-value");
+  });
+
+  it("draws both Kind radios as circles, the one not chosen as well as the one chosen", async () => {
+    // The unchosen Fold Space radio was a rounded square beside the chosen, round Fold server one (roll 33).
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    const server = within(editor).getByRole("radio", { name: "Fold server" });
+    const space = within(editor).getByRole("radio", { name: "Fold Space" });
+    expect(server).toBeChecked();
+    expect(space).not.toBeChecked();
+    for (const radio of [server, space]) expect(radio).toHaveClass("rounded-full", "[corner-shape:round]");
+  });
+
+  it("connects a Fold Space by its query address, space id and a token it will not save without", async () => {
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    fireEvent.click(within(editor).getByRole("radio", { name: "Fold Space" }));
+
+    fireEvent.change(within(editor).getByLabelText("Display name"), { target: { value: "Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Query address"), {
+      target: { value: "https://query.spaces.example" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Space id"), { target: { value: "docs-a1b2" } });
+    fireEvent.change(within(editor).getByLabelText("Control address (optional)"), {
+      target: { value: "https://control.spaces.example" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+    expect(
+      await within(editor).findByText("A Fold Space needs a personal access token with the fold area."),
+    ).toBeInTheDocument();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("fold_sources.create", expect.anything());
+
+    fireEvent.change(within(editor).getByLabelText("Personal access token"), {
+      target: { value: "pasted-token-value" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.create", {
+        project: project.id,
+        displayName: "Docs",
+        backend: "fold-spaces",
+        endpointUrl: "https://query.spaces.example",
+        foldProjectId: "docs-a1b2",
+        controlUrl: "https://control.spaces.example",
+        credentialRef: { source: "vault", provider: "player-one", id: "captured-fold-key" },
+        linkToProject: true,
+      }),
+    );
+    expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("pasted-token-value");
+  });
+
+  it("refuses a space id Fold Spaces would not take", async () => {
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    fireEvent.click(within(editor).getByRole("radio", { name: "Fold Space" }));
+    fireEvent.change(within(editor).getByLabelText("Display name"), { target: { value: "Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Query address"), {
+      target: { value: "https://query.spaces.example" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Space id"), { target: { value: "../Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Personal access token"), { target: { value: "t" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+    expect(await within(editor).findByText(/Enter the space id/)).toBeInTheDocument();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("fold_sources.create", expect.anything());
   });
 
   it("lists safe metadata and never prefills a saved API key while editing", async () => {
@@ -336,19 +411,19 @@ describe("FoldSourcesPanel", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Standalone Fold sources" });
     expect(list).not.toHaveClass("overflow-y-auto");
-    expect(list).not.toHaveClass("rounded-lg", "border", "bg-card");
+    // The list is the project page's one surface card, like every table on it.
+    expect(list).toHaveClass("rounded-xl", "bg-card", "shadow-surface", "divide-y");
     expect(state.intersectionOptions?.root).toBeNull();
-    const scopeNote = screen.getByText(/Manually added standalone Fold sources only/);
-    const toolbar = scopeNote.closest('[data-testid="project-knowledge-toolbar"]');
-    expect(toolbar).not.toBeNull();
-    expect(toolbar).toHaveClass("top-[45px]", "bg-background/95", "z-[9]");
+    const toolbar = screen.getByTestId("project-list-toolbar");
+    expect(toolbar).not.toHaveClass("sticky");
+    expect(screen.queryByTestId("project-knowledge-toolbar")).not.toBeInTheDocument();
     expect(
-      within(toolbar as HTMLElement).getByRole("searchbox", {
-        name: "Search Fold sources",
-      }),
-    ).toHaveClass("sm:h-8");
+      within(toolbar).getByRole("searchbox", {
+        name: "Search added Fold Sources",
+      }).closest("[data-shell-search-field]"),
+    ).not.toBeNull();
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
+      within(toolbar).getByRole("button", {
         name: "Add Fold Source",
       }),
     ).toHaveClass("sm:h-8");
@@ -372,7 +447,7 @@ describe("FoldSourcesPanel", () => {
       cursor: "page-two",
     });
 
-    const search = screen.getByRole("searchbox", { name: "Search Fold sources" });
+    const search = screen.getByRole("searchbox", { name: "Search added Fold Sources" });
     fireEvent.change(search, { target: { value: "research" } });
     await waitFor(
       () =>
@@ -383,10 +458,7 @@ describe("FoldSourcesPanel", () => {
         }),
       { timeout: 1_500 },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clear Fold source search" }));
+    fireEvent.change(search, { target: { value: "" } });
     expect(search).toHaveValue("");
-    expect(
-      screen.queryByRole("button", { name: "Clear Fold source search" }),
-    ).not.toBeInTheDocument();
   });
 });

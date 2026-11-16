@@ -125,8 +125,10 @@ describe("mapSensitivePaths", () => {
     schema.title = "PlayerOneConfig";
     const hints = mapSensitivePaths(PlayerOneSchema, "", {});
 
-    expect(hints["agents.defaults.memorySearch.remote.apiKey"]?.sensitive).toBe(true);
-    expect(hints["agents.list[].memorySearch.remote.apiKey"]?.sensitive).toBe(true);
+    expect(hints["agents.defaults.sandbox.ssh.identityData"]?.sensitive).toBe(true);
+    expect(hints["agents.list[].sandbox.ssh.identityData"]?.sensitive).toBe(true);
+    // Retired 2026-11-12: memory search keeps no key of its own.
+    expect(hints["agents.defaults.memorySearch.remote.apiKey"]).toBeUndefined();
     expect(hints["channels.discord.accounts.*.token"]?.sensitive).toBe(true);
     expect(hints["channels.googlechat.serviceAccount"]?.sensitive).toBe(true);
     expect(hints["gateway.auth.token"]?.sensitive).toBe(true);

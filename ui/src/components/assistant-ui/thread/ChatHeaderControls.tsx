@@ -2,10 +2,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   Archive,
@@ -23,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
+import { cn } from "@/lib/utils";
 import { useLiveTelephoneCall } from "@/lib/telephony-call-store";
 import {
   DropdownMenu,
@@ -40,6 +43,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { SharePillButton } from "@/components/sharing/SharePillButton";
+import { ShareMenuItem, ShareMenuMark } from "@/components/sharing/ShareMenuItem";
+import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButton";
+import { ChatSettingsLink } from "@/components/chat-settings/ChatSettingsLink";
+import { ChatSettingsMenuItem } from "@/components/chat-settings/ChatSettingsMenuItem";
+import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
+import { ArcGoAhead } from "@/components/chat/ArcGoAhead";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
@@ -69,9 +78,15 @@ import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useOperatorIdentity, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useTeamChatRuns } from "@/components/chat/TeamChatRuns";
-import { readTeamChatDisplayMode } from "@/lib/team-chat-display";
+import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
+import {
+  readTeamChatDisplayMode,
+  TEAM_CHAT_DISPLAY_LABEL,
+  USE_ALL_CHATS_SETTING,
+  USE_ALL_CHATS_SETTING_LABEL,
+} from "@/lib/team-chat-display";
 import { useGateway } from "@/gateway/hooks";
 import { chatProjectMoveMessage, movedChatKeys } from "@/lib/chat-project-move";
 import {
@@ -85,28 +100,37 @@ import {
   useSessionGroup,
 } from "@/monitors/hooks";
 import { NowContext } from "./contexts";
+import { useChatControlsDock } from "./chat-controls-placement";
+import {
+  CHAT_CONTROLS_PILL,
+  CHAT_CONTROLS_STRIP,
+  FLOATING_REACH,
+  FLOATING_TRIGGER,
+  STRIP_REACH,
+  STRIP_TRIGGER,
+} from "./chat-controls-look";
 
 interface ChatHeaderControlsProps {
   sessionKey: string;
   readOnly?: boolean;
   /** Opens the workspace file browser in the right panel. The chat workspace
    *  supplies this whenever the surface has a right panel and a workspace to
-   *  browse; without it the control is not rendered. It exists because the
-   *  panel used to be openable only by the agent's `workspace_show` tool -- a
-   *  person had the thin edge tab on desktop and nothing at all on mobile. */
+   *  browse; without it there is no Files item. It is the first item of the
+   *  actions menu, after Share… and Chat settings… where those are in it (a
+   *  read-only chat, which has no actions, gets a row in the information
+   *  panel). It exists because the panel used to be openable only
+   *  by the agent's `workspace_show` tool -- a person had the thin edge tab on
+   *  desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
   /** No box of its own: the controls sit in a bar that already has one (the
    *  Sidekick panel's chat bar, SidekickChatBar) rather than floating over the
-   *  transcript. */
+   *  transcript, Share and the gear among them. */
   flat?: boolean;
 }
 
-/**
- * The floating triggers' touch reach: 9px above and below the 26px circle
- * (44px tall), and only half the 4px gap to each side, so neighbours never
- * take each other's presses.
- */
-const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
+/** The Sidekick panel's chat bar keeps its own sizes (`flat`). */
+const BAR_TRIGGER =
+  "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -114,9 +138,24 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
-/** Floating chat information and action controls. The parent Thread positions
- * this at the top-left without reserving any space in the transcript. */
+/**
+ * The chat's own controls. Thread puts them at the conversation's top left
+ * (its `topLeft`): the "Live call" badge during a call, information and the
+ * actions ⋮ on one floating pill. Share and the Chat settings gear stand in a
+ * strip just outside the input's right edge where the thread has room
+ * (ChatControlsDock, which these controls portal them into); where it has not,
+ * "Share…" and "Chat settings…" lead the ⋮'s menu, and the ⋮ wears Share's red
+ * mark while the chat shares (Frank, 2026-11-13). The Sidekick panel puts all
+ * of them in its chat bar (`flat`), Share first.
+ */
 export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview, flat = false }: ChatHeaderControlsProps) {
+  const dock = useChatControlsDock();
+  // Where Share and the gear stand: in the Sidekick bar's row, in the strip
+  // beside the input, or as items of the ⋮ (also outside a Thread, which has
+  // no strip to give them).
+  const layout: "bar" | "strip" | "menu" = flat ? "bar" : dock?.placement === "strip" ? "strip" : "menu";
+  const inMenu = layout === "menu";
+  const dockTarget = flat ? null : dock?.target ?? null;
   const navigate = useNavigate();
   const gw = useGateway();
   const now = useContext(NowContext);
@@ -150,17 +189,22 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   );
   const folders = allProjectOrganisation ? allProjectFolders : concreteFolders;
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
-  // How messages between agents show: the operator's one setting for every
-  // chat, offered where it applies and the chat has some.
+  // How messages between agents show in THIS chat, as every other item here
+  // acts on this chat: its own mode, or the one for every chat (All chats ›
+  // Display, in Chat settings). Offered where it applies and the chat has some.
   const { offered: teamMessagesOffered } = useTeamChatRuns();
-  const teamDisplay = useOperatorTeamChatDisplay();
+  const teamDisplay = useChatTeamChatDisplay(sessionKey);
   const chooseTeamDisplay = async (value: string) => {
-    const ok = await teamDisplay.setMode(readTeamChatDisplayMode(value));
+    const ok = await teamDisplay.setOwn(value === USE_ALL_CHATS_SETTING ? null : readTeamChatDisplayMode(value));
     if (!ok) toast.error("Couldn't change how team messages show. Try again.");
   };
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
   const liveCall = useLiveTelephoneCall(sessionKey);
+  // The "Chat settings" modal is the gear's own; the menu item and the panel's
+  // link below open it through the chat's address. This only says whether any
+  // tab applies, so the panel draws no empty footer.
+  const chatSettingsAvailable = useChatSettingsRoute({ sessionKey, readOnly }).available;
 
   const [infoOpen, setInfoOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -175,7 +219,11 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
   const panelHandoffRef = useRef<"info" | "actions" | null>(null);
+  // The ⋮'s description while Share is in its menu: that the chat shares, and
+  // the requests waiting.
+  const shareMarkId = useId();
   const renameReturnFocusRef = useRef<HTMLElement | null>(null);
   // The title the dialog opened with. Saving it back is not a rename (#754):
   // it stamped a generated title as the operator's own.
@@ -368,16 +416,82 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     }
   }, [continueSession, forkBusy, forkSession, navigate, sessionKey]);
 
-  // Floating, the controls are the mock's .chat-controls: 26px circles in the
-  // muted tone, the hover tone under the pointer and while their panel is open,
-  // with the corner's 16px glyphs at its 1.75 stroke (B34). A touch screen gets
-  // a finger's reach of about 44px tall (FLOATING_REACH). Flat, in the Player One
-  // Sidekick panel's chat bar, they keep that bar's sizes.
-  const triggerClass = flat
-    ? "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
-    : "relative h-[26px] w-[26px] rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
+  // In the top-left bar the buttons are the mock's 26px circles (FLOATING_TRIGGER),
+  // with the corner's 16px glyphs at its 1.75 stroke (B34) and a finger's reach
+  // of about 44px tall on a touch screen; in the strip beside the input, the
+  // shell's 32px round buttons (STRIP_TRIGGER). Flat, in the Player One Sidekick
+  // panel's chat bar, they keep that bar's sizes.
+  const triggerClass = flat ? BAR_TRIGGER : FLOATING_TRIGGER;
   const iconStroke = flat ? undefined : SEGMENT_ICON_STROKE;
   const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
+  const stripTriggerClass = flat ? BAR_TRIGGER : STRIP_TRIGGER;
+  const stripReach = flat ? null : <ShellTouchReach className={STRIP_REACH} />;
+  // A read-only chat has no actions menu of its own; while the gear is in the
+  // menu (no room beside the input) the ⋮ is how its settings are reached, and
+  // it holds only that.
+  const showMenu = !readOnly || (inMenu && chatSettingsAvailable);
+  const openShare = () => {
+    setInfoOpen(false);
+    setActionsOpen(false);
+    setShareOpen(true);
+  };
+  const shareButton = (
+    <SharePillButton
+      sessionKey={sessionKey}
+      triggerClass={stripTriggerClass}
+      iconStroke={iconStroke}
+      reach={stripReach}
+      onOpen={openShare}
+      buttonRef={shareButtonRef}
+    />
+  );
+  // The gear owns the "Chat settings" modal, which its menu item, the
+  // information panel's link and a `?settings=<tab>` address all open, so it is
+  // always mounted. In the strip it is drawn; while Share and the gear are the
+  // ⋮'s items it is not.
+  const gear = (
+    <ChatSettingsButton
+      sessionKey={sessionKey}
+      readOnly={readOnly}
+      className={inMenu ? "hidden" : stripTriggerClass}
+      iconStroke={iconStroke}
+      reach={stripReach}
+    />
+  );
+  // The strip beside the input: Share above the gear, one column on the
+  // floating row's surface (.shell-float in index.css, B34: rounded-full,
+  // opaque bg-card on the raised tier with the inset square backing), its 32px
+  // buttons touching. It stays mounted in the dock while Share and the gear are
+  // the ⋮'s items (the dock is not drawn then), so the gear keeps its place in
+  // the tree, and an open modal stays open, when a width crosses the line. A
+  // read-only chat's strip is the gear alone, and none when no tab applies.
+  const strip = dockTarget
+    ? createPortal(
+      <div
+        data-chat-controls-strip
+        // A group while it holds both; a read-only chat's strip is the gear alone.
+        role={readOnly || !chatSettingsAvailable ? undefined : "group"}
+        aria-label={readOnly || !chatSettingsAvailable ? undefined : "Share and chat settings"}
+        className={cn(
+          CHAT_CONTROLS_STRIP,
+          (inMenu || (readOnly && !chatSettingsAvailable)) && "hidden",
+        )}
+      >
+        {readOnly || inMenu ? null : shareButton}
+        {gear}
+      </div>,
+      dockTarget,
+    )
+    : null;
+
+  // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/).
+  // Operator 2026-11-13: not an icon in the bar; the first item of the actions menu,
+  // and in a read-only chat (which has no menu) a row at the foot of the information panel.
+  const openFiles = () => {
+    setInfoOpen(false);
+    setActionsOpen(false);
+    onOpenPreview?.();
+  };
 
   // The two pickers, as the desktop's side-opening submenus or, on a phone
   // and in the Sidekick panel, as bottom sheets (RowActionSheet: a Radix
@@ -422,48 +536,18 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   return (
     <div
       data-testid="chat-header-controls"
+      data-chat-controls={layout}
       // Floating, the pill is the floating row's one surface (.shell-float in
       // index.css, B34): h-8, rounded-full, opaque bg-card on the raised tier
       // with the inset square backing; 4px in at the sides, 4px between the
       // buttons, as the mock's .chat-controls.
       className={flat
         ? "pointer-events-auto flex items-center"
-        : "shell-float pointer-events-auto flex items-center gap-1 px-1"}
+        : CHAT_CONTROLS_PILL}
     >
       {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
-      {onOpenPreview && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={triggerClass}
-          // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/, operator 2026-10-13: a files icon,
-          // not the old pane icon).
-          aria-label="Open files"
-          title="Files"
-          onClick={() => {
-            setInfoOpen(false);
-            setActionsOpen(false);
-            onOpenPreview();
-          }}
-        >
-          <FolderOpen className="h-4 w-4" strokeWidth={iconStroke} />
-          {reach}
-        </Button>
-      )}
-      {!readOnly && (
-        <SharePillButton
-          sessionKey={sessionKey}
-          triggerClass={triggerClass}
-          iconStroke={iconStroke}
-          reach={reach}
-          onOpen={() => {
-            setInfoOpen(false);
-            setActionsOpen(false);
-            setShareOpen(true);
-          }}
-        />
-      )}
+      {/* The Sidekick panel's bar keeps its own order, Share first. */}
+      {layout === "bar" && !readOnly ? shareButton : null}
 
       <Popover
         open={infoOpen}
@@ -554,10 +638,35 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               </>
             )}
           </dl>
+          {/* An arc's main chat: the operator's go-ahead for the arc it leads. */}
+          <ArcGoAhead sessionKey={sessionKey} readOnly={readOnly} />
+          {(chatSettingsAvailable || (readOnly && onOpenPreview)) && (
+            <div className="border-t border-border p-1">
+              <ChatSettingsLink
+                sessionKey={sessionKey}
+                readOnly={readOnly}
+                returnFocusTo={infoTriggerRef}
+                onNavigate={() => setInfoOpen(false)}
+              />
+              {readOnly && onOpenPreview && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-8 w-full justify-start px-3 text-sm font-normal"
+                  onClick={openFiles}
+                >
+                  <FolderOpen className="mr-2 h-4 w-4" />
+                  Files
+                </Button>
+              )}
+            </div>
+          )}
         </PopoverContent>
       </Popover>
 
-      {!readOnly && (
+      {layout === "bar" ? gear : null}
+
+      {showMenu && (
         <DropdownMenu
           modal={false}
           open={actionsOpen}
@@ -574,11 +683,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             size="icon"
             className={triggerClass}
             aria-label="Chat actions"
+            // While Share is in the menu, the ⋮ says that the chat shares and
+            // the requests waiting, and keeps its own name.
+            aria-describedby={inMenu && !readOnly ? shareMarkId : undefined}
             onPointerDownCapture={() => {
               if (infoOpen) panelHandoffRef.current = "actions";
             }}
           >
             <MoreVertical className="h-4 w-4" strokeWidth={iconStroke} />
+            {inMenu && !readOnly ? <ShareMenuMark sessionKey={sessionKey} descriptionId={shareMarkId} /> : null}
             {reach}
           </Button>
         </DropdownMenuTrigger>
@@ -593,6 +706,30 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             panelHandoffRef.current = null;
           }}
         >
+          {inMenu && (
+            // No room beside the input: the strip's two buttons lead the menu,
+            // in the strip's order.
+            <>
+              {!readOnly && <ShareMenuItem sessionKey={sessionKey} onOpen={openShare} />}
+              <ChatSettingsMenuItem
+                sessionKey={sessionKey}
+                readOnly={readOnly}
+                returnFocusTo={actionsTriggerRef}
+              />
+              {!readOnly && <DropdownMenuSeparator />}
+            </>
+          )}
+          {!readOnly && (
+          <>
+          {onOpenPreview && (
+            <>
+              <DropdownMenuItem onSelect={openFiles}>
+                <FolderOpen className="mr-2 h-4 w-4" />
+                Files
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onSelect={() => startRename(actionsTriggerRef.current)}>
             <Pencil className="mr-2 h-4 w-4" />
             Rename
@@ -668,6 +805,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           )}
+          {chatSettingsAvailable && !inMenu && (
+            <>
+              <DropdownMenuSeparator />
+              <ChatSettingsMenuItem
+                sessionKey={sessionKey}
+                readOnly={readOnly}
+                returnFocusTo={actionsTriggerRef}
+              />
+            </>
+          )}
           {hasSubagentChats && (
             <>
               <DropdownMenuSeparator />
@@ -695,22 +842,31 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                Team messages, all chats
+                Team messages, this chat
               </DropdownMenuLabel>
               <DropdownMenuRadioGroup
-                value={teamDisplay.mode}
+                value={teamDisplay.own ?? USE_ALL_CHATS_SETTING}
                 onValueChange={(value) => void chooseTeamDisplay(value)}
                 data-testid="team-messages-display"
               >
+                <DropdownMenuRadioItem value={USE_ALL_CHATS_SETTING} className="cursor-pointer">
+                  {USE_ALL_CHATS_SETTING_LABEL} ({TEAM_CHAT_DISPLAY_LABEL[teamDisplay.allChats]})
+                </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="show" className="cursor-pointer">Show</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="compact" className="cursor-pointer">Compact</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="hide" className="cursor-pointer">Hide</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </>
           )}
+          </>
+          )}
         </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {strip}
+      {/* Outside a Thread there is no strip: the gear stays mounted here, unseen, for its modal. Inside one it waits
+          for the dock's target (the same commit), so it is never mounted twice. */}
+      {layout === "menu" && !dock ? gear : null}
 
       {!readOnly && (
         <Dialog open={renameOpen} onOpenChange={(open) => !renameBusy && setRenameOpen(open)}>
@@ -751,7 +907,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         </Dialog>
       )}
       {!readOnly && (
-        <ShareDialog sessionKey={sessionKey} open={shareOpen} onOpenChange={setShareOpen} hostedChat={hostedChat} />
+        <ShareDialog
+          sessionKey={sessionKey}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          hostedChat={hostedChat}
+          // The dialog has no trigger of its own, so Radix would leave focus on
+          // the page: it goes back to the Share button, or to the ⋮ when it was
+          // opened from the ⋮'s item, which has gone with the menu.
+          returnFocusTo={inMenu ? actionsTriggerRef : shareButtonRef}
+        />
       )}
       <RowActionSheet
         action={sheet === "folder"

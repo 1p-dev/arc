@@ -1,5 +1,5 @@
 import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-profiles.js";
-import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
+import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
 import { setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
@@ -41,15 +41,15 @@ export async function warnIfModelConfigLooksOff(
 
   const store = ensureAuthProfileStore(options?.agentDir);
   const hasProfile = listProfilesForProvider(store, ref.provider).length > 0;
-  const envKey = resolveEnvApiKey(ref.provider);
-  const hasCustomKey = hasUsableCustomProviderApiKey(config, ref.provider);
-  if (!hasProfile && !envKey && !hasCustomKey) {
+  // A connection, or a keyless source chat's dispatch uses (a local server, the host's cloud identity);
+  // an environment or inline config key is never used (plan one-provider-connection, phase 7).
+  if (!hasProfile && !hasStaticProviderAuth({ provider: ref.provider, cfg: config })) {
     warnings.push(
       `No auth configured for provider "${ref.provider}". The agent may fail until credentials are added. ${buildProviderAuthRecoveryHint(
         {
           provider: ref.provider,
           config,
-          includeEnvVar: true,
+          includeEnvVar: false,
         },
       )}`,
     );

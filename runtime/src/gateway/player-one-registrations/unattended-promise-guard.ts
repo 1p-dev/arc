@@ -19,11 +19,37 @@
 // hours"), or a claim that the work chains itself with no one driving it. A
 // continuation the user is asked to trigger is not one of those.
 //
+// A sentence that only says a start happened ("the manager I started ran one
+// worker") reaches no further than the start it names, so it is a report, not
+// a promise, and a report can be about an earlier turn. It is checked against
+// what the session has started in any turn: a session the runtime holds below
+// this one. A main chat reporting a finished worker's result was corrected
+// with "I have not started a background task or worker" on the dev host
+// (2026-11-11), a turn after its accepted start, with that worker's session
+// on record below it. A start claim that also reaches past the turn ("I've
+// launched a background worker, so you can walk away now") is a promise like
+// any other and needs this turn's mechanism.
+//
+// A reply that hands the turn back is left alone: one that ends by asking the
+// operator something, or one from a session that has recorded in this turn
+// that it is waiting (a `journal` write with status `waiting`). Either way the
+// session waits on someone's answer, and nothing is left unattended for the
+// correction to warn about. Test arc 7 on the dev host (2026-11-11) read the
+// correction in front of a main chat's staffing question, written after its
+// `waiting` entry. What this gives up: a false promise in such a reply, and
+// in a session waiting on a worker rather than the operator, stands as
+// written. The check of state that replaces the sentence patterns decides
+// those (private-repo, `promise-guard-state-based-replacement`).
+//
 // Out of scope: a turn that simply stops with stages left and says nothing
 // about them. There is no false statement to correct, so that silent stop
 // belongs to the turn-completion work, not here.
 
+import { TEAMMATE_SEND_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
+import type { JournalStatus } from "../../journal/fields.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
+import { endsByAsking, messageText } from "./unattended-promise-hand-back.js";
 
 type MessageContentPart = {
   type?: string;
@@ -43,8 +69,27 @@ type BackgroundEvidence = {
   action: "start" | "send";
 };
 
+/** What the guard reads from the runtime beyond the turn it watches. */
+export type UnattendedPromiseGuardDeps = {
+  /**
+   * Does the runtime hold a session below this one: a helper, a teammate, a
+   * job coordinator or a worker it started, in this turn or an earlier one?
+   * Left out, no report of a start is backed by anything but this turn.
+   */
+  hasSessionBelow?: (sessionKey: string) => boolean;
+};
+
+/**
+ * What a sentence claims: a `promise` that work carries on past the turn, or
+ * only a `start`, that something was started.
+ */
+export type UnattendedWorkClaim = "promise" | "start";
+
 const EVIDENCE_KEY = "__playerOneUnattendedPromiseEvidence";
 const DETACHED_EXEC_KEY = "__playerOneUnattendedDetachedExec";
+const REFUSED_START_KEY = "__playerOneUnattendedRefusedStart";
+const WAITING_KEY = "__playerOneUnattendedWaiting";
+const WAITING_STATUS: JournalStatus = "waiting";
 const EVIDENCE_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export const UNBACKED_BACKGROUND_CORRECTION =
@@ -92,6 +137,67 @@ function detachedExecs(): Map<string, number> {
   const created = new Map<string, number>();
   globals[DETACHED_EXEC_KEY] = created;
   return created;
+}
+
+/** Sessions whose current turn asked for a start the runtime did not accept. */
+function refusedStarts(): Set<string> {
+  const globals = globalThis as Record<string, unknown>;
+  const existing = globals[REFUSED_START_KEY];
+  if (existing instanceof Set) {
+    return existing as Set<string>;
+  }
+  const created = new Set<string>();
+  globals[REFUSED_START_KEY] = created;
+  return created;
+}
+
+/** Sessions whose current turn last recorded, in the journal, that they are waiting: when it did. */
+function waitingSessions(): Map<string, number> {
+  const globals = globalThis as Record<string, unknown>;
+  const existing = globals[WAITING_KEY];
+  if (existing instanceof Map) {
+    return existing as Map<string, number>;
+  }
+  const created = new Map<string, number>();
+  globals[WAITING_KEY] = created;
+  return created;
+}
+
+/**
+ * Is the session still waiting, by its own latest journal write? A system
+ * entry does not clear the wait, since it can arrive inside a turn, so a wait
+ * lasts as long as the turn's other records do and no longer: a wake that
+ * opens a turn hours later is not covered by it.
+ */
+function isWaiting(sessionKey: string): boolean {
+  const since = waitingSessions().get(sessionKey);
+  if (since === undefined) {
+    return false;
+  }
+  if (Date.now() - since <= EVIDENCE_MAX_AGE_MS) {
+    return true;
+  }
+  waitingSessions().delete(sessionKey);
+  return false;
+}
+
+/**
+ * The status a `journal` write recorded, or undefined for a read, a refused
+ * write and any other call. A refused write records nothing: it throws, or
+ * answers with status `error`. The tool's name is typed here, not imported
+ * from `agents/tools/journal-tool.ts`, which would bring the journal's
+ * database into the guard's import graph.
+ */
+function journalStatusWritten(event: Record<string, unknown>): string | undefined {
+  if (event.toolName !== "journal" || typeof event.error === "string" || resultStatus(event.result) === "error") {
+    return undefined;
+  }
+  const params = event.params;
+  if (!params || typeof params !== "object") {
+    return undefined;
+  }
+  const { action, status } = params as Record<string, unknown>;
+  return action === "write" && typeof status === "string" ? status : undefined;
 }
 
 /**
@@ -159,27 +265,31 @@ function resultStatus(value: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
-function isAcceptedBackgroundTurn(event: Record<string, unknown>): event is Record<string, unknown> & {
-  params: Record<string, unknown>;
-} {
-  if (typeof event.error === "string") {
-    return false;
-  }
+/**
+ * What a call asks the runtime to run past the turn: `job_create` and a
+ * `teammate` start ask for a `start`, a `teammate` send or a `teammate_send`
+ * for a `send`. Any other call asks for nothing of the kind.
+ */
+function backgroundCallAction(event: Record<string, unknown>): BackgroundEvidence["action"] | undefined {
   if (event.toolName === "job_create") {
-    return resultStatus(event.result) === "accepted";
+    return "start";
+  }
+  if (event.toolName === TEAMMATE_SEND_TOOL_NAME) {
+    return "send";
   }
   if (event.toolName !== "teammate") {
-    return false;
+    return undefined;
   }
   const params = event.params;
   if (!params || typeof params !== "object") {
-    return false;
+    return undefined;
   }
   const action = (params as Record<string, unknown>).action;
-  if (action !== "start" && action !== "send") {
-    return false;
-  }
-  return resultStatus(event.result) === "accepted";
+  return action === "start" || action === "send" ? action : undefined;
+}
+
+function isAccepted(event: Record<string, unknown>): boolean {
+  return typeof event.error !== "string" && resultStatus(event.result) === "accepted";
 }
 
 function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
@@ -189,30 +299,38 @@ function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
   return resultStatus(event.result) === "running";
 }
 
-export function containsUnattendedWorkClaim(sentence: string): boolean {
+export function unattendedWorkClaim(sentence: string): UnattendedWorkClaim | undefined {
   const trimmed = sentence.trim();
   if (!trimmed || trimmed.startsWith(">") || trimmed.startsWith("```")) {
-    return false;
+    return undefined;
   }
   if (REPORTED_SPEECH.test(trimmed)) {
-    return false;
+    return undefined;
   }
-  if (FUTURE_WORK.test(trimmed) && UNATTENDED_CUE.test(trimmed)) {
-    return true;
+  const futureWork = FUTURE_WORK.test(trimmed);
+  const pastTheTurn = UNATTENDED_CUE.test(trimmed);
+  const beyondHorizon = BEYOND_TURN_HORIZON.test(trimmed);
+  if (futureWork && (pastTheTurn || (beyondHorizon && !USER_GATED.test(trimmed)))) {
+    return "promise";
+  }
+  if (AUTOMATIC_CONTINUATION.test(trimmed)) {
+    return "promise";
   }
   if (START_CLAIM.test(trimmed) && BACKGROUND_MECHANISM.test(trimmed)) {
-    return true;
+    return pastTheTurn || beyondHorizon ? "promise" : "start";
   }
-  if (FUTURE_WORK.test(trimmed) && BEYOND_TURN_HORIZON.test(trimmed) && !USER_GATED.test(trimmed)) {
-    return true;
-  }
-  return AUTOMATIC_CONTINUATION.test(trimmed);
+  return undefined;
+}
+
+export function containsUnattendedWorkClaim(sentence: string): boolean {
+  return unattendedWorkClaim(sentence) !== undefined;
 }
 
 function rewriteText(
   text: string,
   correctionAlreadyUsed: boolean,
   correction: string,
+  isUnbackedClaim: (sentence: string) => boolean,
 ): {
   text: string;
   corrected: boolean;
@@ -221,7 +339,7 @@ function rewriteText(
   let changed = false;
   const parts = text.split(/(\n+|(?<=[.!?])\s+)/u);
   const rewritten = parts.map((part) => {
-    if (!containsUnattendedWorkClaim(part)) {
+    if (!isUnbackedClaim(part)) {
       return part;
     }
     changed = true;
@@ -234,9 +352,13 @@ function rewriteText(
   return { text: changed ? rewritten.join("").trim() : text, corrected };
 }
 
-function rewriteMessage(message: TranscriptMessage, correction: string): TranscriptMessage | undefined {
+function rewriteMessage(
+  message: TranscriptMessage,
+  correction: string,
+  isUnbackedClaim: (sentence: string) => boolean,
+): TranscriptMessage | undefined {
   if (typeof message.content === "string") {
-    const rewritten = rewriteText(message.content, false, correction);
+    const rewritten = rewriteText(message.content, false, correction, isUnbackedClaim);
     return rewritten.corrected ? { ...message, content: rewritten.text } : undefined;
   }
   if (!Array.isArray(message.content)) {
@@ -249,7 +371,7 @@ function rewriteMessage(message: TranscriptMessage, correction: string): Transcr
     if (part?.type !== "text" || typeof part.text !== "string") {
       return part;
     }
-    const rewritten = rewriteText(part.text, corrected, correction);
+    const rewritten = rewriteText(part.text, corrected, correction, isUnbackedClaim);
     if (rewritten.text === part.text) {
       return part;
     }
@@ -263,25 +385,64 @@ function rewriteMessage(message: TranscriptMessage, correction: string): Transcr
 export function resetUnattendedPromiseGuardForTests(): void {
   evidence().clear();
   detachedExecs().clear();
+  refusedStarts().clear();
+  waitingSessions().clear();
 }
 
-export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
+export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: UnattendedPromiseGuardDeps = {}): void {
+  /**
+   * Is a report that a start happened backed by what the session has started?
+   * Not in a turn that asked for a start and was refused: there the sentence
+   * is about this turn, and this turn started nothing. When the runtime cannot
+   * be read the answer is yes: the guard does not write "I have not started
+   * a background task or worker" over a sentence it cannot check.
+   */
+  const startReportIsBacked = (sessionKey: string): boolean => {
+    if (refusedStarts().has(sessionKey)) {
+      return false;
+    }
+    try {
+      return deps.hasSessionBelow?.(sessionKey) ?? false;
+    } catch (error) {
+      api.logger.warn(
+        `unattended-promise-guard: could not read the sessions below ${sessionKey}, start report left as written: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return true;
+    }
+  };
+
   api.on("after_tool_call", (event: any, ctx: any) => {
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) {
       return;
     }
-    if (isDetachedBackgroundExec(event ?? {})) {
+    const call: Record<string, unknown> = event ?? {};
+    const journalStatus = journalStatusWritten(call);
+    if (journalStatus !== undefined) {
+      // The session's latest word on where it stands: a later write in the
+      // same turn that says it is active again ends the wait.
+      if (journalStatus === WAITING_STATUS) {
+        waitingSessions().set(sessionKey, Date.now());
+      } else {
+        waitingSessions().delete(sessionKey);
+      }
+      return;
+    }
+    if (isDetachedBackgroundExec(call)) {
       detachedExecs().set(sessionKey, Date.now());
       return;
     }
-    if (!isAcceptedBackgroundTurn(event ?? {})) {
+    const action = backgroundCallAction(call);
+    if (!action) {
       return;
     }
-    evidence().set(sessionKey, {
-      acceptedAt: Date.now(),
-      action: event.toolName === "job_create" ? "start" : (event.params.action as "start" | "send"),
-    });
+    if (isAccepted(call)) {
+      evidence().set(sessionKey, { acceptedAt: Date.now(), action });
+    } else if (action === "start") {
+      refusedStarts().add(sessionKey);
+    }
   });
 
   api.on("before_message_write", (event: any, ctx: any) => {
@@ -295,19 +456,40 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi): void {
     }
 
     if (message.role === "user") {
-      if (message.provenance?.kind !== "internal_system") {
+      // A new user turn clears the evidence. Two user-role rows are not turns:
+      // a system entry, and the copy of the agent's own teammate send that the
+      // tool-result guard writes straight after the send's result. That copy
+      // lands after the acceptance was recorded and before the reply, so
+      // clearing on it would strike every true "I've started the worker".
+      if (message.provenance?.kind !== "internal_system" && !isTeamChatOutgoingMirror(message)) {
         evidence().delete(sessionKey);
         detachedExecs().delete(sessionKey);
+        refusedStarts().delete(sessionKey);
+        waitingSessions().delete(sessionKey);
       }
       return;
     }
     if (message.role !== "assistant" || hasCurrentEvidence(sessionKey)) {
       return;
     }
+    // A reply that hands the turn back promises nothing past it.
+    if (isWaiting(sessionKey) || endsByAsking(messageText(message.content))) {
+      return;
+    }
 
+    // Read at most once a message, and only when a sentence reports a start.
+    let startBacked: boolean | undefined;
     const rewritten = rewriteMessage(
       message,
       hasDetachedExec(sessionKey) ? DETACHED_EXEC_CORRECTION : UNBACKED_BACKGROUND_CORRECTION,
+      (sentence) => {
+        const claim = unattendedWorkClaim(sentence);
+        if (claim !== "start") {
+          return claim === "promise";
+        }
+        startBacked ??= startReportIsBacked(sessionKey);
+        return !startBacked;
+      },
     );
     if (!rewritten) {
       return;

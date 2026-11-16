@@ -34,7 +34,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`agents`](#agents) | The agent roster: the fallback agent id, the defaults every agent inherits, and one entry per agent. Model selection has moved to the Model Router, so the `model` keys here are migrated and unread. |
 | [`approvals`](#approvals) | Where an exec approval request is delivered and who may answer it. |
 | [`audio`](#audio) | Transcription of inbound audio, including the command that runs it. |
-| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Providers (`/admin/providers`), so the keys here are the tuning surface rather than the place accounts are added. |
+| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added. |
 | [`bindings`](#bindings) | Routing rules that map inbound traffic to one agent, plus ACP-typed and delivery bindings. |
 | [`broadcast`](#broadcast) | Fan-out of one outbound message to several destinations. |
 | [`browser`](#browser) | Managed browser launch and attachment, per-profile routing, and the fetch policy that browser tools obey. |
@@ -111,16 +111,17 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.bootstrapTotalMaxChars` | integer | `150000` | Max total characters across all injected workspace bootstrap files. | next read |
 | `agents.defaults.cliBackends` | record of object |  | Optional CLI backends for text-only fallback. | next read |
 | `agents.defaults.compaction` | object |  | Compaction tuning for when context nears token limits, including history share and reserve headroom. | next read |
-| `agents.defaults.compaction.checkpointOutputAllowanceTokens` | integer | `10000 tokens` | Soft output target for the durable continuation checkpoint. | next read |
 | `agents.defaults.compaction.identifierInstructions` | string |  | Custom identifier-preservation instruction text used when identifierPolicy="custom". | next read |
 | `agents.defaults.compaction.identifierPolicy` | `strict` \| `off` \| `custom` |  | Identifier-preservation policy for compaction summaries: "strict" prepends built-in opaque-identifier retention guidance (default), "off" disables this prefix, and "custom" uses identifierInstructions. | next read |
+| `agents.defaults.compaction.idle` | object |  | Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. | next read |
+| `agents.defaults.compaction.idle.enabled` | boolean |  | Turns idle compaction on or off for every session that does not set its own. | next read |
+| `agents.defaults.compaction.idle.percent` | integer | `60` | The share of the room above the base prompt past which an idle session is compacted. | next read |
 | `agents.defaults.compaction.keepRecentTokens` | integer |  | Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). | next read |
 | `agents.defaults.compaction.maxHistoryShare` | number |  | Maximum fraction of total context budget allowed for retained history after compaction (range 0.1-0.9). | next read |
 | `agents.defaults.compaction.mode` | `default` \| `safeguard` |  | Compaction strategy mode: "default" uses baseline behavior, while "safeguard" applies stricter guardrails to preserve recent context. | next read |
 | `agents.defaults.compaction.model` | string |  | Deprecated compatibility key. | next read |
 | `agents.defaults.compaction.openaiServerCompaction` | boolean | `false` | Explicitly enables OpenAI Responses server-side compaction for managed sessions. | next read |
 | `agents.defaults.compaction.postCompactionSections` | string[] |  | AGENTS.md H2/H3 section names re-injected after compaction so the agent reruns critical startup guidance. | next read |
-| `agents.defaults.compaction.postIndexSync` | `off` \| `async` \| `await` | `"async"` | Controls post-compaction session memory reindex mode: "off", "async", or "await". | next read |
 | `agents.defaults.compaction.qualityGuard` | object |  | Optional quality-audit retry settings for safeguard compaction summaries. | next read |
 | `agents.defaults.compaction.qualityGuard.enabled` | boolean |  | Enables summary quality audits and regeneration retries for safeguard compaction. | next read |
 | `agents.defaults.compaction.qualityGuard.maxRetries` | integer |  | Maximum number of regeneration retries after a failed safeguard summary quality audit. | next read |
@@ -129,10 +130,10 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.reportOutputAllowanceTokens` | integer | `15000 tokens` | Soft output target for the searchable compaction history summary. | next read |
 | `agents.defaults.compaction.reserveTokens` | integer |  | Token headroom reserved for reply generation and tool output after compaction runs. | next read |
 | `agents.defaults.compaction.reserveTokensFloor` | integer |  | Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). | next read |
+| `agents.defaults.compaction.summary` | object | `{ tokens: 10000 }` | The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window. | next read |
 | `agents.defaults.compaction.timeoutSeconds` | integer | `900` | Maximum time in seconds allowed for a single compaction operation before it is aborted. | next read |
-| `agents.defaults.compaction.triggerTokens` | integer |  | Optional projected-input token threshold for Player One-owned compaction. | next read |
+| `agents.defaults.compaction.trigger` | `full` \| object | `{ percent: 95 }` | When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt. | next read |
 | `agents.defaults.compaction.truncateAfterCompaction` | boolean |  | Deprecated compatibility key. | next read |
-| `agents.defaults.contextPruning` | object |  |  | next read |
 | `agents.defaults.contextTokens` | integer |  |  | next read |
 | `agents.defaults.elevatedDefault` | `off` \| `on` \| `ask` \| `full` |  |  | next read |
 | `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions. | next read |
@@ -155,61 +156,12 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.maxConcurrent` | integer |  |  | next read |
 | `agents.defaults.maxConcurrentTurns` | integer |  |  | next read |
 | `agents.defaults.mediaMaxMb` | number |  |  | next read |
-| `agents.defaults.memorySearch` | object |  | Vector search over MEMORY.md and memory/*.md (per-agent overrides supported). | next read |
-| `agents.defaults.memorySearch.cache.enabled` | boolean | `true` | Caches computed chunk embeddings in SQLite so reindexing and incremental updates run faster. | next read |
-| `agents.defaults.memorySearch.cache.maxEntries` | integer |  | Sets a best-effort upper bound on cached embeddings kept in SQLite for memory search. | next read |
-| `agents.defaults.memorySearch.chunking.overlap` | integer |  | Token overlap between adjacent memory chunks to preserve context continuity near split boundaries. | next read |
-| `agents.defaults.memorySearch.chunking.tokens` | integer |  | Chunk size in tokens used when splitting memory sources before embedding/indexing. | next read |
-| `agents.defaults.memorySearch.enabled` | boolean |  | Master toggle for memory search indexing and retrieval behavior on this agent profile. | next read |
-| `agents.defaults.memorySearch.experimental.sessionMemory` | boolean |  | Indexes session transcripts into memory search so responses can reference prior chat turns. | next read |
-| `agents.defaults.memorySearch.extraPaths` | string[] |  | Adds extra directories or.md files to the memory index beyond default memory files. | next read |
-| `agents.defaults.memorySearch.fallback` | `openai` \| `gemini` \| `local` \| `voyage` \| `mistral` \| `ollama` \| `none` |  | Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "ollama", "local", or "none". | next read |
-| `agents.defaults.memorySearch.local.modelPath` | string |  | Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. | next read |
-| `agents.defaults.memorySearch.model` | string |  | Embedding model override used by the selected memory provider when a non-default model is required. | next read |
-| `agents.defaults.memorySearch.multimodal` | object |  | Optional multimodal memory settings for indexing image and audio files from configured extra paths. | next read |
-| `agents.defaults.memorySearch.multimodal.enabled` | boolean |  | Enables image/audio memory indexing from extraPaths. | next read |
-| `agents.defaults.memorySearch.multimodal.maxFileBytes` | integer |  | Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. | next read |
-| `agents.defaults.memorySearch.multimodal.modalities` | `image` \| `audio` \| `all`[] |  | Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". | next read |
-| `agents.defaults.memorySearch.outputDimensionality` | integer |  | Gemini embedding-2 only: chooses the output vector size for memory embeddings. | next read |
-| `agents.defaults.memorySearch.provider` | `openai` \| `local` \| `gemini` \| `voyage` \| `mistral` \| `ollama` |  | Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "ollama", or "local". | next read |
-| `agents.defaults.memorySearch.query.hybrid.candidateMultiplier` | integer | `4` | Expands the candidate pool before reranking. | next read |
-| `agents.defaults.memorySearch.query.hybrid.enabled` | boolean |  | Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. | next read |
-| `agents.defaults.memorySearch.query.hybrid.mmr.enabled` | boolean |  | Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. | next read |
-| `agents.defaults.memorySearch.query.hybrid.mmr.lambda` | number |  | Sets MMR relevance-vs-diversity balance (0 = most diverse, 1 = most relevant, default: 0.7). | next read |
-| `agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled` | boolean |  | Applies recency decay so newer memory can outrank older memory when scores are close. | next read |
-| `agents.defaults.memorySearch.query.hybrid.temporalDecay.halfLifeDays` | integer |  | Controls how fast older memory loses rank when temporal decay is enabled (half-life in days, default: 30). | next read |
-| `agents.defaults.memorySearch.query.hybrid.textWeight` | number |  | Controls how strongly BM25 keyword relevance influences hybrid ranking (0-1). | next read |
-| `agents.defaults.memorySearch.query.hybrid.vectorWeight` | number |  | Controls how strongly semantic similarity influences hybrid ranking (0-1). | next read |
-| `agents.defaults.memorySearch.query.maxResults` | integer |  | Maximum number of memory hits returned from search before downstream reranking and prompt injection. | next read |
-| `agents.defaults.memorySearch.query.minScore` | number |  | Minimum relevance score threshold for including memory results in final recall output. | next read |
-| `agents.defaults.memorySearch.remote.apiKey` | string \| SecretRef |  | Supplies a dedicated API key for remote embedding calls used by memory indexing and query-time embeddings. | next read |
-| `agents.defaults.memorySearch.remote.baseUrl` | string |  | Overrides the embedding API endpoint, such as an OpenAI-compatible proxy or custom Gemini base URL. | next read |
-| `agents.defaults.memorySearch.remote.batch.concurrency` | integer | `2` | Limits how many embedding batch jobs run at the same time during indexing. | next read |
-| `agents.defaults.memorySearch.remote.batch.enabled` | boolean |  | Enables provider batch APIs for embedding jobs when supported (OpenAI/Gemini), improving throughput on larger index runs. | next read |
-| `agents.defaults.memorySearch.remote.batch.pollIntervalMs` | integer | `2000` | Controls how often the system polls provider APIs for batch job status in milliseconds. | next read |
-| `agents.defaults.memorySearch.remote.batch.timeoutMinutes` | integer | `60` | Sets the maximum wait time for a full embedding batch operation in minutes. | next read |
-| `agents.defaults.memorySearch.remote.batch.wait` | boolean |  | Waits for batch embedding jobs to fully finish before the indexing operation completes. | next read |
-| `agents.defaults.memorySearch.remote.headers` | record of string |  | Adds custom HTTP headers to remote embedding requests, merged with provider defaults. | next read |
-| `agents.defaults.memorySearch.sources` | `memory` \| `sessions`[] |  | Chooses which sources are indexed: "memory" reads MEMORY.md + memory files, and "sessions" includes transcript history. | next read |
-| `agents.defaults.memorySearch.store.path` | string |  | Sets where the SQLite memory index is stored on disk for each agent. | next read |
-| `agents.defaults.memorySearch.store.vector.enabled` | boolean | `true` | Enables the sqlite-vec extension used for vector similarity queries in memory search. | next read |
-| `agents.defaults.memorySearch.store.vector.extensionPath` | string |  | Overrides the auto-discovered sqlite-vec extension library path (`.dylib`, `.so`, or `.dll`). | next read |
-| `agents.defaults.memorySearch.sync.onSearch` | boolean |  | Uses lazy sync by scheduling reindex on search after content changes are detected. | next read |
-| `agents.defaults.memorySearch.sync.onSessionStart` | boolean |  | Triggers a memory index sync when a session starts so early turns see fresh memory content. | next read |
-| `agents.defaults.memorySearch.sync.sessions.deltaBytes` | integer | `100000` | Requires at least this many newly appended bytes before session transcript changes trigger reindex. | next read |
-| `agents.defaults.memorySearch.sync.sessions.deltaMessages` | integer | `50` | Requires at least this many appended transcript messages before reindex is triggered. | next read |
-| `agents.defaults.memorySearch.sync.sessions.postCompactionForce` | boolean | `true` | Forces a session memory-search reindex after compaction-triggered transcript updates. | next read |
-| `agents.defaults.memorySearch.sync.watch` | boolean |  | Watches memory files and schedules index updates from file-change events (chokidar). | next read |
-| `agents.defaults.memorySearch.sync.watchDebounceMs` | integer |  | Debounce window in milliseconds for coalescing rapid file-watch events before reindex runs. | next read |
 | `agents.defaults.model` | string \| object |  |  | hot |
 | `agents.defaults.model.fallbacks` | string[] |  | Ordered fallback models (provider/model). | hot |
 | `agents.defaults.model.primary` | string |  | Primary model (provider/model). | hot |
 | `agents.defaults.models` | record of object |  | Configured model catalog (keys are full provider/model IDs). | hot |
 | `agents.defaults.pdfMaxBytesMb` | number | `10` | Maximum PDF file size in megabytes for the PDF tool. | next read |
 | `agents.defaults.pdfMaxPages` | integer | `20` | Maximum number of PDF pages to process for the PDF tool. | next read |
-| `agents.defaults.pdfModel` | string \| object |  |  | next read |
-| `agents.defaults.pdfModel.fallbacks` | string[] |  | Ordered fallback PDF models (provider/model). | next read |
-| `agents.defaults.pdfModel.primary` | string | `imageModel` | Optional PDF model (provider/model) for the PDF analysis tool. | next read |
 | `agents.defaults.repoRoot` | string |  | Optional repository root shown in the system prompt runtime line (overrides auto-detect). | next read |
 | `agents.defaults.sandbox` | object |  |  | next read |
 | `agents.defaults.sandbox.browser.cdpSourceRange` | string |  | Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32). | next read |
@@ -243,8 +195,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].id` | string |  |  | next read |
 | `agents.list[].identity` | object |  |  | next read |
 | `agents.list[].identity.avatar` | string |  | Avatar image path (relative to the agent workspace only) or a remote URL/data URL. | next read |
-| `agents.list[].memorySearch` | object |  |  | next read |
-| `agents.list[].memorySearch.remote.apiKey` | string \| SecretRef |  |  | next read |
 | `agents.list[].model` | string \| object |  |  | next read |
 | `agents.list[].name` | string |  |  | next read |
 | `agents.list[].params` | object |  |  | next read |
@@ -304,7 +254,7 @@ Transcription of inbound audio, including the command that runs it.
 
 ## auth
 
-Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Providers (`/admin/providers`), so the keys here are the tuning surface rather than the place accounts are added.
+Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
@@ -541,6 +491,8 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `gateway.allowRealIpFallback` | boolean |  | Enables x-real-ip fallback when x-forwarded-for is missing in proxy scenarios. | restart |
+| `gateway.apiKeys` | object |  | API keys Player One makes itself rather than the operator on the API keys page. | next read |
+| `gateway.apiKeys.seatKeys` | boolean | `false` | Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). | next read |
 | `gateway.auth` | object |  | Authentication policy for runtime HTTP/WebSocket access including mode, credentials, trusted-proxy behavior, and rate limiting. | restart |
 | `gateway.auth.allowTailscale` | boolean |  | Allows trusted Tailscale identity paths to satisfy runtime auth checks when configured. | restart |
 | `gateway.auth.mode` | `none` \| `token` \| `password` \| `trusted-proxy` |  | Runtime auth mode: "none", "token", "password", or "trusted-proxy" depending on your edge architecture. | restart |
@@ -720,40 +672,11 @@ Naming and retention of inbound media files.
 
 ## memory
 
-Which memory engine serves the memory tools.
+The memory plugin's citations mode. `memory.backend` and `memory.qmd` were retired with the per-agent memory index on 15 November 2026: a stored config that still holds them loads, and the boot removes them, as it does `agents.defaults.memorySearch`, `agents.list[].memorySearch` and `agents.defaults.compaction.postIndexSync`.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `memory.backend` | `builtin` \| `qmd` |  | Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. | restart |
 | `memory.citations` | `auto` \| `on` \| `off` |  | Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. | restart |
-| `memory.qmd` | object |  |  | restart |
-| `memory.qmd.command` | string | `resolved from PATH` | Sets the executable path for the `qmd` binary used by the QMD backend. | restart |
-| `memory.qmd.includeDefaultMemory` | boolean |  | Automatically indexes default memory files (MEMORY.md and memory/**/*.md) into QMD collections. | restart |
-| `memory.qmd.limits` | object |  |  | restart |
-| `memory.qmd.limits.maxInjectedChars` | integer |  | Caps how much QMD text can be injected into one turn across all hits. | restart |
-| `memory.qmd.limits.maxResults` | integer | `6` | Limits how many QMD hits are returned into the agent loop for each recall request. | restart |
-| `memory.qmd.limits.maxSnippetChars` | integer | `700` | Caps per-result snippet length extracted from QMD hits in characters. | restart |
-| `memory.qmd.limits.timeoutMs` | integer | `4000` | Sets per-query QMD search timeout in milliseconds. | restart |
-| `memory.qmd.mcporter` | object |  | Routes QMD work through mcporter (MCP runtime) instead of spawning `qmd` for each call. | restart |
-| `memory.qmd.mcporter.enabled` | boolean |  | Routes QMD through an mcporter daemon instead of spawning qmd per request, reducing cold-start overhead for larger models. | restart |
-| `memory.qmd.mcporter.serverName` | string | `qmd` | Names the mcporter server target used for QMD calls. | restart |
-| `memory.qmd.mcporter.startDaemon` | boolean | `true` | Automatically starts the mcporter daemon when mcporter-backed QMD mode is enabled. | restart |
-| `memory.qmd.paths` | object[] |  | Adds custom directories or files to include in QMD indexing, each with an optional name and glob pattern. | restart |
-| `memory.qmd.scope` | object |  | Defines which sessions/channels are eligible for QMD recall using session.sendPolicy-style rules. | restart |
-| `memory.qmd.searchMode` | `query` \| `search` \| `vsearch` |  | Selects the QMD retrieval path: "query" uses standard query flow, "search" uses search-oriented retrieval, and "vsearch" emphasizes vector retrieval. | restart |
-| `memory.qmd.sessions` | object |  |  | restart |
-| `memory.qmd.sessions.enabled` | boolean |  | Indexes session transcripts into QMD so recall can include prior conversation content (experimental, default: false). | restart |
-| `memory.qmd.sessions.exportDir` | string |  | Overrides where sanitized session exports are written before QMD indexing. | restart |
-| `memory.qmd.sessions.retentionDays` | integer | `unlimited` | Defines how long exported session files are kept before automatic pruning, in days. | restart |
-| `memory.qmd.update` | object |  |  | restart |
-| `memory.qmd.update.commandTimeoutMs` | integer | `30000` | Sets timeout for QMD maintenance commands such as collection list/add in milliseconds. | restart |
-| `memory.qmd.update.debounceMs` | integer | `15000` | Sets the minimum delay between consecutive QMD refresh attempts in milliseconds. | restart |
-| `memory.qmd.update.embedInterval` | string |  | Sets how often QMD recomputes embeddings (duration string, default: 60m; set 0 to disable periodic embeds). | restart |
-| `memory.qmd.update.embedTimeoutMs` | integer | `120000` | Sets maximum runtime for each `qmd embed` cycle in milliseconds. | restart |
-| `memory.qmd.update.interval` | string |  | Sets how often QMD refreshes indexes from source content (duration string, default: 5m). | restart |
-| `memory.qmd.update.onBoot` | boolean | `true` | Runs an initial QMD update once during runtime startup. | restart |
-| `memory.qmd.update.updateTimeoutMs` | integer | `120000` | Sets maximum runtime for each `qmd update` cycle in milliseconds. | restart |
-| `memory.qmd.update.waitForBootSync` | boolean | `false` | Blocks startup completion until the initial boot-time QMD sync finishes. | restart |
 
 ## messages
 
@@ -788,14 +711,12 @@ The outbound message envelope: chunking, queueing, typing indicators, acknowledg
 | `messages.tts.auto` | `off` \| `always` \| `inbound` \| `tagged` |  |  | next read |
 | `messages.tts.edge` | object |  |  | next read |
 | `messages.tts.elevenlabs` | object |  |  | next read |
-| `messages.tts.elevenlabs.apiKey` | string \| SecretRef |  |  | next read |
 | `messages.tts.enabled` | boolean |  |  | next read |
 | `messages.tts.maxTextLength` | integer |  |  | next read |
 | `messages.tts.microsoft` | object |  |  | next read |
 | `messages.tts.mode` | `final` \| `all` |  |  | next read |
 | `messages.tts.modelOverrides` | object |  |  | next read |
 | `messages.tts.openai` | object |  |  | next read |
-| `messages.tts.openai.apiKey` | string \| SecretRef |  |  | next read |
 | `messages.tts.prefsPath` | string |  |  | next read |
 | `messages.tts.provider` | string |  |  | next read |
 | `messages.tts.summaryModel` | string |  |  | next read |
@@ -819,21 +740,19 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.bedrockDiscovery` | object |  | How Amazon Bedrock uses the host's own AWS credentials. Bedrock's models are the curated catalogue's `amazon-bedrock` rows; nothing is discovered live. A Bedrock API key connected under Providers needs none of these settings. | hot |
 | `models.bedrockDiscovery.defaultContextWindow` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
 | `models.bedrockDiscovery.defaultMaxTokens` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
-| `models.bedrockDiscovery.enabled` | boolean |  | `true` lists Amazon Bedrock on the host's own AWS credentials even when the environment names none (an EC2 instance role, a default profile in `~/.aws`); `false` turns host credentials off, `AWS_BEARER_TOKEN_BEDROCK` included, and leaves a connected Bedrock API key working. Unset, Bedrock is listed when the environment carries an AWS credential. | hot |
+| `models.bedrockDiscovery.enabled` | boolean |  | `true` lists Amazon Bedrock on the host's own AWS credentials even when the environment names none (an EC2 instance role, a default profile in `~/.aws`); `false` turns host credentials off and leaves a connected Bedrock API key working. Unset, Bedrock is listed when the environment carries an AWS credential; `AWS_BEARER_TOKEN_BEDROCK` is not one (no Bedrock request reads it; Providers imports it). | hot |
 | `models.bedrockDiscovery.providerFilter` | string[] |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
 | `models.bedrockDiscovery.refreshInterval` | integer |  | Accepted and ignored: Bedrock no longer discovers models. | hot |
-| `models.bedrockDiscovery.region` | string |  | The AWS region Amazon Bedrock lists its models for on the host's own credentials, and sends every request to (`AWS_BEARER_TOKEN_BEDROCK` or SigV4). It comes ahead of `AWS_REGION`, `AWS_DEFAULT_REGION` and the region of the profile `AWS_PROFILE` names; us-east-1 when none is set. A connected Bedrock API key uses the region it was connected in instead. | hot |
+| `models.bedrockDiscovery.region` | string |  | The AWS region Amazon Bedrock lists its models for on the host's own credentials, and sends every request to on SigV4. It comes ahead of `AWS_REGION`, `AWS_DEFAULT_REGION` and the region of the profile `AWS_PROFILE` names; us-east-1 when none is set. A connected Bedrock API key uses the region it was connected in instead. | hot |
 | `models.mode` | `merge` \| `replace` |  | Controls provider catalog behavior: "merge" keeps built-ins and overlays your custom providers, while "replace" uses only your configured providers. | hot |
 | `models.providers` | record of object |  | Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. | hot |
 | `models.providers.*` | object |  |  | hot |
 | `models.providers.*.api` | `openai-completions` \| `openai-responses` \| `openai-codex-responses` \| `anthropic-messages` \| `google-generative-ai` \| `github-copilot` \| `bedrock-converse-stream` \| `ollama` |  | Provider API adapter selection controlling request/response compatibility handling for model calls. | hot |
-| `models.providers.*.apiKey` | string \| SecretRef |  | Provider credential used for API-key based authentication when the provider requires direct key auth. | hot |
 | `models.providers.*.auth` | `api-key` \| `aws-sdk` \| `oauth` \| `token` |  | Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. | hot |
 | `models.providers.*.authHeader` | boolean |  | When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. | hot |
 | `models.providers.*.baseUrl` | string |  | Base URL for the provider endpoint used to serve model requests for that provider entry. | hot |
-| `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom runtime requirements. | hot |
+| `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing or custom runtime requirements. A header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in `api-key` on every call. | hot |
 | `models.providers.*.headers.*` | string \| SecretRef |  |  | hot |
-| `models.providers.*.imageBaseUrl` | string |  | Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat); image_generate and live model discovery prefer this when set, else fall back to baseUrl. | hot |
 | `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
 | `models.thinkingReplayByProvider` | record of boolean |  | Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. | hot |
@@ -1036,14 +955,12 @@ Voice mode: the voice, the model behind it, and how a spoken turn is ended.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `talk.apiKey` | string \| SecretRef |  | Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. | next read |
 | `talk.interruptOnSpeech` | boolean |  | If true (default), stop assistant speech when the user starts speaking in Talk mode. | next read |
 | `talk.modelId` | string | `eleven_v3` | Legacy ElevenLabs model ID for Talk mode. | next read |
 | `talk.outputFormat` | string |  | Use this legacy ElevenLabs output format for Talk mode (for example pcm_44100 or mp3_44100_128) only during migration. | next read |
 | `talk.provider` | string |  | Active Talk provider id (for example "elevenlabs"). | next read |
 | `talk.providers` | record of object |  | Provider-specific Talk settings keyed by provider id. | next read |
 | `talk.providers.*` | object |  |  | next read |
-| `talk.providers.*.apiKey` | string \| SecretRef |  | Provider API key for Talk mode. | next read |
 | `talk.providers.*.modelId` | string |  | Provider default model ID for Talk mode. | next read |
 | `talk.providers.*.outputFormat` | string |  | Provider default output format for Talk mode. | next read |
 | `talk.providers.*.voiceAliases` | record of string |  | Optional provider voice alias map for Talk directives. | next read |
@@ -1165,8 +1082,6 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.web.fetch` | object |  |  | next read |
 | `tools.web.fetch.cacheTtlMinutes` | number |  | Cache TTL in minutes for web_fetch results. | next read |
 | `tools.web.fetch.enabled` | boolean |  | Enable the web_fetch tool (lightweight HTTP fetch). | next read |
-| `tools.web.fetch.firecrawl.apiKey` | string \| SecretRef |  | Firecrawl API key (fallback: FIRECRAWL_API_KEY env var). | next read |
-| `tools.web.fetch.firecrawl.baseUrl` | string |  | Firecrawl base URL (e.g. https://api.firecrawl.dev or custom endpoint). | next read |
 | `tools.web.fetch.firecrawl.enabled` | boolean |  | Enable Firecrawl fallback for web_fetch (if configured). | next read |
 | `tools.web.fetch.firecrawl.maxAgeMs` | integer |  | Firecrawl maxAge (ms) for cached results when supported by the API. | next read |
 | `tools.web.fetch.firecrawl.onlyMainContent` | boolean | `true` | When true, Firecrawl returns only the main content. | next read |
@@ -1178,30 +1093,17 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.web.fetch.timeoutSeconds` | integer |  | Timeout in seconds for web_fetch requests. | next read |
 | `tools.web.fetch.userAgent` | string |  | Override User-Agent header for web_fetch requests. | next read |
 | `tools.web.search` | object |  |  | next read |
-| `tools.web.search.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.brave.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.brave.baseUrl` | string |  |  | next read |
 | `tools.web.search.brave.mode` | string |  |  | next read |
 | `tools.web.search.brave.model` | string |  |  | next read |
 | `tools.web.search.cacheTtlMinutes` | number |  | Cache TTL in minutes for web_search results. | next read |
 | `tools.web.search.enabled` | boolean |  | Enable the web_search tool (requires a provider API key). | next read |
-| `tools.web.search.firecrawl.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.firecrawl.baseUrl` | string |  |  | next read |
 | `tools.web.search.firecrawl.model` | string |  |  | next read |
-| `tools.web.search.gemini.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.gemini.baseUrl` | string |  |  | next read |
 | `tools.web.search.gemini.model` | string |  |  | next read |
-| `tools.web.search.grok.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.grok.baseUrl` | string |  |  | next read |
 | `tools.web.search.grok.inlineCitations` | boolean |  |  | next read |
 | `tools.web.search.grok.model` | string |  |  | next read |
-| `tools.web.search.kimi.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.kimi.baseUrl` | string |  |  | next read |
 | `tools.web.search.kimi.mode` | `pro` \| `basic` | `pro` | Kimi search API tier: "pro" (default) returns each result with the page passages most relevant to the query; "basic" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch). | next read |
 | `tools.web.search.kimi.model` | string |  | Deprecated compatibility key. | next read |
 | `tools.web.search.maxResults` | integer |  | Number of results to return (1-10). | next read |
-| `tools.web.search.perplexity.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.perplexity.baseUrl` | string |  |  | next read |
 | `tools.web.search.perplexity.model` | string |  |  | next read |
 | `tools.web.search.provider` | string |  | Search provider id. Auto-detected from available API keys if omitted. | next read |
 | `tools.web.search.timeoutSeconds` | integer |  | Timeout in seconds for web_search requests. | next read |

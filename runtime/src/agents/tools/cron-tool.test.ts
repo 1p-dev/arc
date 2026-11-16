@@ -126,6 +126,35 @@ describe("cron tool", () => {
     callGatewayMock.mockResolvedValue({ ok: true });
   });
 
+  it("stamps a callback it sets with the origin of the turn setting it, whatever the job names", async () => {
+    const callback = (origin?: string) => ({
+      name: "check",
+      schedule: { at: new Date(123).toISOString() },
+      sessionTarget: "session:agent:main:main",
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "Checking", maxRuns: 1, origin },
+    });
+    const stated = createCronTool({
+      agentSessionKey: "agent:main:main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "hook", passedOn: false } },
+    });
+    await stated.execute("call-origin", { action: "add", job: callback("operator") });
+    expect((readGatewayCall(0).params as { payload?: { origin?: string } }).payload?.origin).toBe("hook");
+
+    callGatewayMock.mockClear();
+    const unstamped = createCronTool({ agentSessionKey: "agent:main:main" });
+    await unstamped.execute("call-no-origin", { action: "add", job: callback("operator") });
+    expect((readGatewayCall(0).params as { payload?: object }).payload).not.toHaveProperty("origin");
+  });
+
+  it("stamps an isolated job the operator's turn sets with that turn's origin, so its runs act as it", async () => {
+    const tool = createCronTool({
+      agentSessionKey: "agent:main:main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
+    });
+    await tool.execute("call-isolated", { action: "add", job: buildReminderAgentTurnJob() });
+    expect((readGatewayCall(0).params as { payload?: { origin?: string } }).payload?.origin).toBe("operator");
+  });
+
   it("marks cron as owner-only", async () => {
     const tool = createCronTool();
     expect(tool.ownerOnly).toBe(true);
@@ -257,6 +286,48 @@ describe("cron tool", () => {
       projectId: "project-a",
       sessionKey: "agent:main:discord:channel:ops",
     });
+  });
+
+  it("says where a created task's answers go, so the agent can tell the operator", async () => {
+    // A task asked for in the web chat with no destination is created with
+    // nothing sent; the answer says its runs are kept in its run history.
+    callGatewayMock
+      .mockResolvedValueOnce({
+        id: "cron-9",
+        name: "weekly summary",
+        sessionTarget: "isolated",
+        payload: { kind: "agentTurn", message: "summarise the week" },
+        delivery: { mode: "none" },
+      })
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:main:main" });
+    const result = await tool.execute("call-where", { action: "add", job: buildReminderAgentTurnJob() });
+
+    const details = result.details as { id?: string; resultsGoTo?: string };
+    expect(details.id).toBe("cron-9");
+    expect(details.resultsGoTo).toContain("run history");
+    expect(details.resultsGoTo).toContain('"cron-9"');
+  });
+
+  it("says where an edited task's answers go", async () => {
+    callGatewayMock.mockResolvedValueOnce({
+      id: "job-1",
+      sessionTarget: "isolated",
+      payload: { kind: "agentTurn", message: "summarise the week" },
+      delivery: { mode: "announce", channel: "telegram", to: "12345" },
+    });
+
+    const tool = createCronTool();
+    const result = await tool.execute("call-where-edit", {
+      action: "update",
+      jobId: "job-1",
+      patch: { delivery: { channel: "telegram", to: "12345" } },
+    });
+
+    expect((result.details as { resultsGoTo?: string }).resultsGoTo).toBe(
+      "Each run's answer is sent on telegram to 12345.",
+    );
   });
 
   it("inherits the creating session project when no project is explicit", async () => {

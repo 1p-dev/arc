@@ -31,6 +31,13 @@ vi.mock("./model-routing-check.js", async (importOriginal) => ({
   }),
 }));
 
+vi.mock("../gateway/new-models-notice.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/new-models-notice.js")>()),
+  runNewModelsCheck: vi.fn(async () => {
+    calls.order.push("runNewModelsCheck");
+  }),
+}));
+
 const { reloadAfterModelCatalogueChange } = await import("./catalogue-gateway.js");
 
 const log = { info: vi.fn(), warn: vi.fn() };
@@ -41,15 +48,16 @@ beforeEach(() => {
 });
 
 describe("the reload after a catalogue change", () => {
-  it("runs the model-cache flush, the router re-prime and the config pin repair, each once per event", async () => {
+  it("runs the model-cache flush, the router re-prime, the config pin repair and the new-models check, each once per event", async () => {
     reloadAfterModelCatalogueChange({ revision: 101, previousRevision: 100, providers: ["a", "b", "c"] }, log);
-    await vi.waitFor(() => expect(calls.order).toContain("checkAndFixModelRouting"));
+    await vi.waitFor(() => expect(calls.order).toContain("runNewModelsCheck"));
     // Three providers changed, but none of these can scope to a provider: one reload, not three.
     expect(calls.order).toEqual([
       "flushModelProviderCaches",
       "flushRouterCaches",
       "primeRouterCatalog",
       "checkAndFixModelRouting",
+      "runNewModelsCheck",
     ]);
     expect(log.warn).not.toHaveBeenCalled();
   });

@@ -36,6 +36,13 @@ export type SessionIndexRow = {
   projectId?: string;
   /** JSON describing the wide preview this session last had open. */
   currentPreview?: string | null;
+  /**
+   * The chat's own show, compact or hide for its messages between agents, from its session entry; absent while it
+   * follows the operator's value for every chat (`hooks/useChatTeamChatDisplay.ts`).
+   */
+  teamChatDisplay?: string | null;
+  /** A coding harness's own chat (one it started through MCP, or its `mcp` chat with an agent): every message shows. */
+  harnessChat?: boolean;
 };
 
 type SessionIndexEntryRecord = {

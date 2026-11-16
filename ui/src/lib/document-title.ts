@@ -16,6 +16,7 @@ const UNLISTED_PAGE_LABELS: Readonly<Record<string, string>> = {
   "/search": "Search",
   "/trash": "Trash",
   "/activity": "Activity",
+  "/new-chat": "New chat",
 };
 
 const NAV_TREE = [...MAIN_NAV, ...ADMIN_NAV];

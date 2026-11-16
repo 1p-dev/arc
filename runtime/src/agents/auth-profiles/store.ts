@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
+import { isAccountPlace } from "../../canon/account-routability.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
+import { isRoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
+import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
@@ -12,13 +15,14 @@ import {
   EXTERNAL_CLI_SYNC_TTL_MS,
   log,
 } from "./constants.js";
+import { environmentReferenceOf } from "./credential-state.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
-import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
-type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider";
+type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider" | "environment_reference";
 type RejectedCredentialEntry = { key: string; reason: CredentialRejectReason };
 export type AuthProfileStoreLoadMode = "default" | "canonical-no-external-sync";
 type LoadAuthProfileStoreOptions = {
@@ -41,7 +45,16 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the runtime owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled"]);
+const GATEWAY_STORE_KEYS = new Set([
+  "version",
+  "profiles",
+  "order",
+  "lastGood",
+  "usageStats",
+  "operatorDisabled",
+  "accountPlace",
+  "accountKindPlaces",
+]);
 
 /**
  * Top-level keys the runtime does not own -- e.g. the player-one plugin's
@@ -315,6 +328,14 @@ function parseCredentialEntry(
   if (typeof provider !== "string" || provider.trim().length === 0) {
     return { ok: false, reason: "missing_provider" };
   }
+  // A profile whose key only points at an environment variable is not a
+  // connection (operator, 2026-11-13): it is removed on load, so nothing
+  // counts or resolves it, and the next save leaves it out of the file. The
+  // boot names its variable in the re-add notice first
+  // (gateway/provider-readd-env-keys.ts).
+  if (environmentReferenceOf(typed)) {
+    return { ok: false, reason: "environment_reference" };
+  }
   return {
     ok: true,
     credential: {
@@ -417,7 +438,51 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
         ? (record.usageStats as Record<string, ProfileUsageStats>)
         : undefined,
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
+    accountPlace: coerceAccountPlace(record.accountPlace),
+    accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
   };
+}
+
+/** Keep only well-formed places; a malformed one degrades to "never placed", never a failed load. */
+export function coerceAccountPlace(raw: unknown): AuthProfileStore["accountPlace"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["accountPlace"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (isAccountPlace(value)) {
+      entries[profileId] = value;
+    }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
+/** Keep only well-formed per-kind places; a malformed one degrades to "never placed", never a failed load. */
+export function coerceAccountKindPlaces(raw: unknown): AuthProfileStore["accountKindPlaces"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["accountKindPlaces"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const record = value as Record<string, unknown>;
+    const places: NonNullable<AccountKindPlaces["places"]> = {};
+    if (record.places && typeof record.places === "object" && !Array.isArray(record.places)) {
+      for (const [kind, place] of Object.entries(record.places as Record<string, unknown>)) {
+        // A present place that is not one this build knows is read as out of automatic use: a store a later build
+        // wrote, or a hand edit, must never turn a use that bills on.
+        if (isRoutingKind(kind) && kind !== "chat") {
+          places[kind] = isAccountPlace(place) ? place : "not_routable";
+        }
+      }
+    }
+    const stepOpenAt =
+      typeof record.stepOpenAt === "number" && Number.isFinite(record.stepOpenAt) ? record.stepOpenAt : undefined;
+    entries[profileId] = { places, ...(stepOpenAt !== undefined ? { stepOpenAt } : {}) };
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** Keep only well-formed operator-disable entries; a malformed one must
@@ -470,7 +535,9 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.order &&
     !override.lastGood &&
     !override.usageStats &&
-    !override.operatorDisabled
+    !override.operatorDisabled &&
+    !override.accountPlace &&
+    !override.accountKindPlaces
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -484,6 +551,8 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     lastGood: mergeRecord(base.lastGood, override.lastGood),
     usageStats: mergeRecord(base.usageStats, override.usageStats),
     operatorDisabled: mergeRecord(base.operatorDisabled, override.operatorDisabled),
+    accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
+    accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -591,6 +660,40 @@ export function readAuthStoreFileStrict(authPath: string): AuthStoreFileRead {
       message: err instanceof Error ? err.message : "invalid JSON",
     };
   }
+}
+
+/**
+ * The profiles a raw store file holds whose key only references an environment
+ * variable, which every load drops (parseCredentialEntry): each by provider and
+ * variable, names only, never a value. A reference whose id is not a
+ * variable's name (a pasted key, say) is dropped all the same but never named,
+ * since the name reaches the re-add notice's prompt.
+ */
+export function environmentReferenceProfilesIn(raw: unknown): Array<{ provider: string; name: string }> {
+  const record = normalizeLegacyAuthProfileStore(raw) as { profiles?: unknown } | null | undefined;
+  const profiles = record && typeof record === "object" ? record.profiles : undefined;
+  if (!profiles || typeof profiles !== "object") {
+    return [];
+  }
+  return Object.values(profiles as Record<string, unknown>).flatMap((value) => {
+    if (!value || typeof value !== "object") {
+      return [];
+    }
+    const entry = normalizeRawCredentialEntry(value as Record<string, unknown>);
+    const name = environmentReferenceOf(entry);
+    const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
+    return name && isValidEnvSecretRefId(name) && provider ? [{ provider, name }] : [];
+  });
+}
+
+/**
+ * The environment-reference profiles the main store's file still holds: the
+ * boot reads them before anything saves the store, which leaves them out
+ * (gateway/provider-readd-env-keys.ts).
+ */
+export function readEnvironmentReferenceProfiles(): Array<{ provider: string; name: string }> {
+  const read = readAuthStoreFileStrict(resolveAuthStorePath());
+  return read.kind === "ok" ? environmentReferenceProfilesIn(read.raw) : [];
 }
 
 type CanonicalStoreState =
@@ -974,6 +1077,10 @@ function overlayFreshAvailabilityState(
     }
     target.usageStats = fresh.usageStats;
     target.operatorDisabled = fresh.operatorDisabled;
+    // The account's place is changed from a page and a tool while the runtime
+    // runs; the frozen snapshot must not keep answering with the old one.
+    target.accountPlace = fresh.accountPlace;
+    target.accountKindPlaces = fresh.accountKindPlaces;
   } catch {
     // Keep the snapshot's values on any read failure -- never blank cooldowns
     // or resurrect/drop a disable from a failed read.
@@ -1023,6 +1130,8 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     lastGood: store.lastGood ?? undefined,
     usageStats: store.usageStats ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
+    accountPlace: store.accountPlace ?? undefined,
+    accountKindPlaces: store.accountKindPlaces ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

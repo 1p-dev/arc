@@ -75,6 +75,13 @@ const DEFAULT_REDACT_PATTERNS: string[] = [...CONTEXT_REDACT_PATTERNS, ...TOKEN_
 type RedactOptions = {
   mode?: RedactSensitiveMode;
   patterns?: string[];
+  /**
+   * Replace a whole secret with `***`, keeping none of it. For text that
+   * leaves the installation (a Fast voice call's instructions go to the
+   * provider with every turn), where even a masked token's first and last
+   * characters are too much.
+   */
+  fullMask?: boolean;
 };
 
 function normalizeMode(value?: string): RedactSensitiveMode {
@@ -142,26 +149,26 @@ function redactPemBlock(block: string): string {
   return `${lines[0]}\n…redacted…\n${lines[lines.length - 1]}`;
 }
 
-function redactMatch(match: string, groups: string[]): string {
+function redactMatch(match: string, groups: string[], fullMask = false): string {
   if (match.startsWith("-----BEGIN ")) {
-    return redactPemBlock(match);
+    return fullMask ? FULL_MASK : redactPemBlock(match);
   }
   const token = groups.filter((value) => typeof value === "string" && value.length > 0).at(-1) ?? match;
-  if (isMaskedToken(token)) {
+  if (fullMask ? token === FULL_MASK : isMaskedToken(token)) {
     return match;
   }
-  const masked = maskToken(token);
+  const masked = fullMask ? FULL_MASK : maskToken(token);
   if (token === match) {
     return masked;
   }
   return match.replace(token, masked);
 }
 
-function redactText(text: string, patterns: RegExp[]): string {
+function redactText(text: string, patterns: RegExp[], fullMask = false): string {
   let next = text;
   for (const pattern of patterns) {
     next = replacePatternBounded(next, pattern, (...args: string[]) =>
-      redactMatch(args[0], args.slice(1, args.length - 2)),
+      redactMatch(args[0], args.slice(1, args.length - 2), fullMask),
     );
   }
   return next;
@@ -197,7 +204,7 @@ export function redactSensitiveText(text: string, options?: RedactOptions): stri
   if (!patterns.length) {
     return text;
   }
-  return redactText(text, patterns);
+  return redactText(text, patterns, resolved.fullMask === true);
 }
 
 export function redactToolDetail(detail: string): string {

@@ -2,14 +2,6 @@ import { resolveActiveTalkProviderConfig } from "player-one/plugin-sdk/config-ru
 import type { SpeechVoiceOption } from "player-one/plugin-sdk/speech";
 import { definePluginEntry, type PlayerOnePluginApi } from "./api.js";
 
-function mask(s: string, keep: number = 6): string {
-  const trimmed = s.trim();
-  if (trimmed.length <= keep) {
-    return "***";
-  }
-  return `${trimmed.slice(0, keep)}…`;
-}
-
 function isLikelyVoiceId(value: string): boolean {
   const v = value.trim();
   if (v.length < 10 || v.length > 64) {
@@ -94,11 +86,6 @@ function resolveCommandLabel(channel: string): string {
   return channel === "discord" ? "/talkvoice" : "/voice";
 }
 
-function asProviderBaseUrl(value: unknown): string | undefined {
-  const trimmed = asTrimmedString(value);
-  return trimmed || undefined;
-}
-
 export default definePluginEntry({
   id: "talk-voice",
   name: "Talk Voice",
@@ -129,8 +116,6 @@ export default definePluginEntry({
         }
         const providerId = active.provider;
         const providerLabel = resolveProviderLabel(providerId);
-        const apiKey = asTrimmedString(active.config.apiKey);
-        const baseUrl = asProviderBaseUrl(active.config.baseUrl);
 
         const currentVoiceId = asTrimmedString(active.config.voiceId) || asTrimmedString(cfg.talk?.voiceId);
 
@@ -139,20 +124,15 @@ export default definePluginEntry({
             text:
               "Talk voice status:\n" +
               `- provider: ${providerId}\n` +
-              `- talk.voiceId: ${currentVoiceId ? currentVoiceId : "(unset)"}\n` +
-              `- ${providerId}.apiKey: ${apiKey ? mask(apiKey) : "(unset)"}`,
+              // The voice speaks on the provider's connection (Admin → Accounts): Talk keeps no key of its own.
+              `- talk.voiceId: ${currentVoiceId ? currentVoiceId : "(unset)"}`,
           };
         }
 
         if (action === "list") {
           const limit = Number.parseInt(tokens[1] ?? "12", 10);
           try {
-            const voices = await api.runtime.tts.listVoices({
-              provider: providerId,
-              cfg,
-              apiKey: apiKey || undefined,
-              baseUrl,
-            });
+            const voices = await api.runtime.tts.listVoices({ provider: providerId, cfg });
             return {
               text: formatVoiceList(voices, Number.isFinite(limit) ? limit : 12, providerId),
             };
@@ -169,12 +149,7 @@ export default definePluginEntry({
           }
           let voices: SpeechVoiceOption[];
           try {
-            voices = await api.runtime.tts.listVoices({
-              provider: providerId,
-              cfg,
-              apiKey: apiKey || undefined,
-              baseUrl,
-            });
+            voices = await api.runtime.tts.listVoices({ provider: providerId, cfg });
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             return { text: `${providerLabel} voice lookup failed: ${message}` };

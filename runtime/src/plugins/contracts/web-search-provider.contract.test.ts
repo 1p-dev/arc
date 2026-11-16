@@ -10,9 +10,6 @@ describe("web search provider contract registry load", () => {
 
 for (const entry of webSearchProviderContractRegistry) {
   describe(`${entry.pluginId}:${entry.provider.id} web search contract`, () => {
-    installWebSearchProviderContractSuite({
-      provider: entry.provider,
-      credentialValue: entry.credentialValue,
-    });
+    installWebSearchProviderContractSuite({ provider: entry.provider });
   });
 }

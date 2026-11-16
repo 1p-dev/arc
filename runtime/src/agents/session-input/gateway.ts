@@ -17,6 +17,7 @@ import {
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
+import { liftSessionHalt, resolveTurnSenderSession } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import {
@@ -26,6 +27,7 @@ import {
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
+import { isGatewayDraining } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
@@ -36,6 +38,7 @@ import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
+import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import {
   createSessionInputDeliveryService,
@@ -182,6 +185,7 @@ async function hasOrRepairPersistedSessionInput(params: {
   }
   const guidance = buildTeamChatGuidanceSystemEntry({
     teamChat: input.teamChat?.record,
+    replyTool: teamChatReplyTool(input.teamChat?.record),
     idempotencyKey: guidanceKey,
   });
   if (!guidance) {
@@ -252,6 +256,20 @@ function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined 
   return parts[0] === "engram-health" ? parts[1] : undefined;
 }
 
+/**
+ * A manager's message steered into a turn already running resumes a halted
+ * session, as one that starts its turn does (arc lane F review, re-check 2):
+ * the session had been woken by something else, a callback say, and its
+ * manager's message joined that turn. Best effort: a lift that fails leaves the
+ * session marked halted, which its stop notice already says it is.
+ */
+function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof resolveTurnSenderSession>[0]): void {
+  const from = resolveTurnSenderSession(input);
+  if (from) {
+    void liftSessionHalt({ sessionKey, from: { sessionKey: from } }).catch(() => undefined);
+  }
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -279,7 +297,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       transcriptPath: () => resolveTranscriptPath(params.sessionKey),
       sessionKey: params.sessionKey,
     });
-    return steerIntoActiveRun(sessionId, input.text, {
+    const steered = steerIntoActiveRun(sessionId, input.text, {
       // Three sources, from the one vocabulary that already says where an input
       // came from. Mapping anything-but-inter_session to "user" is what made a
       // peer's words reach the model as the local operator's.
@@ -312,6 +330,10 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(nextRun ? { nextRun } : {}),
       ...(userPromptNote ? { notes: [userPromptNote] } : {}),
     });
+    if (steered) {
+      liftHaltForSteeredInput(params.sessionKey, input);
+    }
+    return steered;
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
     steerId: item.deliveryId,
@@ -367,6 +389,7 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
+    isGatewayDraining,
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;
@@ -479,6 +502,13 @@ export function createGatewaySessionInputDeliveryService(params: {
       const finishRunRegistration = params.beforeRunTurn?.(item);
       let releasePendingTurn: (() => void) | undefined;
       try {
+        // A teammate's message wakes this session: it holds the tool the reply
+        // route will name before its run reads the row (reply-tool.ts). A
+        // delivery steered into a running session, or armed for the next run,
+        // never gets here, and its route stays what the pick predicts.
+        if (requiredTeamChatGuidanceKey(item) && input.kind === "user") {
+          await giveTeamChatReplyTool(input.teamChat?.record);
+        }
         const prepared =
           input.kind === "user" && input.attachments?.length
             ? await (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
@@ -524,6 +554,12 @@ export function createGatewaySessionInputDeliveryService(params: {
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,
           ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+          // A system entry an earlier turn scheduled carries that turn's
+          // origin (`sessions/message-origin.ts`), on the provenance the
+          // runtime's own entries have.
+          ...(input.kind === "system" && input.origin
+            ? { inputProvenance: { kind: "internal_system" as const, sourceTool: input.type, origin: input.origin } }
+            : {}),
           ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
           ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),

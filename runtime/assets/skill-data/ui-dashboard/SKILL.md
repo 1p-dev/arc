@@ -1,7 +1,7 @@
 ---
 name: ui-dashboard
 description: "The Dashboard (/dashboard): status cards, health warnings and one list of work, running now on top and the last 24 hours below, each row a progress bar. Load when the operator asks what is running, what ran or failed today, or what a bar means."
-tags: [dashboard, home, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran]
+tags: [dashboard, home, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran, live-work, needs-attention, system-resources, cpu, memory-usage, memory-sleep, fix-with-assistant, show-more]
 parent: ui-assistant
 metadata:
   player-one:
@@ -11,7 +11,16 @@ disable-model-invocation: true
 
 # Dashboard (/dashboard)
 
-The operator's overview. Status cards across the top (the current project, or **All projects** with a line on what that scope covers when it is chosen; live work; what needs attention; system resources), then any health warnings as cards in the same row, then one list of work: what is running now at the top, then what finished in the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
+The operator's overview. Status cards across the top, then any health warnings as cards in the same row, then one list of work: what is running now at the top, then what finished in the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
+
+The status cards, each figure a link to the page behind it:
+
+- **Current project** (or **All projects**, with a line on what that scope covers, when it is chosen): the project's name and description with its agent, space and automation counts; it opens the project.
+- **Live work**: **Agents** at work (opens Active Agents), **Jobs** running, and **Commands** as running over queued.
+- **Needs attention**: **Work** waiting on the operator or needing attention (opens the list filtered to Active), and **Accounts** whose sign-in has lapsed (opens Accounts).
+- **System resources**: **CPU**, **Memory** and an overall **State**; it opens System resources.
+
+Warning cards appear only when there is something to say: a provider account signed out (opens Accounts), Engram switched off, in a safety cooldown, safety-locked or unreachable (opens Engram), and Memory sleep, which has **Fix with assistant** (not on a phone) and **Show N affected spaces**, each space linking to its Memory space.
 
 The list follows the persisted scope in the sidebar's project row; **All projects** broadens it to the whole instance.
 
@@ -19,8 +28,8 @@ The list follows the persisted scope in the sidebar's project row; **All project
 
 Every row is the same: what it is (an agent's avatar, or a job, flow or scheduled-task tile), its bar with a line of detail and a status, how long, and when.
 
-- **Running now** lists agents at work, jobs, flows and scheduled tasks. Anything waiting on the operator is first, amber; turns queued for a free slot are last, a grey hatch.
-- **Last 24 hours** lists the jobs, flows and scheduled tasks that finished, newest first, with how each ended. Agent turns are not listed there. A schedule that ran more than once is one row whose bar has a segment per run, red where a run failed.
+- **Running now** lists agents at work, jobs, flows and scheduled tasks. Anything waiting on the operator is first, amber ("Needs you" or "Needs attention"); a paused job is grey; turns queued for a free slot are last, a grey hatch reading "Waiting to start".
+- **Last 24 hours** lists the jobs, flows and scheduled tasks that finished, newest first, with how each ended; the first ten show and **Show N more** reveals the rest. Agent turns are not listed there. A schedule that ran more than once is one row whose bar has a segment per run, red where a run failed.
 
 What a bar means, from what its source reports:
 
@@ -43,7 +52,7 @@ The list itself only stops two things: an agent's run (the stop button on its ro
 - **Agents at work** -- the `ui-active-agents` skill.
 - **Starting something new, or explaining the difference** -- the `work-router` skill explains how the kinds of automation differ (a one-off background job, a recurring scheduled task, a multi-step flow) and decides which one a request should be.
 
-The Memory sleep warning can open this panel with the affected spaces and a request to use the `heal-engram` skill.
+The Memory sleep card's **Fix with assistant** opens this panel with the affected spaces and a request to use the `heal-engram` skill.
 
 ## When nothing is running
 

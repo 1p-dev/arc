@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback, type ReactNode, type MutableRefObject } from "react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { repaintThemeColour } from "@/lib/theme-colour";
 
 interface PageShellProps {
   /** Overrides the page body's padding. Horizontal values should stay on
@@ -46,6 +47,14 @@ export default function PageShell({
     return () => el.removeEventListener("scroll", onScroll);
   }, [hasStickyHeader]);
 
+  // On a phone a page with tabs of its own makes the top edge its band's card, which `theme-color` follows: paint it
+  // again as the band comes and goes (lib/theme-colour.ts; mobile shell, the seam under the clock).
+  useEffect(() => {
+    if (!hasStickyHeader) return;
+    repaintThemeColour();
+    return () => repaintThemeColour();
+  }, [hasStickyHeader]);
+
   return (
     <div className="relative h-full">
     <div
@@ -53,14 +62,16 @@ export default function PageShell({
       className={`page-backdrop h-full overflow-auto scrollbar-none bg-background ${className}`}
     >
       {stickyHeader && (
+        // No frost (private-repo/1p/plans/ui-shell/, the ruling against frost; mobile-shell section 03): once
+        // the page scrolls under it the header is the page's own colour, opaque, with its shadow; at rest nothing
+        // is under it, so it paints nothing and the page's wash runs on behind it, with no band.
         <div
           data-page-shell-sticky-header
-          className={`sticky top-0 z-20 bg-background/85 backdrop-blur-md transition-shadow ${
-            isStuck ? "shadow-sm" : ""
-          }`}
+          data-stuck={isStuck ? "" : undefined}
+          className={`sticky top-0 z-20 transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
         >
           {fullBleedHeader ? stickyHeader : (
-            <div className={`${widthClass} px-[var(--page-gutter)]`}>
+            <div data-page-shell-sticky-gutter className={`${widthClass} px-[var(--page-gutter)]`}>
               {stickyHeader}
             </div>
           )}

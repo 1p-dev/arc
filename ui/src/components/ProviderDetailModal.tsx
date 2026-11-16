@@ -1,60 +1,28 @@
 import { useState, type ReactNode } from "react";
-import { Check, Activity, ExternalLink, Loader2, Pencil, X } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
+import { X } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { AccountTestControl } from "@/components/account-test/AccountTestControl";
+import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
+import { ShellTouchReach } from "@/components/shell/corner-segments";
 import type { AccountKind } from "@/lib/accountKind";
-import { useProviderUsage, type ProviderAccount } from "@/gateway/jobsApi";
-import { formatProviderUsageBalance } from "@/gateway/providerUsage";
-import { ExtraUsageRow } from "@/components/ExtraUsageRow";
-import { UsageBar } from "@/components/UsageBar";
-import { Input } from "@/components/ui/input";
+import type { ProviderAccount } from "@/gateway/jobsApi";
+import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
+import type { UsedForRow } from "@/gateway/accountUsedFor";
 import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
-
-// ---------------------------------------------------------------------------
-// Formatting helpers
-// ---------------------------------------------------------------------------
-
-function fmtDate(iso?: string): string | undefined {
-  if (!iso) return undefined;
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return undefined;
-  return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
-function fmtDateTime(ms?: number): string | undefined {
-  if (!ms || Number.isNaN(ms)) return undefined;
-  return new Date(ms).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-/** Humanise a snake_case / camelCase code, e.g. "stripe_subscription" ->
- *  "Stripe Subscription", "computeResidency" -> "Compute Residency". */
-function prettify(s?: string): string | undefined {
-  if (!s) return undefined;
-  return s
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-const isClaude = (p: string) => /claude|anthropic/i.test(p);
-const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
+import { cn } from "@/lib/utils";
+import { buildAccountFacts, buildCredentialFacts, fmtDateTime, planBadge } from "@/components/provider-detail/account-facts";
+import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
+import { BillingSection } from "@/components/provider-detail/BillingSection";
+import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
+import { billingLines } from "@/components/provider-detail/billing-lines";
+import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
+import { FactSection } from "@/components/provider-detail/DetailSection";
+import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 
 /**
  * A provider's official status page, from its model catalogue file (the
@@ -70,216 +38,58 @@ export function providerStatusUrl(providerId: string, links?: ProviderPageLinks)
   return safeExternalUrl(known?.status);
 }
 
-// ---------------------------------------------------------------------------
-// Section model -- curated, per-provider, plus a catch-all for anything left
-// ---------------------------------------------------------------------------
-
-type Row = { label: string; value: ReactNode; mono?: boolean };
-type Section = { title: string; rows: Row[] };
-
-function buildSections(account: ProviderAccount): Section[] {
-  const d = account.details ?? {};
-  const consumed = new Set<string>();
-  const str = (k: string): string | undefined => {
-    consumed.add(k);
-    const v = d[k];
-    return typeof v === "string" && v ? v : undefined;
-  };
-  const bool = (k: string): boolean | undefined => {
-    consumed.add(k);
-    const v = d[k];
-    return typeof v === "boolean" ? v : undefined;
-  };
-  const drop = (...keys: string[]) => keys.forEach((k) => consumed.add(k));
-
-  const text = (label: string, value: string | undefined, mono = false): Row | null =>
-    value ? { label, value, mono } : null;
-  const yesNo = (label: string, value: boolean | undefined): Row | null =>
-    value == null ? null : { label, value: value ? "Yes" : "No" };
-
-  const signIn =
-    account.profileSource === "oauth"
-      ? "OAuth"
-      : account.profileSource === "api_key"
-        ? "API key"
-        : account.profileSource;
-
-  const sections: Section[] = [];
-  const make = (title: string, rows: (Row | null)[]) => {
-    const filtered = rows.filter((r): r is Row => r != null && r.value != null && r.value !== "");
-    if (filtered.length) sections.push({ title, rows: filtered });
-  };
-
-  if (isClaude(account.provider)) {
-    // Redundant with the plan / usually empty -- keep them out of "Other".
-    drop("hasClaudePro", "hasClaudeMax", "seatTier");
-    make("Account", [
-      text("Email", account.email),
-      text("Name", account.name ?? str("displayName")),
-      text("Plan", account.planLabel),
-      text("Status", prettify(str("subscriptionStatus"))),
-      text("Member since", fmtDate(str("createdAt"))),
-      text("Sign-in", signIn),
-    ]);
-    make("Organisation", [
-      text("Organisation", account.orgName),
-      text("Type", prettify(str("organizationType"))),
-      text("Organisation ID", str("organizationUuid"), true),
-    ]);
-    make("Usage & billing", [
-      text("Rate tier", account.rateTier ?? str("rateLimitTier"), true),
-      yesNo("Extra usage", bool("hasExtraUsageEnabled")),
-      text("Billing", prettify(str("billingType"))),
-      text("Application", str("application")),
-    ]);
-    make("Identifiers", [text("Account ID", account.accountId, true)]);
-  } else if (isChatGPT(account.provider)) {
-    drop("accountUserId");
-    const verified = bool("emailVerified");
-    make("Account", [
-      account.email
-        ? {
-            label: "Email",
-            value: (
-              <span className="inline-flex items-center gap-1">
-                {account.email}
-                {verified && (
-                  <Check className="w-3 h-3 shrink-0 text-[hsl(var(--status-done))]" aria-label="verified" />
-                )}
-              </span>
-            ),
-          }
-        : null,
-      text("Plan", account.planLabel),
-      text("Plan type", prettify(str("planType"))),
-      yesNo("Email verified", verified),
-      text("Sign-in", signIn),
-    ]);
-    make("Identifiers", [
-      text("Account ID", account.accountId ?? str("accountId"), true),
-      text("User ID", str("userId"), true),
-    ]);
-    make("Region", [text("Compute residency", prettify(str("computeResidency")))]);
-  } else {
-    make("Account", [
-      text("Email", account.email),
-      text("Plan", account.planLabel),
-      text("Sign-in", signIn),
-      text("Account ID", account.accountId, true),
-    ]);
-  }
-
-  // Anything in details we didn't explicitly place -- surfaced verbatim so the
-  // modal reflects everything the runtime returned, not just the curated keys.
-  const otherRows: Row[] = [];
-  for (const [k, v] of Object.entries(d)) {
-    if (consumed.has(k) || v == null || v === "") continue;
-    const value =
-      typeof v === "boolean" ? (v ? "Yes" : "No") : typeof v === "object" ? JSON.stringify(v) : String(v);
-    otherRows.push({ label: prettify(k) ?? k, value, mono: typeof v !== "boolean" && /id$|uuid|user/i.test(k) });
-  }
-  if (otherRows.length) sections.push({ title: "Other", rows: otherRows });
-
-  return sections;
-}
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
-/** Short plan tier for the header badge: an explicit override, else the
- *  runtime's planLabel with the leading provider word stripped
- *  ("Claude Pro" -> "Pro", "ChatGPT Max 20x" -> "Max 20x"). */
-function planBadge(account?: ProviderAccount | null, override?: string): string | undefined {
-  if (override) return override;
-  if (!account?.planLabel) return undefined;
-  return account.planLabel.replace(/^(claude|chatgpt)\s+/i, "").trim() || account.planLabel;
-}
-
-/** Sections for a provider with no OAuth account (API key / env / config). */
-function buildCredentialSections(credential?: {
-  authType?: string;
-  keyPreview?: string;
-  source?: string;
-}): Section[] {
-  if (!credential) return [];
-  const rows: Row[] = [];
-  if (credential.authType) rows.push({ label: "Auth type", value: credential.authType });
-  if (credential.keyPreview) rows.push({ label: "Key", value: credential.keyPreview, mono: true });
-  if (credential.source) rows.push({ label: "Source", value: credential.source });
-  return rows.length ? [{ title: "Credential", rows }] : [];
-}
-
 /**
- * Full detail for a single provider, rendered as tidy labelled sections
- * tailored to that provider's shape. OAuth subscription providers (Claude /
- * ChatGPT) get the rich account view; key/env/config providers get a credential
- * summary. A trailing "Other" section catches any account detail field not
- * explicitly curated, so nothing the runtime sent is silently dropped.
- *
- * The header (logo, title, plan badge) is pinned while the body scrolls.
+ * The two-column body and the dialog's width. The columns are decided by the
+ * room the dialog has, through a size container, not by the viewport
+ * (ui-responsive): under 44rem of it the two columns stack, usage and billing
+ * first. What the provider publishes about itself is one row across both, under
+ * them, with the sync time last. The dialog takes 54rem when it has both
+ * columns to fill and 34rem when it has only facts, so a key with nothing to
+ * meter is not a wide empty frame.
  */
-/**
- * Live usage for ONE account, from the snapshot the runtime already publishes
- * per profile -- no separate derivation.
- *
- * Deliberately its own component rather than a block inside the modal: the
- * hook then runs only when a caller actually passes a profileId, so surfaces
- * that open this modal without one (and the tests that render it directly)
- * neither subscribe to usage polling nor need a runtime in scope.
- *
- * Absent data renders NOTHING. A provider that reports no quota and no
- * balance gets no section at all, because an empty meter reads as "zero used"
- * -- which is a claim, and one we would have no basis for.
- */
-function AccountUsageSection({ profileId }: { profileId: string }) {
-  const { data } = useProviderUsage();
-  const snapshot = data?.providers?.find((p) => p.profileId === profileId);
-  const windows = snapshot?.windows ?? [];
-  const balance = snapshot?.balance;
-  if (!snapshot || (windows.length === 0 && !balance)) return null;
+const DIALOG_FRAME =
+  "flex max-h-[min(52rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
+const DIALOG_WIDE = "w-[min(54rem,calc(100vw-2rem))]";
+const DIALOG_NARROW = "w-[min(34rem,calc(100vw-2rem))]";
+const BODY = "min-h-0 flex-1 overflow-y-auto [container-name:provider-detail] [container-type:inline-size]";
+const COLUMNS =
+  "grid grid-cols-1 gap-x-6 gap-y-6 px-5 pb-6 pt-2 sm:px-6 [@container_provider-detail_(min-width:44rem)]:grid-cols-2";
+const COLUMN = "min-w-0 space-y-6";
 
+/** The dialog's close: the band's 32px round button, reaching 44px on a touch screen. */
+function CloseButton() {
   return (
-    <div>
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
-        Usage
-      </div>
-      <div className="space-y-2.5 rounded-lg border border-border px-3 py-2.5">
-        {windows.map((w, i) => (
-          <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
-        ))}
-        <ExtraUsageRow snapshot={snapshot} />
-        {balance && (
-          <div
-            className={`flex items-center justify-between gap-3 ${
-              windows.length > 0 ? "border-t border-border pt-2.5" : ""
-            }`}
-          >
-            <span className="text-xs font-medium text-foreground">{balance.label}</span>
-            <span className="text-xs font-semibold tabular-nums text-foreground">
-              {formatProviderUsageBalance(balance)}
-            </span>
-          </div>
-        )}
-        {/* Retained figures from the last good read. Saying so beats showing
-            them as current, and beats hiding them: they are still the best
-            answer available to "how much have I used". */}
-        {snapshot.stale && (
-          <p className="text-[10px] text-muted-foreground/60">
-            Last known figures — the most recent refresh didn't get through.
-          </p>
-        )}
-      </div>
-    </div>
+    <DialogClose asChild>
+      <button type="button" aria-label="Close" className={cn(PANEL_BAND_BUTTON, "relative -mr-1.5 mt-1")}>
+        <X aria-hidden="true" className="h-4 w-4" />
+        <ShellTouchReach />
+      </button>
+    </DialogClose>
   );
 }
 
+/**
+ * Everything Player One knows about one provider account. The connection's
+ * name is the title, renamed in place where the page allows it, with the
+ * provider, the account's kind and plan and who is signed in beneath it. The
+ * body is two columns on a desktop and one on a phone: on the left what the
+ * account does (its usage, how it bills and, last, what it can do), on the right what it is (the
+ * account, its organisation, its credential and identifiers, then what the
+ * provider publishes about itself). Every section is a heading over one
+ * surface card (ui-surfaces), and a section with nothing to say is left out.
+ *
+ * Callers: the Accounts page (a row's details, with the rename and the
+ * account's Used for answer) and the header's usage chips (read only). With a
+ * `profileId` the header carries the account's Test, the same call as the
+ * row's (`providers.testAccount`).
+ */
 export function ProviderDetailModal({
   open,
   onOpenChange,
   providerId,
   profileId,
   title,
+  defaultName,
   account,
   planTier,
   credential,
@@ -289,26 +99,28 @@ export function ProviderDetailModal({
   catalogueLinks,
   onPlan,
   accountKind,
+  uses,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Runtime provider id, used for the brand logo (e.g. "anthropic"). */
   providerId: string;
   /** Auth-profile id (`provider:label`). Optional: pass it to show this
-   *  account's live usage. Without it the modal behaves exactly as before,
-   *  which is what keeps callers that have no account context unaffected. */
+   *  account's live usage. Without it the modal subscribes to no usage. */
   profileId?: string;
-  /** Branded title, e.g. "Claude" or "Google Gemini". */
+  /** The provider's name, e.g. "Claude" or "Google Gemini". */
   title: string;
+  /** What the page calls this connection when it has no name of its own (the Providers row's "OpenAI API key"); defaults to `title`. */
+  defaultName?: string;
   /** OAuth account, when the provider has one. */
   account?: ProviderAccount | null;
-  /** Plan tier badge override; else derived from the account's planLabel. */
+  /** Plan tier chip override; else derived from the account's planLabel. */
   planTier?: string;
   /** Credential summary for key/env/config providers (no OAuth account). */
   credential?: { authType?: string; keyPreview?: string; source?: string };
   /** Operator-defined name for this exact provider connection. */
   customName?: string;
-  /** Present on the Settings surface, where account names can be edited. */
+  /** Present on the Accounts page, where the connection can be renamed. */
   onRename?: (name: string) => Promise<void>;
   /** The catalogue's terms and billing notes for this provider. */
   catalogueAccount?: ProviderAccountNotes;
@@ -318,13 +130,15 @@ export function ProviderDetailModal({
   /** Whether the operator marked this account as on a plan; left out where the
    *  account is not a saved connection. */
   onPlan?: boolean;
-  /** This account's kind ("API", "Subscription" or "Included"), shown beside the title. */
+  /** This account's kind ("API", "Subscription" or "Included"), shown under the title. */
   accountKind?: AccountKind;
+  /** The account's Used for answer (`providers.usedFor`): how each use bills, drawn as the billing chips. */
+  uses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
 }) {
   const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState("");
-  const [savingName, setSavingName] = useState(false);
-  const sections = account ? buildSections(account) : buildCredentialSections(credential);
+  const resolvedCustomName = customName ?? account?.customName;
+  const facts = account ? buildAccountFacts(account) : { billing: [], groups: buildCredentialFacts(credential) };
+  const lines = billingLines(uses);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
@@ -332,194 +146,124 @@ export function ProviderDetailModal({
     const href = safeExternalUrl(catalogueLinks?.[key]);
     return href ? [{ key, label, href }] : [];
   });
-  const statusHost = statusUrl ? statusUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
-  const resolvedCustomName = customName ?? account?.customName;
-  const subtitle =
-    account?.email ??
-    resolvedCustomName ??
-    badge ??
-    credential?.keyPreview ??
-    credential?.authType ??
-    "Provider details";
+  const planAnswer = catalogueAccount?.accountPlan && onPlan !== undefined ? onPlan : undefined;
+  const hasBilling =
+    lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
 
-  const startRenaming = () => {
-    setNameDraft(resolvedCustomName ?? "");
-    setEditingName(true);
-  };
+  // Who is signed in, or which key: the provider's name leads only when the title is the operator's own name.
+  // The title is the operator's name, else the email, else the provider (`accountDisplayName`), so the line under it
+  // never repeats the title: the email follows a name, the provider follows an email, and a key's preview follows the provider.
+  const titleIsName = Boolean(resolvedCustomName);
+  const titleIsEmail = !titleIsName && Boolean(account?.email);
+  const identity = titleIsName ? (account?.email ?? (credential?.keyPreview || undefined)) : titleIsEmail ? undefined : credential?.keyPreview || undefined;
+  const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
+  const nothingToSay = facts.groups.length === 0 && !hasAbout;
+  const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
-  const saveName = async () => {
-    if (!onRename || savingName) return;
-    setSavingName(true);
-    try {
-      await onRename(nameDraft.trim());
-      setEditingName(false);
-    } catch {
-      // The owning surface reports the runtime error and keeps the editor open.
-    } finally {
-      setSavingName(false);
-    }
-  };
-
-  if (onRename) {
-    const connectionNameRow: Row = {
-      label: "Connection name",
-      value: editingName ? (
-        <form
-          className="flex items-center justify-end gap-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveName();
-          }}
-        >
-          <Input
-            value={nameDraft}
-            onChange={(event) => setNameDraft(event.target.value)}
-            maxLength={64}
-            autoFocus
-            placeholder="Add a name"
-            aria-label="Provider connection name"
-            className="h-7 w-36 px-2 text-xs sm:w-44"
+  const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
+    const twoColumns = Boolean(usage) || hasBilling;
+    const noDetails = nothingToSay && !twoColumns;
+    const factsColumn =
+      facts.groups.length > 0 || noDetails ? (
+        <div className={COLUMN} data-provider-detail-column="facts">
+          {facts.groups.map((group) => (
+            <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
+          ))}
+          {noDetails ? <p className="text-sm text-muted-foreground">No more details available.</p> : null}
+        </div>
+      ) : null;
+    const aboutRow =
+      hasAbout || synced ? (
+        <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
+          <ProviderAbout
+            providerName={title}
+            termsNote={catalogueAccount?.termsNote}
+            statusUrl={statusUrl}
+            links={pageLinks}
           />
-          <button
-            type="submit"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
-            disabled={savingName}
-            aria-label="Save connection name"
-            title="Save"
-          >
-            {savingName ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Check className="h-3.5 w-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-            onClick={() => setEditingName(false)}
-            disabled={savingName}
-            aria-label="Cancel renaming"
-            title="Cancel"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </form>
-      ) : (
-        <button
-          type="button"
-          onClick={startRenaming}
-          className="group inline-flex items-center justify-end gap-1.5 rounded px-1 py-0.5 text-right transition-colors hover:bg-accent"
-          aria-label="Rename provider connection"
-          title="Rename provider connection"
-        >
-          <span className={resolvedCustomName ? "text-foreground" : "text-muted-foreground/70"}>
-            {resolvedCustomName ?? "Add name"}
-          </span>
-          <Pencil className="h-3 w-3 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
-        </button>
-      ),
-    };
-    const accountSection = sections.find((section) => section.title === "Account");
-    if (accountSection) {
-      accountSection.rows.unshift(connectionNameRow);
-    } else {
-      sections.unshift({ title: "Account", rows: [connectionNameRow] });
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] max-w-[30.8rem] flex-col gap-0 overflow-hidden p-0">
-        {/* Pinned header */}
-        <DialogHeader className="shrink-0 space-y-0 border-b border-border px-6 py-4 text-left">
-          <div className="flex items-center gap-3 pr-8">
-            <ProviderLogo providerId={providerId} name={title} className="h-10 w-10" />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <DialogTitle className="truncate text-base">{title}</DialogTitle>
-                <AccountKindLabel kind={accountKind} />
-              </div>
-              <DialogDescription className="truncate">{subtitle}</DialogDescription>
-            </div>
-            {badge && (
-              <span className="ml-auto shrink-0 rounded-full bg-primary/10 text-primary text-[11px] font-semibold px-2 py-0.5 leading-none">
-                {badge}
-              </span>
-            )}
+          {synced ? <p className="text-xs text-muted-foreground">Account details last synced {synced}</p> : null}
+        </div>
+      ) : null;
+    return (
+      <DialogContent
+        showCloseButton={false}
+        className={cn(DIALOG_FRAME, twoColumns ? DIALOG_WIDE : DIALOG_NARROW)}
+        onEscapeKeyDown={(event) => {
+          // Escape in the rename field leaves the field, not the dialog.
+          if (editingName) {
+            event.preventDefault();
+            setEditingName(false);
+          }
+        }}
+        data-provider-detail
+      >
+        <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
+          <ProviderLogo providerId={providerId} name={title} className="mt-0.5 h-11 w-11 rounded-xl" />
+          <div className="min-w-0 flex-1">
+            <ConnectionTitle
+              name={resolvedCustomName ?? defaultName ?? title}
+              customName={resolvedCustomName}
+              defaultName={defaultName ?? title}
+              onRename={onRename}
+              editing={editingName}
+              onEditingChange={setEditingName}
+            />
+            <DialogDescription className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              {subtitle.map((part, index) => (
+                <span key={index} className="flex min-w-0 items-center gap-2">
+                  {index > 0 ? <span aria-hidden="true">·</span> : null}
+                  <span className="min-w-0 truncate">{part}</span>
+                </span>
+              ))}
+              <AccountKindLabel kind={accountKind} />
+              <PlanTag plan={badge} />
+              {subtitle.length === 0 && !accountKind && !badge ? <span>{credential?.authType ?? "Provider details"}</span> : null}
+            </DialogDescription>
+            {profileId ? (
+              /* The account's own test, as on its row: the way its provider is tested, and what it found. */
+              <AccountTestControl
+                provider={providerId}
+                account={profileId}
+                label={`Test ${resolvedCustomName ?? defaultName ?? title}`}
+                className="-ml-2.5 mt-1.5 flex min-w-0 items-start gap-1"
+              />
+            ) : null}
           </div>
-        </DialogHeader>
+          <CloseButton />
+        </div>
 
-        {/* Scrollable body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
-          {/* First in the body: it is what the operator opened this for. */}
-          {profileId && <AccountUsageSection profileId={profileId} />}
-          <ProviderAccountNotesBox notes={catalogueAccount} onPlan={onPlan} />
-          {sections.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No additional details available.</p>
-          ) : (
-            sections.map((section) => (
-              <div key={section.title}>
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
-                  {section.title}
-                </div>
-                <div className="rounded-lg border border-border divide-y divide-border/60">
-                  {section.rows.map((r) => (
-                    <div key={r.label} className="flex items-start justify-between gap-4 px-3 py-1.5">
-                      <span className="text-xs text-muted-foreground shrink-0">{r.label}</span>
-                      <div
-                        className={`text-xs text-foreground text-right min-w-0 ${
-                          r.mono ? "font-mono break-all" : "break-words"
-                        }`}
-                      >
-                        {r.value}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+        <div className={BODY}>
+          <div className={COLUMNS}>
+            {twoColumns ? (
+              <div className={COLUMN} data-provider-detail-column="use">
+                {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
+                <BillingSection
+                  lines={lines}
+                  note={catalogueAccount?.billingNote}
+                  onPlan={planAnswer}
+                  facts={facts.billing}
+                />
+                <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} />
               </div>
-            ))
-          )}
-          {statusUrl && (
-            <a
-              href={statusUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs transition-colors hover:bg-accent"
-            >
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Activity className="h-3.5 w-3.5 shrink-0" />
-                Service status
-              </span>
-              <span className="flex min-w-0 items-center gap-1 text-muted-foreground/70">
-                <span className="truncate">{statusHost}</span>
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </span>
-            </a>
-          )}
-          {pageLinks.length > 0 && (
-            <div data-provider-links>
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
-                Links
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-border px-3 py-2">
-                {pageLinks.map((link) => (
-                  <a
-                    key={link.key}
-                    href={link.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {link.label}
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-          {synced && <p className="text-[10px] text-muted-foreground/60">Last synced {synced}</p>}
+            ) : null}
+            {factsColumn}
+            {aboutRow}
+          </div>
         </div>
       </DialogContent>
+    );
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // A rename left open when the dialog closes is dropped, not shown again on the next open.
+        if (!next) setEditingName(false);
+        onOpenChange(next);
+      }}
+    >
+      {profileId ? <WithAccountUsage profileId={profileId}>{body}</WithAccountUsage> : body(undefined)}
     </Dialog>
   );
 }

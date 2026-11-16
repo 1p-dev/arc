@@ -11,13 +11,19 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { MsgContext } from "../auto-reply/templating.js";
+import { curatedProviderIds } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
 const authed = vi.hoisted(() => new Set<string>());
 
 vi.mock("../agents/model-auth.js", async () => {
   const actual = await vi.importActual<typeof import("../agents/model-auth.js")>("../agents/model-auth.js");
-  return { ...actual, hasAvailableAuthForProvider: async ({ provider }: { provider: string }) => authed.has(provider) };
+  return {
+    ...actual,
+    hasAvailableAuthForProvider: async ({ provider }: { provider: string }) => authed.has(provider),
+    // The Images list asks the same question of the account store (media-kind.ts).
+    hasStaticProviderAuth: ({ provider }: { provider: string }) => authed.has(provider),
+  };
 });
 // No catalogue entry for the chat model, so it counts as one that cannot see.
 vi.mock("../agents/model-catalog.js", async () => {
@@ -29,9 +35,12 @@ import {
   buildProviderRegistry,
   createMediaAttachmentCache,
   normalizeMediaAttachments,
-  runCapability,
+  runCapability as runCapabilityRaw,
 } from "./runner.js";
+import { withPlacedRows } from "./runner.test-utils.js";
 import type { ImageDescriptionRequest } from "./types.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // The chat model (text only) and the image model the operator set, on two fixture providers.
 const chat = fixtureModel("api-mini");
@@ -44,6 +53,8 @@ beforeEach(async () => {
   restoreCatalogue = installFixtureCatalogue();
   authed.clear();
   authed.add(chat.provider);
+  // A row whose provider is not connected is passed over, so the set model's provider is connected as well.
+  authed.add(describer.provider);
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "image-model-order-"));
 });
 
@@ -104,7 +115,9 @@ describe("image understanding order", () => {
       { agents: { defaults: { imageModel: { primary: describer.ref } } } },
       { failing: [describer.provider] },
     );
-    expect(describedBy).toEqual([describer.ref, chat.ref]);
+    // The set model first; when it fails, the next row of the list: the chat model's provider's own image row.
+    expect(describedBy[0]).toBe(describer.ref);
+    expect(describedBy[1]?.startsWith(`${chat.provider}/`)).toBe(true);
     expect(result.outputs[0]).toMatchObject({ provider: chat.provider });
   });
 
@@ -113,13 +126,19 @@ describe("image understanding order", () => {
       { agents: { defaults: { imageModel: chat.ref } } },
       { failing: [chat.provider] },
     );
-    expect(describedBy).toEqual([chat.ref]);
-    expect(result.outputs).toEqual([]);
+    // The set model is the chat model's own row: it is tried once, then the next row of the list (the provider's default).
+    expect(describedBy[0]).toBe(chat.ref);
+    expect(describedBy.filter((ref) => ref === chat.ref)).toHaveLength(1);
+    // The chat provider's rows all fail; the other connected provider's row serves.
+    expect(result.outputs[0]).toMatchObject({ provider: describer.provider });
   });
 
-  it("keeps the chat model's own provider first when no image model is set", async () => {
-    const { result, describedBy } = await describeSentImage({});
-    expect(describedBy).toEqual([chat.ref]);
-    expect(result.outputs[0]).toMatchObject({ provider: chat.provider });
+  it("with no image model placed, takes the catalogue's order, and nothing joins it from outside the list", async () => {
+    const ids = curatedProviderIds();
+    const [first, second] = [chat, describer].toSorted((a, b) => ids.indexOf(a.provider) - ids.indexOf(b.provider));
+    const { result, describedBy } = await describeSentImage({}, { failing: [first.provider] });
+    // Both providers are connected and none of their rows is placed: the first in the catalogue tries, then the next.
+    expect(describedBy.map((ref) => ref.split("/")[0])).toEqual([first.provider, second.provider]);
+    expect(result.outputs[0]).toMatchObject({ provider: second.provider });
   });
 });

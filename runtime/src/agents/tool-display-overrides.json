@@ -57,7 +57,7 @@
       "actions": {
         "list": {
           "label": "list",
-          "detailKeys": ["recentMinutes"]
+          "detailKeys": ["recentMinutes", "below", "above"]
         },
         "kill": {
           "label": "kill",
@@ -66,6 +66,9 @@
         "steer": {
           "label": "steer",
           "detailKeys": ["target"]
+        },
+        "status": {
+          "label": "status"
         }
       }
     },
@@ -78,11 +81,6 @@
       "emoji": "\ud83e\udde0",
       "title": "Memory Search",
       "detailKeys": ["query"]
-    },
-    "memory_get": {
-      "emoji": "\ud83d\udcd3",
-      "title": "Memory Get",
-      "detailKeys": ["path", "from", "lines"]
     },
     "web_search": {
       "emoji": "\ud83d\udd0e",

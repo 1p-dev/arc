@@ -41,11 +41,18 @@ const { diagnoseRoutingTable } = await import("./diagnostics.js");
 const FIRST_CHOICE = "anthropic/claude-test-opus";
 const SECOND_CHOICE = "openai/gpt-test-4";
 
+// Both providers connected by an account (a key on the row is retired and never counts).
 const CFG = {
   models: {
     providers: {
-      anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-opus" }] },
-      openai: { apiKey: "sk-test", models: [{ id: "gpt-test-4" }] },
+      anthropic: { models: [{ id: "claude-test-opus" }] },
+      openai: { models: [{ id: "gpt-test-4" }] },
+    },
+  },
+  auth: {
+    profiles: {
+      "anthropic:default": { provider: "anthropic", mode: "api_key" },
+      "openai:default": { provider: "openai", mode: "api_key" },
     },
   },
 } as unknown as PlayerOneConfig;

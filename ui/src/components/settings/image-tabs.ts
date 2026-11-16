@@ -24,16 +24,16 @@ export const IMAGES_TAB_INFO: Record<ImagesTab, { label: string; description: st
   generation: {
     label: "Generation",
     description:
-      "The model that creates new images, the default the image generation tool uses. Image generation is billed per image and always uses a connected provider's credentials.",
+      "The models that create new images, in the order they are tried: the first that can serve creates the image, and the next one does when it fails. Each runs on a connected provider's account, and its row says how it bills.",
     prompt:
-      "Explain image generation: which model creates new images, how it differs from the models my agents chat with, what it costs, and when to change it.",
+      "Explain image generation: which models create new images and in what order they are tried, how it differs from the models my agents chat with, what it costs, and when to change the order.",
   },
   vision: {
     label: "Vision",
     description:
-      "The model that describes an image your agent is sent when its chat model cannot see images, and the model the image tool uses. A chat model that sees images reads them itself.",
+      "The models that describe what your agent is sent, when its chat model cannot: images, video and PDFs, each in the order they are tried. A chat model that sees images reads them itself. The image tool uses the same list.",
     prompt:
-      "Explain vision: which model describes the images my agents are sent, when my chat model reads an image itself instead, and when to change it.",
+      "Explain vision: which models describe the images, videos and PDFs my agents are sent and in what order, when my chat model reads them itself instead, and when to change the order.",
   },
 };
 

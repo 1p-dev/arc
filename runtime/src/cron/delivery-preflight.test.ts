@@ -26,7 +26,7 @@ function resolverReturning(result: { ok: boolean; message?: string }) {
 }
 
 describe("checkCronDeliveryResolvable", () => {
-  it("refuses a task whose delivery cannot resolve, quoting the resolver", async () => {
+  it("refuses a named destination that cannot resolve, quoting the resolver", async () => {
     const resolveTarget = resolverReturning({
       ok: false,
       message: "Channel is required when multiple channels are configured: telegram, email",
@@ -35,7 +35,7 @@ describe("checkCronDeliveryResolvable", () => {
     const result = await checkCronDeliveryResolvable({
       cfg: CFG,
       agentId: AGENT_ID,
-      job: job({ delivery: { mode: "announce" }, sessionTarget: "isolated" }),
+      job: job({ delivery: { mode: "announce", to: "12345" }, sessionTarget: "isolated" }),
       resolveTarget,
     });
 
@@ -45,6 +45,37 @@ describe("checkCronDeliveryResolvable", () => {
     }
     expect(result.reason).toContain("nowhere to deliver");
     expect(result.reason).toContain("multiple channels are configured");
+  });
+
+  it("keeps an unnamed task's answers in its run history when its chat cannot receive them", async () => {
+    // An isolated task asked for in the web chat with no destination: never
+    // refused, nothing sent, and the rest of what it set is kept.
+    const resolveTarget = resolverReturning({ ok: false, message: "the conversation cannot receive one" });
+    const failureDestination = { channel: "email" as const, to: "ops@example.com" };
+
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({
+        delivery: { mode: "announce", bestEffort: true, failureDestination },
+        sessionTarget: "isolated",
+        sessionKey: "agent:main:main",
+      }),
+      resolveTarget,
+    });
+
+    expect(result).toEqual({ ok: true, delivery: { mode: "none", bestEffort: true, failureDestination } });
+  });
+
+  it("leaves an unnamed task's delivery alone when its own conversation resolves", async () => {
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({ delivery: { mode: "announce" }, sessionKey: "agent:main:telegram:direct:7" }),
+      resolveTarget: resolverReturning({ ok: true }),
+    });
+
+    expect(result).toEqual({ ok: true });
   });
 
   it("asks for a bound-session target when the task named none", async () => {
@@ -114,6 +145,65 @@ describe("checkCronDeliveryResolvable", () => {
 
     expect(result.ok).toBe(true);
     expect(resolveTarget).not.toHaveBeenCalled();
+  });
+
+  it("posts an unnamed isolated task into the person's web chat it was made in, by that chat's own key", async () => {
+    const readChat = vi.fn((sessionKey: string) => ({ state: "ok" as const, sessionKey: sessionKey.toLowerCase() }));
+
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({ delivery: { mode: "announce" }, sessionTarget: "isolated", sessionKey: "agent:main:MAIN" }),
+      resolveTarget: resolverReturning({ ok: false, message: "the conversation cannot receive one" }),
+      readChat,
+    });
+
+    expect(readChat).toHaveBeenCalledWith("agent:main:MAIN");
+    expect(result).toEqual({ ok: true, delivery: { mode: "chat", sessionKey: "agent:main:main" } });
+  });
+
+  it("gives a chat delivery only to an isolated run: a task bound to its chat already answers there", async () => {
+    const readChat = vi.fn((sessionKey: string) => ({ state: "ok" as const, sessionKey }));
+
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({
+        delivery: { mode: "announce" },
+        sessionTarget: "session:agent:main:main",
+        sessionKey: "agent:main:main",
+      }),
+      resolveTarget: resolverReturning({ ok: false }),
+      readChat,
+    });
+
+    expect(result).toEqual({ ok: true, delivery: { mode: "none" } });
+    expect(readChat).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answers in the run history when the chat cannot be read", async () => {
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({ delivery: { mode: "announce" }, sessionTarget: "isolated", sessionKey: "agent:main:main" }),
+      resolveTarget: resolverReturning({ ok: false }),
+      readChat: () => {
+        throw new Error("catalogue unavailable");
+      },
+    });
+
+    expect(result).toEqual({ ok: true, delivery: { mode: "none" } });
+  });
+
+  it("refuses a chat delivery for a task made in no chat", async () => {
+    const result = await checkCronDeliveryResolvable({
+      cfg: CFG,
+      agentId: AGENT_ID,
+      job: job({ delivery: { mode: "chat" }, sessionTarget: "isolated" }),
+      readChat: (sessionKey) => ({ state: "ok", sessionKey }),
+    });
+
+    expect(result.ok).toBe(false);
   });
 
   it("does not ask dispatch to deliver a chat-created task at all", async () => {

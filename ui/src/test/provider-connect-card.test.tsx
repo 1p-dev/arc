@@ -11,6 +11,7 @@ import { isSubscriptionServed } from "@/components/modelProviders";
 import { parseAccountNotes, parseConnectableProviders } from "@/lib/providerConnectCards";
 import { dataTermsLinks, parseProviderLinks } from "@/lib/provider-links";
 import { fixtureModel, fixtureProviderAccount, fixtureProviderLinks } from "@/test/helpers/models";
+import { renderAddAccount } from "@/test/helpers/add-account";
 
 /**
  * The generic connect card (C3): a provider with no hand-written card is
@@ -132,14 +133,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openMoreProviders() {
-  render(<ProviderSetupScreen embedded recheck={() => {}} />);
+/** The Add an account dialog's chooser, every provider in view. */
+async function openChooser() {
+  renderAddAccount();
   await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
-  fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
 }
 
 async function openCard(name: RegExp) {
-  await openMoreProviders();
+  await openChooser();
   fireEvent.click(await screen.findByRole("button", { name }));
   await screen.findByRole("button", { name: "Save provider" });
 }
@@ -183,7 +184,7 @@ describe("reading the connectable list", () => {
 
 describe("the generic connect card", () => {
   it("is offered for each provider whose row carries a card, and for no other", async () => {
-    await openMoreProviders();
+    await openChooser();
     expect(await screen.findByRole("button", { name: /Fixture Plan/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Fixture Notes/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Fixture API/ })).not.toBeInTheDocument();
@@ -192,20 +193,20 @@ describe("the generic connect card", () => {
 
   it("never doubles a provider that has a hand-written card", async () => {
     mocks.rows = [...fixtureRows(), { id: "zai", label: "Z.AI generic", authKinds: ["api_key"], card: card() }];
-    await openMoreProviders();
+    await openChooser();
     await screen.findByRole("button", { name: /Fixture Plan/ });
     expect(screen.queryByRole("button", { name: /Z\.AI generic/ })).not.toBeInTheDocument();
   });
 
-  it("shows the terms and billing notes as plain text, and asks nothing about a plan the catalogue does not offer", async () => {
+  it("shows the terms and billing notes as plain text beside the form, and asks nothing about a plan the catalogue does not offer", async () => {
     await openCard(/Fixture Notes/);
-    const terms = screen.getByText(notesAccount.termsNote);
-    expect(terms.textContent).toBe(`Terms: ${notesAccount.termsNote}`);
-    expect(screen.getByText(notesAccount.billingNote).textContent).toBe(`Billing: ${notesAccount.billingNote}`);
+    const aside = document.querySelector("[data-connect-aside]") as HTMLElement;
+    expect(aside).toHaveTextContent(`Its terms${notesAccount.termsNote}`);
+    expect(aside).toHaveTextContent(notesAccount.billingNote);
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", "https://fixture.invalid/keys");
-    expect(screen.getByRole("link", { name: /Fixture Notes documentation/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Fixture Notes API reference/i })).toHaveAttribute(
       "href",
       "https://notes.fixture.invalid/docs",
     );
@@ -314,13 +315,13 @@ describe("a card whose catalogue offers the plan switch, with regional endpoints
 describe("a hand-written card", () => {
   it("shows its provider's catalogue notes, found by the id it connects as", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI", account: { billingNote: "Billed by the fixture." } }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByText("Billed by the fixture.")).toBeInTheDocument();
   });
 
   it("takes its key link and the data-terms links from its provider's catalogue links", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI", links: linkedPages }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute(
       "href",
       linkedPages.keys,
@@ -330,7 +331,7 @@ describe("a hand-written card", () => {
 
   it("keeps its own key link where its provider's catalogue declares none", async () => {
     mocks.rows = [{ id: "zai", label: "Z.AI" }];
-    render(<ProviderSetupScreen embedded initialProviderId="zai" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="zai" recheck={() => {}} />);
     expect(await screen.findByRole("link", { name: "Open your Z.AI API keys" })).toHaveAttribute("href", "https://z.ai");
     expect(document.querySelector("[data-provider-data-terms-links]")).toBeNull();
   });
@@ -354,7 +355,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("starts on the Overseas service, with that service's key console", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     expect(await screen.findByRole("radio", { name: /Overseas/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /China/ })).not.toBeChecked();
     expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
@@ -365,7 +366,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("moves the key link with the region, and connects to the region chosen", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     fireEvent.click(await screen.findByRole("radio", { name: /China/ }));
     expect(screen.getByRole("link", { name: "Create a Kimi Code API key" })).toHaveAttribute(
       "href",
@@ -378,7 +379,7 @@ describe("a hand-written card whose provider's registry entry names regions (Kim
 
   it("sends the Overseas service when the operator keeps the default", async () => {
     mocks.rows = [kimiRow()];
-    render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="kimi" recheck={() => {}} />);
     await screen.findByRole("radio", { name: /Overseas/ });
     typeKeyAndConsent();
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
@@ -390,9 +391,10 @@ describe("a card whose catalogue file links the provider's pages", () => {
   it("links the catalogue's key page, pricing and API reference, not the card's own", async () => {
     await openCard(/Fixture Links/);
     expect(screen.getByRole("link", { name: "Create a fixture key" })).toHaveAttribute("href", linkedPages.keys);
-    expect(screen.getByRole("link", { name: /Fixture Links pricing/ })).toHaveAttribute("href", linkedPages.pricing);
-    expect(screen.getByRole("link", { name: /Fixture Links API reference/ })).toHaveAttribute("href", linkedPages.docs);
-    expect(screen.queryByRole("link", { name: /Fixture Links documentation/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fixture Links pricing/i })).toHaveAttribute("href", linkedPages.pricing);
+    expect(screen.getByRole("link", { name: /Fixture Links API reference/i })).toHaveAttribute("href", linkedPages.docs);
+    // One API reference: the catalogue's, never the card's own docs page beside it.
+    expect(screen.getAllByRole("link", { name: /API reference/i })).toHaveLength(1);
   });
 
   it("links the provider's API terms and data-use page from the data-terms box, opening each in a new tab", async () => {
@@ -413,6 +415,50 @@ describe("a card whose catalogue file links the provider's pages", () => {
     });
     expect(row.links).not.toHaveProperty("terms");
     expect(row.links?.status).toBe(linkedPages.status);
+  });
+});
+
+describe("what each card says it is for", () => {
+  it("is the groups of what a new account would serve: a key's for a key card, a sign-in's for a sign-in card", async () => {
+    mocks.rows = [
+      ...fixtureRows().map((row) =>
+        (row as { id: string }).id === notes
+          ? { ...(row as object), newAccount: { key: { serves: ["chat", "embedding"], phrase: "pay_per_use" } } }
+          : row,
+      ),
+      {
+        id: "openai-codex",
+        label: "ChatGPT",
+        authKinds: ["oauth"],
+        newAccount: {
+          key: { serves: ["chat", "transcription"], phrase: "pay_per_use" },
+          signIn: { serves: ["chat", "image-generation", "image-description"], phrase: "in_your_plan" },
+        },
+      },
+    ];
+    await openChooser();
+    const groupsOf = (name: RegExp) => {
+      const list = screen.getByRole("button", { name }).querySelector("[data-provider-capabilities]");
+      return list ? [...list.querySelectorAll("[data-capability]")].map((chip) => chip.textContent).join(", ") : null;
+    };
+    await waitFor(() => expect(groupsOf(/Fixture Notes/)).toBe("Chat, Embeddings"));
+    // The ChatGPT card is the sign-in: what a sign-in serves, never what a key would.
+    expect(groupsOf(/ChatGPT Subscription/)).toBe("Chat, Images");
+    expect(screen.getByRole("button", { name: /ChatGPT Subscription/ }).querySelector("[data-billing]")).toHaveAttribute(
+      "data-billing",
+      "in_your_plan",
+    );
+    // A provider the runtime said nothing about shows no groups and no billing.
+    expect(groupsOf(/Fixture Plan/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Fixture Plan/ }).querySelector("[data-billing]")).toBeNull();
+  });
+
+  it("reads a row's kinds as the page can name them", () => {
+    const [row] = parseConnectableProviders({
+      providers: [{ id: "voyage", label: "Voyage AI", kinds: ["embedding", "bogus"] }],
+    });
+    expect(row.kinds).toEqual(["embedding"]);
+    expect(parseConnectableProviders({ providers: [{ id: "x", label: "X", kinds: [] }] })[0]).not.toHaveProperty("kinds");
   });
 });
 
@@ -447,7 +493,11 @@ describe("the data-terms box's links", () => {
 });
 
 describe("the provider panel", () => {
-  const panel = (props: { catalogueAccount?: ReturnType<typeof parseAccountNotes>; onPlan?: boolean }) =>
+  const panel = (props: {
+    catalogueAccount?: ReturnType<typeof parseAccountNotes>;
+    onPlan?: boolean;
+    uses?: Array<{ kind: "chat"; phrase: "pay_per_use" }>;
+  }) =>
     render(
       <ProviderDetailModal
         open
@@ -459,16 +509,24 @@ describe("the provider panel", () => {
       />,
     );
 
+  /** The value the billing card gives a fact, by its label. */
+  const billingFact = (label: string) => {
+    const card = document.querySelector("[data-provider-billing]") as HTMLElement;
+    const term = Array.from(card.querySelectorAll("dt")).find((dt) => dt.textContent === label);
+    return term?.nextElementSibling?.textContent;
+  };
+
   it("shows the notes as plain text, and whether this account is on a plan", () => {
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: true });
     expect(screen.getByText(planAccount.termsNote).textContent).toBe(`Terms: ${planAccount.termsNote}`);
-    expect(screen.getByText(planAccount.billingNote)).toBeInTheDocument();
-    expect(screen.getByText("yes").textContent).toBe("On a plan: yes");
+    // With no phrase for the account, the catalogue's billing note leads the Billing card.
+    expect(screen.getByText(planAccount.billingNote).closest("[data-provider-billing]")).not.toBeNull();
+    expect(billingFact("On a plan")).toBe("Yes");
   });
 
   it("answers no for an account left off the plan, and says nothing of a plan the provider does not offer", () => {
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: false });
-    expect(screen.getByText("no").textContent).toBe("On a plan: no");
+    expect(billingFact("On a plan")).toBe("No");
     cleanup();
 
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(notes)), onPlan: false });
@@ -476,9 +534,17 @@ describe("the provider panel", () => {
     expect(screen.queryByText(/On a plan/)).not.toBeInTheDocument();
   });
 
+  it("puts the shared billing chip in place of the note when the account's phrase is known", () => {
+    panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), uses: [{ kind: "chat", phrase: "pay_per_use" }] });
+    const card = document.querySelector("[data-provider-billing]") as HTMLElement;
+    expect(card.querySelector('[data-billing="pay_per_use"]')?.textContent).toBe("Pay per use");
+    expect(screen.queryByText(planAccount.billingNote)).not.toBeInTheDocument();
+  });
+
   it("shows nothing extra for a provider whose catalogue declares no notes", () => {
     panel({});
-    expect(document.querySelector("[data-provider-account-notes]")).toBeNull();
+    expect(document.querySelector("[data-provider-billing]")).toBeNull();
+    expect(document.querySelector("[data-provider-terms]")).toBeNull();
     expect(document.querySelector("[data-provider-links]")).toBeNull();
   });
 
@@ -506,6 +572,54 @@ describe("the provider panel", () => {
       expect(screen.getByRole("link", { name: label }), label).toHaveAttribute("href", linkedPages[key]);
     }
     expect(screen.getByRole("link", { name: /Service status/ })).toHaveAttribute("href", linkedPages.status);
+  });
+
+  it("ends the About card with the status row under the pages, each page's icon bound to its last word", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={linked}
+        title="Fixture Links"
+        catalogueLinks={parseProviderLinks(linkedPages)}
+      />,
+    );
+    const links = document.querySelector("[data-provider-links]") as HTMLElement;
+    const status = screen.getByRole("link", { name: /Service status/ });
+    // The status row spans the card under the grid of pages, its last row.
+    expect(links.nextElementSibling).toBe(status);
+    expect(links.parentElement?.lastElementChild).toBe(status);
+    // A long label wraps in its column, but the icon never starts a line alone.
+    const lastWord = screen.getByRole("link", { name: "How your data is used" }).querySelector("[data-link-last-word]");
+    expect(lastWord?.textContent).toBe("used");
+    expect(lastWord?.querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Models" }).querySelector("[data-link-last-word]")?.textContent).toBe("Models");
+  });
+
+  it("puts the About card in one row across both columns, under them, with the sync time last", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId={linked}
+        title="Fixture Links"
+        catalogueLinks={parseProviderLinks(linkedPages)}
+        account={{ provider: linked, profileId: `${linked}:default`, profileSource: "oauth", email: "owner@example.com", fetchedAt: 1 }}
+        uses={[{ kind: "chat", phrase: "in_your_plan" }]}
+      />,
+    );
+    const [use, facts] = Array.from(document.querySelectorAll<HTMLElement>("[data-provider-detail-column]"));
+    const row = document.querySelector('[data-provider-detail-row="about"]') as HTMLElement;
+    // The grid's last child, spanning it, after both columns: neither column holds the provider's pages.
+    expect(row.parentElement).toBe(use.parentElement);
+    expect(row.parentElement?.lastElementChild).toBe(row);
+    expect(row).toHaveClass("col-span-full");
+    expect(row.querySelector("[data-provider-links]")).not.toBeNull();
+    expect(use.querySelector("[data-provider-links]")).toBeNull();
+    expect(facts.querySelector("[data-provider-links]")).toBeNull();
+    expect(row.lastElementChild).toHaveTextContent(/^Account details last synced/);
+    // What it can do still closes the left column.
+    expect(use.lastElementChild).toHaveTextContent(/^What it can do/);
   });
 });
 

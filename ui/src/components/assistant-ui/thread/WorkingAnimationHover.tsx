@@ -33,9 +33,9 @@ const CONTROL_SELECTOR = "button, a, input, textarea, select, [role='button'], [
  * itself, centred where the pointer rests and on the swarm's axis, inside the
  * thread, without taking focus from the input, and
  * closes a moment after the pointer has left both the animation and the
- * pop-up. Once the animation is off there is nothing to hover; Admin > User
- * turns it back on. Desktop only: a phone has no hover, and its switch is on
- * Admin > User too.
+ * pop-up. Once the animation is off there is nothing to hover; Chat settings ›
+ * All chats › Display turns it back on. Desktop only: a phone has no hover,
+ * and its switch is there too.
  */
 export function WorkingAnimationHover({
   bandRef,
@@ -171,7 +171,7 @@ export function WorkingAnimationHover({
         <label className="flex cursor-pointer items-center gap-3 px-1">
           <span className="flex flex-col">
             <span className="text-sm font-medium text-foreground">Working animation</span>
-            <span className="text-xs text-muted-foreground">You can turn it back on in Admin › User.</span>
+            <span className="text-xs text-muted-foreground">You can turn it back on in Chat settings › All chats.</span>
           </span>
           <Switch
             checked={on}

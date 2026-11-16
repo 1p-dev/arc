@@ -1300,6 +1300,18 @@ description: test skill
         expectedSeverity: "info",
         detailIncludes: ["mistral-8b", "sandbox=all"],
       },
+      {
+        // No search key is read: a search runs on its provider's connection, or a
+        // keyless provider's, so the tool is exposed unless switched off.
+        name: "small model with web search on by default and no search key anywhere",
+        cfg: {
+          agents: { defaults: { model: { primary: "ollama/mistral-8b" } } },
+          tools: { web: { fetch: { enabled: false } } },
+          browser: { enabled: false },
+        },
+        expectedSeverity: "critical",
+        detailIncludes: ["mistral-8b", "web=[web_search]"],
+      },
     ];
     await Promise.all(
       cases.map(async (testCase) => {

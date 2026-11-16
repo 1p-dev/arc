@@ -10,7 +10,6 @@ import { getPath, setPathExistingStrict } from "../secrets/path-utils.js";
 import { resolveSecretRefValue } from "../secrets/resolve.js";
 import { collectConfigAssignments } from "../secrets/runtime-config-collectors.js";
 import { createResolverContext } from "../secrets/runtime-shared.js";
-import { resolveRuntimeWebTools } from "../secrets/runtime-web-tools.js";
 import { assertExpectedResolvedSecretValue } from "../secrets/secret-value.js";
 import { describeUnknownError } from "../secrets/shared.js";
 import { discoverConfigSecretTargetsByIds, type DiscoveredConfigSecretTarget } from "../secrets/target-registry.js";
@@ -42,9 +41,6 @@ type GatewaySecretsResolveResult = {
   inactiveRefPaths?: string[];
 };
 
-const WEB_RUNTIME_SECRET_TARGET_ID_PREFIXES = ["tools.web.search", "tools.web.fetch.firecrawl"] as const;
-const WEB_RUNTIME_SECRET_PATH_PREFIXES = ["tools.web.search.", "tools.web.fetch.firecrawl."] as const;
-
 function normalizeCommandSecretResolutionMode(mode?: CommandSecretResolutionModeInput): CommandSecretResolutionMode {
   if (!mode || mode === "enforce_resolved" || mode === "strict") {
     return "enforce_resolved";
@@ -71,95 +67,6 @@ function dedupeDiagnostics(entries: readonly string[]): string[] {
     ordered.push(trimmed);
   }
   return ordered;
-}
-
-function targetsRuntimeWebPath(path: string): boolean {
-  return WEB_RUNTIME_SECRET_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
-}
-
-function classifyRuntimeWebTargetPathState(params: {
-  config: PlayerOneConfig;
-  path: string;
-}): "active" | "inactive" | "unknown" {
-  if (params.path === "tools.web.fetch.firecrawl.apiKey") {
-    const fetch = params.config.tools?.web?.fetch;
-    return fetch?.enabled !== false && fetch?.firecrawl?.enabled !== false ? "active" : "inactive";
-  }
-
-  if (params.path === "tools.web.search.apiKey") {
-    return params.config.tools?.web?.search?.enabled !== false ? "active" : "inactive";
-  }
-
-  const match = /^tools\.web\.search\.([^.]+)\.apiKey$/.exec(params.path);
-  if (!match) {
-    return "unknown";
-  }
-
-  const search = params.config.tools?.web?.search;
-  if (search?.enabled === false) {
-    return "inactive";
-  }
-
-  const configuredProvider = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
-  if (!configuredProvider) {
-    return "active";
-  }
-
-  return configuredProvider === match[1] ? "active" : "inactive";
-}
-
-function describeInactiveRuntimeWebTargetPath(params: { config: PlayerOneConfig; path: string }): string | undefined {
-  if (params.path === "tools.web.fetch.firecrawl.apiKey") {
-    const fetch = params.config.tools?.web?.fetch;
-    if (fetch?.enabled === false) {
-      return "tools.web.fetch is disabled.";
-    }
-    if (fetch?.firecrawl?.enabled === false) {
-      return "tools.web.fetch.firecrawl.enabled is false.";
-    }
-    return undefined;
-  }
-
-  if (params.path === "tools.web.search.apiKey") {
-    return params.config.tools?.web?.search?.enabled === false ? "tools.web.search is disabled." : undefined;
-  }
-
-  const match = /^tools\.web\.search\.([^.]+)\.apiKey$/.exec(params.path);
-  if (!match) {
-    return undefined;
-  }
-
-  const search = params.config.tools?.web?.search;
-  if (search?.enabled === false) {
-    return "tools.web.search is disabled.";
-  }
-
-  const configuredProvider = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
-  if (configuredProvider && configuredProvider !== match[1]) {
-    return `tools.web.search.provider is "${configuredProvider}".`;
-  }
-
-  return undefined;
-}
-
-function targetsRuntimeWebResolution(params: {
-  targetIds: ReadonlySet<string>;
-  allowedPaths?: ReadonlySet<string>;
-}): boolean {
-  if (params.allowedPaths) {
-    for (const path of params.allowedPaths) {
-      if (targetsRuntimeWebPath(path)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  for (const targetId of params.targetIds) {
-    if (WEB_RUNTIME_SECRET_TARGET_ID_PREFIXES.some((prefix) => targetId.startsWith(prefix))) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function collectConfiguredTargetRefPaths(params: {
@@ -284,10 +191,6 @@ function isUnsupportedSecretsResolveError(err: unknown): boolean {
   );
 }
 
-function isDirectRuntimeWebTargetPath(path: string): boolean {
-  return path === "tools.web.fetch.firecrawl.apiKey" || /^tools\.web\.search\.[^.]+\.apiKey$/.test(path);
-}
-
 async function resolveCommandSecretRefsLocally(params: {
   config: PlayerOneConfig;
   commandName: string;
@@ -307,61 +210,19 @@ async function resolveCommandSecretRefsLocally(params: {
   const discoveredTargets = discoverConfigSecretTargetsByIds(sourceConfig, params.targetIds).filter(
     (target) => !params.allowedPaths || params.allowedPaths.has(target.path),
   );
-  const runtimeWebTargets = discoveredTargets.filter((target) => targetsRuntimeWebPath(target.path));
+  // Web search and web fetch's Firecrawl step keep no secret of their own any
+  // more (they run on their provider's connection), so the config collectors
+  // name every active target there is.
   collectConfigAssignments({
     config: structuredClone(params.config),
     context,
   });
-  if (
-    targetsRuntimeWebResolution({
-      targetIds: params.targetIds,
-      allowedPaths: params.allowedPaths,
-    }) &&
-    !runtimeWebTargets.every((target) => isDirectRuntimeWebTargetPath(target.path))
-  ) {
-    try {
-      await resolveRuntimeWebTools({
-        sourceConfig,
-        resolvedConfig,
-        context,
-      });
-    } catch (error) {
-      if (enforcesResolvedSecrets(params.mode)) {
-        throw error;
-      }
-      localResolutionDiagnostics.push(
-        `${params.commandName}: failed to resolve web tool secrets locally (${describeUnknownError(error)}).`,
-      );
-    }
-  }
   const inactiveRefPaths = new Set(
     context.warnings
       .filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")
       .filter((warning) => !params.allowedPaths || params.allowedPaths.has(warning.path))
       .map((warning) => warning.path),
   );
-  const runtimeWebActivePaths = new Set<string>();
-  const runtimeWebInactiveDiagnostics: string[] = [];
-  for (const target of runtimeWebTargets) {
-    const runtimeState = classifyRuntimeWebTargetPathState({
-      config: sourceConfig,
-      path: target.path,
-    });
-    if (runtimeState === "inactive") {
-      inactiveRefPaths.add(target.path);
-      const inactiveDetail = describeInactiveRuntimeWebTargetPath({
-        config: sourceConfig,
-        path: target.path,
-      });
-      if (inactiveDetail) {
-        runtimeWebInactiveDiagnostics.push(`${target.path}: ${inactiveDetail}`);
-      }
-      continue;
-    }
-    if (runtimeState === "active") {
-      runtimeWebActivePaths.add(target.path);
-    }
-  }
   const inactiveWarningDiagnostics = context.warnings
     .filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")
     .filter((warning) => !params.allowedPaths || params.allowedPaths.has(warning.path))
@@ -375,7 +236,6 @@ async function resolveCommandSecretRefsLocally(params: {
       env: context.env,
       cache: context.cache,
       activePaths,
-      runtimeWebActivePaths,
       inactiveRefPaths,
       mode: params.mode,
       commandName: params.commandName,
@@ -405,7 +265,6 @@ async function resolveCommandSecretRefsLocally(params: {
     resolvedConfig,
     diagnostics: dedupeDiagnostics([
       ...params.preflightDiagnostics,
-      ...runtimeWebInactiveDiagnostics,
       ...inactiveWarningDiagnostics,
       ...filterInactiveSurfaceDiagnostics({
         diagnostics: analyzed.diagnostics,
@@ -478,7 +337,6 @@ async function resolveTargetSecretLocally(params: {
   env: NodeJS.ProcessEnv;
   cache: ReturnType<typeof createResolverContext>["cache"];
   activePaths: ReadonlySet<string>;
-  runtimeWebActivePaths: ReadonlySet<string>;
   inactiveRefPaths: ReadonlySet<string>;
   mode: CommandSecretResolutionMode;
   commandName: string;
@@ -490,11 +348,7 @@ async function resolveTargetSecretLocally(params: {
     refValue: params.target.refValue,
     defaults,
   });
-  if (
-    !ref ||
-    params.inactiveRefPaths.has(params.target.path) ||
-    (!params.activePaths.has(params.target.path) && !params.runtimeWebActivePaths.has(params.target.path))
-  ) {
+  if (!ref || params.inactiveRefPaths.has(params.target.path) || !params.activePaths.has(params.target.path)) {
     return;
   }
 

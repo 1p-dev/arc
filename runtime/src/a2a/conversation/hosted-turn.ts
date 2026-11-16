@@ -28,6 +28,8 @@
  */
 
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { teammateSendToolOfAgent } from "../../agents/team-chat/reply-tool.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -191,13 +193,20 @@ export const A2A_CAPTURE_CHAT_OWNER_REFUSAL =
  * (`agents/team-chat/hosted-peer-send.ts`). So the line is the same bytes in
  * every shared chat of an agent.
  *
- * It names the call the agent HAS: `teammate` for an ordinary agent, and
- * `remote_send` for a sandboxed one.
+ * It names the call the agent HAS: `teammate_send` for an agent that holds
+ * the send-only form (every worker's messaging tool by default, and a coding
+ * agent's in teammate's place: agents/team-chat/reply-tool.ts), `teammate`
+ * for one that holds only that, and `remote_send` for a sandboxed one. It is
+ * read from the agent's policy alone, so every shared chat of one agent still
+ * carries the same bytes.
  */
 export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
-  const send = isAgentJailed(hostedSessionKey.split(":")[1])
+  const agentId = hostedSessionKey.split(":")[1] ?? "";
+  const send = isAgentJailed(agentId)
     ? `${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`
-    : `teammate(action="send", to="<handle>", message="...")`;
+    : teammateSendToolOfAgent(agentId) === TEAMMATE_SEND_TOOL_NAME
+      ? `${TEAMMATE_SEND_TOOL_NAME}(to="<handle>", message="...")`
+      : `teammate(action="send", to="<handle>", message="...")`;
   // One short sentence (operator, 2026-09-23); what the tags mean is the
   // skill's key, and the skill is in the prompt already. The second clause is
   // load-bearing: without it the owner's questions were answered with a

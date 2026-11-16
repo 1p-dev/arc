@@ -1,28 +1,29 @@
-import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { useCallback, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
-import { useModelPurposes, type PurposeProvider } from "@/gateway/modelPurposesApi";
-import { resolveProviderFamily } from "@/components/modelProviders";
-import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
-import {
-  patchConfig,
-  purposeGroups,
-  saveErrorText,
-  savedProvider,
-  selectedChoice,
-  settingProviderId,
-} from "@/components/settings/model-lists/purposes";
+import { testAccount } from "@/gateway/accountTest";
+import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
+import { accountTestState } from "@/components/account-test/account-test-state";
+import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
+import type { TestState } from "@/components/routing-list/types";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Agent Models > Web Search: which search provider the web_search tool uses,
-// shown as the model each search provider runs on (one row per provider: the
-// catalogue marks a single web-search model for each). A pick writes
-// `tools.web.search.provider`; Automatic clears it, and the tool then takes the
-// first search provider with a key. A search service that runs no model of its
-// own (Brave, Kimi, Tavily and the like) is never a row; when it is the one in use,
-// the page says so.
+// Agent Models > Web Search: the search providers the web_search tool uses, on
+// the routing list (the routing experience, section 05, frame 3): "Right now",
+// then the providers used automatically in the order they are tried (the first
+// that can serve searches, and when it fails the next does and the answer says
+// so), the line, and the providers used only when a call names them. Rows,
+// places and order are the runtime's (`models.purposes`, `web-search`: `lists`);
+// a drag writes the order and a move across the line one switch (`KindLists`).
+// Every search provider runs on its provider's one connection from the Providers
+// page; a provider that was never connected has no row. A provider that needs
+// no key (DuckDuckGo) is a row like the others, last by default. A row that
+// runs on an account has Test, the Accounts page's own (`providers.testAccount`,
+// on the account that would serve): Brave's 1-result search, Tavily's usage,
+// a chat with Google's cheapest model, and its answer on the row's status line.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
   id: "settings-models-web-search",
@@ -30,13 +31,16 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant searches the web with its web_search tool; choosing which provider and model the tool uses " +
-      "is the operator's pick on this tab (one config setting).",
+      "The assistant searches the web with its web_search tool; ordering the search providers on this tab is " +
+      "the operator's choice.",
   },
   summary:
-    "Admin → Agent Models → Web Search: pick the model the web_search tool searches with, one per search " +
-    "provider that runs a model (Gemini with Google Search), or Automatic (the first search provider " +
-    "with a key). A provider with no search key, or not connected, is greyed out with the reason.",
+    "Admin → Agent Models → Web Search: the search providers the web_search tool uses. Right now names the " +
+    "one that would search now. Used automatically is the order they are tried in: the first that can serve " +
+    "searches, and when it fails the next does and the answer says so. Only when you pick it is never used by " +
+    "itself. Each search provider runs on its provider's connection from the Accounts page; a provider that " +
+    "was never connected has no row, and one that cannot serve (switched off, connected only by a sign-in) " +
+    "is greyed with the fix.",
   skills: ["ui-models"],
   panel: {
     autoOpen: true,
@@ -49,102 +53,62 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
       id: "pick-web-search",
       label: "Which web search should I use?",
       prompt:
-        "Help me choose how my agents search the web, from the search providers I have keys for: what each is " +
+        "Help me choose how my agents search the web, from the search providers I have connected: what each is " +
         "good at, and what it costs.",
     },
   ],
 });
 
-function providerLabel(provider: PurposeProvider): string {
-  return provider.label ?? resolveProviderFamily(provider.provider).label;
-}
-
 export function WebSearchSection() {
   useAssistDefinition(WEB_SEARCH_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const [saving, setSaving] = useState<string | null>(null);
-  const answer = purposes?.purposes["web-search"];
-  const groups = useMemo(() => {
-    const all = purposeGroups(answer, { noKeyText: "Connected, but web search needs its own key." });
-    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [answer]);
+  // Each row's last Test, by the row's key (the search provider's id).
+  const [tests, setTests] = useState<Record<string, TestState>>({});
 
-  // The search provider in effect, and the one the config names, by their setting ids.
-  const bySetting = useMemo(
-    () => new Map((answer?.providers ?? []).map((provider) => [settingProviderId(provider), provider])),
-    [answer],
-  );
-  const configured = answer?.configured ? bySetting.get(answer.configured) : undefined;
-  const active = answer?.active ? bySetting.get(answer.active) : undefined;
-  const configuredWithoutModel = configured && configured.rows.length === 0 ? configured : undefined;
-  const saved = savedProvider(answer);
-  const selected = selectedChoice(answer);
-
-  const apply = useCallback(
-    async (pick: ModelChoicePick | null) => {
-      const provider = pick ? answer?.providers.find((entry) => entry.provider === pick.group.provider) : undefined;
-      const setting = provider ? settingProviderId(provider) : null;
-      setSaving(pick ? `${pick.group.provider}/${pick.row.id}` : "automatic");
+  const test = useCallback(
+    async (row: PurposeListRow) => {
+      setTests((prev) => ({ ...prev, [row.key]: { status: "testing" } }));
+      let outcome: TestState;
       try {
-        await patchConfig(gw, { tools: { web: { search: { provider: setting } } } });
-        await refresh();
-        toast.success(pick && provider ? `Web search set to ${providerLabel(provider)}` : "Web search set to automatic");
+        outcome = accountTestState(await testAccount(gw, { provider: row.provider }));
       } catch (err) {
-        toast.error(saveErrorText("the web search provider", err));
-      } finally {
-        setSaving(null);
+        outcome = { status: "fail", title: "The test could not run", message: err instanceof Error ? err.message : String(err) };
       }
+      setTests((prev) => ({ ...prev, [row.key]: outcome }));
     },
-    [answer, gw, refresh],
+    [gw],
   );
 
+  if (error && !purposes) {
+    return <p className="text-sm text-destructive">{error}</p>;
+  }
   return (
-    <section className="space-y-4" aria-labelledby="web-search-heading">
-      <div>
-        <h2 id="web-search-heading" className="text-lg font-semibold">
-          Web search
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          The model your agents search the web with. Each search provider runs one model, so picking a model picks
-          its provider. A search provider needs its own key, even when the provider is connected for chat.
-        </p>
-      </div>
-      {configuredWithoutModel ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          Web search uses {providerLabel(configuredWithoutModel)}, a search service that runs no model of its own.
-          Pick a model below to search with it instead, or choose Automatic.
-        </p>
-      ) : null}
-      {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          {providerLabel(saved)} searches with {saved.current.saved}, set by hand in the config, which the catalogue
-          does not list for web search.
-        </p>
-      ) : null}
-      {loading && !purposes ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-        </div>
-      ) : error && !purposes ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : (
-        <ModelChoiceList
-          label="Web search models"
-          groups={groups}
-          selected={selected}
-          automatic={{
-            title: "Automatic",
-            selected: selected === null && !configuredWithoutModel,
-            description: active
-              ? `The first search provider with a key. Now: ${providerLabel(active)}.`
-              : "The first search provider with a key.",
-          }}
-          onPick={(pick) => void apply(pick)}
-          saving={saving}
-          empty={<>No search provider that runs a model is available here yet.</>}
-        />
-      )}
+    <section className="space-y-6" aria-label="Web search providers">
+      <ListScopeNote scope="web-search">
+        A search that names its provider uses that provider, and the Tavily and Firecrawl tools use their own accounts
+        whatever this order says.
+      </ListScopeNote>
+      <KindLists
+        kind="web-search"
+        lists={purposes?.purposes["web-search"].lists}
+        loading={loading && !purposes}
+        refresh={refresh}
+        what="the web search providers"
+        use="Web search"
+        label="Web search providers"
+        rightNowEmpty="Nothing searches. Connect a search provider on the Accounts page, or move one up."
+        // Only a row that runs on an account has one to test; a row whose account cannot serve says why instead.
+        renderControls={(row) =>
+          row.accountKind && (row.usable || row.ignored) ? (
+            <TestButton label={`Test ${row.name}`} state={tests[row.key]} onTest={() => void test(row)} />
+          ) : null
+        }
+        renderStatus={(row) => {
+          const state = tests[row.key];
+          return testAnswered(state) ? <TestResult state={state} /> : null;
+        }}
+      />
     </section>
   );
 }

@@ -13,19 +13,10 @@ describe("bundled web search metadata", () => {
       id: string;
       label: string;
       hint: string;
-      envVars: string[];
-      placeholder: string;
-      signupUrl: string;
+      connection?: string;
       docsUrl?: string;
       autoDetectOrder?: number;
-      requiresCredential?: boolean;
-      credentialPath: string;
-      inactiveSecretPaths?: string[];
-      getConfiguredCredentialValue?: unknown;
-      setConfiguredCredentialValue?: unknown;
-      hasConnectedAccount?: unknown;
       applySelectionConfig?: unknown;
-      resolveRuntimeMetadata?: unknown;
     };
   }) {
     return {
@@ -33,20 +24,10 @@ describe("bundled web search metadata", () => {
       id: params.provider.id,
       label: params.provider.label,
       hint: params.provider.hint,
-      envVars: params.provider.envVars,
-      placeholder: params.provider.placeholder,
-      signupUrl: params.provider.signupUrl,
+      connection: params.provider.connection,
       docsUrl: params.provider.docsUrl,
       autoDetectOrder: params.provider.autoDetectOrder,
-      requiresCredential: params.provider.requiresCredential,
-      credentialPath: params.provider.credentialPath,
-      inactiveSecretPaths: params.provider.inactiveSecretPaths,
-      hasConfiguredCredentialAccessors:
-        typeof params.provider.getConfiguredCredentialValue === "function" &&
-        typeof params.provider.setConfiguredCredentialValue === "function",
-      hasConnectedAccountCheck: typeof params.provider.hasConnectedAccount === "function",
       hasApplySelectionConfig: typeof params.provider.applySelectionConfig === "function",
-      hasResolveRuntimeMetadata: typeof params.provider.resolveRuntimeMetadata === "function",
     };
   }
 
@@ -72,6 +53,7 @@ describe("bundled web search metadata", () => {
       "firecrawl",
       "google",
       "moonshot",
+      "openrouter",
       "perplexity",
       "tavily",
     ]);
@@ -91,32 +73,40 @@ describe("bundled web search metadata", () => {
     expect(resolveBundledWebSearchPluginId("firecrawl")).toBe("firecrawl");
     expect(resolveBundledWebSearchPluginId("gemini")).toBe("google");
     expect(resolveBundledWebSearchPluginId("kimi")).toBe("moonshot");
+    expect(resolveBundledWebSearchPluginId("openrouter")).toBe("openrouter");
     expect(resolveBundledWebSearchPluginId("perplexity")).toBe("perplexity");
     expect(resolveBundledWebSearchPluginId("tavily")).toBe("tavily");
     // grok is intentionally unmapped: xai web search is disabled.
     expect(resolveBundledWebSearchPluginId("grok")).toBeUndefined();
   });
 
-  it("keeps fast-path bundled provider metadata aligned with bundled plugin contracts", async () => {
+  it("names the connection each bundled provider runs on, and none for DuckDuckGo", () => {
+    const connections = Object.fromEntries(
+      listBundledWebSearchProviders().map((provider) => [provider.id, provider.connection]),
+    );
+    expect(connections).toEqual({
+      brave: "brave",
+      duckduckgo: undefined,
+      exa: "exa",
+      firecrawl: "firecrawl",
+      gemini: "google",
+      kimi: "moonshot",
+      openrouter: "openrouter",
+      perplexity: "perplexity",
+      tavily: "tavily",
+    });
+  });
+
+  it("keeps fast-path bundled provider metadata aligned with bundled plugin contracts", () => {
     const fastPathProviders = listBundledWebSearchProviders();
 
     expect(
       sortComparableEntries(
-        fastPathProviders.map((provider) =>
-          toComparableEntry({
-            pluginId: provider.pluginId,
-            provider,
-          }),
-        ),
+        fastPathProviders.map((provider) => toComparableEntry({ pluginId: provider.pluginId, provider })),
       ),
     ).toEqual(
       sortComparableEntries(
-        webSearchProviderContractRegistry.map(({ pluginId, provider }) =>
-          toComparableEntry({
-            pluginId,
-            provider,
-          }),
-        ),
+        webSearchProviderContractRegistry.map(({ pluginId, provider }) => toComparableEntry({ pluginId, provider })),
       ),
     );
 
@@ -126,88 +116,10 @@ describe("bundled web search metadata", () => {
       );
       expect(contractEntry).toBeDefined();
       const contractProvider = contractEntry!.provider;
-
-      const fastSearchConfig: Record<string, unknown> = {};
-      const contractSearchConfig: Record<string, unknown> = {};
-      fastPathProvider.setCredentialValue(fastSearchConfig, "test-key");
-      contractProvider.setCredentialValue(contractSearchConfig, "test-key");
-      expect(fastSearchConfig).toEqual(contractSearchConfig);
-      expect(fastPathProvider.getCredentialValue(fastSearchConfig)).toEqual(
-        contractProvider.getCredentialValue(contractSearchConfig),
-      );
-
-      const fastConfig = {} as PlayerOneConfig;
-      const contractConfig = {} as PlayerOneConfig;
-      fastPathProvider.setConfiguredCredentialValue?.(fastConfig, "test-key");
-      contractProvider.setConfiguredCredentialValue?.(contractConfig, "test-key");
-      expect(fastConfig).toEqual(contractConfig);
-      expect(fastPathProvider.getConfiguredCredentialValue?.(fastConfig)).toEqual(
-        contractProvider.getConfiguredCredentialValue?.(contractConfig),
-      );
-
       if (fastPathProvider.applySelectionConfig || contractProvider.applySelectionConfig) {
         expect(fastPathProvider.applySelectionConfig?.({} as PlayerOneConfig)).toEqual(
           contractProvider.applySelectionConfig?.({} as PlayerOneConfig),
         );
-      }
-
-      if (fastPathProvider.resolveRuntimeMetadata || contractProvider.resolveRuntimeMetadata) {
-        const metadataCases = [
-          {
-            searchConfig: fastSearchConfig,
-            resolvedCredential: {
-              value: "pplx-test",
-              source: "secretRef" as const,
-              fallbackEnvVar: undefined,
-            },
-          },
-          {
-            searchConfig: fastSearchConfig,
-            resolvedCredential: {
-              value: undefined,
-              source: "env" as const,
-              fallbackEnvVar: "OPENROUTER_API_KEY",
-            },
-          },
-          {
-            searchConfig: {
-              ...fastSearchConfig,
-              perplexity: {
-                ...(fastSearchConfig.perplexity as Record<string, unknown> | undefined),
-                model: "custom-model",
-              },
-            },
-            resolvedCredential: {
-              value: "pplx-test",
-              source: "secretRef" as const,
-              fallbackEnvVar: undefined,
-            },
-          },
-        ];
-
-        for (const testCase of metadataCases) {
-          expect(
-            await fastPathProvider.resolveRuntimeMetadata?.({
-              config: fastConfig,
-              searchConfig: testCase.searchConfig,
-              runtimeMetadata: {
-                diagnostics: [],
-                providerSource: "configured",
-              },
-              resolvedCredential: testCase.resolvedCredential,
-            }),
-          ).toEqual(
-            await contractProvider.resolveRuntimeMetadata?.({
-              config: contractConfig,
-              searchConfig: testCase.searchConfig,
-              runtimeMetadata: {
-                diagnostics: [],
-                providerSource: "configured",
-              },
-              resolvedCredential: testCase.resolvedCredential,
-            }),
-          );
-        }
       }
     }
   });

@@ -1,74 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { AlertCircle, FlaskConical, PlugZap, RefreshCw, ServerOff, Unplug } from "lucide-react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
+import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { ChevronDown, Copy, FlaskConical, Info, Loader2, PlugZap, RefreshCw } from "lucide-react";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { EndpointRow } from "./endpoints/EndpointRow";
+import type { EndpointDescriptor } from "./endpoints/endpoint-quickstart";
 
-// ---------------------------------------------------------------------------
-// Types (runtime endpoints.list payload)
-// ---------------------------------------------------------------------------
+/**
+ * Admin > AI Providers > LLM Endpoints: the addresses other apps use to call
+ * this installation's models directly. The page is one list, so its count is
+ * in its title and the list takes no heading of its own (ui-design). Each
+ * endpoint is a row (`endpoints/EndpointRow`); the URLs and quickstarts are
+ * worked out in `endpoints/endpoint-quickstart`. The keys that open these
+ * endpoints are on API keys, under Security.
+ */
 
-type EndpointDescriptor = {
-  id: string;
-  label: string;
-  /** The protocol a caller speaks: which quickstart and env var apply. */
-  wire: "openai" | "anthropic";
-  /** Whether families other than this wire's own are accepted. */
-  translate: boolean;
-  basePath: string;
-  completionsPath?: string;
-  messagesPath?: string;
-  countTokensPath?: string;
-  modelsPath: string;
-  scope: string;
-  enabled: boolean;
-  modelCount: number;
-};
-
-/** The route a caller actually posts to, whichever protocol they speak. */
-function primaryPathFor(ep: EndpointDescriptor): string {
-  return ep.messagesPath ?? ep.completionsPath ?? ep.modelsPath;
-}
-
-
-// ---------------------------------------------------------------------------
-// Runtime helper (same shape as Webhooks.tsx)
-// ---------------------------------------------------------------------------
+/** The page's one line. */
+const ENDPOINTS_PAGE_DESCRIPTION =
+  "The addresses other apps use to call this instance's models directly, in OpenAI or Anthropic format, without your agents, tools or memory.";
 
 type GwClient = ReturnType<typeof useGateway>;
 
@@ -80,138 +41,21 @@ async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string,
   throw new Error(msg);
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Base URL to paste into SDKs and agent CLIs. OpenAI clients expect the /v1
- * suffix on their baseURL. Raw HTTP callers use the full paths instead.
- */
-function sdkBaseUrlFor(ep: EndpointDescriptor, origin: string): string {
-  return `${origin}${ep.basePath}`;
-}
-
-/** Env var most coding agents read their base URL from (for the hint line). */
-function baseUrlEnvVar(ep: EndpointDescriptor): string {
-  return ep.wire === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
-}
-
-function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
-  if (ep.wire === "anthropic") {
-    return buildAnthropicQuickstart(ep, origin);
-  }
-  return {
-    curl: [
-      `curl ${origin}${ep.completionsPath} \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -H "Authorization: Bearer ek_..." \\`,
-      `  -d '{`,
-      `    "model": "<model>",`,
-      `    "messages": [{ "role": "user", "content": "Hello" }]`,
-      `  }'`,
-    ].join("\n"),
-    sdkLabel: "OpenAI SDK",
-    sdk: [
-      `import OpenAI from "openai";`,
-      ``,
-      `const client = new OpenAI({`,
-      `  baseURL: "${sdkBaseUrlFor(ep, origin)}",`,
-      `  apiKey: "ek_...",`,
-      `});`,
-    ].join("\n"),
-    agents: [
-      `# Codex CLI, Aider, Roo Code, Cline and other OpenAI-compatible agents:`,
-      `export OPENAI_BASE_URL="${sdkBaseUrlFor(ep, origin)}"`,
-      `export OPENAI_API_KEY="ek_..."`,
-      `# GUI tools: paste the base URL and key into the app's provider settings instead.`,
-    ].join("\n"),
-  };
-}
-
-/**
- * The Anthropic-wire quickstart.
- *
- * Claude Code takes the base URL and its own credential variable and needs
- * nothing else, so that block comes first: it is the whole setup. The strict
- * endpoint names Claude models plainly, the translating one names them
- * provider/model, which is the difference a reader has to see.
- */
-function buildAnthropicQuickstart(
-  ep: EndpointDescriptor,
-  origin: string,
-): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
-  const messagesUrl = `${origin}${primaryPathFor(ep)}`;
-  const baseUrl = sdkBaseUrlFor(ep, origin);
-  return {
-    curl: [
-      `curl ${messagesUrl} \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -H "x-api-key: ek_..." \\`,
-      `  -H "anthropic-version: 2023-06-01" \\`,
-      `  -d '{`,
-      `    "model": "<model>",`,
-      `    "max_tokens": 1024,`,
-      `    "messages": [{ "role": "user", "content": "Hello" }]`,
-      `  }'`,
-    ].join("\n"),
-    sdkLabel: "Anthropic SDK",
-    sdk: [
-      `import Anthropic from "@anthropic-ai/sdk";`,
-      ``,
-      `const client = new Anthropic({`,
-      `  baseURL: "${baseUrl}",`,
-      `  apiKey: "ek_...",`,
-      `});`,
-    ].join("\n"),
-    agents: ep.translate
-      ? [
-          `# Claude Code:`,
-          `export ANTHROPIC_BASE_URL="${baseUrl}"`,
-          `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
-          `export ANTHROPIC_MODEL="<provider/model>"`,
-          `# Then run: claude`,
-          ``,
-          `# Claude Code drives only model ids its own release knows, so map`,
-          `# the qualified id in ~/.claude/settings.json. The id is still sent`,
-          `# verbatim; behavesAs decides client-side handling only.`,
-          `{`,
-          `  "modelPicker": {`,
-          `    "options": [`,
-          `      { "model": "<provider/model>", "behavesAs": "<claude-model-id>" }`,
-          `    ]`,
-          `  }`,
-          `}`,
-        ].join("\n")
-      : [
-          `# Claude Code:`,
-          `export ANTHROPIC_BASE_URL="${baseUrl}"`,
-          `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
-          `# Then run: claude`,
-        ].join("\n"),
-    note: ep.translate
-      ? "This endpoint serves every connected model family, so ids are qualified (provider/model) and features Anthropic has that the chosen family does not are dropped, named in an x-player-one-proxy-unsupported response header."
-      : "This endpoint serves Claude models only, under their plain Anthropic ids, and forwards your request and its anthropic-beta headers to the provider unchanged.",
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Site assist
-// ---------------------------------------------------------------------------
-
 const ENDPOINTS_ASSIST_DEF = defineAssist({
   id: "endpoints",
   title: "LLM Endpoints",
   coverage: {
     level: "info",
     notes:
-      "The assistant can explain the endpoints, quickstarts and keys. Creating and revoking keys is an operator-only security action; no agent action tool is wired for this page.",
+      "The assistant can explain the endpoints, quickstarts and keys. Creating and revoking keys is an operator-only security action on the API keys page; no agent action tool is wired for this page.",
   },
   summary:
-    "The LLM Endpoints page: OpenAI-compatible and Anthropic-compatible HTTP endpoints that give external apps direct access to every model " +
-    "connected to this installation. These are raw model streams, " +
-    "not Player One agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
-    "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
+    "The LLM Endpoints page (title with the endpoint count in brackets): OpenAI-compatible and Anthropic-compatible HTTP endpoints that give " +
+    "external apps direct access to every model connected to this installation. These are raw model streams, not Player One agents or " +
+    "their sandboxed sessions. An Early access notice heads the page. Each endpoint is a row: its name with its model count (No models " +
+    "in amber when no connected account serves it, Off in red when the runtime's settings turn it off), one line on who it is for, then " +
+    "the Base URL (with the environment variable it goes in), the Raw HTTP route and the Model list, each with Copy, and a Quickstart " +
+    "that opens in place with Coding agents, SDK and curl snippets, each with Copy. The keys are on API keys, linked above the list.",
   skills: ["ui-endpoints"],
   panel: {
     autoOpen: true,
@@ -233,9 +77,20 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   ],
 });
 
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
+function EndpointsSkeleton() {
+  return (
+    <div className={SECTION_LIST_CLASS} aria-busy="true" aria-label="Loading endpoints">
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="space-y-3 px-4 py-4 sm:px-5">
+          <Skeleton className="h-4 w-56 max-w-full rounded-md" />
+          <Skeleton className="h-3 w-80 max-w-full rounded-md" />
+          <Skeleton className="h-8 w-full rounded-lg" />
+          <Skeleton className="h-8 w-full rounded-lg" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function Endpoints() {
   useAssistDefinition(ENDPOINTS_ASSIST_DEF, "page");
@@ -262,254 +117,114 @@ export default function Endpoints() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const copy = useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text)
-      .then(() => toast.success(label))
-      .catch(() => {
-        // older browsers / insecure context — fall back to a prompt the
-        // user can manually copy from
-        window.prompt("Copy this:", text);
-      });
-  }, []);
-
   const missingMethod = error !== null && /unknown method/i.test(error);
+  const showSkeleton = useDelayedTrue(loading && endpoints === null && error === null, LOADER_DELAY_MS);
+
+  const tryAgain = (
+    <Button type="button" variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} disabled={loading} onClick={() => void refresh()}>
+      <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
+      Try again
+    </Button>
+  );
+
+  let body: ReactNode;
+  if (missingMethod) {
+    body = (
+      <EmptyState
+        size="lg"
+        icon={Unplug}
+        title="This runtime has no LLM endpoints yet"
+        description="The page needs a newer Player One runtime. Update the runtime, then reload this page."
+      />
+    );
+  } else if (endpoints === null && error !== null) {
+    body = <EmptyState size="lg" icon={AlertCircle} title="Couldn't load the endpoints" description={error} action={tryAgain} />;
+  } else if (endpoints === null) {
+    body = showSkeleton ? <EndpointsSkeleton /> : null;
+  } else if (endpoints.length === 0) {
+    body = (
+      <EmptyState
+        size="lg"
+        icon={ServerOff}
+        title="No endpoints"
+        description="The runtime reported none, so other apps have no way in. A newer runtime may add them."
+      />
+    );
+  } else {
+    body = (
+      <div className={SECTION_LIST_CLASS}>
+        {endpoints.map((ep) => (
+          <EndpointRow key={ep.id} endpoint={ep} origin={origin} />
+        ))}
+      </div>
+    );
+  }
 
   return (
-    <PageShell padding="p-0">
-      <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6" data-assist-surface="LLM Endpoints">
+    <PageShell
+      pageHeader={(
         <PageHeader
           icon={PlugZap}
-          title="LLM Endpoints"
+          title={endpoints && endpoints.length > 0 ? `LLM Endpoints (${endpoints.length})` : "LLM Endpoints"}
           titleAction={(
             <AssistExplainButton
               prompt="Explain LLM endpoints: what the OpenAI-compatible and Anthropic-compatible endpoints are for, which to pick, and how to connect an external app or Claude Code to one."
               title="Help with LLM endpoints"
             />
           )}
-          description="OpenAI-compatible and Anthropic-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Player One agents or their sandboxed sessions."
-          actions={
+          description={ENDPOINTS_PAGE_DESCRIPTION}
+          actions={(
             <Button
+              type="button"
               variant="outline"
               size="sm"
+              className="relative h-8 gap-1.5 px-3 text-xs"
               onClick={() => void refresh()}
               disabled={loading}
             >
-              <RefreshCw className={loading ? "animate-spin" : ""} />
+              {/* A 44px press on a touch screen. */}
+              <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
               Refresh
             </Button>
-          }
+          )}
         />
-
-        <Notice tone="info" accent>
+      )}
+    >
+      <div className="space-y-6" data-endpoints-page data-assist-surface="LLM Endpoints">
+        <Notice tone="info" accent compact>
           <FlaskConical aria-hidden="true" />
-          <NoticeTitle>Early access</NoticeTitle>
           <NoticeText>
-            LLM Endpoints is still in active development. It works, but please don't depend on it
-            for mission-critical work just yet.
+            <span className="font-medium text-foreground">Early access.</span> LLM Endpoints works, but it is still being
+            built, so don&rsquo;t rely on it for critical work yet.
           </NoticeText>
         </Notice>
 
-        {missingMethod ? (
-          <Notice tone="warning" accent>
-            <NoticeTitle>Your runtime doesn't support endpoints yet</NoticeTitle>
-            <NoticeText>
-              This page needs a newer version of the Player One runtime. Update the runtime, then reload this page.
-            </NoticeText>
-          </Notice>
-        ) : error ? (
-          <Notice tone="danger" accent>
-            <NoticeTitle>Couldn't load endpoints</NoticeTitle>
-            <NoticeText>{error}</NoticeText>
-            <NoticeEnd>
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
-                Try again
-              </Button>
-            </NoticeEnd>
+        {endpoints !== null && error !== null && !missingMethod ? (
+          <Notice tone="warning" accent role="alert">
+            <AlertCircle aria-hidden="true" />
+            <NoticeTitle>Couldn&rsquo;t refresh the endpoints</NoticeTitle>
+            <NoticeText>Showing them as last read. {error}</NoticeText>
+            <NoticeEnd>{tryAgain}</NoticeEnd>
           </Notice>
         ) : null}
 
-        {!missingMethod && (
-          <>
-            {/* The keys moved to Security. An operator who came here for them
-                needs a way on, not a page that simply no longer mentions them. */}
-            <Notice tone="info" accent>
-              <Info aria-hidden="true" />
-              <NoticeText>
-                The keys apps authenticate with live on{" "}
-                <Link
-                  to="/admin/api-keys"
-                  className="font-medium text-foreground underline underline-offset-2 hover:text-brand-icon"
-                >
-                  API keys
-                </Link>
-                , under Security. Create one there before connecting an app.
-              </NoticeText>
-            </Notice>
+        {!missingMethod && endpoints !== null && endpoints.length > 0 ? (
+          // The list's one line, in place of a heading (the count is in the title).
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Give an app an endpoint&rsquo;s base URL and a key from{" "}
+            <Link
+              to="/admin/api-keys"
+              className="font-medium text-foreground underline underline-offset-2 hover:text-brand-icon [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:min-h-6"
+            >
+              API keys
+            </Link>
+            . One key with model access opens every endpoint.
+          </p>
+        ) : null}
 
-            {/* Endpoint cards -- genuinely heterogeneous per-protocol panels,
-                so cards are warranted here. */}
-            <section className="space-y-2">
-              <h2 className="text-base font-semibold">LLM Endpoints</h2>
-              {endpoints === null && loading ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-                  <Loader2 className="animate-spin" size={16} /> Loading endpoints…
-                </div>
-              ) : (endpoints ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground py-2">The runtime reported no endpoints.</p>
-              ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {(endpoints ?? []).map((ep) => (
-                    <EndpointCard key={ep.id} endpoint={ep} origin={origin} onCopy={copy} />
-                  ))}
-                </div>
-              )}
-            </section>
-
-          </>
-        )}
+        {body}
       </div>
-
     </PageShell>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
-function EndpointCard({
-  endpoint: ep,
-  origin,
-  onCopy,
-}: {
-  endpoint: EndpointDescriptor;
-  origin: string;
-  onCopy: (text: string, label: string) => void;
-}) {
-  const [showQuickstart, setShowQuickstart] = useState(false);
-  const completionsUrl = `${origin}${primaryPathFor(ep)}`;
-  const modelsUrl = `${origin}${ep.modelsPath}`;
-  const sdkBaseUrl = sdkBaseUrlFor(ep, origin);
-  const qs = buildQuickstart(ep, origin);
-
-  return (
-    <div className={`rounded-lg border border-border bg-card shadow-sm p-4 ${ep.enabled ? "" : "opacity-60"}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{ep.label}</Badge>
-        {!ep.enabled && (
-          <span className="text-xs text-muted-foreground">Disabled in runtime config</span>
-        )}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {ep.modelCount} model{ep.modelCount === 1 ? "" : "s"} available
-        </span>
-      </div>
-
-      <div className="mt-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-            Base URL — paste into your app or agent
-          </span>
-          <code className="shrink-0 text-[10px] text-muted-foreground">{baseUrlEnvVar(ep)}</code>
-        </div>
-        <div className="mt-1 flex items-center gap-1">
-          <code
-            className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
-            title={sdkBaseUrl}
-          >
-            {sdkBaseUrl}
-          </code>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 shrink-0"
-            title="Copy base URL"
-            onClick={() => onCopy(sdkBaseUrl, "Base URL copied")}
-          >
-            <Copy />
-          </Button>
-        </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          SDKs and agents append their own paths — use this base URL, not a full path.
-        </p>
-      </div>
-
-      <div className="mt-1.5 flex items-center gap-1">
-        <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-muted-foreground" title={completionsUrl}>
-          {completionsUrl}
-        </code>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          title="Copy endpoint URL (raw HTTP)"
-          onClick={() => onCopy(completionsUrl, "Endpoint URL copied")}
-        >
-          <Copy />
-        </Button>
-      </div>
-      <div className="mt-1 flex items-center gap-1">
-        <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-muted-foreground" title={modelsUrl}>
-          {modelsUrl}
-        </code>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          title="Copy models URL"
-          onClick={() => onCopy(modelsUrl, "Models URL copied")}
-        >
-          <Copy />
-        </Button>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setShowQuickstart((v) => !v)}
-        className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-      >
-        <ChevronDown className={`transition-transform ${showQuickstart ? "rotate-180" : ""}`} size={14} />
-        Quickstart
-      </button>
-
-      {showQuickstart && (
-        <div className="mt-2 space-y-3">
-          <SnippetBlock label="curl" code={qs.curl} onCopy={onCopy} />
-          <SnippetBlock label="Coding agents" code={qs.agents} onCopy={onCopy} />
-          <SnippetBlock label={qs.sdkLabel} code={qs.sdk} onCopy={onCopy} />
-          <p className="text-[11px] text-muted-foreground">
-            Replace <code className="font-mono">&lt;model&gt;</code> with an id from the models URL above.
-            {qs.note ? ` ${qs.note}` : ""}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SnippetBlock({
-  label,
-  code,
-  onCopy,
-}: {
-  label: string;
-  code: string;
-  onCopy: (text: string, label: string) => void;
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
-        <button
-          type="button"
-          onClick={() => onCopy(code, `${label} snippet copied`)}
-          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-          title="Copy snippet"
-        >
-          <Copy size={12} /> Copy
-        </button>
-      </div>
-      <pre className="mt-1 overflow-x-auto rounded-md bg-muted/60 p-2.5 font-mono text-[11px] leading-relaxed">{code}</pre>
-    </div>
-  );
-}
-

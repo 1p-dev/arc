@@ -50,12 +50,21 @@ export type RoutingPredicate = {
  * model, so "telephony gets the fast model" follows the catalogue and the
  * accounts as they change. It is resolved for every call, because it depends
  * on which providers are connected, which the compiled table does not track.
+ *
+ * `{ auto: true }` is Auto pick: a chat this route serves has its model and
+ * effort chosen by the decision model from its first prompt, once, and pinned
+ * as Auto's choice (agents/auto-model). Listed `models` narrow the choice to
+ * them and are routing's own answer until then, and whenever Auto keeps it;
+ * with none, routing's own answer is what the context gets without this ref.
+ * It applies to chats, never to a job by need, an activation or a per-chat
+ * route, and only while a decision model is connected.
  */
 export type RoutingListRef =
   | { list: string }
   | { models: string[] }
   | { role: string; provider?: string }
-  | { need: RoutingNeed };
+  | { need: RoutingNeed }
+  | { auto: true; models?: string[] };
 
 /** The needs a `{ need }` ref can name: the catalogue ranks these two (`default` is the route's own answer). */
 export type RoutingNeed = "fast" | "cheap";
@@ -89,6 +98,9 @@ export type RoutingRule = {
   use: RoutingListRef;
 };
 
+/** The longest operator note for Auto the routing table keeps. */
+export const AUTO_NOTE_MAX_CHARS = 500;
+
 export type ModelRoutingConfig = {
   /** Reusable ordered chains, keyed by list id. */
   lists?: Record<string, RoutingList>;
@@ -100,9 +112,16 @@ export type ModelRoutingConfig = {
    * Provider priority for the implicit default (no catch-all configured):
    * providers are tried in this order, each contributing its flagship.
    * Providers not listed follow after (safelisted subscription providers
-   * first). Operator-draggable in Settings -> Providers.
+   * first). Operator-draggable in Admin → Accounts.
    */
   providerOrder?: string[];
+  /**
+   * The operator's own guidance for Auto, in their words ("Prefer Claude",
+   * "keep code on Opus"): read by the decision model with every Auto choice
+   * and recommendation, above the rest of what it is shown (agents/auto-model).
+   * At most AUTO_NOTE_MAX_CHARS.
+   */
+  autoNote?: string;
   /** Set by the boot migration for debuggability (e.g. "agents.defaults.model@<date>"). */
   migratedFrom?: string;
 };
@@ -121,6 +140,7 @@ export type RoutingDiagnosticCode =
   | "unknown_list"
   | "unknown_role"
   | "empty_model_chain"
+  | "model_not_routable_in_chain"
   | "shadowed_rule"
   | "flowdown_stages_collapsed";
 

@@ -249,6 +249,133 @@ describe("persistChatRequestFailure", () => {
     });
   });
 
+  // Roll 55 on mai: the boot's resume of a harness failed, and the chat drew
+  // the restart notice's text as the operator's own message, then a model
+  // error with Switch model buttons. A system turn's text is the runtime's,
+  // and a failed resume is the restart's own entry.
+  it("records a restart's failed resume as the restart's entry, and never its text as the operator's", () => {
+    const sessionKey = "agent:main:aa:restart-resume";
+    const transcriptPath = createTranscript(sessionKey);
+    const rawError = "ACP runtime backend is not configured. Install and enable the acpx runtime plugin.";
+    const result = persistChatRequestFailure({
+      sessionKey,
+      message: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+      idempotencyKey: "resume-run-1",
+      clientMessageId: "root-1:gateway-restart:instance-1",
+      rawError,
+      systemEntry: {
+        type: "gateway-restart",
+        text: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+        data: { runId: "root-1", restartId: "instance-1", restartCount: 1, rootRunId: "root-1" },
+      },
+    });
+
+    const entries = readEntries(transcriptPath).filter((entry) => entry.type === "message");
+    expect(result).toMatchObject({ ok: true, recorded: true });
+    expect(entries.filter((entry) => entry.message?.role === "user" && !entry.message.playerOneSystem)).toHaveLength(1);
+    const systemRows = entries.filter((entry) => entry.message?.playerOneSystem);
+    expect(systemRows).toHaveLength(1);
+    expect(systemRows[0]?.message?.playerOneSystem).toMatchObject({
+      type: "gateway-restart",
+      data: { runId: "root-1", restartCount: 1, resumeFailed: true, resumeRunId: "resume-run-1", rawError },
+    });
+  });
+
+  it("writes no user row for any other system turn that failed, only the error card", () => {
+    const sessionKey = "agent:main:aa:lock-grant";
+    const transcriptPath = createTranscript(sessionKey);
+    persistChatRequestFailure({
+      sessionKey,
+      message: "Lock granted: lc-test.",
+      idempotencyKey: "lock-run-1",
+      clientMessageId: "lock-grant-1",
+      rawError: "send blocked by session policy",
+      systemEntry: { type: "lock", text: "Lock granted: lc-test.", data: { resource: "lc-test" } },
+    });
+
+    const entries = readEntries(transcriptPath).filter((entry) => entry.type === "message");
+    expect(entries.filter((entry) => entry.message?.role === "user" && !entry.message.playerOneSystem)).toHaveLength(1);
+    expect(entries.find((entry) => entry.message?.playerOneSystem)?.message?.playerOneSystem).toMatchObject({
+      type: "api-error",
+      data: { runId: "lock-run-1" },
+    });
+  });
+
+  it("still writes an operator's message that travelled with a system entry, and a stopped resume as an ordinary failure", () => {
+    const sessionKey = "agent:main:aa:audio";
+    const transcriptPath = createTranscript(sessionKey);
+    persistChatRequestFailure({
+      sessionKey,
+      message: "Summarise the recording, please",
+      idempotencyKey: "audio-run-1",
+      clientMessageId: "audio-1",
+      rawError: "send blocked by session policy",
+      systemEntry: { type: "audio-transcript-ready", text: "The operator attached an audio recording.", data: {} },
+    });
+    const restartKey = "agent:main:aa:superseded";
+    const restartTranscript = createTranscript(restartKey);
+    persistChatRequestFailure({
+      sessionKey: restartKey,
+      message: "The gateway restarted while this conversation was mid-response.",
+      idempotencyKey: "resume-run-2",
+      rawError: "aborted",
+      stopped: true,
+      systemEntry: {
+        type: "gateway-restart",
+        text: "The gateway restarted while this conversation was mid-response.",
+        data: { runId: "root-2" },
+      },
+    });
+
+    expect(
+      readEntries(transcriptPath).some(
+        (entry) => entry.message?.idempotencyKey === "audio-run-1" && !entry.message.playerOneSystem,
+      ),
+    ).toBe(true);
+    const restartRows = readEntries(restartTranscript).filter((entry) => entry.message?.playerOneSystem);
+    expect(restartRows.map((entry) => entry.message?.playerOneSystem?.type)).not.toContain("gateway-restart");
+  });
+
+  // A turn refused before any lifecycle event (nothing routable, so nothing was
+  // tried) is the one the walk never wrote an entry for. The failure itself
+  // carries the card, so the chat reads "No model is selected" and not a bare
+  // API error, and the entry is written once however often the refusal is
+  // recorded: a retry of the same run adds nothing.
+  it("writes a run refused before it began as its own card, once, however often it is recorded", async () => {
+    const sessionKey = "agent:main:aa:no-model";
+    const transcriptPath = createTranscript(sessionKey);
+    // After the module reset, from the same graph the writer was loaded in: the
+    // writer tells the failure by its class.
+    const { noRoutableModelFailure } = await import("../agents/model-fallback-failure.js");
+    const failure = noRoutableModelFailure();
+    const params = {
+      sessionKey,
+      message: "Anyone there?",
+      idempotencyKey: "no-model-turn-1",
+      clientMessageId: "no-model-turn-1",
+      rawError: failure.message,
+      failure,
+    };
+
+    persistChatRequestFailure(params);
+    persistChatRequestFailure(params);
+    persistChatRequestFailure({ ...params, rawError: "a retry words it differently" });
+    const entries = readEntries(transcriptPath);
+    const systemRows = entries.filter(
+      (entry) => entry.message?.idempotencyKey === `${params.idempotencyKey}:system-error`,
+    );
+
+    expect(systemRows).toHaveLength(1);
+    expect(systemRows[0]?.message?.content).toContain("No model is selected");
+    expect(systemRows[0]?.message?.playerOneSystem).toMatchObject({
+      type: "auth",
+      data: {
+        runId: params.idempotencyKey,
+        modelFailure: { reason: "no_usable_account", title: "No model is selected" },
+      },
+    });
+  });
+
   it("does not materialize a failed turn for an unregistered agent", async () => {
     const sessionKey = "agent:ghost:aa:rejected";
     const transcriptPath = createUnmaterializedSession(sessionKey);
@@ -315,6 +442,119 @@ describe("persistChatRequestFailure", () => {
     expect(entries.filter((entry) => entry.message?.idempotencyKey === `${idempotencyKey}:system-error`)).toHaveLength(
       1,
     );
+  });
+
+  // A turn the drain refused at admission stays with the session-input queue
+  // when the queue holds it (drain-hold.ts). The failure decides, never the
+  // drain flag: a turn that failed for another reason while the gateway drained
+  // may have run, and leaving it out would have the next process run it again.
+  async function recordFailureDuringDrain(params: {
+    idempotencyKey: string;
+    queued: boolean;
+    failure: "lane-refusal" | "walk-ended-on-refusal" | "other";
+    /** The record waits behind a turn on the lane until an in-process restart has cleared the drain. */
+    recordedAfterRestart?: boolean;
+  }) {
+    const { FailoverError } = await import("../agents/failover-error.js");
+    const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
+    const { createSessionInputQueueStore } = await import("../agents/session-input/store.js");
+    const { getPlayerOneDb } = await import("../player-one-db/database.js");
+    const { enqueueCommandInLane, GatewayDrainingError, markGatewayDraining, resetAllLanes } =
+      await import("../process/command-queue.js");
+    const sessionKey = "agent:main:aa:drain-refused";
+    const transcriptPath = createTranscript(sessionKey);
+    if (params.queued) {
+      createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+        sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        input: { kind: "user", text: "Verdict written" },
+      });
+    }
+    const failure =
+      params.failure === "lane-refusal"
+        ? new GatewayDrainingError()
+        : params.failure === "walk-ended-on-refusal"
+          ? new FailoverError("All models failed (1)", { reason: "gateway_restarting" })
+          : new Error("ACP turn failed before completion.");
+    let finishTurn: () => void = () => {};
+    const turnOnTheLane = params.recordedAfterRestart
+      ? enqueueCommandInLane(
+          resolveSessionLane(sessionKey),
+          () =>
+            new Promise<void>((resolve) => {
+              finishTurn = resolve;
+            }),
+        )
+      : undefined;
+    markGatewayDraining("restart");
+    try {
+      const recorded = persistChatRequestFailureInSessionLane({
+        sessionKey,
+        message: "Verdict written",
+        idempotencyKey: `${params.idempotencyKey}:run`,
+        clientMessageId: params.idempotencyKey,
+        rawError: failure.message,
+        failure,
+      });
+      if (turnOnTheLane) {
+        // The restart goes ahead in-process: the drain is over, and the lane
+        // runs what was queued behind the turn it gave up on.
+        resetAllLanes();
+      }
+      const result = await recorded;
+      finishTurn();
+      await turnOnTheLane;
+      const entries = readEntries(transcriptPath);
+      return {
+        result,
+        userRows: entries.filter((entry) => entry.message?.clientMessageId === params.idempotencyKey).length,
+        errorRows: entries.filter(
+          (entry) => entry.message?.idempotencyKey === `${params.idempotencyKey}:run:system-error`,
+        ).length,
+      };
+    } finally {
+      resetAllLanes();
+    }
+  }
+
+  it.each([
+    { turn: "the lane refused, which the queue holds", failure: "lane-refusal", queued: true, userRows: 0 },
+    {
+      turn: "whose model walk ended on the refusal, which the queue holds",
+      failure: "walk-ended-on-refusal",
+      queued: true,
+      userRows: 0,
+    },
+    { turn: "the lane refused, which nothing holds", failure: "lane-refusal", queued: false, userRows: 1 },
+    {
+      turn: "that failed for another reason while the gateway drained, which the queue holds",
+      failure: "other",
+      queued: true,
+      userRows: 1,
+    },
+  ] as const)("a turn $turn keeps $userRows user rows", async ({ failure, queued, userRows }) => {
+    const recorded = await recordFailureDuringDrain({
+      idempotencyKey: `teammate-${failure}-${queued}`,
+      queued,
+      failure,
+    });
+
+    expect(recorded.result).toMatchObject({ ok: true, recorded: true });
+    expect(recorded.userRows).toBe(userRows);
+    expect(recorded.errorRows).toBe(1);
+  });
+
+  it("a refusal recorded after an in-process restart cleared the drain still leaves the held input out", async () => {
+    const recorded = await recordFailureDuringDrain({
+      idempotencyKey: "teammate-recorded-after-restart",
+      queued: true,
+      failure: "lane-refusal",
+      recordedAfterRestart: true,
+    });
+
+    expect(recorded.result).toMatchObject({ ok: true, recorded: true });
+    expect(recorded.userRows).toBe(0);
+    expect(recorded.errorRows).toBe(1);
   });
 
   it("recognises an accepted mid-turn chat.send row", () => {

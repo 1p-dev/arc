@@ -16,6 +16,8 @@ import { db, type Row } from "../a2a/store/rows.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { installShareFiles, uninstallShareFiles } from "./files/install.js";
 import { startSharePresence } from "./presence.js";
+import { refreshLiveReadonlyCopy } from "./readonly/arm.js";
+import { startReadonlyLive } from "./readonly/live.js";
 import { pullRosterFromOwner } from "./roster-receive.js";
 import { registerShareSweep } from "./sweep.js";
 
@@ -53,6 +55,8 @@ export function installSharing(): void {
     log.warn(`evt=share-sweep-register-failed: ${String(error)}`);
   }
   stops.push(startSharePresence());
+  // A Live read-only copy is taken again after each turn in its chat.
+  stops.push(startReadonlyLive((localId) => refreshLiveReadonlyCopy(localId)));
   const timer = setTimeout(() => {
     void pullLiveMemberRosters().catch((error: unknown) => {
       log.warn(`evt=share-boot-pull-failed: ${String(error)}`);

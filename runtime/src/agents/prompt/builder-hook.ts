@@ -6,12 +6,14 @@ import {
   resolvePlayerOneStateDir,
 } from "../../canon/paths.js";
 import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
+import { sessionIndexGetLastExternalUserAt } from "../../chat-catalog/session-index.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
@@ -19,8 +21,7 @@ import { renderHostRuleBlocks } from "../../plugins/operator-extensions/host-rul
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
-import { detectPromptSource } from "../../routing/prompt-source.js";
-import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
+import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
 import { buildShareContext } from "../../sharing/context.js";
 import { buildMainUpdateDirective } from "../../update-gate/gate.js";
@@ -32,6 +33,7 @@ import {
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
 import { agentNameFrom, runtimeFooterAgentName } from "../agent-name.js";
+import { resolveAgentPromptBlocks } from "../agent-profiles/resolve.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
@@ -77,9 +79,12 @@ import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekic
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
+import { readOpenTodosLine } from "./todo-count-section.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
-import { buildUiCardsSection, holdsUiShow } from "./ui-cards-section.js";
+import { buildUiCardsSection, holdsUiShow, turnShowsCards } from "./ui-cards-section.js";
+
+const surfaceLog = createSubsystemLogger("prompt/turn-surface");
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const getConfigPath = resolvePlayerOneConfigPath;
@@ -94,6 +99,39 @@ let shippedUpdatesDirMemo: string | undefined;
 function shippedUpdatesDirOnce(): string {
   shippedUpdatesDirMemo ??= resolveShippedUpdatesDir();
   return shippedUpdatesDirMemo;
+}
+
+/**
+ * The helper chats this process has read as written in by a person. The answer
+ * never goes back, so once it is yes it is kept: a later read that fails, or a
+ * catalogue row made again without the column, does not turn the chat back
+ * into nobody's for a turn and move its cached block twice.
+ */
+const chatsAPersonWroteIn = new Set<string>();
+
+/**
+ * Whether a person has sent this chat a message: the catalogue's one-row read
+ * of `lastExternalUserAt`, which the agent RPC records before the person's
+ * run starts. A read that fails answers no only for a chat not yet known to
+ * be a person's, which then reads as nobody's.
+ */
+function personHasWritten(sessionKey: string): boolean {
+  if (chatsAPersonWroteIn.has(sessionKey)) {
+    return true;
+  }
+  try {
+    if (sessionIndexGetLastExternalUserAt(sessionKey) === null) {
+      return false;
+    }
+    chatsAPersonWroteIn.add(sessionKey);
+    return true;
+  } catch (error) {
+    surfaceLog.warn("the chat's last person message could not be read", {
+      sessionKey,
+      error: (error as Error)?.message ?? String(error),
+    });
+    return false;
+  }
 }
 
 /**
@@ -119,9 +157,8 @@ function cardsProjectOf(sessionKey: string): string | undefined {
  *      list from them (resolveTurnAllowList, agents/tools/policy/) at the
  *      attempt-site intersection; this phase decides nothing.
  *   2. `phase === "context"` (default): builds the system prompt for this
- *      turn. Custom builder mode (the default since the cutover) returns
- *      `{ systemPrompt: ... }`. Legacy fallback returns
- *      `{ appendSystemContext: ... }` for installs that haven't migrated.
+ *      turn and returns it whole, as `{ systemPrompt: ... }`. A base prompt
+ *      mode of "none" (passthrough, Engram) returns before any of it is built.
  *
  * Job context (coordinator-of-active-job, task-worker-with-claim) is
  * computed in an inner async function so that early returns from any branch
@@ -170,20 +207,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const runtimeConfig = ctx.config ?? api.config;
-    const gatewayChannel = resolveGatewayChannelForPrompt({
-      sessionKey,
-      channelId: ctx.channelId,
-      messageProvider: ctx.messageProvider,
-    });
-    const detectedPromptSource = detectPromptSource(sessionKey);
-    const promptSource =
-      gatewayChannel === "webchat"
-        ? "webchat"
-        : gatewayChannel === "voice-call"
-          ? "voice"
-          : gatewayChannel
-            ? "channel"
-            : detectedPromptSource;
     const event = _event as {
       prompt?: unknown;
       messages?: unknown[];
@@ -210,6 +233,18 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       (a: any) => a.id === agentId || (a.default && agentId === "main"),
     );
     const configuredDefaultAgentId = resolveDefaultAgentId(runtimeConfig);
+    // The surface the turn is read on, for the channel skill, the Cards
+    // section and the footer (routing/turn-surface.ts).
+    const turnSurface = resolveTurnSurface({
+      sessionKey,
+      channelId: ctx.channelId,
+      messageProvider: ctx.messageProvider,
+      inputProvenanceKind: ctx.inputProvenanceKind,
+      defaultAgentId: configuredDefaultAgentId,
+      mainKey: runtimeConfig?.session?.mainKey,
+      personHasWritten,
+    });
+    const { promptSource, gatewayChannel } = turnSurface;
     const isDefaultAgent = agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
     const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
       runtimeWorkspaceDir: ctx.workspaceDir,
@@ -350,6 +385,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
+    // How many of the chat's todo items are open, one line, or nothing when
+    // none is (todo-count-section.ts). The list survives a compaction; this
+    // line is what tells the model it is still there. On both tails below.
+    const openTodosLine = sessionKey ? readOpenTodosLine(sessionKey, agentId === "unknown" ? undefined : agentId) : "";
+
     // The host rules (private-repo/1p/plans/install-extensions/): `nano-guard` and each
     // operator package's added skills, read from the packages and the bundle
     // only. The standard path carries them already, in the shared force-loaded
@@ -364,8 +404,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     if (customBase) {
       // The disk safeguard flips with disk state, so it rides the tail, not the
       // cached base (#867; the tail's rule is spelled out below). So do the
-      // open operator questions, which come and go with each question.
-      const diskSafeguardTail = [openOperatorQuestionsSection, diskSafeguardDirective, diskSafeguardSkillPrompt]
+      // open operator questions, which come and go with each question, and
+      // the open todo count, which moves as items close.
+      const diskSafeguardTail = [
+        openTodosLine,
+        openOperatorQuestionsSection,
+        diskSafeguardDirective,
+        diskSafeguardSkillPrompt,
+      ]
         .filter(Boolean)
         .join("\n\n");
       return {
@@ -378,6 +424,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // --- Updates injection: disabled permanently.
     const updatesDirective = "";
+
+    // The blocks this agent's profile allows (agents/agent-profiles/). Each is
+    // a gate on top of the rules below, the jail's included, never a way round
+    // them; every shipped profile allows them all.
+    const promptBlocks = resolveAgentPromptBlocks(agentId);
 
     // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
     // Gated by the skillPreload toggle in prompt config.
@@ -410,6 +461,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         gatewayChannel,
         event,
         pendingLargeUploads,
+        channelSkills: promptBlocks.channelSkills,
       });
       sharedSkillsPrompt = sections.shared;
       roleSpecificSkillsPrompt = sections.roleSpecific;
@@ -419,9 +471,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       }
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
-    const legacyFinalSystemContext =
-      joinPromptSections([promptFileRun(agentSpecificSkillsPrompt), promptFileRun(primaryMemoryReadSection)]) ||
-      undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -444,12 +493,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       sessionKey,
       messageProvider: typeof ctx.messageProvider === "string" ? ctx.messageProvider : undefined,
       channelId: typeof ctx.channelId === "string" ? ctx.channelId : undefined,
-      // The operator-device decider's facts: without an owner verdict a
-      // channel's turn is judged a stranger's, so this fails closed.
       senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+      // The operator-device decider's facts: the origin the run holds.
       spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
       telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
-      teamChatChain: ctx.teamChatChain,
+      runId: typeof ctx.runId === "string" ? ctx.runId : undefined,
       reach: resolveSidekickReach({
         toolNames: new Set(
           [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(
@@ -469,25 +517,38 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // leaks an inaccessible platform surface across the jail boundary.
     const toolsPrompt = sandboxed
       ? ""
-      : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()].filter(Boolean).join("\n\n");
+      : [buildHintedToolsSection(toolsVisibility.hinted), promptBlocks.toolsetsTable ? buildToolsetsSection() : ""]
+          .filter(Boolean)
+          .join("\n\n");
 
     // Cards: the nano layer and the a2ui recipes' names, for an agent that
     // holds `ui_show` (a sandboxed one gets its own lines and the recipes that
-    // ask); empty for every other agent. The same bytes on every turn, so it is
-    // standing context (ui-cards-section.ts). It rides every return path below
-    // except the custom base text, which carries no tools or skills either.
+    // ask), on a turn a card can be seen on (`turnShowsCards`); empty for every
+    // other agent and turn. It follows the chat's own surface, so its bytes
+    // move only when the chat does: standing context (ui-cards-section.ts).
+    // It rides every return path below except the custom base text, which
+    // carries no tools or skills either.
     // The chat's project, for the recipes it saved (DECISIONS 100): looked up
     // here once, by its primary key, and only for an agent that holds the tool
-    // and could see them; a lookup that fails lists none.
+    // on a turn a card can be seen on; a lookup that fails lists none.
     const uiCardsProjectId =
-      !sandboxed && sessionKey && holdsUiShow(toolsVisibility) ? cardsProjectOf(sessionKey) : undefined;
-    const uiCardsSection = await buildUiCardsSection({
-      agentId,
-      sessionKey,
-      sandboxed,
-      tools: toolsVisibility,
-      projectId: uiCardsProjectId,
-    });
+      promptBlocks.cards &&
+      !sandboxed &&
+      sessionKey &&
+      holdsUiShow(toolsVisibility) &&
+      turnShowsCards(sessionKey, turnSurface)
+        ? cardsProjectOf(sessionKey)
+        : undefined;
+    const uiCardsSection = promptBlocks.cards
+      ? await buildUiCardsSection({
+          agentId,
+          sessionKey,
+          sandboxed,
+          tools: toolsVisibility,
+          surface: turnSurface,
+          projectId: uiCardsProjectId,
+        })
+      : "";
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
@@ -526,7 +587,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
     // sandboxed agent and in a chat somebody on another instance started.
-    const operatorBlock = buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes");
+    const operatorBlock = promptBlocks.operatorCard
+      ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
+      : "";
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });
@@ -570,11 +633,6 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       const footer = `## Runtime\nname=\`${runtimeFooterAgentName(agentFriendlyName)}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
       return operatorTimeZoneLine ? `${footer}\n${operatorTimeZoneLine}` : footer;
     })();
-
-    // Whether to build a complete custom systemPrompt (the new default) or
-    // fall back to legacy appendSystemContext (kept as a safety net while
-    // the cutover is verified -- only triggers if mode somehow isn't custom).
-    const useCustomBuilder = promptConfig.basePrompt.mode === "custom";
 
     // NOTE: buildFailuresWarning is NOT included in the systemPrompt. A
     // per-session warning that flips with failure state would invalidate
@@ -631,12 +689,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // sessions/surface-presence.ts.
     // See agents/pi-embedded-runner/trailing-model-context.ts.
     //
-    // NB: this must ride EVERY return path below, exactly as the sections it
-    // replaced did. The legacy `parts` array is a different array from
-    // `sections`, and content added to only one of them silently drops for
-    // every agent served by the other (engram/events/2026/05/29.md, "the four
-    // return paths"). Job context is joined in per path because only
-    // orchestration agents compute one.
+    // NB: this must ride BOTH return paths below, exactly as the sections it
+    // replaced did: content added to only one of them silently drops for every
+    // agent served by the other (engram/events/2026/05/29.md, "the four return
+    // paths"; the two legacy ones went with the `full` and `minimal` modes).
+    // Job context is joined in per path because only orchestration agents
+    // compute one.
     //
     // Four more ride here since #867. Two were near the head of the cached
     // prefix: the component versions (the Voice line follows the voice
@@ -664,6 +722,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       [
         volatileModelContext,
         jobContextText,
+        openTodosLine,
         pendingFlowAsksSection,
         openOperatorQuestionsSection,
         largeUploadSection,
@@ -766,36 +825,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       logPromptSubStages();
       // No job context on this path -- the volatile block is the whole tail.
       const trailingModelContext = buildTrailingModelContext();
-      const trailing = trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {};
-      if (useCustomBuilder) {
-        return {
-          systemPrompt: buildSharedSystemPrompt(),
-          // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
-          appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-          ...trailing,
-        };
-      }
-      const combined = joinPromptSections([
-        ...sharedPrefixSections,
-        sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-        updateGateDirective,
-        customPrepend,
-        updatesDirective,
-        toolsPrompt,
-        uiCardsSection,
-        promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
-        systemPathSections.agentSpecific,
-        preloadDirective,
-        sandboxKnowledge,
-        customAppend,
-      ]);
-      return combined || legacyFinalSystemContext
-        ? {
-            appendSystemContext: combined || undefined,
-            appendFinalSystemContext: legacyFinalSystemContext,
-            ...trailing,
-          }
-        : trailing;
+      return {
+        systemPrompt: buildSharedSystemPrompt(),
+        // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+        appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+      };
     }
 
     // Inner function collects the job-context result (preserves all early returns).
@@ -809,40 +844,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     logPromptSubStages();
 
-    if (useCustomBuilder) {
-      const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
-      return {
-        systemPrompt: buildSharedSystemPrompt(),
-        // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
-        appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
-      };
-    }
-
-    // Legacy fallback: preserve the same cache-first section order as custom mode.
-    const legacyParts = joinPromptSections([
-      ...sharedPrefixSections,
-      sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
-      customPrepend,
-      updatesDirective,
-      uiCardsSection,
-      promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
-      systemPathSections.agentSpecific,
-      preloadDirective,
-      sandboxKnowledge,
-      customAppend,
-    ]);
-    const legacyTrailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
-    const legacyTrailing = legacyTrailingModelContext ? { appendTrailingModelContext: legacyTrailingModelContext } : {};
-    if (legacyParts) {
-      return {
-        appendSystemContext: legacyParts,
-        appendFinalSystemContext: legacyFinalSystemContext,
-        ...legacyTrailing,
-      };
-    }
-    return legacyFinalSystemContext
-      ? { appendFinalSystemContext: legacyFinalSystemContext, ...legacyTrailing }
-      : legacyTrailing;
+    const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
+    return {
+      systemPrompt: buildSharedSystemPrompt(),
+      // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
+      appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+      ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+    };
   };
 }

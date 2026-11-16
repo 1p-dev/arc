@@ -126,8 +126,6 @@ const TRUSTED_TOOL_RESULT_MEDIA = new Set([
   "gateway",
   "image",
   "image_generate",
-  "memory_get",
-  "memory_search",
   "message",
   "nodes",
   "process",

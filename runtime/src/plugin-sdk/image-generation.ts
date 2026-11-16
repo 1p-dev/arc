@@ -2,6 +2,8 @@
 
 export type {
   GeneratedImageAsset,
+  ImageGenerationAuth,
+  ImageGenerationConnection,
   ImageGenerationProvider,
   ImageGenerationResolution,
   ImageGenerationRequest,

@@ -103,6 +103,8 @@ export function buildTestHarnessImageGenerationProvider(
 ): ImageGenerationProvider {
   return {
     id: TEST_HARNESS_PROVIDER_ID,
+    // The harness calls nothing, so it takes no credential.
+    auth: "none",
     label: "Player One Test Harness: avatar test images (size, aspect ratio and resolution accepted, not applied)",
     models: [TEST_HARNESS_IMAGE_MODEL_ID],
     capabilities: {

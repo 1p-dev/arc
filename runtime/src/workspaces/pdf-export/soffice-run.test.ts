@@ -27,6 +27,34 @@ function workDir(): string {
   return fs.mkdtempSync(path.join(root, "work-"));
 }
 
+/**
+ * True while `pid` is a live process. A killed process the kernel has not yet
+ * reaped still answers `kill(pid, 0)`, and one reparented to a container's PID 1
+ * may never be reaped (the CI runner has no init): that is a zombie, which has
+ * run nothing since it died. So a zombie counts as gone.
+ */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    return !/^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+  } catch {
+    return true;
+  }
+}
+
+/** SIGKILL to a group reaches each member in turn, so the straggler may be a moment behind the leader. */
+async function waitUntilGone(pid: number): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (isRunning(pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  expect(isRunning(pid)).toBe(false);
+}
+
 describe("seedSofficeProfile", () => {
   it("writes a profile that runs no macro and sends every fetch to a closed local port", async () => {
     const profile = path.join(workDir(), "lo-profile");
@@ -70,7 +98,7 @@ describe("runSoffice", () => {
     const recorded = fs.readFileSync(pids, "utf8").trim().split("\n").map(Number);
     expect(recorded).toHaveLength(2);
     for (const pid of recorded) {
-      expect(() => process.kill(pid, 0)).toThrow();
+      await waitUntilGone(pid);
     }
   });
 

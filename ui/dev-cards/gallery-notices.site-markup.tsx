@@ -193,7 +193,7 @@ export function DeadProviderAlertMarkup() {
   return (
     <section role="alert" aria-label="Provider sign-in status">
       <Link
-        to="/admin/providers"
+        to="/admin/accounts"
         className={cn(
           noticeClassName({ tone: "danger", accent: true }, false),
           "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -610,15 +610,6 @@ export function ServerRefusalMarkup() {
   );
 }
 
-/** components/voice/VoiceCredentialSetup.tsx:147 (main :146) */
-export function VoiceCredentialErrorMarkup() {
-  return (
-    <Notice tone="danger" accent>
-      <NoticeText>ElevenLabs rejected the key: invalid API key.</NoticeText>
-    </Notice>
-  );
-}
-
 /** components/workspace/CloudFoldersDialog.tsx:659 (main :658) */
 export function StorageFullMarkup() {
   return (
@@ -804,7 +795,7 @@ export function ChainBlockedMarkup() {
         <span className="font-mono">anthropic/claude-sonnet-4-5</span>.
       </NoticeText>
       <NoticeText className="text-muted-foreground">
-        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it.
+        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it.
       </NoticeText>
     </Notice>
   );
@@ -890,7 +881,7 @@ export function VaultReferencesMarkup() {
       <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
         <div className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
           <div className="font-medium text-foreground">mcp server</div>
-          <div className="mt-0.5 break-words text-muted-foreground">stripe (Settings → MCP servers)</div>
+          <div className="mt-0.5 break-words text-muted-foreground">stripe (Admin → MCP)</div>
           <div className="mt-0.5 break-words text-muted-foreground">API key for the Stripe tools</div>
         </div>
         <div className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
@@ -1554,7 +1545,7 @@ export function ProviderAlertNoticeMarkup({ kind }: { kind: "issue" | "cooldown"
       <Notice tone="danger" accent className="h-full content-start">
         <X aria-hidden="true" />
         <NoticeTitle>Signed out</NoticeTitle>
-        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Settings → Providers.</NoticeText>
+        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Admin → Accounts.</NoticeText>
         <NoticeText className="mt-0.5 break-words opacity-80">invalid_grant: refresh token revoked (HTTP 401)</NoticeText>
       </Notice>
     );

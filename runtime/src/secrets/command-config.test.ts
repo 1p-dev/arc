@@ -5,13 +5,13 @@ import { collectCommandSecretAssignmentsFromSnapshot } from "./command-config.js
 describe("collectCommandSecretAssignmentsFromSnapshot", () => {
   it("returns assignments from the active runtime snapshot for configured refs", () => {
     const sourceConfig = {
-      talk: {
-        apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
       },
     } as unknown as PlayerOneConfig;
     const resolvedConfig = {
-      talk: {
-        apiKey: "talk-key", // pragma: allowlist secret
+      cron: {
+        webhookToken: "talk-key", // pragma: allowlist secret
       },
     } as unknown as PlayerOneConfig;
 
@@ -19,13 +19,13 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
       sourceConfig,
       resolvedConfig,
       commandName: "memory status",
-      targetIds: new Set(["talk.apiKey"]),
+      targetIds: new Set(["cron.webhookToken"]),
     });
 
     expect(result.assignments).toEqual([
       {
-        path: "talk.apiKey",
-        pathSegments: ["talk", "apiKey"],
+        path: "cron.webhookToken",
+        pathSegments: ["cron", "webhookToken"],
         value: "talk-key",
       },
     ]);
@@ -33,12 +33,12 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
 
   it("throws when configured refs are unresolved in the snapshot", () => {
     const sourceConfig = {
-      talk: {
-        apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
       },
     } as unknown as PlayerOneConfig;
     const resolvedConfig = {
-      talk: {},
+      cron: {},
     } as unknown as PlayerOneConfig;
 
     expect(() =>
@@ -46,46 +46,30 @@ describe("collectCommandSecretAssignmentsFromSnapshot", () => {
         sourceConfig,
         resolvedConfig,
         commandName: "memory search",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
       }),
-    ).toThrow(/memory search: talk\.apiKey is unresolved in the active runtime snapshot/);
+    ).toThrow(/memory search: cron\.webhookToken is unresolved in the active runtime snapshot/);
   });
 
   it("skips unresolved refs that are marked inactive by runtime warnings", () => {
     const sourceConfig = {
-      agents: {
-        defaults: {
-          memorySearch: {
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "DEFAULT_MEMORY_KEY" },
-            },
-          },
-        },
-      },
+      cron: { webhookToken: { source: "env", provider: "default", id: "INACTIVE_TALK_KEY" } },
     } as unknown as PlayerOneConfig;
     const resolvedConfig = {
-      agents: {
-        defaults: {
-          memorySearch: {
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "DEFAULT_MEMORY_KEY" },
-            },
-          },
-        },
-      },
+      cron: { webhookToken: { source: "env", provider: "default", id: "INACTIVE_TALK_KEY" } },
     } as unknown as PlayerOneConfig;
 
     const result = collectCommandSecretAssignmentsFromSnapshot({
       sourceConfig,
       resolvedConfig,
-      commandName: "memory search",
-      targetIds: new Set(["agents.defaults.memorySearch.remote.apiKey"]),
-      inactiveRefPaths: new Set(["agents.defaults.memorySearch.remote.apiKey"]),
+      commandName: "talk",
+      targetIds: new Set(["cron.webhookToken"]),
+      inactiveRefPaths: new Set(["cron.webhookToken"]),
     });
 
     expect(result.assignments).toEqual([]);
     expect(result.diagnostics).toEqual([
-      "agents.defaults.memorySearch.remote.apiKey: secret ref is configured on an inactive surface; skipping command-time assignment.",
+      "cron.webhookToken: secret ref is configured on an inactive surface; skipping command-time assignment.",
     ]);
   });
 });

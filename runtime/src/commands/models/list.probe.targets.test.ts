@@ -196,23 +196,17 @@ describe("buildProbeTargets reason codes", () => {
     });
   });
 
-  it("does not treat arbitrary all-caps models.json apiKey values as markers", async () => {
+  it("never probes a models.json apiKey: only a connection is probed", async () => {
     mockStore = {
       version: 1,
       profiles: {},
       order: {},
     };
     await withClearedAnthropicEnv(async () => {
+      // A key in the environment or the config never calls a provider (one-provider-connection, phase 7).
       const plan = await buildAnthropicPlanFromModelsJsonApiKey("ALLCAPS_SAMPLE");
       expect(plan.results).toEqual([]);
-      expect(plan.targets).toHaveLength(1);
-      expect(plan.targets[0]).toEqual(
-        expect.objectContaining({
-          provider: "anthropic",
-          source: "models.json",
-          label: "models.json",
-        }),
-      );
+      expect(plan.targets).toEqual([]);
     });
   });
 });

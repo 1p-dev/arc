@@ -7,7 +7,7 @@
  */
 
 import { copyBoxFromEntryData } from "@/lib/a2a-copy-box";
-import { isShareJoinLink } from "@/lib/sharing-vocabulary";
+import { isReadonlyCopyLink, isShareJoinLink } from "@/lib/sharing-vocabulary";
 import { asRow, readId } from "./wire-read";
 
 export type PromptedBy = { shareId: string; participantId: string; name: string };
@@ -22,5 +22,8 @@ export function readPromptedBy(data: Record<string, unknown> | undefined): Promp
 
 export function shareLinkFromEntryCopy(copy: unknown): string | null {
   const box = copyBoxFromEntryData(copy);
-  return box && box.kind === "share_link" && isShareJoinLink(box.value) ? box.value : null;
+  // A share's link, or a read-only copy's: each by its own guard.
+  return box && box.kind === "share_link" && (isShareJoinLink(box.value) || isReadonlyCopyLink(box.value))
+    ? box.value
+    : null;
 }

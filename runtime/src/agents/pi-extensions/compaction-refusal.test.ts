@@ -9,10 +9,14 @@
  * word "cancel" back out of the text.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveApiKeyForProvider } from "../model-auth.js";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import {
   clearCompactionRefusalForTests,
@@ -23,6 +27,21 @@ import {
 import { setCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
 import compactionSafeguardExtension from "./compaction-safeguard.js";
 
+/** A connection chat's dispatch resolves, when a case sets one; otherwise the real resolver runs. */
+const connection = vi.hoisted(() => ({
+  value: undefined as undefined | { apiKey?: string; mode: "api-key"; source: string },
+}));
+vi.mock("../model-auth.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../model-auth.js")>();
+  return {
+    ...actual,
+    resolveApiKeyForProvider: vi.fn(
+      async (params: Parameters<typeof actual.resolveApiKeyForProvider>[0]) =>
+        connection.value ?? actual.resolveApiKeyForProvider(params),
+    ),
+  };
+});
+
 /** pi's one sentence, from `agent-session.js` -- the refusal and the real cancel share it. */
 const PI_CANCELLED = new Error("Compaction cancelled");
 
@@ -30,6 +49,7 @@ const OPERATION_ID = "run-1:diag-1";
 
 beforeEach(() => {
   clearCompactionRefusalForTests();
+  connection.value = undefined;
 });
 
 describe("resolveCompactionTerminalOutcome", () => {
@@ -253,5 +273,85 @@ describe("the safeguard on a transcript of appended entries", () => {
       outcome: "skipped",
       reason: "no API key for the compaction model",
     });
+  });
+
+  // A provider key in the environment never calls a provider (plan
+  // one-provider-connection, phase 7). pi's registry reads variables of its
+  // own, under names Player One does not list, so its own account of where the
+  // key came from is enough to refuse it.
+  it("refuses a key pi's registry took from the environment for a provider that is not connected", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "compaction-env-key-"));
+    const piAuth = { ok: true, apiKey: "fixture-pi-environment-value", headers: {} }; // secret-scan-ok: inert fixture
+    try {
+      const handler = registerHandler();
+      const sessionManager = stubSessionManager();
+      setCompactionSafeguardRuntime(sessionManager, {
+        activeOperationId: OPERATION_ID,
+        model: modelFixture(),
+        cfg: {},
+        agentDir,
+      });
+      const ctx = {
+        model: undefined,
+        sessionManager,
+        modelRegistry: {
+          getApiKeyAndHeaders: async () => piAuth,
+          getProviderAuthStatus: () => ({ configured: true, source: "environment", label: "FIXTURE_ONLY_NAME" }),
+        },
+      } as unknown as ExtensionContext;
+
+      const result = (await handler(appendedTranscriptEvent(), ctx)) as { cancel?: boolean };
+
+      expect(result.cancel).toBe(true);
+      expect(takeCompactionRefusal(OPERATION_ID)).toEqual({
+        operationId: OPERATION_ID,
+        outcome: "skipped",
+        reason: "the compaction model's provider is not connected",
+      });
+
+      // The control: the same key from pi's own store passes this check and
+      // reaches the next one (the marker the appended transcript cannot map).
+      const stored = {
+        ...ctx,
+        modelRegistry: {
+          getApiKeyAndHeaders: async () => piAuth,
+          getProviderAuthStatus: () => ({ configured: true, source: "stored" }),
+        },
+      } as unknown as ExtensionContext;
+      await handler(appendedTranscriptEvent(), stored);
+      expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
+    } finally {
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
+  // A connected provider whose key pi could not hold (a Vault reference) while
+  // the environment holds one: pi hands over the environment's, and the call
+  // takes the connection's from chat's dispatch instead of refusing.
+  it("takes the connection's key from chat's dispatch in place of one pi took from the environment", async () => {
+    const fixtureKey = "fixture-connection-value"; // secret-scan-ok: inert fixture
+    connection.value = { mode: "api-key", source: "profile:anthropic:default" };
+    connection.value.apiKey = fixtureKey; // secret-scan-ok: inert fixture
+    const piAuth = { ok: true, apiKey: "fixture-pi-environment-value", headers: {} }; // secret-scan-ok: inert fixture
+    const handler = registerHandler();
+    const sessionManager = stubSessionManager();
+    setCompactionSafeguardRuntime(sessionManager, { activeOperationId: OPERATION_ID, model: modelFixture(), cfg: {} });
+    const ctx = {
+      model: undefined,
+      sessionManager,
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => piAuth,
+        getProviderAuthStatus: () => ({ configured: true, source: "environment" }),
+      },
+    } as unknown as ExtensionContext;
+    vi.mocked(resolveApiKeyForProvider).mockClear();
+
+    await handler(appendedTranscriptEvent(), ctx);
+
+    expect(vi.mocked(resolveApiKeyForProvider)).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "anthropic" }),
+    );
+    // Past the connection check, to the next refusal (the marker this transcript cannot map).
+    expect(takeCompactionRefusal(OPERATION_ID)?.reason).toBe("marker preparation failed (first_kept_entry_missing)");
   });
 });

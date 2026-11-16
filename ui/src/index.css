@@ -176,6 +176,22 @@
     /* The global keyboard ring (:focus-visible above): a mid-grey at 4.3:1
        on the page, 4.5:1 on a card, 4.1:1 on the sidebar. */
     --focus-ring: 40 4% 46%;                   /* #7A7771                  */
+    /* An unchecked switch's track (components/ui/switch.tsx): the focus
+       ring's mid-grey, so the track reaches the 3:1 a control's boundary
+       needs (WCAG 1.4.11) on every surface it sits on: 4.3:1 on the page,
+       4.5:1 on a card or dialog, 4.1:1 on the sidebar, 3.7:1 on a hovered
+       row (test/control-contrast.test.tsx). The hairline it had, --input,
+       was 1.3:1 on a card. */
+    --switch-off: 40 4% 46%;                   /* #7A7771                  */
+    /* An outline button's edge (components/ui/button.tsx): the hairline in
+       light, 1.3:1 on a card as an input's is. */
+    --button-border: 50 10% 89%;               /* #E5E4DF hairline         */
+    /* An outline button's hover fill: the Hover tone, as every other hover
+       takes it (1.2:1 on a card). */
+    --button-hover: 50 12% 91%;                /* #EAE9E4 hover            */
+    /* The line of a labelled divider (chat settings' "Global settings"): the
+       hairline, a step past --border, which is 1.1:1 on the page. */
+    --divider: 50 10% 89%;                     /* #E5E4DF hairline         */
 
     /*
      * Global radius drives every shadcn primitive that reads
@@ -198,6 +214,23 @@
     --sidebar-accent-foreground: 60 3% 6%;
     --sidebar-border: 50 10% 89%;              /* #E5E4DF hairline         */
     --sidebar-ring: 40 4% 46%;                 /* #7A7771, as --ring        */
+    /* The Admin menu's ground, a shade under the sidebar: the project
+     * picker's panel tone (sidebar/panel-tone.ts) in light, and the hover
+     * step under it for the one control there with a fill, the menu's
+     * toggle (operator, 2026-11-15: "lose the black background ... maybe like
+     * the projects dropdown background"). */
+    --admin-surface: 48 12% 92%;               /* #ECECE8                  */
+    --admin-surface-hover: 45 7% 86%;          /* #DEDDD9                  */
+    /* A page's row in the Admin menu, between the muted text and the text:
+     * 7:1 on the ground, so it reads comfortably (operator, 2026-11-15: "the
+     * text is a bit faint"), while the current page keeps the full text
+     * colour in semibold (focus-ring-contrast.test.ts measures both). */
+    --admin-row-foreground: 40 2% 30%;         /* #4E4D4B                  */
+    /* The icon's chip on a big tile (the Admin hub pages and the Overview): a
+     * step off the white tile, as the hub mockups draw it (operator,
+     * 2026-11-15). The tiles' track and the hub's page list sit on
+     * --admin-surface, the Admin menu's own ground. */
+    --tile-chip: 50 9% 92%;                    /* #ECEBE7                  */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -292,6 +325,21 @@
     --brand-mark-ring: 222 31% 33%;            /* #3A4A6E                  */
     /* 4.7:1 on the page, 4.0:1 on a card, 5.3:1 on the sidebar. */
     --focus-ring: 45 4% 55%;                   /* #918F88                  */
+    /* 4.7:1 on the page, 4.0:1 on a card or dialog, 5.3:1 on the sidebar;
+       --input was 1.2:1 on a card and the off switch all but vanished. */
+    --switch-off: 45 4% 55%;                   /* #918F88                  */
+    /* An outline button's edge: 1.7:1 on a card or dialog, 2.0:1 on the
+       page. --border, which it wore before, sits under the card here (1.1:1)
+       and left a button on a card as bare text. */
+    --button-border: 40 2% 32%;                /* #535250                  */
+    /* An outline button's hover fill: 1.4:1 on a card or dialog. --accent,
+       which it wore before, is the card's own tone (1.0:1) and the hover was
+       invisible. */
+    --button-hover: 45 2% 28%;                 /* #484745                  */
+    /* The line of a labelled divider: 1.7:1 on the page and the chat
+       settings modal, 1.4:1 on a card, still quieter than --button-border.
+       --border, which it wore before, is 1.1:1 and the line vanished. */
+    --divider: 40 3% 28%;                      /* #494845                  */
     --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
     --sidebar-foreground: 45 10% 92%;           /* #DCDBD7                  */
     --sidebar-primary: 40 3% 22%;              /* #3A3937 active           */
@@ -300,6 +348,14 @@
     --sidebar-accent-foreground: 45 10% 92%;
     --sidebar-border: 40 3% 23%;               /* #3C3B39 hairline         */
     --sidebar-ring: 45 4% 55%;
+    /* In dark the page is lighter than the sidebar, so the Admin menu takes
+     * the sidebar's own tone: the picker's lighter panel would be the page's
+     * colour here and lose the menu's edge. */
+    --admin-surface: 60 4% 10%;                /* #1B1B19                  */
+    --admin-surface-hover: 30 2% 19%;          /* #323130                  */
+    --admin-row-foreground: 45 4% 76%;         /* #C4C2BE                  */
+    /* A step above the dark tile, which is the card's own tone. */
+    --tile-chip: 40 3% 22%;                    /* #3A3937                  */
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */
@@ -316,27 +372,9 @@
     --share: 292 91% 73%;
   }
 
-  /*
-   * The Admin menu sits on a dark surface in both themes, so it reads as a
-   * separate mode beside the main sidebar's light Active-tone selected row.
-   * It redefines only the `--sidebar-*` tokens, so every
-   * nav row keeps its existing classes and no component takes a colour prop.
-   *
-   * Deliberately identical in light and dark: Admin is its own surface, not a
-   * theme variant.
-   */
-  /*
-   * The Admin surface colour, defined globally because two things outside the
-   * Admin sidebar need it: the sidebar itself, and the global header while the
-   * operator is in Admin. One value, so they can never drift apart.
-   */
   :root {
-    /* The login page's brand surface (#1F272E). Admin shares it so the two
-       "outside the app" surfaces read as one family. */
-    --admin-surface: 208 19% 15%;
     /* Height of a sticky sub-tab strip: py-2.5 (20px) + text-sm line-height
-       (20px) + the 2px active underline. The Admin sidebar's logo band matches
-       it so the menu starts level with a page's first row of tabs. */
+       (20px) + the 2px active underline. */
     --subtab-height: 42px;
     /* The one horizontal gutter every page content area uses: the page body,
        the sticky sub-tab strip above it, and the tab strip's own edge all read
@@ -344,6 +382,29 @@
        whole site moves together when this number changes.
        Phones keep a narrow gutter; there is no width to spend there. */
     --page-gutter: 1rem;
+    /* The room a phone keeps for itself: the clock and battery at the top, the
+       home indicator at the foot, and the sides of a phone held sideways
+       (private-repo/1p/plans/mobile-shell/, section 02). The app's own four
+       tokens, with no logic, so one place can override them: the phone's frame
+       sets the bottom one to zero while the keyboard is open, and a test sets
+       all four to a phone's. Tailwind reads them as the spacing keys safe-top,
+       safe-right, safe-bottom and safe-left (tailwind.config.ts). Only the
+       phone's frame, the overlay primitives and the full-screen surfaces name
+       them; everything else sits inside one of those and is already clear
+       (ui/src/test/safe-area-owners.test.ts). */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+  }
+
+  /* A Home Screen app on an iPhone whose page reaches the screen's top keeps at
+     least the clock's room there, whatever the inset reads: from iOS 26.1 an
+     installed app's top inset could read 0 with the status bar still drawn
+     over the page (WebKit bug 301994). lib/installed-app.ts decides the floor;
+     a phone that reports its inset is untouched, the larger one wins. */
+  html[data-status-bar-floor] {
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--status-bar-floor, 0px));
   }
 
   @media (min-width: 640px) {
@@ -352,24 +413,15 @@
     }
   }
 
+  /*
+   * The Admin menu's ground, a shade under the main sidebar in either theme
+   * (--admin-surface). It redefines only the sidebar's ground and hover tone,
+   * so the menu's rows and its toggle keep their classes, and everything else
+   * (text, muted text, the keyboard ring) is the theme's own.
+   */
   [data-nav-variant="admin"] {
     --sidebar-background: var(--admin-surface);
-    --sidebar-foreground: 208 8% 93%;
-    /* Selected row: white pill, black label and icon. Highest contrast against
-       the grey ground, and it keeps the brand colour for the icons only. */
-    --sidebar-primary: 0 0% 100%;
-    --sidebar-primary-foreground: 220 10% 10%;
-    --sidebar-accent: 208 15% 22%;
-    --sidebar-accent-foreground: 208 10% 95%;
-    --sidebar-border: 208 15% 24%;
-    --sidebar-ring: 45 4% 55%;
-    /* The nav icons take the dark primary (near-white) against the grey
-       ground; the light theme's near-black would disappear into it (B25: the
-       cyan is retired here too). */
-    --brand-icon: 45 10% 92%;
-    --muted-foreground: 208 8% 64%;
-    /* The dark theme's keyboard ring, as the surface is dark in both. */
-    --focus-ring: 45 4% 55%;
+    --sidebar-accent: var(--admin-surface-hover);
   }
 }
 
@@ -512,6 +564,30 @@
   }
 }
 
+/*
+ * Toasts on a phone stand top centre, each at its own width (operator,
+ * 2026-11-13: "on mobile put it at the top", "centered"). The Toaster
+ * (components/ui/sonner.tsx) gives the stack its top and its 16px sides; Sonner
+ * then draws a phone toast the stack's full width (and a fixed 356px from 600px
+ * up), so here the stack spans the screen inside its sides and each toast is
+ * centred in it at its own width, never wider than the stack. Sonner's own
+ * rules weigh 0,2,0 and come from a style tag it adds at run time, so these
+ * weigh 0,3,0.
+ */
+.toaster-phone.toaster[data-sonner-toaster] {
+  left: var(--offset-left);
+  right: var(--offset-right);
+  width: auto;
+  transform: none;
+}
+.toaster-phone.toaster [data-sonner-toast] {
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
 @layer base {
   /*
    * Auth mobile dark-scope -- below the lg breakpoint the login screen
@@ -618,34 +694,35 @@
   }
 
   html {
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-    /* The strip the top padding leaves is the one under an installed iPhone
-     * app's status bar. With `black-translucent` (index.html) iOS writes white
-     * text straight onto it, so it is painted on every page, the sign-in
-     * page and the gates included (#873), in the page background: there is no
-     * top bar (private-repo/1p/plans/ui-shell/, Phase 3b), so the status bar and the page
-     * read as one surface. The rest stays the card colour for the side
-     * insets. In the app shell StatusBarFill paints the same strip, in the
-     * same page background (Branding has no Topbar colour since B66). */
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+    /* The strip the top padding leaves is the one under a status bar the
+     * page runs beneath (an Android app drawn edge to edge), so it is painted
+     * on every page, the sign-in page and the gates included (#873), in the
+     * page background: there is no top bar (private-repo/1p/plans/ui-shell/,
+     * Phase 3b), so the status bar and the page read as one surface. The rest
+     * stays the card colour for the side insets. On a phone the frame's own
+     * strip does the same (mobile/phone-shell.css). */
     background:
-      linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
+      linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% var(--safe-top) no-repeat,
       hsl(var(--card));
   }
 
-  /* The installed app's shell (#873). There the page runs under the status bar
-   * (viewport-fit=cover, black-translucent), and html's top padding made the
-   * document taller than the screen by the inset: the root could scroll by
-   * that much, and iOS 26 drew its scroll-edge blur under the status bar as a
-   * faded band. Here #root is the page instead: fixed, full screen, holding
-   * the insets html held, and painted behind the status bar with the shell's
-   * colour (--status-bar-colour, from StatusBarFill; the page background on
-   * pages without it). The document is then never taller than the screen. Pages
-   * sized to the viewport are shortened by the inset so they fit exactly.
-   * main.tsx sets the class (lib/installed-app.ts); a browser tab is as before. */
+  /* The installed app outside the phone's frame (#873): the sign-in page, the
+   * gates, and the desktop's shell in a desktop or tablet app window. There
+   * the page runs under the status bar (viewport-fit=cover), and html's top
+   * padding made the document taller than the screen by the inset: the root
+   * could scroll by that much, and iOS 26 drew its scroll-edge blur under the
+   * status bar as a faded band. Here #root is the page instead: fixed, full
+   * screen, holding the insets html held, and painted behind the status bar in
+   * the page background. The document is then never taller than the screen.
+   * Pages sized to the viewport are shortened by the inset so they fit
+   * exactly. main.tsx sets the class (lib/installed-app.ts); a browser tab is
+   * as before. On a phone the frame holds the room itself and #root only clips
+   * (mobile/phone-shell.css). */
   html.installed-app {
-    --app-shell-top: env(safe-area-inset-top, 0px);
+    --app-shell-top: var(--safe-top);
     padding: 0;
   }
   html.installed-app #root {
@@ -659,10 +736,17 @@
      * strip-overscroll and shell-swipe). Down, none: no bounce or pull to
      * refresh at the page's end. */
     overscroll-behavior: auto none;
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-    background-color: var(--status-bar-colour, hsl(var(--background)));
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+    background-color: hsl(var(--background));
+  }
+  /* The desktop's shell (Layout.tsx) on a tablet's installed app keeps the
+   * home indicator's room at its foot, so the composer and the sidebar's foot
+   * stand clear of it; zero in a desktop browser. A phone's room is its
+   * frame's (mobile/phone-shell.css). */
+  [data-desktop-shell] {
+    padding-bottom: var(--safe-bottom);
   }
   html.installed-app #root .min-h-screen {
     min-height: calc(100vh - var(--app-shell-top));
@@ -1602,57 +1686,148 @@
   .squiggle-zoom-in { animation: none; }
 }
 
-/* The compaction bar (components/chat/CompactionEpisodeCard.tsx): one 40 px
-   shell per compaction episode that grows from the requested badge into the
-   full-width working sweep and contracts into the result badge. The canvas
-   sweep, the width transition and the state classes live in the component; what
-   is here needs the theme tokens with alpha, a text shadow, an invisible range
-   control and two media queries Tailwind does not cover. */
+/* The compaction card (components/chat/CompactionEpisodeCard.tsx): one 40 px
+   row, the same for every stage before the result, so a stage change moves
+   nothing. The notice surface (shadow, no grey fill) holds a track of 6 px
+   bars on a 10 px pitch with one lit segment sweeping across it, and the
+   stage's label sits centred over the track in a small blurred chip.
+   - The animation is a transform on the compositor, so it needs no script, no
+     timer and no repaint, and it keeps going when the main thread is busy.
+   - The mask cuts the bars; `space` fits whole bars to the width, evenly.
+   - The glow is as wide as the track, with a light 36% wide in its middle (its
+     bright core is the middle 18%), and travels by translateX(-41% .. 41%) of
+     its own width, so the core reaches the first bar and the last and the
+     fading edges run off the track, where the overflow clips them.
+   - `alternate` with a sine ease slows to a stop at each end and turns back,
+     so the loop has no seam: the last frame is the first frame reversed.
+   - A stage changes the label, the edge colour and whether the light runs, by
+     opacity alone in about 200 ms: every stage's label is in the DOM and only
+     the current one is visible, so the labels trade places without a script.
+   - Reduced motion: no travel; the three-colour pattern pulses in place.
+   - The chip's text sits on a translucent, blurred ground, by the operator's
+     ruling of 2026-11-12, so it is greyscale on Windows where the rest of the
+     chat's text is sharp (windows-cleartype-opaque-paint). The light moving
+     behind it makes the blur redraw each frame on the GPU; the chip is about
+     150 by 32 px, which is what keeps that cheap. */
+@layer components {
+  .compaction-ribbon {
+    position: relative;
+    overflow: hidden;
+    height: 32px;
+    background: hsl(var(--foreground) / 0.06);
+    transition: opacity 200ms ease-out;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+  }
+  .compaction-ribbon-glow {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 32%,
+      var(--player-one-bar-deep) 41%,
+      var(--player-one-bar-red) 46%,
+      var(--player-one-bar-light) 50%,
+      var(--player-one-bar-red) 54%,
+      var(--player-one-bar-deep) 59%,
+      transparent 68%
+    );
+    will-change: transform;
+    animation: compaction-ribbon-sweep 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+    transition: opacity 200ms ease-out;
+  }
+  /* A request is the same bar, dimmed (on the wrapper, so the reduced-motion pulse
+     below does not undo it); an ending stops the light and takes it away, and lets
+     go of its layer, which would otherwise stay promoted under the result pill */
+  .compaction-card[data-stage="requested"] .compaction-ribbon {
+    opacity: 0.7;
+  }
+  .compaction-card:is([data-stage="cancelled"], [data-stage="failed"], [data-stage="skipped"], [data-stage="completed"]) .compaction-ribbon-glow {
+    opacity: 0;
+    animation-play-state: paused;
+    will-change: auto;
+  }
 
-/* A soft feathered radial scrim under the words, not a rectangle: the sweep
-   stays visible right up to the letters. */
-.compaction-bar-label {
-  background: radial-gradient(
-    ellipse,
-    hsl(var(--muted) / 0.72),
-    hsl(var(--muted) / 0.6) 75%,
-    transparent 100%
-  );
-  text-shadow: 0 1px 3px hsl(var(--muted)), 0 0 5px hsl(var(--muted));
-}
+  /* The edge: the notice accent bar (an inset 3 px shadow, so it follows the corners
+     and the row needs no clip of its own), always present and clear until an ending
+     that needs a second look gives it a colour, so a stage change fades it rather
+     than adding a shadow */
+  .compaction-card {
+    box-shadow: inset 3px 0 0 hsl(var(--notice-tone) / 0), var(--notice-shadow);
+    transition: box-shadow 200ms ease-out, opacity 100ms linear;
+  }
+  .compaction-card:is(.notice-danger, .notice-warning) {
+    box-shadow: inset 3px 0 0 hsl(var(--notice-tone)), var(--notice-shadow);
+  }
 
-/* The working bar's range control. Invisible and full-size: a pointer drags
-   the head, the keyboard steps it with the arrow keys through the native
-   control. `pan-y` keeps a vertical touch scroll working over the bar. */
-.compaction-bar-scrub {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: grab;
-  touch-action: pan-y;
+  /* The label: 8 px on every side of the icon and the words, which makes it as tall
+     as the bar, over a blurred ground where backdrop-filter exists and a firmer
+     one where it does not */
+  .compaction-chip {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    white-space: nowrap;
+    background: hsl(var(--card) / 0.88);
+    opacity: 0;
+    transition: opacity 90ms ease-out;
+  }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .compaction-chip {
+      background: hsl(var(--card) / 0.6);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+  }
+  /* The label going out fades first and the one coming in follows it, so two labels
+     are never both half there over the same bar: 70 ms of delay and 110 ms of fade */
+  .compaction-chip[data-active="true"] {
+    opacity: 1;
+    transition: opacity 110ms ease-out 70ms;
+  }
 }
-.compaction-bar-scrub:active { cursor: grabbing; }
-.compaction-bar:has(.compaction-bar-scrub:focus-visible) {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 3px;
+@keyframes compaction-ribbon-sweep {
+  from { transform: translateX(-41%); }
+  to { transform: translateX(41%); }
+}
+@keyframes compaction-ribbon-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.46; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Movement is replaced by a stationary pattern in the canvas (the engine
-     reads the same preference); the width and opacity transitions go too. */
-  .compaction-bar,
-  .compaction-bar canvas,
-  .compaction-bar-squiggle { transition: none; }
+  .compaction-ribbon-glow {
+    background: linear-gradient(
+      90deg,
+      var(--player-one-bar-red),
+      var(--player-one-bar-light),
+      var(--player-one-bar-deep)
+    );
+    will-change: auto;
+    animation: compaction-ribbon-pulse 2s ease-in-out infinite;
+  }
+  /* An ending shows no light at all, which the pulse above would otherwise override */
+  .compaction-card:is([data-stage="cancelled"], [data-stage="failed"], [data-stage="skipped"], [data-stage="completed"]) .compaction-ribbon-glow {
+    animation: none;
+    opacity: 0;
+  }
+  .compaction-ribbon,
+  .compaction-ribbon-glow,
+  .compaction-card,
+  .compaction-chip {
+    transition: none;
+  }
 }
 
 @media (forced-colors: active) {
-  /* No canvas colours survive forced colours; the words and a system border do. */
+  /* No colours survive forced colours; the words and a system border do. */
+  .compaction-ribbon { display: none; }
+  .compaction-card,
   .compaction-bar { border: 1px solid CanvasText; }
-  .compaction-bar canvas { display: none; }
+  .compaction-chip { background: Canvas; backdrop-filter: none; }
 }
 
 /* Chat thread open reveal -- the whole message list fades in once when a chat
@@ -2207,10 +2382,11 @@
 .page-backdrop {
   /* The demo's two washes (private-repo/1p/plans/ui-shell/, shell-mock.html .main::before): a faint cool one top left and a faint
      warm one top right. They used to be tinted with --brand-icon, which B24 made the neutral primary, so they turned
-     into a grey smudge. */
-  background-image:
+     into a grey smudge. Named, so the phone's frame can lay its top fade over the same two (mobile/phone-shell.css). */
+  --page-wash:
     radial-gradient(60% 50% at 15% 0%, hsl(var(--wash-cool) / var(--wash-cool-alpha)), transparent 70%),
     radial-gradient(50% 45% at 100% 0%, hsl(var(--wash-warm) / var(--wash-warm-alpha)), transparent 70%);
+  background-image: var(--page-wash);
 }
 
 /* The search page wears one wash across its input row and its results (pages/Search.tsx): the result branches' own
@@ -2760,4 +2936,86 @@ html[data-presentation="sidebar"] {
   -webkit-app-region: no-drag;
   app-region: no-drag;
   cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+ * The chat's text size (lib/chat-text-size.ts; Chat settings › All chats ›
+ * Display): Small, Default or Large, the operator's one choice for every chat.
+ * The document root carries it as data-chat-text, and nothing at all for the
+ * default, so the default is the thread exactly as it was.
+ *
+ * It sizes a message's own text and nothing else: an agent's reply and the
+ * operator's words, each marked by SmartText (data-chat-text-part, "reply" or
+ * "operator"), with the spoken lines quoted in a reply (its 15px literal), and
+ * the text typed in the chat input. The typography plugin sizes inside a prose
+ * container in em, so paragraphs, lists, quotes, tables and code blocks follow.
+ * Small takes the type scale's 14px step for a reply and Large 18px, between the
+ * scale's 16 and its 20px page headings; the operator's 15px moves with them, to
+ * 13 and 17. The working line (the progress line and its spinner) follows at 7/8
+ * of the reply's size, as it reads at Default. Unmarked, nothing moves: names,
+ * times, footers, a reply's logged steps and reasoning, every card (a teammate's message, a system event, a todo list, the
+ * compaction card, ui-cards), the input's frame and buttons and the controls
+ * beside it. The modal's sample carries the "reply" mark too.
+ *
+ * Not in the Sidekick panel, whose chat wears the panel's own smaller sizes
+ * (the [data-sidekick-chat] rules above).
+ * ------------------------------------------------------------------------- */
+:root[data-chat-text="small"] {
+  --chat-text-reply: 0.875rem;
+  --chat-text-operator: 13px;
+}
+:root[data-chat-text="large"] {
+  --chat-text-reply: 1.125rem;
+  --chat-text-operator: 17px;
+}
+
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="reply"] .prose {
+  font-size: var(--chat-text-reply);
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="reply"] .text-\[15px\],
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="operator"] .prose {
+  font-size: var(--chat-text-operator);
+}
+
+/* The headings and inline code the thread pins in rem on the prose container
+   (prose-h1:text-xl, prose-h2:text-lg, prose-h3:text-base, prose-code:text-sm)
+   restated as the same ratios of the body, so they move with it. At 16px they
+   are the sizes the rem gave. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  line-height: 1.35;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h1):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.25em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h2):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.125em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(code):not(:where(pre code, .not-prose, .not-prose *)) {
+  font-size: 0.875em;
+}
+
+/* The chat input: its text, with a leading that moves with it (text-base pins
+   24px), so a line of Large text is not cramped and Small sits as low as it
+   did. Its frame, buttons and the controls beside it keep their sizes. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] textarea {
+  font-size: var(--chat-text-reply);
+  line-height: 1.5;
+}
+
+/* The working line: the progress line's words and spinner, and the waiting and
+   stuck lines beside it. They read a step under the reply (text-sm, 14px, at
+   the reply's 16px; operator ruling 2026-09-05), so they keep that ratio, 7/8
+   of the reply's size, and the spinner is one reply's size, as its h-4 w-4 is
+   at Default. The line's slot (30px) holds the Large size. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) .progress-line,
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-reply-stuck],
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-remote-reply-waiting] {
+  font-size: calc(var(--chat-text-reply) * 0.875);
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) .progress-line__spinner > svg {
+  width: var(--chat-text-reply);
+  height: var(--chat-text-reply);
 }

@@ -32,6 +32,7 @@ import {
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
+import { writeNewAccountPlacements } from "./routability.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -432,6 +433,8 @@ export async function upsertAuthProfileWithLock(params: {
   profileId: string;
   credential: AuthProfileCredential; // secret-scan-ok: credential shape only
   agentDir?: string;
+  /** A NEW key's uses that can bill start off until the last step of adding confirms them (section 05). */
+  holdBillingUses?: boolean;
 }): Promise<AuthProfileStore | null> {
   return await upsertAuthProfileWithLockInternal(params);
 }
@@ -554,12 +557,15 @@ async function upsertAuthProfileWithLockInternal(params: {
   credential: AuthProfileCredential;
   runtimeCredential?: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
   agentDir?: string;
+  holdBillingUses?: boolean;
 }): Promise<AuthProfileStore | null> {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      applyAuthProfileUpdate(store, params.profileId, params.credential);
+      applyAuthProfileUpdate(store, params.profileId, params.credential, {
+        holdBillingUses: params.holdBillingUses,
+      });
       return true;
     },
     onSavedSync: (savedStore) => {
@@ -588,10 +594,29 @@ async function upsertAuthProfileWithLockInternal(params: {
 // clear is never resurrected: `providers.setAccountName` writes the profile
 // directly rather than through this seam.
 
+/**
+ * Decide, once, where a newly added API key goes for each kind it serves
+ * (canon/account-routability.ts, `placementsForNewAccount`): routable where no
+ * plan covers the kind, not routable where one does. Stored as the account's
+ * places and never evaluated again; only the operator moves them. With
+ * `holdBillingUses`, a use that can bill is stored off and the account is
+ * marked as awaiting the last step of adding, which confirms it
+ * (`providers.confirmPlaces`). Every other kind of account has no stored place
+ * and is routable.
+ */
+function placeNewApiKey(store: AuthProfileStore, profileId: string, options?: { holdBillingUses?: boolean }): void {
+  const credential = store.profiles[profileId]; // secret-scan-ok: credential shape only
+  if (credential?.type !== "api_key") {
+    return;
+  }
+  writeNewAccountPlacements({ store, profileId, holdBillingUses: options?.holdBillingUses });
+}
+
 function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
+  options?: { holdBillingUses?: boolean },
 ): void {
   const isNew = !(profileId in store.profiles);
   store.profiles[profileId] = carryForwardOperatorMetadata(
@@ -600,6 +625,7 @@ function applyAuthProfileUpdate(
   );
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
+    placeNewApiKey(store, profileId, options);
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];

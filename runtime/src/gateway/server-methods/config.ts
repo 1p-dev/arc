@@ -26,6 +26,7 @@ import { redactConfigObject, redactConfigSnapshot, restoreRedactedValues } from 
 import { buildConfigSchema, lookupConfigSchema, type ConfigSchemaResponse } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
 import type { ConfigValidationIssue, PlayerOneConfig } from "../../config/types.player-one.js";
+import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH, movesCronStore } from "../../cron/store-move-guard.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,
@@ -34,6 +35,11 @@ import {
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import {
+  changesSeatKeySwitch,
+  SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL,
+  SEAT_KEY_SWITCH_PATH,
+} from "../../seat-keys/switch.js";
+import {
   changedOperatorOnlySignedRequestPaths,
   SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
 } from "../../signed-requests/agent-write-guard.js";
@@ -41,11 +47,6 @@ import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
 import { formatControlPlaneActor, resolveControlPlaneActor, summarizeChangedPaths } from "../control-plane-audit.js";
-import {
-  AGENT_TOOL_CLIENT_DISPLAY_NAME,
-  GATEWAY_CLIENT_IDS,
-  normalizeGatewayClientId,
-} from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -58,6 +59,8 @@ import {
   validateConfigSchemaParams,
   validateConfigSetParams,
 } from "../protocol/index.js";
+import { restoreSwappedSettings } from "../settings-swap-notice.js";
+import { isAgentConfigWriter, isOperatorCaller } from "./agent-config-writer.js";
 import { resolveBaseHashParam } from "./base-hash.js";
 import { parseRestartRequestParams } from "./restart-request.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
@@ -173,24 +176,6 @@ function requireReservedEngramUnchanged(
 }
 
 /**
- * Is this config write an agent's? An agent reaches the config RPCs through
- * its tools, which connect as the runtime's backend client under the agent
- * display name (`agents/tools/gateway.ts`), or through a local runtime
- * capability issued to its process. The operator's UI, and the operator's
- * own CLI or RPC client, are neither.
- */
-function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean {
-  if (client?.internal?.localRuntimeCapability) {
-    return true;
-  }
-  const info = client?.connect?.client;
-  return (
-    normalizeGatewayClientId(info?.id) === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
-    info?.displayName === AGENT_TOOL_CLIENT_DISPLAY_NAME
-  );
-}
-
-/**
  * Agents never change permissions (private-repo/1p/plans/exec-approvals/
  * agent-permission-modes.md, section 9), and a channel's exec-approval
  * settings turn an approval client on and say who answers it. On mai,
@@ -248,6 +233,58 @@ function requireAgentLeavesSignedRequests(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+    ),
+  );
+  return false;
+}
+
+/**
+ * Whether agents may make seat keys is the operator's switch
+ * (`seat-keys/switch.ts`). An agent's write that changes it, or the
+ * `gateway.apiKeys` block it lives in, is refused; the operator's is not.
+ */
+function requireAgentLeavesSeatKeySwitch(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (!isAgentConfigWriter(params.client) || !changesSeatKeySwitch(params.currentSource, params.next)) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
+    ),
+  );
+  return false;
+}
+
+/**
+ * Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`):
+ * a store moved onto a file an agent wrote would load jobs it stamped as the
+ * operator's. Only the operator's own connection moves it, as only it stamps a job.
+ */
+function requireOperatorMovesCronStore(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (isOperatorCaller(params.client) || !movesCronStore(params.currentSource, params.next)) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
     ),
   );
   return false;
@@ -521,6 +558,28 @@ export const configHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    if (
+      !requireAgentLeavesSeatKeySwitch({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireOperatorMovesCronStore({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
@@ -612,6 +671,28 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSignedRequests({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireAgentLeavesSeatKeySwitch({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireOperatorMovesCronStore({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -771,6 +852,28 @@ export const configHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    if (
+      !requireAgentLeavesSeatKeySwitch({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
+    if (
+      !requireOperatorMovesCronStore({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
+      return;
+    }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
@@ -822,6 +925,32 @@ export const configHandlers: GatewayRequestHandlers = {
       },
       undefined,
     );
+  },
+  // The bell's "Restore my settings" button (settings-swap-notice.ts). Not a
+  // general write: it restores the one kept original the open notice names, and
+  // only for the operator, never an agent's tool call.
+  "config.restoreSwappedSettings": async ({ params, respond, client }) => {
+    if (isAgentConfigWriter(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "config.restoreSwappedSettings is for the operator's Restore button only",
+        ),
+      );
+      return;
+    }
+    const requestId = (params as { requestId?: unknown } | null | undefined)?.requestId;
+    if (typeof requestId !== "string" || !requestId.trim() || requestId.length > 128) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "config.restoreSwappedSettings needs a requestId"),
+      );
+      return;
+    }
+    respond(true, await restoreSwappedSettings({ requestId: requestId.trim() }), undefined);
   },
   "config.openFile": ({ params, respond }) => {
     if (!assertValidParams(params, validateConfigGetParams, "config.openFile", respond)) {

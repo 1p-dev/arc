@@ -180,14 +180,17 @@ describe("Engram UI links", () => {
       </MemoryRouter>,
     );
 
-    const row = (await screen.findByRole("link", { name: "Legal memory" })).closest("div.grid") as HTMLElement;
+    // The queue's row for travel-memory takes its title too, so the Memory Spaces section is the one to read.
+    await screen.findByRole("link", { name: "Legal memory" });
+    const spaces = screen.getByRole("region", { name: "Memory Spaces" });
+    const row = within(spaces).getByRole("link", { name: "Legal memory" }).closest("[data-engram-space]") as HTMLElement;
     expect(within(row).getByText(/^Paused until /)).toBeInTheDocument();
     expect(
       within(row).getByText(/Failed with target_access\/library_deposit_route_rejected\. Resume it early on Settings\./),
     ).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: /Queue now/ })).toBeDisabled();
 
-    const awakeRow = screen.getByRole("link", { name: "Travel memory" }).closest("div.grid") as HTMLElement;
+    const awakeRow = within(spaces).getByRole("link", { name: "Travel memory" }).closest("[data-engram-space]") as HTMLElement;
     expect(within(awakeRow).queryByText(/^Paused until /)).not.toBeInTheDocument();
     expect(within(awakeRow).getByRole("button", { name: /Queue now/ })).toBeEnabled();
   });

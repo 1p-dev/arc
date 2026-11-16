@@ -49,5 +49,5 @@ A flow trigger on Discord can be set to handle an inbound message rather than ob
 
 ## Style
 
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Discord, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Discord, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and use a thread for long detail rather than several messages in a busy channel.

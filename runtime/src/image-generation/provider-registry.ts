@@ -7,6 +7,7 @@ import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS, gatedImageGenerationProviders } from "./bundled-providers.js";
 import {
   buildOpenAICompatibleImageGenerationProvider,
+  isKnownNonImageProvider,
   isOpenAiCompatibleImageConnection,
 } from "./openai-compatible-provider.js";
 
@@ -83,15 +84,15 @@ export function getImageGenerationProvider(
   if (found) {
     return found;
   }
-  // Fallback: a custom OpenAI-COMPATIBLE connection (api "openai-completions", or
-  // an explicit imageBaseUrl opt-in) that we have no built-in adapter for.
-  // Synthesise a generic OpenAI-Images adapter -- the image equivalent of the chat
-  // custom-connect. Other apiTypes (ollama-native, anthropic, ...) do NOT speak the
-  // OpenAI Images API and are skipped (NOT treated as image providers).
+  // Fallback: a custom OpenAI-COMPATIBLE connection (api "openai-completions" or
+  // "openai-responses") that we have no built-in adapter for. Synthesise a
+  // generic OpenAI-Images adapter -- the image equivalent of the chat
+  // custom-connect. Other apiTypes (ollama-native, anthropic, ...) do NOT speak
+  // the OpenAI Images API and are skipped (NOT treated as image providers).
   const providers = cfg?.models?.providers as
-    | Record<string, { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined>
+    | Record<string, { baseUrl?: string; api?: string } | undefined>
     | undefined;
-  if (isOpenAiCompatibleImageConnection(providers?.[normalized])) {
+  if (isOpenAiCompatibleImageConnection(providers?.[normalized]) && !isKnownNonImageProvider(normalized)) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "../vault/managed-items.js";
 import {

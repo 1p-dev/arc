@@ -1,21 +1,18 @@
 ---
 name: ui-sidekick-app
 parent: sidekick-router
-description: "The Sidekick app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and Permissions card. Load when the operator asks where a control in the app is, what it does, or how to change what Player One may do on their computer."
+description: "The Sidekick app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and permission steps. Load when the operator asks where a control in the app is, what it does, or how to change what Player One may do on their computer."
 tier: deferred
 tags: [sidekick, app, tray, menu-bar, connections, connection, access, observe-only, change-things, full-access, folders, take-control, wizard, permissions, screen-recording, accessibility, updates, windows, macos, about, add-connection, pause, idle-timeout, companion, tick-boxes, refusal]
 metadata:
   player-one:
     emoji: "🧭"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # The Sidekick app
 
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
-
-Sidekick is a small application that lives in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) and in the menu bar on a Mac. It has no main window of its own that stays open: a click on its icon opens the side panel with the person's chats, a right click opens its menu, and the menu opens a companion window for managing connections. Everything below is the person's to change, on their own screen; you can see the result of their choices in your standing line and in the `oc_nodes` tool, and you can guide them to the control, but nothing in the app is yours to set.
+Sidekick is a small application that lives in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) and in the menu bar on a Mac. It has no main window of its own that stays open: a click on its icon opens the side panel with the person's chats, a right click opens its menu, and the menu opens a companion window for managing connections. Everything below is the person's to change, on their own screen; you can see the result of their choices in your standing line and in the `oc_nodes` tool, and you can guide them to the control, but nothing in the app is yours to set. A Linux server has no app, tray or window: its service is set up and managed with the `sidekick` command, which the `sidekick-setup` and `sidekick-troubleshoot` skills cover.
 
 The words in bold are the app's own. Use them, and use "connection" for what the app pairs to, never "profile".
 
@@ -28,7 +25,7 @@ Right click the icon (on a Mac, the menu is also on the panel's own header). It 
 - **Pause all access** is the emergency stop: the computer admits nothing until it is turned back on, and every connection's choices are kept as they were.
 - **Take control requested...** appears only while an agent is asking for the foreground, and reopens the prompt. **Paused: Hand back** appears after the person took control, and gives the keyboard and mouse back to the agent, which looks at the window afresh first. **Agent is controlling: Take control** appears while an agent holds the foreground and pauses its input until they hand back.
 - **About Sidekick** shows the version in full, the platform, and **Check for updates** with its answer in place.
-- **Update to <version> and restart** is present only while an update is waiting, and does the whole thing from that one choice; the item shows its progress. A waiting update is also a red badge with a 1 on the icon. Nothing pops up by itself.
+- **Update to <version> and restart** is present only while an update is waiting, and does the whole thing from that one choice; the item shows its progress. While an update is waiting, or an agent is asking to take control, the whole icon turns red, and goes dark again afterwards. Nothing pops up by itself.
 - **Settings...** opens the companion window (on a Mac, the Settings window, also at Command-comma). **Quit** closes every window, disconnects cleanly and leaves nothing running.
 
 The icon's tooltip says the access and, when one applies, that an agent is controlling, that the person has paused it, or that a take control request is waiting.
@@ -37,7 +34,7 @@ The icon's tooltip says the access and, when one applies, that an agent is contr
 
 One window, three views. Windows shows them as pages with a back arrow; a Mac shows the connections in a sidebar beside the selected one's detail.
 
-**Connections** lists one card per saved connection, the active one first: its name, its host and status word (**Connected**, **Connecting**, **Reconnecting**, **Problem**, **Not connected** when the active one is off, and **Not selected** for every inactive one, which is in no state at all because nothing is talking to it), the active one's access, and the instance's own facts (version, agent count, sessions, uptime) once known, with the faces of its agents underneath. Clicking a face opens that agent's chat. **Add connection** is below the cards. Then **This app**: **Start with Windows** or **Start at login** (on for a fresh install; turning it off sticks), **Version** with **Check for updates**, and **Set up Sidekick...**, which runs the wizard again. On a Mac this section, with the **Permissions** card, is the Settings window.
+**Connections** lists one card per saved connection, the active one first: its name, its host and status word (**Connected**, **Connecting**, **Reconnecting**, **Problem**, **Not connected** when the active one is off, and **Not selected** for every inactive one, which is in no state at all because nothing is talking to it), the active one's access, and the instance's own facts (version, agent count, sessions, uptime) once known, with the faces of its agents underneath. Clicking a face opens that agent's chat. **Add connection** is below the cards. Then **This app**: **Start with Windows** or **Start at login** (on for a fresh install; turning it off sticks), on Windows **Reserve space for the side panel** (off by default: the panel keeps its strip of the screen to itself, so a maximised window sits beside it, pinned or not) and **Reserve space when the panel is pinned** (on by default: pinning does the same, and an unpinned panel floats over windows; the Mac has neither), **Version** with **Check for updates**, and **Set up Sidekick...**, which runs the wizard again. On a Mac this section is the Settings window.
 
 **Connection** is one connection's page, in this order:
 
@@ -71,11 +68,13 @@ What each connection is set to survives a restart of the app and the computer. I
 
 A small always-on-top window titled **Take control requested**, with the reason in the agent's own words, what allowing means, and two buttons: **Deny** and **Allow once**. Closing the window is not an answer; the request keeps waiting for its bounded time and is reachable again from the menu. A newer request replaces the reason. Nothing is ever allowed by dismissal or timeout. When you need the foreground, say what you are about to do before you ask, because that sentence is what they read.
 
-## The setup wizard and the Permissions card
+## The setup wizard and the Mac's permissions
 
 A launch with no connection saved opens the wizard by itself, and **Set up Sidekick...** runs it again: **Welcome**, **Connect** (the Add connection box; skipped when a connection exists), **Access** (the four choices, starting at Observe only, each saying which grants it needs on this platform), one step per grant the chosen access needs, and **Done**, with a summary and the start-at-login box. Every step has Back, Continue and **Skip for now**; skipping leaves the access as chosen and the grant missing.
 
-On a Mac the grants are the operating system's: **Screen Recording** for seeing the screen and **Accessibility** for clicking and typing. A grant step explains what the grant lets Player One do and has **Open System Settings**, which opens the right pane, and a live **Granted** / **Not granted** line. Screen Recording reaches a fresh start only, so that step offers **Relaunch Sidekick** after they come back; Accessibility reaches the running app in seconds. Until the Mac build is signed, these grants have to be given again after each update, and the app says so: when a grant the chosen access needs has stopped counting after an update, the wizard opens by itself at that grant's step. The **Permissions** card under This app shows each grant's state with **Open System Settings** per row and **Run setup again**; it is where someone fixes a grant without touching their access, and where a refusal of yours for a missing grant should send them. Windows needs no grants for seeing or acting.
+**Welcome** shows where the icon is, because a new icon is easy to miss, and a "Welcome to Sidekick" popup at the icon carries the wizard on when it is clicked. On Windows the wizard moves the icon onto the taskbar for this (where it cannot, Welcome draws the arrow, the list behind it and how to drag the icon down); on a Mac the popup stays at the menu bar icon until it is clicked, the wizard leaves Welcome or the wizard closes.
+
+On a Mac the grants are the operating system's: **Screen Recording** for seeing the screen and **Accessibility** for clicking and typing. A grant step explains what the grant lets Player One do and has **Open System Settings**, which clears any permission an earlier build left and opens the right pane, with a live line reading **Granted**, **Not granted yet** or **Pending restart**. Screen Recording reaches a running copy only after a restart, and the wizard restarts once, at the end, not at that step: if System Settings offers to quit and reopen Sidekick, the step says to choose **Later** (**Quit & Reopen** works too, and the wizard comes back at that step). While anything the chosen access needs is pending, Done's button reads **Restart Sidekick**, and the restarted copy opens on Done with each grant's state. The steps across the top tick a granted permission and mark a pending one. The grant steps still say the grants are given again after each update until Sidekick is signed, and when a grant the chosen access needs has stopped counting after an update the wizard opens by itself at that grant's step. There is no separate permissions list in the app: to fix a grant without touching the access, run **Set up Sidekick...** again, or switch Sidekick on under Screen & System Audio Recording or Accessibility in System Settings, which is where a refusal of yours for a missing grant should send them. Windows needs no grants for seeing or acting.
 
 ## What you can see and do
 

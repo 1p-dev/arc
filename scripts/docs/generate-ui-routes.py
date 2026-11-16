@@ -48,6 +48,7 @@ DESCRIPTIONS: dict[str, str] = {
     # Main menu
     "/": "A fresh chat with the main assistant.",
     "/dashboard": "Landing page: active work, recent agents and quick actions.",
+    "/new-chat": "Asks which project a new chat is for: every project, and New project. Picking one switches the scope to it and opens a blank chat there.",
     "/automations": "Jobs, flows and scheduled tasks in one feed.",
     "/manage/flows": "Every flow, grouped by what needs attention, with what starts it and its recent runs; tabs for runs, providers and configs.",
     "/jobs": "The job list, one tab per state.",
@@ -58,6 +59,7 @@ DESCRIPTIONS: dict[str, str] = {
     "/manage/memories": "Memory Spaces: browse, edit and delete what agents saved.",
     "/workspaces": "Workspaces: browse and edit files, upload, and connect cloud storage.",
     "/manage/contacts": "The contacts directory.",
+    "/manage/teams": "The teams in the project on screen (every team in All projects or with Projects off), one row a team, with New team.",
     # Admin
     "/admin": "The Admin landing page and a directory of every page under it.",
     "/admin/resources": "Live machine health: memory, CPU, storage, pressure and processes.",
@@ -66,7 +68,7 @@ DESCRIPTIONS: dict[str, str] = {
     "/admin/user": "Your own name, role and picture, and the theme for this browser.",
     "/admin/usage": "Token and cost usage by provider, model and agent.",
     "/admin/backups": "Export and import projects or selected resources as zip archives.",
-    "/admin/providers": "Connected AI services, signed-in accounts, and the order they are tried in.",
+    "/admin/accounts": "Your accounts with AI providers, what each is used for, and the order they are tried in.",
     "/admin/models": "The model chain agents use when no routing rule matches.",
     "/admin/images": "The model used for image generation, separate from the agent chain.",
     "/admin/voice": "Voice health and the default voice assignments.",
@@ -111,6 +113,8 @@ DESCRIPTIONS: dict[str, str] = {
     "/manage/active-agents/by-project/:projectId": "Live agent conversations in one project.",
     "/manage/memories/:slug": "One Memory Space, on its Readme tab.",
     "/manage/memories/:slug/:tab": "One tab of a Memory Space: `read`, `write`, `files`, `fold`, `access`, `sleep` and, when Projects is on, `projects`.",
+    "/manage/teams/:teamId": "One team, on its first tab, labelled with the team's name: the team with Edit team, its description and projects, its members as rows with Add member, and a small read-only chart beside them. The team and its members are edited in sheets.",
+    "/manage/teams/:teamId/:tab": "`projects`, when Projects is on: the projects the team is in. Any other segment, `members` (the old Members tab) included, and `projects` with Projects off, goes to the team's first tab.",
     "/cron/:jobId": "One scheduled job, opened on its run history.",
     "/cron/:jobId/:runTs": "One past run of a scheduled job.",
     "/debug/sessions": "The conversation inspector: raw sessions as the runtime stores them.",
@@ -125,7 +129,7 @@ DESCRIPTIONS: dict[str, str] = {
     "/admin/models/routing": "First-match rules sending particular work to particular models.",
     "/admin/models/simulate": "Try a request without sending it and see which rule and model would take it.",
     "/admin/alerts/:tab": "One Alerts tab: `routing` (also the bare route), `channels` or `history`.",
-    "/project/*": "The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources) with `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`.",
+    "/project/*": "The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources: contact lists) with `team` (Teams) and `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`.",
     "/admin/vault/*": "The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it.",
     "/admin/engram/history": "Past sleep runs and how each ended.",
     "/admin/engram/settings": "Sleep scheduling, health checks and the operator-only recovery controls.",
@@ -139,6 +143,7 @@ REACHED_VIA: dict[str, str] = {
     "/activity": "The operator inbox in the header, and the Dashboard messages card.",
     "/search": "The search box in the header.",
     "/trash": "The bin icon on the sidebar user card.",
+    "/new-chat": "**New chat** in the sidebar while the scope is All projects.",
     "/agents/all": "The **All agents** button in the agent gallery header.",
     "/agents/tag/:tag": "A tag tab on the agent gallery.",
     "/agents/:name/*": "An agent card in the gallery.",
@@ -160,6 +165,8 @@ REACHED_VIA: dict[str, str] = {
     "/manage/active-agents/by-project/:projectId": "A project group on the Active Agents page.",
     "/manage/memories/:slug": "A Memory Space card on the Memories page.",
     "/manage/memories/:slug/:tab": "A tab inside one Memory Space.",
+    "/manage/teams/:teamId": "A team's row, or Open in its menu, on the Teams page; New team opens the new team here.",
+    "/manage/teams/:teamId/:tab": "The Projects tab on a team's page, or Change beside the team's projects.",
     "/cron/:jobId": "A job row on the Scheduled page.",
     "/cron/:jobId/:runTs": "A run row in a scheduled job's history.",
     "/debug/sessions": "By URL only.",
@@ -259,6 +266,21 @@ def legacy_routes(root: Path) -> list[tuple[str, str]]:
     return re.findall(r'\["([^"]+)",\s*"([^"]+)"\]', body)
 
 
+def skip_comment(src: str, i: int) -> int:
+    """Where scanning resumes after a // or /* */ comment that starts at i; i itself when none does.
+
+    A comment can hold an apostrophe ("the dashboard's own list"), which read as
+    the start of a string would run the scan past the end of the array.
+    """
+    if src.startswith("//", i):
+        end = src.find("\n", i)
+        return len(src) if end == -1 else end
+    if src.startswith("/*", i):
+        end = src.find("*/", i + 2)
+        return len(src) if end == -1 else end + 2
+    return i
+
+
 def split_objects(body: str) -> list[str]:
     """Top-level {...} literals in an array body, brace counted, strings aware."""
     out, depth, start, i, n = [], 0, None, 0, len(body)
@@ -271,6 +293,9 @@ def split_objects(body: str) -> list[str]:
                 continue
             if c == quote:
                 quote = None
+        elif skip_comment(body, i) != i:
+            i = skip_comment(body, i)
+            continue
         elif c in "\"'`":
             quote = c
         elif c == "{":
@@ -300,6 +325,9 @@ def array_body(src: str, name: str) -> str:
                 continue
             if c == quote:
                 quote = None
+        elif skip_comment(src, i) != i:
+            i = skip_comment(src, i)
+            continue
         elif c in "\"'`":
             quote = c
         elif c == "[":
@@ -452,7 +480,7 @@ def build_page(root: Path, commit: str) -> tuple[str, dict]:
     a("")
     a("A group whose children are all gated off disappears with them. Two rows, New chat and Dashboard, are marked `hideInDrawer` and so are dropped from the mobile drawer, where the bottom bar carries them instead.")
     a("")
-    a("**Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.")
+    a("**Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project; the sidebar's **New chat** goes to `/new-chat` instead, to ask which project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.")
     a("")
     a("**Compact presentation.** A chat route also takes `?presentation=compact`, which renders that one chat with all its widgets and drops the sidebar, top bar and navigation. It is what a native Sidekick window and the browser extension's side panel load, so the chat is the real web UI rather than a second implementation. The flag works on `/chat/<agentId>` and `/chat/<sessionPath>` and is ignored everywhere else. The same URL carries `surface=sidekick-desktop` or `surface=sidekick-browser`, which the window reports through surface presence, and the environment identifiers `os`, `osVersion`, `device`, `app`, `appVersion`, `browser` and `browserVersion`, each trimmed and capped at 64 characters and never credentials. Framing is still refused unless an operator lists an origin in `ui.frameAncestors`, which applies to this route alone.")
     a("")

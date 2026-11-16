@@ -13,6 +13,13 @@
  * hosts opt in with `models.bedrockDiscovery.enabled: true`
  * (`bedrockHostCredentialsEnabled`), and pi-ai's SDK chain then finds the
  * credential at dispatch.
+ *
+ * A Bedrock API key in the environment (`AWS_BEARER_TOKEN_BEDROCK`) is not
+ * one of them (operator, 2026-11-13): a provider key in the environment is
+ * only ever imported, never used to call a provider, so it does not list
+ * Bedrock, does not count as Bedrock auth, and no Bedrock request carries it
+ * (pi-ai's Bedrock adapter is patched so that neither it nor the AWS SDK
+ * takes the token from the environment). The Accounts page imports it.
  */
 import type { PlayerOneConfig } from "../config/config.js";
 
@@ -101,7 +108,7 @@ export const AWS_ENVIRONMENT_KEYS = [
 ] as const;
 
 /** Where a detected AWS credential comes from, in the order they are looked for. */
-export type AwsCredentialKind = "bearer-token" | "access-key" | "profile" | "container" | "web-identity";
+export type AwsCredentialKind = "access-key" | "profile" | "container" | "web-identity";
 
 export interface AwsCredentialSource {
   kind: AwsCredentialKind;
@@ -118,15 +125,13 @@ function source(kind: AwsCredentialKind, envVars: readonly string[]): AwsCredent
 }
 
 /**
- * The AWS credential the environment carries, looked for in order: a Bedrock
- * API key, a key pair (a session token rides along when present), a named
- * profile, ECS container credentials, then web identity (EKS IRSA). Undefined
- * when the environment holds none of them.
+ * The AWS credential the environment carries, looked for in order: a key pair
+ * (a session token rides along when present), a named profile, ECS container
+ * credentials, then web identity (EKS IRSA). Undefined when the environment
+ * holds none of them. `AWS_BEARER_TOKEN_BEDROCK` is not one (the module's
+ * note).
  */
 export function detectAwsCredentialSource(env: NodeJS.ProcessEnv = process.env): AwsCredentialSource | undefined {
-  if (present(env, AWS_BEARER_TOKEN_ENV)) {
-    return source("bearer-token", [AWS_BEARER_TOKEN_ENV]);
-  }
   if (present(env, AWS_ACCESS_KEY_ID_ENV) && present(env, AWS_SECRET_ACCESS_KEY_ENV)) {
     return source("access-key", [AWS_ACCESS_KEY_ID_ENV, AWS_SECRET_ACCESS_KEY_ENV]);
   }

@@ -2,7 +2,14 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
-import { DEVICE_CODE_PLATFORMS, deriveCodeChallenge, type DeviceCodePlatform } from "../infra/device-code.js";
+import {
+  DEVICE_CODE_EXTENSION_REDIRECT_HOST,
+  DEVICE_CODE_PLATFORMS,
+  DEVICE_CODE_REDIRECT_HOSTS,
+  deriveCodeChallenge,
+  isSelfReturnRedirect,
+  type DeviceCodePlatform,
+} from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { logInfo, logWarn } from "../logger.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
@@ -463,13 +470,6 @@ const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]+$/;
 
 /**
- * The only hosts a `/connect-device` approval may be redirected to. The
- * companion listens on a random loopback port, so nothing else can be a
- * legitimate destination and anything else is an open redirect.
- */
-export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
-
-/**
  * The one other destination: the address a Chromium extension is given in
  * place of a loopback listener, which it cannot open.
  *
@@ -485,10 +485,11 @@ export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
  * (`chromiumapp.org.evil.test`) is that user's sign-in handed to whoever
  * asked. A port, credentials, a query, a fragment, a deeper subdomain or the
  * bare domain are therefore refused rather than tidied away: none of them is
- * something the browser hands an extension.
+ * something the browser hands an extension. The host is
+ * `DEVICE_CODE_EXTENSION_REDIRECT_HOST`, beside the code's grant in
+ * `infra/device-code.ts`; this is Chromium's extension id alphabet, exactly 32
+ * characters of `a` to `p`.
  */
-export const DEVICE_CODE_EXTENSION_REDIRECT_HOST = "chromiumapp.org";
-/** Chromium's extension id alphabet: exactly 32 characters of `a` to `p`. */
 export const DEVICE_CODE_EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
 function isDeviceCodePlatform(value: unknown): value is DeviceCodePlatform {
@@ -555,25 +556,14 @@ function isExtensionRedirectUri(value: unknown): value is string {
  * one origin that issued it. The extension reads it from the tab it opened,
  * which it may do because the person granted it host access to this instance
  * at sign in, and closes the tab.
+ *
+ * A computer may ask for this shape too, when it has no browser of its own: a
+ * server signing in from a terminal. The page then shows the person the code
+ * to paste back, and the code buys a node pairing alone (`deviceCodeGrantFor`).
  */
 function isSelfReturnUri(value: unknown, ownOrigin: string | null): value is string {
-  if (typeof value !== "string" || value.length === 0 || !ownOrigin) {
-    return false;
-  }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.origin !== ownOrigin) {
-    return false;
-  }
-  return url.pathname === DEVICE_CODE_RETURN_PATH && url.search === "" && url.hash === "";
+  return typeof value === "string" && isSelfReturnRedirect(value, ownOrigin);
 }
-
-/** Where this instance sends a browser back to, when it sends it to itself. */
-export const DEVICE_CODE_RETURN_PATH = "/connect-device";
 
 function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null): value is string {
   return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value) || isSelfReturnUri(value, ownOrigin);
@@ -607,7 +597,7 @@ function parseDeviceCodeRequest(
   if (!isDeviceCodePlatform(platform)) {
     return null;
   }
-  return { state, challenge, redirectUri, deviceName, platform };
+  return { state, challenge, redirectUri, deviceName, platform, ownOrigin };
 }
 
 function isCodeVerifier(value: unknown): value is string {
@@ -934,9 +924,13 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid or expired code" });
       return;
     }
+    // The code's grant, recorded when it was issued, says what else it buys:
+    // a code a person carried here by hand buys the node pairing alone.
+    const { grant } = redeemed.record;
+    const mintsOperator = grant.includes("operator");
     const bootstrapToken = await service.issueBootstrapToken("node");
-    const operatorBootstrapToken = await service.issueBootstrapToken("operator");
-    if (!bootstrapToken || !operatorBootstrapToken) {
+    const operatorBootstrapToken = mintsOperator ? await service.issueBootstrapToken("operator") : null; // secret-scan-ok: minted at runtime
+    if (!bootstrapToken || (mintsOperator && !operatorBootstrapToken)) {
       // The code is already spent, so the companion signs in again rather than
       // retrying: handing back a half-usable pairing would be worse.
       logWarn(`player-one-auth: device code exchange could not mint bootstrap tokens for user ${user.id}`);
@@ -947,10 +941,11 @@ async function handleAuthRoute(params: {
     // The renewal key is what makes this sign-in outlive its bootstrap tokens,
     // and it is bound to the pairing, so a companion that named no device gets
     // none: there would be nothing to revoke it with.
-    const companionKey = companionDeviceId
-      ? await service.issueCompanionKey({ userId: user.id, deviceId: companionDeviceId })
+    const renewalDeviceId = grant.includes("renewal-key") ? companionDeviceId : null;
+    const companionKey = renewalDeviceId
+      ? await service.issueCompanionKey({ userId: user.id, deviceId: renewalDeviceId })
       : null;
-    if (companionDeviceId && !companionKey) {
+    if (renewalDeviceId && !companionKey) {
       // The bootstrap tokens are already minted and the code is spent, so the
       // companion still pairs; it simply has to sign in again next time.
       logWarn(`player-one-auth: companion renewal key could not be issued for device ${companionDeviceId}`);
@@ -960,14 +955,14 @@ async function handleAuthRoute(params: {
     const deviceIdSuffix = companionDeviceId ? ` id ${companionDeviceId}` : "";
     logInfo(
       `player-one-auth: device code redeemed for user ${user.username} (${user.id}), ` +
-        `device "${redeemed.record.deviceName}"${deviceIdSuffix}`,
+        `device "${redeemed.record.deviceName}"${deviceIdSuffix}, grant ${grant.join("+")}`,
     );
     sendJson(res, 200, {
       gatewayUrl: service.gatewayUrl,
       user: { id: user.id, username: user.username },
       bootstrapToken, // secret-scan-ok: generated single-use bootstrap token
       bootstrapRole: "node",
-      operatorBootstrapToken, // secret-scan-ok: generated single-use bootstrap token
+      ...(operatorBootstrapToken ? { operatorBootstrapToken } : {}), // secret-scan-ok: generated single-use bootstrap token
       ...(companionKey ? { companionKey } : {}), // secret-scan-ok: generated renewal key
     });
     return;
@@ -991,9 +986,10 @@ async function handleAuthRoute(params: {
     const companionKey = getBearerToken(req); // secret-scan-ok: runtime request credential
     const user = companionKey ? await service.redeemCompanionKey(companionKey) : null;
     if (!user) {
-      // One answer for no key, an unknown key, a revoked key and a key whose
-      // user is gone: the caller learns only that it has to sign in again.
-      logWarn("player-one-auth: companion bootstrap refused (unknown or revoked renewal key)");
+      // One answer for no key, an unknown key, a revoked key, a key whose device
+      // is not paired and a key whose user is gone: the caller learns only that
+      // it has to sign in again.
+      logWarn("player-one-auth: companion bootstrap refused (unknown, revoked or unpaired renewal key)");
       sendEmpty(res, 401);
       return;
     }

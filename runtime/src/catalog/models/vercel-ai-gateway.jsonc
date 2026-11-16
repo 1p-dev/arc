@@ -72,6 +72,11 @@
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
   },
+  // The wire its decision rows speak (judge/wires.ts): OpenAI's Decisions API, which the gateway serves under `/v1`
+  // (vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions, read 2026-11-08). The connection's base is the root,
+  // where the Messages API lives, so the path hangs off the origin.
+  "judgementApi": "openai-decisions",
+  "judgementPath": "/v1/decisions",
   "models": [
     // Claude. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default (Claude Opus 4.6)
     // brought up to date. Anthropic, Bedrock, Claude on AWS and Vertex all serve it at Anthropic's price. Vercel lists
@@ -109,37 +114,39 @@
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
-      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through Vercel AI Gateway",
+      "description": "Claude Opus 5.5 through Vercel AI Gateway: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://vercel.com/ai-gateway/models/claude-opus-5.5",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Claude. Anthropic says it always thinks ({type:"disabled"} returns a 400, anthropic.jsonc), so there is no off.
-    // Vercel lists its effort up to xhigh and no max, so max is not offered here. It refuses a forced tool choice.
+    // Claude. https://ai-gateway.vercel.sh/v1/models (read 2026-11-09): anthropic/claude-fable-5.2, context_window
+    // 1000000, max_tokens 128000, $8/$40, cache read $0.20, cache write $10, effort low, medium, high, xhigh and max (so
+    // max is offered here, unlike on the Fable 5.1 row, written when Vercel stopped at xhigh). Anthropic says it always
+    // thinks, so there is no off, and it refuses a forced tool choice (anthropic.jsonc). No live call has been made.
     {
-      "id": "anthropic/claude-fable-5.1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
+      "id": "anthropic/claude-fable-5.2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // $10/$50; cache reads $0.25; five-minute cache writes $12.50.
-      "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, Claude Fable 5.1 high (adaptive) index 51.2;
-      // speed 3 at low, 15.05 s for 500 tokens on Anthropic.
-      "grades": { "power": 9, "speed": 3 },
+      // $8/$40; cache reads $0.20; five-minute cache writes $10.
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
       "tokenizerFamily": "vercel-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
-        "levels": ["low", "medium", "high", "xhigh", "adaptive"],
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Effort goes up to xhigh on Vercel.",
+        "note": "Always thinks; reasoning cannot be switched off.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
       // Anthropic's adaptive generation refuses non-default sampling parameters
@@ -147,11 +154,11 @@
       // dropped temperature, top_p and top_k for this row.
       "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
-      // Claude Fable 5.1's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
-      "description": "Claude Fable 5.1 through Vercel AI Gateway: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output and vision, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.1",
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Vercel",
+      "description": "Claude Fable 5.2 through Vercel AI Gateway: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/claude-fable-5.2",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
@@ -222,7 +229,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
@@ -252,7 +259,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
@@ -287,7 +294,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6.1 Terra's public release, as openai.jsonc records it.
@@ -320,7 +327,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel; thinking cannot be switched off.",
       },
       // GPT-6.1 Sol's public release, as openai.jsonc records it.
@@ -352,7 +359,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on Vercel.",
       },
       // GPT-6 Astra's public release, as openai.jsonc records it.
@@ -394,6 +401,71 @@
       "tagline": "Google's current Gemini Flash, through Vercel",
       "description": "Gemini 3.8 Flash through Vercel AI Gateway: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's standard price; Google's introductory price, half that, runs to 31 Dec 2026.",
       "docs": "https://vercel.com/ai-gateway/models/gemini-3.8-flash",
+    },
+    // Closed: Google and Vertex (https://ai-gateway.vercel.sh/v1/models, read 2026-11-12). Vercel lists $2/$10 and $0.10
+    // cache reads with no discount flag, but that is Google's introductory price, which runs through 30 Nov 2026 and then
+    // doubles (google.jsonc), so the row carries the durable $4/$20 with $0.20 cache reads; Vercel lists no cache-write
+    // price. Vercel states a 1,000,000 context and 1,000,000 output cap; Google's synchronous cap is 65,536 and the
+    // rest is long decode through continuation, so the row carries 65,536. Vercel lists efforts low, medium and high
+    // (reasoning_options) and names no default, so native is Google's medium; it always thinks. EU and US regional
+    // endpoints are 10% dearer ($2.20/$11 introductory) and not carried.
+    {
+      "id": "google/gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host).
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "vercel-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on Vercel.",
+      },
+      // Gemini 4 Carbon's public release, as google.jsonc records it (Vercel's `released`: 2026-11-10).
+      "releasedAt": "2026-11-10",
+      // "The knowledge cutoff for Gemini 4 Carbon is March 2026" (deepmind.google/models/model-cards/gemini-4-carbon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through Vercel",
+      "description": "Gemini 4 Carbon through Vercel AI Gateway: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output and vision. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens at Google's standard price; Google's introductory price, half that, runs through 30 Nov 2026.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-4-carbon",
+    },
+    // Closed: Google and Vertex, priced as Gemini 4 Carbon above (Vercel's list shows the same $2/$10 and $0.10, read
+    // 2026-11-12; Vercel's `released`: 2026-10-13). The same efforts and caps.
+    {
+      "id": "google/gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "vercel-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on Vercel.",
+      },
+      // Gemini 4 Argon's public release, as google.jsonc records it.
+      "releasedAt": "2026-10-13",
+      // "The knowledge cutoff for Gemini 4 is March 2026" (deepmind.google/models/model-cards/gemini-4-argon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through Vercel",
+      "description": "Gemini 4 Argon through Vercel AI Gateway: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output and vision. $4/$20 per 1M tokens at Google's standard price; Google's introductory price, half that, runs through 30 Nov 2026.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-4-argon",
     },
     // Open: pinned to Moonshot AI's own endpoint (`moonshotai`), at its price, which is Moonshot's list price
     // (moonshot.jsonc). That endpoint serves a 1M context and 131,072 output tokens. Vercel lists efforts none, low,
@@ -492,7 +564,7 @@
     // The judge's Vercel adapter (judge/judgement-providers.ts) calls them. Display-only specialists like TypeSafe's
     // rows: no chat `api`, never chat-dispatched. Graded `judgement: "limited"`, so they are FALLBACKS: the judge takes
     // the first (Jev) after TypeSafe, any decisions endpoint and OpenAI, and the operator may pick any of them on
-    // Admin > Judgement Models. Jev is pinned to the version typesafe.jsonc pins, never the moving `typesafe-ai/jev`.
+    // Admin > Decision Models. Jev is pinned to the version typesafe.jsonc pins, never the moving `typesafe-ai/jev`.
     {
       "id": "typesafe-ai/jev-1.13.0",
       "name": "Jev 1.13",
@@ -511,7 +583,7 @@
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-09-10",
       "tagline": "TypeSafe's decision model, through Vercel",
-      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. The judge falls back to it when no other judgement model is connected.",
+      "description": "Jev 1.13 from TypeSafe through Vercel AI Gateway: answers narrow typed questions about a piece of text with probabilities in a fraction of a second, and writes no text. $0.042 per 1M input tokens, output free. The judge falls back to it when no other decision model is connected.",
     },
     {
       "id": "microsoft/microsoft-decision-1",
@@ -530,7 +602,7 @@
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "tagline": "Microsoft's decision model, through Vercel",
-      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
+      "description": "Microsoft Decision-1 through Vercel AI Gateway, served by Azure: typed answers with probabilities, no text. In public preview. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
     },
     {
       "id": "perplexity/pplx-decider-v1.2",
@@ -549,7 +621,7 @@
       },
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "tagline": "Perplexity's decision model, the cheapest, through Vercel",
-      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
+      "description": "Perplexity Decider 1.2 through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
     },
     {
       "id": "openai/gpt-6-luna-decisions",
@@ -569,7 +641,34 @@
       "effort": { "levels": ["off"], "native": "off", "default": "off" },
       "releasedAt": "2026-10-22",
       "tagline": "OpenAI's Decisions API, through Vercel",
-      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
+      "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+    },
+    // Google's Gemini Decision 1 (released 2026-11-11). Vercel lists it as an evaluation model, 262,144-token context,
+    // $0.10 per 1M input tokens, output free (api-gateway models listing and vercel.com/ai-gateway/models/gemini-decision-1,
+    // read 2026-11-12); Google's own row (google.jsonc) has the facts from Google's pages. It goes through the same
+    // OpenAI-shaped adapter as the rows above, which first shipped in 4.0.24, so the row is held to that release (the
+    // rows above predate the gate). Last, so Jev stays this provider's fallback model. Whether Vercel's OpenAI-shaped
+    // endpoint takes this id has not been called.
+    {
+      "id": "google/gemini-decision-1",
+      "name": "Gemini Decision 1",
+      "reasoning": false,
+      "input": ["text", "image", "document"],
+      "minRuntimeVersion": "4.0.24",
+      "contextWindow": 262144,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0.1, "cacheWrite": 0 },
+      "tokenizerFamily": "vercel-google-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-11-11",
+      "tagline": "Google's decision model, through Vercel",
+      "description": "Gemini Decision 1 from Google through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-decision-1",
     },
   ],
   "superseded": {
@@ -585,7 +684,10 @@
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
     // Claude Fable 5 ($10/$50, $1 cache reads) -> Fable 5.1 ($10/$50, $0.25 cache reads).
-    "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
+    "anthropic/claude-fable-5": "anthropic/claude-fable-5.2",
+    // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on vercel-ai-gateway: $10/$50 down to $8/$40 and the newer model, the same
+    // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
+    // stays there). "anthropic/claude-fable-5.1": "anthropic/claude-fable-5.2",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes, and the
     // newer model. Claude Sonnet 4, 4.5 and 4.6 ($3/$15) went to Sonnet 5, so they go one step on, to Sonnet 5.5.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",

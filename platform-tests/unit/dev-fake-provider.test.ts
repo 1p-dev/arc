@@ -1,6 +1,7 @@
 import * as http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import {
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
   PLAYER_ONE_COMPACTION_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_REQUEST_OPEN_TAG,
@@ -8,6 +9,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderPlayerOneCompactionRequestEnvelope,
 } from "../../runtime/src/agents/compaction-prompt.js";
+import { buildCompactionWarningText } from "../../runtime/src/agents/compaction-warning.js";
 import { summarizeInStagesV2 } from "../../runtime/src/agents/compaction.js";
 import { finalizeSystemMessagesForModel } from "../../runtime/src/agents/system-message-context.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
@@ -31,6 +33,7 @@ import {
   DEV_FAKE_COMPACTION_FIXTURE_MARKER,
   DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
   DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
+  PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER as DEV_FAKE_CACHE_CALL_PURPOSE_MARKER,
   PLAYER_ONE_COMPACTION_V2_REQUEST_OPEN_TAG,
   PLAYER_ONE_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
   estimatePromptTokens,
@@ -48,14 +51,11 @@ const COMPACTION_ENTRY_A =
   '<player-one-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
 const COMPACTION_ENTRY_B =
   '<player-one-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
-const COMPACTION_WARNING_TEXT = `[Pre-compaction notice]
-Automatic context compaction is approaching. About 9000 input tokens remain before the platform-managed trigger.
-
-If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
-
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`;
+const COMPACTION_WARNING_TEXT = buildCompactionWarningText({
+  projectedTokens: 191_000,
+  boundaries: { contextWindowTokens: 200_000, compactionTriggerTokens: 200_000 },
+  remainingTokens: 9_000,
+});
 
 function providerCompactionWarning(explain: boolean) {
   const warning = buildSystemEntryMessage({
@@ -397,6 +397,28 @@ describe("dev-fake-provider compaction fixture", () => {
         },
       ]),
     ).toBeUndefined();
+  });
+
+  it("recognizes a compaction call that reuses the turn's request by its instruction, the last user message", () => {
+    // The fake keeps its own copy of the marker: it must be the runtime's.
+    expect(DEV_FAKE_CACHE_CALL_PURPOSE_MARKER).toBe(PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER);
+    const instruction = `${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER}\n\nSummarise the conversation.`;
+    const turn = [
+      { role: "system", content: "You are the agent." },
+      { role: "user", content: "first ask" },
+      { role: "assistant", content: "first answer" },
+    ];
+
+    expect(detectCompactionRequest([...turn, { role: "user", content: instruction }])).toBe("cache-call");
+    // A copy of the marker quoted further up, or inside a later message, is an ordinary turn.
+    expect(detectCompactionRequest([...turn, { role: "user", content: instruction }, { role: "user", content: "next" }])).toBeUndefined();
+    expect(
+      detectCompactionRequest([...turn, { role: "user", content: `what does ${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER} mean?` }]),
+    ).toBeUndefined();
+
+    const reply = buildCompactionFixtureReply([...turn, { role: "user", content: instruction }]);
+    expect(reply).toContain("## Goal");
+    expect(reply).not.toContain("fromEntryId");
   });
 
   it("recognizes Pi's current compaction wire shape only with both legacy signals", () => {

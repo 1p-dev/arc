@@ -66,13 +66,13 @@ function resolveApiCatalog(ctx: ProviderCatalogContext) {
 
 function resolvePortalCatalog(ctx: ProviderCatalogContext) {
   const explicitProvider = ctx.config.models?.providers?.[PORTAL_PROVIDER_ID];
-  const envApiKey = ctx.resolveProviderApiKey(PORTAL_PROVIDER_ID).apiKey;
+  // The connection's key or its sign-in; never an inline config key (retired, plan one-provider-connection, phase 7).
+  const connectionKey = ctx.resolveProviderApiKey(PORTAL_PROVIDER_ID).apiKey;
   const authStore = ensureAuthProfileStore(ctx.agentDir, {
     allowKeychainPrompt: false,
   });
   const hasProfiles = listProfilesForProvider(authStore, PORTAL_PROVIDER_ID).length > 0;
-  const explicitApiKey = typeof explicitProvider?.apiKey === "string" ? explicitProvider.apiKey.trim() : undefined;
-  const apiKey = envApiKey ?? explicitApiKey ?? (hasProfiles ? MINIMAX_OAUTH_MARKER : undefined);
+  const apiKey = connectionKey ?? (hasProfiles ? MINIMAX_OAUTH_MARKER : undefined);
   if (!apiKey) {
     return null;
   }
@@ -192,9 +192,7 @@ export default definePluginEntry({
       normalizeResolvedModel: ({ model }) => applyMinimaxThinkingCompat(model),
       wrapStreamFn: (ctx) => (ctx.streamFn ? createMinimaxThinkingPayloadWrapper(ctx.streamFn) : undefined),
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKeyFromConfigAndStore({
-          envDirect: [ctx.env.MINIMAX_CODE_PLAN_KEY, ctx.env.MINIMAX_API_KEY],
-        });
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async (ctx) => await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),

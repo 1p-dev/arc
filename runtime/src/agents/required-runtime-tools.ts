@@ -1,8 +1,11 @@
+import { TOOLS_LOAD_NAME } from "../canon/tools-load-call.js";
 import type { PlayerOneConfig } from "../config/types.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 import {
   requiresOperatorNotifyTool,
+  requiresTeammateSendTool,
   requiresTeammateTool,
   requiresToolLoader,
   type AgentToolPolicy,
@@ -25,8 +28,10 @@ import {
  * extension graph with it).
  */
 
-export const TOOLS_LOAD_NAME = "tools_load";
-export const TEAMMATE_TOOL_NAME = "teammate";
+// The loader's name is the canon's (`canon/tools-load-call.ts`), re-exported under the name its readers here use.
+export { TOOLS_LOAD_NAME };
+// So is teammate's (`tools/policy/teammate-tools.ts`).
+export { TEAMMATE_TOOL_NAME };
 export const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 export function requiredRuntimeToolNames(
@@ -63,6 +68,15 @@ export function requiredRuntimeToolNames(
   // into internal team chat unless the operator explicitly included teammate.
   if (requiresTeammateTool(id, jailed, policy)) {
     required.push(TEAMMATE_TOOL_NAME);
+  }
+  // A policy that holds teammate_send in teammate's place (a coding agent)
+  // keeps nothing of teammate above, so the send-only form is what the floor
+  // protects for it: otherwise an instance's own allowlist (global, by
+  // provider, by group or for subagents) that does not name teammate_send
+  // drops it from the run while the agent's deny has dropped teammate, and
+  // the agent is left with neither, still advertised the one (#339's shape).
+  if (requiresTeammateSendTool(id, jailed, policy)) {
+    required.push(TEAMMATE_SEND_TOOL_NAME);
   }
   return required;
 }

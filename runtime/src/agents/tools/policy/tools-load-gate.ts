@@ -8,12 +8,16 @@
  * gate's, and each stage hands the next what is left:
  *
  *   1. alias resolution (`resolveToolNames`): a name without the `oc_` prefix of
- *      a tool registered with it means that tool (#869); a name that is neither
- *      is unknown;
+ *      a tool registered with it means that tool (#869), and a renamed tool's
+ *      former name means the tool it became; a name that is neither is unknown;
  *   2. the hard exclusions no policy can lift (`toolHardExclusion`), before the
  *      allowlist, because a tool excluded there is stripped from the agent's
  *      dispatch registry whatever its policy says (#513, #515);
- *   3. the agent's allowlist, where null is an agent with no policy;
+ *   3. the agent's allowlist, where null is an agent with no policy. A name
+ *      of the teammate pair that the agent does not hold while it holds the
+ *      other (teammate-tools.ts) is left out too, but it is no gap in the
+ *      policy: nothing is said when the call also asks for the one it holds
+ *      (a toolset names both), and otherwise the refusal names that one;
  *   4. owner-only names, which only an owner run can dispatch: loading one for
  *      anyone else would persist a name that returns "Tool not found" forever.
  *
@@ -25,6 +29,8 @@
 import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
+import { RENAMED_TOOL_ALIASES } from "./stale-tool-name.js";
+import { teammateToolHeldInPlaceOf } from "./teammate-tools.js";
 import { toolHardExclusion, type ToolHardExclusion } from "./tool-hard-exclusions.js";
 
 export type ResolvedToolNames = {
@@ -42,7 +48,8 @@ export function resolveToolNames(requested: readonly string[], exists: (name: st
   const unknown: string[] = [];
   const aliases: Record<string, string> = {};
   for (const name of requested) {
-    const canonical = resolveOcToolAlias(name, exists);
+    const renamed = RENAMED_TOOL_ALIASES[name.trim().toLowerCase()];
+    const canonical = resolveOcToolAlias(name, exists) ?? (renamed && exists(renamed) ? renamed : undefined);
     if (canonical) {
       accepted.push(canonical);
       if (canonical !== name) {
@@ -76,8 +83,13 @@ export type ToolLoadGate = {
   excluded: Array<{ name: string } & ToolHardExclusion>;
   /** Names left once the hard exclusions are out. */
   afterExclusion: string[];
-  /** Names the agent's allowlist does not hold. */
+  /** Names the agent's allowlist does not hold, for the operator to grant. */
   unavailable: string[];
+  /**
+   * Names of the teammate pair the allowlist does not hold while it holds the
+   * other (`held`), asked for without that one. Not in `unavailable`.
+   */
+  heldInPlace: Array<{ name: string; held: string }>;
   /** Names left once the allowlist is applied. */
   afterAllowlist: string[];
   /** Owner-only names, blocked because the run holds no owner authority. */
@@ -95,12 +107,22 @@ export function gateToolLoad(input: ToolLoadGateInput): ToolLoadGate {
   });
   const excludedNames = new Set(excluded.map((entry) => entry.name));
   const afterExclusion = names.filter((name) => !excludedNames.has(name));
-  const unavailable = allowlist ? afterExclusion.filter((name) => !allowlist.has(name)) : [];
+  const outsideAllowlist = allowlist ? afterExclusion.filter((name) => !allowlist.has(name)) : [];
+  const pairHeld = new Map(
+    outsideAllowlist.flatMap((name) => {
+      const held = teammateToolHeldInPlaceOf(name, allowlist);
+      return held ? [[name, held] as const] : [];
+    }),
+  );
+  const unavailable = outsideAllowlist.filter((name) => !pairHeld.has(name));
+  const heldInPlace = Array.from(pairHeld, ([name, held]) => ({ name, held })).filter(
+    (entry) => !names.includes(entry.held),
+  );
   const afterAllowlist = allowlist ? afterExclusion.filter((name) => allowlist.has(name)) : afterExclusion;
   const ownerOnly = isOwner ? [] : afterAllowlist.filter(input.isOwnerOnly ?? isOwnerOnlyToolName);
   const blocked = new Set(ownerOnly);
   const permitted = afterAllowlist.filter((name) => !blocked.has(name));
-  return { excluded, afterExclusion, unavailable, afterAllowlist, ownerOnly, permitted };
+  return { excluded, afterExclusion, unavailable, heldInPlace, afterAllowlist, ownerOnly, permitted };
 }
 
 export type ToolLoadRefusalCode = "unknown_tool" | "excluded_by_design" | "unavailable_for_agent" | "owner_only";
@@ -115,9 +137,16 @@ export type ToolLoadRefusal = {
 /**
  * Every name the gates turned away, with a reason an agent can act on. The
  * order is the stages': unknown, excluded, unavailable, owner-only. All four
- * are terminal for this call and none is persisted.
+ * are terminal for this call and none is persisted. `forAnotherSession` is a
+ * load into a session other than the caller's (pins at `teammate` start or
+ * from the gateway), whose own runs lack
+ * the authority, so the owner-only reason speaks of them.
  */
-export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate): ToolLoadRefusal[] {
+export function toolLoadRefusals(
+  unknown: readonly string[],
+  gate: ToolLoadGate,
+  options: { forAnotherSession?: boolean } = {},
+): ToolLoadRefusal[] {
   return [
     ...unknown.map((name) => ({
       name,
@@ -135,11 +164,17 @@ export function toolLoadRefusals(unknown: readonly string[], gate: ToolLoadGate)
       code: "unavailable_for_agent" as const,
       reason: `it is not in this agent's tool policy; ${policyDeniedRemedy(name)}.`,
     })),
+    ...gate.heldInPlace.map(({ name, held }) => ({
+      name,
+      code: "unavailable_for_agent" as const,
+      reason: `it is not in this agent's tool policy; ${policyDeniedRemedy(name, held)}.`,
+    })),
     ...gate.ownerOnly.map((name) => ({
       name,
       code: "owner_only" as const,
-      reason:
-        "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
+      reason: options.forAnotherSession
+        ? "it is an owner-only tool, and that session's runs do not carry the operator's authority, so it would answer not found there."
+        : "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
     })),
   ];
 }

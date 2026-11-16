@@ -61,6 +61,7 @@ import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-upload
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
+import { harnessModeOf } from "../../sessions/session-kind.js";
 import { readLeadEntryFromStore } from "../../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../../sessions/session-lineage.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
@@ -142,6 +143,11 @@ function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions
   return client?.internal?.allowRemoteAuthorAttribution === true;
 }
 
+/** Only the runtime states where a message came from: its backend connection, its queue, its plugin runtime. */
+function resolveAllowMessageOriginFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return client?.internal?.allowMessageOrigin === true || client?.internal?.allowRemoteAuthorAttribution === true;
+}
+
 /**
  * Name a chat's generation in its catalogue row as a turn starts, when the row
  * does not name one yet.
@@ -183,6 +189,7 @@ function recordChatGeneration(params: {
       agentId: params.agentId,
       playerOneSessionVersion: params.playerOneSessionVersion,
       lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
+      harnessMode: harnessModeOf(current?.acp?.mode),
     });
   } catch (err) {
     params.warn(`session-index: chat generation not recorded: ${formatForLog(err)}`);
@@ -355,15 +362,21 @@ function dispatchAgentRunFromGateway(params: {
       });
       const failureSessionKey = params.ingressOpts.sessionKey || "";
       const failureMessage = err instanceof Error ? err.message : String(err);
+      // A system turn's text is the runtime's: it is never written as the
+      // operator's message (roll 55 on mai drew a restart's resume as the operator's).
+      const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
       if (failureSessionKey) {
         try {
           const persisted = await persistChatRequestFailureInSessionLane({
             sessionKey: failureSessionKey,
             message: params.ingressOpts.message,
+            ...(failedSystemEntry ? { systemEntry: failedSystemEntry } : {}),
+            ...(abortController.signal.aborted ? { stopped: true } : {}),
             idempotencyKey: params.idempotencyKey,
             ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
             ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),
             rawError: failureMessage,
+            failure: err,
           });
           if (!persisted.ok) {
             params.context.logGateway.warn(
@@ -454,6 +467,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         responseUsage?: string | null;
         elevatedLevel?: string | null;
         skills?: string[];
+        autoModel?: true;
       };
       to?: string;
       replyTo?: string;
@@ -614,6 +628,18 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // AND WHERE THE MESSAGE CAME FROM (`sessions/message-origin.ts`): the
+    // runtime stamps it, on its own connection, its queue and its plugin
+    // runtime. A connection stating one would be choosing what its own
+    // message may reach, so it is refused.
+    if (request.inputProvenance?.origin !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
+      );
+      return;
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only
@@ -622,14 +648,36 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Skills the new chat starts with ride the same bag but are not a
     // sessions.patch key: they are pinned into `loadedSkills` beside the patch.
     let startSkills: string[] | undefined;
+    // Auto rides the bag too and is not a sessions.patch key either: it marks
+    // the new chat so its first turn asks the decision model for its model.
+    let startOnAuto = false;
     {
-      const { skills: rawSkills, ...raw } = request.sessionOverrides ?? {};
+      const { skills: rawSkills, autoModel, ...raw } = request.sessionOverrides ?? {};
       const skills = readStartSkills(rawSkills);
       if (!skills.ok) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, skills.message));
         return;
       }
       startSkills = skills.value;
+      if (autoModel === true) {
+        if (!allowModelOverride) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
+          );
+          return;
+        }
+        if (raw.model !== undefined && raw.model !== null) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "sessionOverrides takes a model or Auto, not both."),
+          );
+          return;
+        }
+        startOnAuto = true;
+      }
       if (request.sessionOverrides && typeof request.sessionOverrides === "object") {
         if (Object.prototype.hasOwnProperty.call(raw, "model") && raw.model !== undefined && !allowModelOverride) {
           respond(
@@ -1278,10 +1326,15 @@ export const agentHandlers: GatewayRequestHandlers = {
               store,
             });
             const patched = mergeSessionEntry(store[primaryKey], nextEntryPatch);
-            const merged =
+            const withSkills =
               startSkills && !inlineUserTurnRejection
                 ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
                 : patched;
+            // Auto chooses only for a chat with no pin: a chat already pinned keeps it.
+            const merged =
+              startOnAuto && !inlineUserTurnRejection && !withSkills.modelOverride
+                ? { ...withSkills, autoModelPending: true as const }
+                : withSkills;
             store[primaryKey] = merged;
             // Bake start-time session overrides into the (possibly brand-new)
             // entry via the same validated applier sessions.patch uses, so the

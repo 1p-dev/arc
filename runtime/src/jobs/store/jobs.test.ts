@@ -19,7 +19,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { readJobDeviceMarkForSession } from "./job-device-mark.js";
+import { readJobOriginForSession } from "./job-origin.js";
 import {
   clearJobs,
   countActiveRuns,
@@ -681,13 +681,13 @@ describe("deleteRun", () => {
 });
 
 /**
- * A job a turn that may not reach the operator's paired devices created keeps
- * that mark for good, and its coordinator and workers are judged by it,
- * whoever runs the job later (`agents/tools/policy/operator-devices.ts`).
+ * A job keeps the origin of the turn that created it for good, and its
+ * coordinator and workers are judged by it when it is outside, whoever runs
+ * the job later (`sessions/message-origin.ts`).
  */
-describe("a job's operator-device mark", () => {
+describe("a job's origin", () => {
   it("is saved, survives a later save that does not name it, and is read for the job's sessions", async () => {
-    await saveJob(mkJob("j1", { operatorDeviceDenial: "hosted-chat" }));
+    await saveJob(mkJob("j1", { origin: "contact" }));
     await insertRun(mkRun("r1", "j1", { coordinatorSessionKey: "agent:coord:subagent:job-j1-r1" }));
     getOrchestrationDb()
       .prepare(
@@ -696,18 +696,26 @@ describe("a job's operator-device mark", () => {
       )
       .run("w1", "j1", "r1", "t1", "worker", "agent:worker:subagent:job-j1-r1-w", T0, "running");
 
-    // A later full save from a snapshot without the field does not clear it.
+    // A later full save from a snapshot without the field does not clear it,
+    // and one naming another origin does not change it.
     await saveJob(mkJob("j1", { title: "Renamed" }));
-    expect((await getJob("j1"))?.operatorDeviceDenial).toBe("hosted-chat");
+    await saveJob(mkJob("j1", { origin: "operator" }));
+    expect((await getJob("j1"))?.origin).toBe("contact");
 
-    expect(readJobDeviceMarkForSession("agent:coord:subagent:job-j1-r1")).toBe("hosted-chat");
-    expect(readJobDeviceMarkForSession("agent:worker:subagent:job-j1-r1-w")).toBe("hosted-chat");
+    expect(readJobOriginForSession("agent:coord:subagent:job-j1-r1")).toBe("contact");
+    expect(readJobOriginForSession("agent:worker:subagent:job-j1-r1-w")).toBe("contact");
   });
 
-  it("is absent for an unmarked job and for a session no job owns", async () => {
+  it("reads a device denial an older build wrote as the outside origin it stood for", async () => {
+    await saveJob(mkJob("j3", { operatorDeviceDenial: "hosted-chat" }));
+    await insertRun(mkRun("r3", "j3", { coordinatorSessionKey: "agent:coord:subagent:job-j3-r3" }));
+    expect(readJobOriginForSession("agent:coord:subagent:job-j3-r3")).toBe("remote");
+  });
+
+  it("is absent for a job with none and for a session no job owns", async () => {
     await saveJob(mkJob("j2"));
     await insertRun(mkRun("r2", "j2", { coordinatorSessionKey: "agent:coord:subagent:job-j2-r2" }));
-    expect(readJobDeviceMarkForSession("agent:coord:subagent:job-j2-r2")).toBeUndefined();
-    expect(readJobDeviceMarkForSession("agent:main:subagent:nobody")).toBeUndefined();
+    expect(readJobOriginForSession("agent:coord:subagent:job-j2-r2")).toBeUndefined();
+    expect(readJobOriginForSession("agent:main:subagent:nobody")).toBeUndefined();
   });
 });

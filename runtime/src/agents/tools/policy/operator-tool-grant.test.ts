@@ -88,7 +88,6 @@ describe("who holds an operator tool role", () => {
       ["main", "main", "main"],
       ["coordinator", "coordinator", "coordinator"],
       ["worker", "worker", "worker"],
-      ["legacy-coder", "coder", "worker"],
       ["public-help", "support", null],
       ["engram", "engram", null],
       ["passthrough", "passthrough", null],

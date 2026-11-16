@@ -439,6 +439,25 @@ describe("thresholds", () => {
   });
 });
 
+describe("a row from a source the call named", () => {
+  const entry = (id: string, probability: number, named = false): RankedCandidate => ({
+    key: id,
+    candidate: { ...candidate("memory", id, id), ...(named ? { named: true as const } : {}) },
+    probability,
+  });
+
+  it("is shown before the rows from sources it did not name, once the ranker keeps it", () => {
+    const { shown, notShown } = selectShown(
+      [entry("own-1", 0.95), entry("own-2", 0.9), entry("asked", 0.6, true), entry("asked-low", 0.2, true)],
+      RANKER_THRESHOLDS.judgement,
+      2,
+    );
+    expect(shown.map((s) => s.key)).toEqual(["asked", "own-1"]);
+    // Under the lower threshold it is not shown, named or not.
+    expect(notShown.map((s) => s.key)).toEqual(["own-2", "asked-low"]);
+  });
+});
+
 describe("an exact-phrase match (#855)", () => {
   const entry = (kind: Candidate["kind"], id: string, probability: number, exact = false): RankedCandidate => ({
     key: id,

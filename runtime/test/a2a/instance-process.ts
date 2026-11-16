@@ -74,17 +74,44 @@ function installExitHook(): void {
   });
 }
 
+/**
+ * A gateway port is drawn from 10000-19999, below the harness ports (20000 and
+ * up, `harness-provider.ts`) and below the kernel's ephemeral range (32768 and
+ * up on Linux).
+ *
+ * A port taken with `listen(0)` and released goes back into the ephemeral pool,
+ * and a gateway does not hold it again until it listens, which on a restart is
+ * most of a minute into the boot. In that window the flowdown local bridge,
+ * which listens on port 0, was handed the gateway's own port (battery
+ * 43650113195, v4.0.30), and the boot then died with "another gateway instance
+ * is already listening" on a pid that was itself. Nothing that asks the kernel
+ * for a port is handed one from this range.
+ */
+const GATEWAY_PORT_FLOOR = 10_000;
+const GATEWAY_PORT_SPAN = 10_000;
+/** Handed out in this process, so concurrent instances never share one. */
+const reservedGatewayPorts = new Set<number>();
+
+async function canBind(port: number): Promise<boolean> {
+  return await new Promise<boolean>((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
 export async function getFreePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    throw new Error("failed to bind an ephemeral port");
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = GATEWAY_PORT_FLOOR + Math.floor(Math.random() * GATEWAY_PORT_SPAN);
+    if (reservedGatewayPorts.has(port)) {
+      continue;
+    }
+    reservedGatewayPorts.add(port);
+    if (await canBind(port)) {
+      return port;
+    }
   }
-  const { port } = address;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
+  throw new Error(`no free gateway port in ${GATEWAY_PORT_FLOOR}-${GATEWAY_PORT_FLOOR + GATEWAY_PORT_SPAN - 1}`);
 }
 
 async function isPortOpen(port: number): Promise<boolean> {

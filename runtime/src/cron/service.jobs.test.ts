@@ -46,6 +46,17 @@ describe("applyJobPatch", () => {
     });
   };
 
+  it("keeps the origin of the turn that set a callback through an update of its text", () => {
+    const job = createIsolatedAgentTurnJob("job-callback", undefined, {
+      sessionTarget: "session:agent:main:main",
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "Checking", maxRuns: 2, origin: "hook" },
+    });
+
+    applyJobPatch(job, { payload: { kind: "sessionInput", systemMessage: "check again" } });
+
+    expect(job.payload).toMatchObject({ kind: "sessionInput", systemMessage: "check again", origin: "hook" });
+  });
+
   it("clears delivery when switching to main session", () => {
     const job = createIsolatedAgentTurnJob("job-1", {
       mode: "announce",
@@ -165,6 +176,33 @@ describe("applyJobPatch", () => {
     // Clearing accountId with empty string
     applyJobPatch(job, { delivery: { mode: "announce", accountId: "" } });
     expect(job.delivery?.accountId).toBeUndefined();
+  });
+
+  it("keeps a chat delivery's recorded chat and the quiet setting through an edit of another field", () => {
+    const job = createIsolatedAgentTurnJob("job-chat", {
+      mode: "chat",
+      sessionKey: "agent:main:aa:chat-1",
+      deliverWhenQuiet: false,
+    });
+
+    applyJobPatch(job, { delivery: { mode: "chat", bestEffort: true } });
+    expect(job.delivery).toMatchObject({ mode: "chat", sessionKey: "agent:main:aa:chat-1", deliverWhenQuiet: false });
+
+    applyJobPatch(job, { delivery: { mode: "chat", deliverWhenQuiet: true } });
+    expect(job.delivery?.deliverWhenQuiet).toBe(true);
+
+    // Another mode records no chat.
+    applyJobPatch(job, { delivery: { mode: "none" } });
+    expect(job.delivery).toMatchObject({ mode: "none" });
+    expect(job.delivery?.sessionKey).toBeUndefined();
+  });
+
+  it("posts into a chat only from an isolated run", () => {
+    const job = createIsolatedAgentTurnJob("job-chat-bound", { mode: "chat", sessionKey: "agent:main:aa:chat-1" });
+
+    expect(() => applyJobPatch(job, { sessionTarget: "session:agent:main:aa:chat-1" })).toThrow(
+      'cron chat delivery is only supported for sessionTarget="isolated"',
+    );
   });
 
   it("persists agentTurn payload.lightContext updates when editing existing jobs", () => {

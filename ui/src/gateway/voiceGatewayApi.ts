@@ -3,7 +3,7 @@ import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { getModelCatalogRevision } from "./modelCatalogRevision";
 import type { VoiceStartRequest, VoiceStartResponse, VoiceCallStatusResponse } from "./voiceApi";
-import type { VoiceCredentialRecord, VoiceCredentialUpsertRequest, VoiceProviderVoiceRecord } from "./voiceSettingsApi";
+import type { VoiceConnectionStatus, VoiceProviderVoiceRecord } from "./voiceSettingsApi";
 
 type GatewayError = { message?: string };
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: GatewayError };
@@ -29,13 +29,12 @@ function classifyGatewayVoiceError(message: string): string {
   if (/no voice.*config|voice.*not.*configured/i.test(lower)) {
     return "This agent has no voice configuration. Set up a TTS voice in the agent's voice settings.";
   }
-  if (
-    /no (openai|elevenlabs) voice api key|rejected this api key|expired secure key reference|permission to use voice/i.test(lower)
-  ) {
+  // The runtime's own sentence for a provider whose connection cannot serve names the Accounts page: shown as it is.
+  if (/providers page|rejected this api key|permission to use voice/i.test(lower)) {
     return message;
   }
   if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
-    return "Voice credentials are invalid or missing. Check that your STT/TTS API keys are configured correctly.";
+    return "The voice provider refused its key. Check its connection on the Accounts page (Admin → Accounts).";
   }
   if (/voice_id.*does not exist|voice.*not found/i.test(lower)) {
     return message + " Update the agent's voice settings with a valid voice ID from your TTS provider.";
@@ -44,36 +43,17 @@ function classifyGatewayVoiceError(message: string): string {
   return message;
 }
 
-export async function listVoiceCredentials(gateway: GatewayClient): Promise<VoiceCredentialRecord[]> {
-  const response = await gateway.request("voice.credential.list", {}) as GatewayResponse<{
-    credentials?: VoiceCredentialRecord[];
+/** Each voice provider's connection: connected, or why not and where to fix it (the Accounts page). */
+export async function listVoiceConnections(gateway: GatewayClient): Promise<VoiceConnectionStatus[]> {
+  const response = await gateway.request("voice.connections", {}) as GatewayResponse<{
+    providers?: VoiceConnectionStatus[];
   }>;
-  return unwrap(response, "Failed to load voice credentials").credentials ?? [];
-}
-
-export async function upsertVoiceCredential(
-  gateway: GatewayClient,
-  request: VoiceCredentialUpsertRequest,
-): Promise<VoiceCredentialRecord> {
-  const response = await gateway.request("voice.credential.upsert", request) as GatewayResponse<VoiceCredentialRecord>;
-  return unwrap(response, "Failed to save voice credential");
-}
-
-export async function removeVoiceCredential(
-  gateway: GatewayClient,
-  credentialId: string,
-  projectId?: string,
-): Promise<void> {
-  const response = await gateway.request("voice.credential.remove", {
-    credentialId,
-    ...(projectId ? { projectId } : {}),
-  }) as GatewayResponse<{ removed?: boolean }>;
-  unwrap(response, "Failed to remove voice credential");
+  return unwrap(response, "Failed to load the voice providers' connections").providers ?? [];
 }
 
 export async function listProviderVoices(
   gateway: GatewayClient,
-  request: { provider: string; credentialId: string },
+  request: { provider: string },
 ): Promise<VoiceProviderVoiceRecord[]> {
   const response = await gateway.request("voice.provider.listVoices", request) as GatewayResponse<{
     voices?: VoiceProviderVoiceRecord[];
@@ -134,7 +114,16 @@ export type VoiceEventKind = "error" | "no-response" | "reconnected" | "interrup
  */
 export function reportVoiceEvent(
   gateway: GatewayClient,
-  params: { sessionKey: string; event: VoiceEventKind; text?: string; data?: Record<string, unknown> },
+  params: {
+    sessionKey: string;
+    event: VoiceEventKind;
+    text?: string;
+    data?: Record<string, unknown>;
+    /** On `reconnected`: the voice was cut off mid-reply, so the gateway starts the turn that continues it. */
+    resume?: boolean;
+    callId?: string;
+    instanceId?: string;
+  },
 ): void {
   void gateway
     .request("voice.event", params as unknown as Record<string, unknown>)

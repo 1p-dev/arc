@@ -46,6 +46,7 @@ import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-ke
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
+import { JOURNAL_DB_FILENAME } from "../player-one-db/journal-store-path.js";
 import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
 import { INSTANCE_ARCHIVE_PATHS, censusKey, isSafeRelativePath } from "./full-contracts.js";
@@ -183,11 +184,22 @@ export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> 
 /** Contacts the contact-list packer does not carry: those whose list no longer exists. */
 const CONTACTS_IN_NO_LIST = "listId NOT IN (SELECT id FROM contact_lists)";
 
-/** API keys a backup carries: the customer's, never the runtime's own service key, which the target's boot provisions for itself. */
-export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}'`;
+/**
+ * API keys a backup carries: the customer's, never the runtime's own service
+ * key, which the target's boot provisions for itself, and never a seat key: its
+ * seat, holder and vault item stay on the source, and once carried it would be
+ * an ordinary key the target's operator could reissue.
+ */
+export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}' AND id NOT IN (SELECT key_id FROM seat_keys)`;
 
 /** A2A peers a backup carries: the paired instances, never this instance's own identity row. */
 export const A2A_PEERS_CARRIED = "is_self = 0";
+
+/**
+ * Machines a backup carries: the servers reached over SSH, never the installation's own machine, whose
+ * record (what is installed, how much room) describes the source host and is wrong on the target.
+ */
+export const MACHINES_CARRIED = "kind <> 'local'";
 
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
@@ -259,12 +271,41 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "npm-cache", "A package cache."),
   pathOwner("leave", "state", "plugin-runtimes", "Plugin runtime scratch, rebuilt by the plugins that own it."),
   pathOwner("leave", "state", "fold-unindexed-notices.json", "Transient notices about Fold indexing."),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "provider-readd-notice.json",
+    "What this instance's re-add check last announced in its bell; the target's check announces its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "new-models-notice.json",
+    "The catalogue models this instance's new-models notice already announced in its bell; the target's notice keeps its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "routable-keys-notice.json",
+    "The accounts this instance's routable-keys notice already asked the operator to place; the target asks about its own.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: databases
   // -------------------------------------------------------------------------
   pathOwner("leave", "state", "1p.db", PER_TABLE),
   pathOwner("leave", "state", "1p.db-*", LIVE_DB_FILE),
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): its newest
+  // 50,000 entries of live work, for overview and recovery on this instance: about
+  // 55 MB for typical entries, more when entries carry long notes and many paths. The
+  // work itself travels with the sessions and their transcripts.
+  pathOwner(
+    "leave",
+    "state",
+    JOURNAL_DB_FILENAME,
+    "The arc journal, a rolling record of the newest 50,000 entries of live work on this instance.",
+  ),
+  pathOwner("leave", "state", `${JOURNAL_DB_FILENAME}-*`, LIVE_DB_FILE),
   pathOwner(
     "leave",
     "state",
@@ -298,7 +339,12 @@ export const CENSUS: readonly CensusEntry[] = [
       "Vault items and grants, exported item by item through the vault's own call (`instance-vault.ts`) and imported through `VaultStore.importItem`; never a file copy, and the key ring never travels.",
   },
   pathOwner("leave", "state", "vault.db-*", LIVE_DB_FILE),
-  pathOwner("rebuild", "state", "memory", "Memory search indexes, rebuilt from the Memory Spaces."),
+  pathOwner(
+    "rebuild",
+    "state",
+    "memory",
+    "The retired per-agent memory search indexes (removed 2026-11-15): nothing reads them, so a backup leaves them out, and they stay on disk.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: agents, flows, projects
@@ -335,7 +381,10 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "operator.json", "The operator's own channel identities."),
   carry("state", "site-settings.json", "Site name, description and brand images."),
   carry("state", "branding", "Logos and the web manifest."),
+  carry("state", "chat-meaning.json", "Search chats by meaning: the switch, and the model its vectors are bound to."),
+  pathOwner("leave", "state", "chat-meaning.json.*", "The temp file of a save in flight."),
   carry("state", "plugin-state.json", "Per-agent tool settings."),
+  pathOwner("leave", "state", "plugin-state.json.*", "The write lock and temp file of a save in flight."),
   carry("state", "dynamic-tools", "Agent-built tools."),
   carry("state", "tool-secrets.json", "Dynamic tool secrets awaiting import into the vault.", { secret: true }),
   carry(
@@ -427,7 +476,18 @@ export const CENSUS: readonly CensusEntry[] = [
     { secret: true },
   ),
   pathOwner("leave", "state", "sharing", "The sharing tree; its named entries are owned below."),
+  carry(
+    "state",
+    "machines",
+    "A known_hosts file for each server in the machines list, the host key its first connection recorded (accept-new); it travels with the table, so a restored server is still checked against the key already seen.",
+  ),
   pathOwner("leave", "state", "sharing/outbox", "Send snapshots, alive only for their transfer (D15)."),
+  pathOwner(
+    "leave",
+    "state",
+    "sharing/readonly",
+    "Read-only copies' snapshots, served by link from this instance's own address.",
+  ),
   carry("state", "sharing/link-secret", "The secret every share link is derived from; travels with the identity.", {
     secret: true,
   }),
@@ -640,6 +700,14 @@ export const CENSUS: readonly CensusEntry[] = [
     "Public-link conversations and their turn counts; domain-bound.",
   ),
   table("1p.db", "share_rooms", { owner: "instance" }, "Chat invites' rooms and use counts; domain-bound."),
+  // Read-only copies of a chat: a public page of this instance, left behind
+  // with its snapshot files (`state/sharing/readonly`); the target makes its own.
+  table(
+    "1p.db",
+    "share_readonly_copies",
+    { owner: "leave" },
+    "Read-only copies of chats, readable by link; their snapshots stay behind too.",
+  ),
   table("1p.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
   table("1p.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
   table("1p.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),
@@ -689,6 +757,50 @@ export const CENSUS: readonly CensusEntry[] = [
     "sandbox_suggestion_displacements",
     { owner: "instance" },
     "How many unreviewed suggestions a full queue pushed out for each sandboxed agent; one counter row per agent.",
+  ),
+  table(
+    "1p.db",
+    "agent_profiles",
+    { owner: "instance" },
+    "Which profile each agent has and whether it was chosen or guessed; the target's boot refreshes the guessed rows.",
+  ),
+  // Teams before their members: the instance part dumps and restores tables
+  // in this order, one transaction each, and a member row needs its team.
+  table(
+    "1p.db",
+    "teams",
+    { owner: "instance" },
+    "The teams of agents, with their names and descriptions. Their project links do not travel: the target's boot links a team with no link there to the Default Project, and one whose id already has links there keeps them.",
+  ),
+  table(
+    "1p.db",
+    "team_members",
+    { owner: "instance" },
+    "Each team's members: an agent's role, title and notes in that team, and whom it reports to.",
+  ),
+  table(
+    "1p.db",
+    "seat_keys",
+    { owner: "leave" },
+    "Keys agents had made for seats on machines: they name the source's claims, sessions and vault items, and end with those seats. Their api_keys rows stay behind with them.",
+  ),
+  table(
+    "1p.db",
+    "locks",
+    { owner: "leave" },
+    "Claims on shared resources and their queues, in flight: they name the source's sessions and time out on their own.",
+  ),
+  table(
+    "1p.db",
+    "machines",
+    { owner: "instance", filter: MACHINES_CARRIED },
+    "The servers work can run on, with their address, the vault reference of their key, what was found installed and their notes. The installation's own machine does not travel: its record describes the source host. A key reference whose vault item did not travel names nothing on the target, and the machine fails to connect until the key is added there.",
+  ),
+  table(
+    "1p.db",
+    "memory_accounts",
+    { owner: "instance" },
+    "The memory accounts the operator added: a Fold Community server or Fold, with its address, the vault reference of its key or token, and its place for Memory. A key reference whose vault item did not travel names nothing on the target, and the account fails to open until the key is added there.",
   ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),

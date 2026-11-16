@@ -177,6 +177,15 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     when: [{ provider: "scope", value: "browser-locate" }],
   },
   {
+    // The models tool's recommend action asks a chat model under routingScope
+    // "model-recommend" (runtime: MODEL_RECOMMEND_ROUTING_SCOPE) when no
+    // decision model answers. A rule here picks that chat model.
+    id: "model-recommend",
+    label: "Model recommendations",
+    description: "The chat model that recommends a model for some work when no decision model is connected (a fast model)",
+    when: [{ provider: "scope", value: "model-recommend" }],
+  },
+  {
     id: "telegram",
     label: "Telegram",
     description: "Messages arriving on the Telegram channel",
@@ -258,6 +267,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   "auto-title": "Chat titles",
   "search-ranking": "Search ranking",
   "browser-locate": "Browser locate",
+  "model-recommend": "Model recommendations",
   "summarise-file": "File summaries",
   test: "Provider tests",
   aa: "Web chat",

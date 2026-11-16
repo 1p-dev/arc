@@ -1,5 +1,4 @@
 import { listSupersededModels } from "player-one/plugin-sdk/curated-models";
-import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { buildOpenAIImageGenerationProvider } from "./image-generation-provider.js";
@@ -20,11 +19,6 @@ describe("OpenAI image-generation provider", () => {
     if (!entry) {
       throw new Error("no superseded openai image id");
     }
-    const resolveApiKeySpy = vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "sk-test",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -39,25 +33,22 @@ describe("OpenAI image-generation provider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const provider = buildOpenAIImageGenerationProvider();
-    const authStore = { version: 1, profiles: {} };
     const result = await provider.generateImage({
+      connection: { apiKey: "sk-test" }, // secret-scan-ok: inert fixture
       provider: "openai",
       model: entry.id,
       prompt: "draw a cat",
-      cfg: {},
-      authStore,
+      // An endpoint in the config is never used: the connection's is.
+      cfg: {
+        models: { providers: { openai: { baseUrl: "https://inline.example/v1", models: [] } } },
+      },
     });
 
-    expect(resolveApiKeySpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider: "openai",
-        store: authStore,
-      }),
-    );
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.openai.com/v1/images/generations",
       expect.objectContaining({
         method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer sk-test" }),
         body: JSON.stringify({
           model: entry.successor,
           prompt: "draw a cat",
@@ -91,5 +82,28 @@ describe("OpenAI image-generation provider", () => {
         inputImages: [{ buffer: Buffer.from("x"), mimeType: "image/png" }],
       }),
     ).rejects.toThrow("does not support reference-image edits");
+  });
+
+  it("calls the connection's endpoint, and refuses with no connection rather than reading a key itself", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ b64_json: Buffer.from("png-data").toString("base64") }] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = buildOpenAIImageGenerationProvider();
+    await provider.generateImage({
+      connection: { apiKey: "sk-test", baseUrl: "https://proxy.connection.test/v1/" }, // secret-scan-ok: inert fixture
+      provider: "openai",
+      model: "gpt-image-1",
+      prompt: "draw a cat",
+      cfg: {},
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://proxy.connection.test/v1/images/generations");
+
+    fetchMock.mockClear();
+    await expect(
+      provider.generateImage({ provider: "openai", model: "gpt-image-1", prompt: "draw a cat", cfg: {} }),
+    ).rejects.toThrow(/has no connection/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

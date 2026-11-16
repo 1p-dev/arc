@@ -43,5 +43,5 @@ A flow trigger on Signal can be set to handle an inbound message rather than obs
 
 ## Style
 
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Phone-first: short messages, a short summary before long detail, and an offer of the rest.

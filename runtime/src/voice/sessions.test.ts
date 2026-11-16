@@ -52,6 +52,7 @@ vi.mock("../sessions/surface-presence.js", () => ({
   detachSurface,
 }));
 
+import { voiceLanguageTag } from "./language-tag.js";
 import {
   browserVoiceSession,
   buildVoiceCallStartedEntry,
@@ -165,6 +166,8 @@ describe("voice session registration", () => {
       realtimeModel: "gpt-realtime",
       realtimeVoice: "marin",
       realtimeInstructions: "You are Ada.",
+      realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+      realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
     });
     try {
       // The voice-bot's control.start carries none of the realtime fields.
@@ -174,9 +177,12 @@ describe("voice session registration", () => {
         realtimeModel: "gpt-realtime",
         realtimeVoice: "marin",
         realtimeInstructions: "You are Ada.",
+        realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+        realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
       });
-      // The browser never sees the instructions, which carry the operator's notes.
+      // The browser never sees the instructions, which carry the operator's notes, or the chat it was given.
       expect(browserVoiceSession(again)).not.toHaveProperty("realtimeInstructions");
+      expect(browserVoiceSession(again)).not.toHaveProperty("realtimeContext");
       expect(browserVoiceSession(again)).toMatchObject({ realtimeMode: true, realtimeVoice: "marin" });
       expect(prepared.instanceId).toBe(again.instanceId);
     } finally {
@@ -188,6 +194,32 @@ describe("voice session registration", () => {
       expect(plain).not.toHaveProperty("realtimeMode");
     } finally {
       endVoiceSession({ sessionKey: plain.sessionKey });
+    }
+  });
+
+  it("keeps the socket the call's replies stream over through the voice-bot's own start, and takes only a known one", () => {
+    const callId = uniqueCallId("socket");
+    const sessionKey = `agent:main:voice:${callId}`;
+    const model = "dialogue-model";
+    startVoiceSession({
+      sessionKey,
+      callId,
+      ttsProvider: "elevenlabs",
+      ttsModel: model,
+      ttsSocket: "text-to-dialogue",
+    });
+    try {
+      // control.start names the model and no socket; the voice-bot then opens Text to Dialogue all the same.
+      const again = startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: model });
+      expect(again.ttsSocket).toBe("text-to-dialogue");
+      expect(browserVoiceSession(again).ttsSocket).toBe("text-to-dialogue");
+      const unknown = startVoiceSession({ sessionKey, callId, ttsSocket: "carrier-pigeon" as never });
+      expect(unknown.ttsSocket).toBe("text-to-dialogue");
+      // Another model with no socket named drops it: the socket was chosen for the old model.
+      expect(startVoiceSession({ sessionKey, callId, ttsModel: "other-model" }).ttsSocket).toBeUndefined();
+      expect(startVoiceSession({ sessionKey, callId, ttsSocket: "text-to-speech" }).ttsSocket).toBe("text-to-speech");
+    } finally {
+      endVoiceSession({ sessionKey });
     }
   });
 
@@ -299,6 +331,34 @@ describe("voice session registration", () => {
     } finally {
       endVoiceSession({ sessionKey });
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("a call's language", () => {
+  it("keeps a language tag and drops anything else", () => {
+    for (const tag of ["en", "pt-BR", "zh-Hant-TW", " fr "]) {
+      expect(voiceLanguageTag(tag)).toBe(tag.trim());
+    }
+    // The value that reached mai's voice-bot from a browser's Language setting (2026-11-15).
+    for (const junk of ["zqsudw0xdruwhfol0rvmrpmq", "English", "e", "en_GB", "", "  ", 7, undefined]) {
+      expect(voiceLanguageTag(junk)).toBeUndefined();
+    }
+  });
+
+  it("starts a call without a language that is not a tag, and keeps a good one across a restart", () => {
+    const callId = uniqueCallId("language");
+    const sessionKey = `agent:main:voice:${callId}`;
+    try {
+      expect(
+        startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "zqsudw0xdruwhfol0rvmrpmq" }).sttLanguage,
+      ).toBeUndefined();
+      startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "de" });
+      expect(startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "not a tag" }).sttLanguage).toBe(
+        "de",
+      );
+    } finally {
+      endVoiceSession({ sessionKey });
     }
   });
 });

@@ -26,21 +26,29 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useGateway } from "@/gateway/hooks";
-import { MCP_OWNER_LABEL, MCP_SCOPE_CHOICES, mcpScopeLabel, type McpScope } from "@/lib/apiKeyScopes";
+import {
+  MCP_DEFAULT_SCOPES,
+  MCP_OWNER_LABEL,
+  MCP_SCOPE_CHOICES,
+  mcpScopeLabel,
+  type McpScope,
+} from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import {
   maskHarnessKey,
   NEW_KEY_CHOICE,
-  pastedKeyMatches,
   type HarnessKeyChoice,
   type HarnessKeyIssued,
   type HarnessKeyRecord,
   type HeldHarnessKey,
 } from "@/lib/harnessKeys";
+import { PasteKeyField } from "@/components/mcp/PasteKeyField";
 import { relativeTime } from "@/lib/relativeTime";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
+import { cn } from "@/lib/utils";
 
 /**
  * The one place a harness key is chosen, on the MCP page and on the API keys
@@ -82,7 +90,8 @@ const REISSUE_ASSIST_DEF = defineAssist({
 });
 
 /** Every scope but the owner switch starts on: a harness that can do little is little use. */
-const DEFAULT_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.map((choice) => choice.scope);
+/** Every choice in the order the form offers them, for sending in that order. */
+const ALL_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.map((choice) => choice.scope);
 
 type ExpiryPreset = "never" | "7" | "30" | "90";
 
@@ -128,7 +137,7 @@ export function HarnessKeyPicker({
   return (
     <div className="space-y-3" data-harness-key-picker>
       <Select value={shown} onValueChange={choice.setChoice}>
-        <SelectTrigger aria-label="Harness key" className="h-8 text-xs sm:max-w-md" data-harness-key-select>
+        <SelectTrigger aria-label="Harness key" className="h-11 text-xs sm:h-8 sm:max-w-md" data-harness-key-select>
           <SelectValue placeholder={keys === null ? "Loading keys…" : "Choose a key, or create one"}>
             {shown === NEW_KEY_CHOICE ? "Create new key" : (record?.name ?? undefined)}
           </SelectValue>
@@ -196,7 +205,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
   const gw = useGateway();
   const ids = useId();
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<string[]>([...DEFAULT_SCOPES]);
+  const [scopes, setScopes] = useState<string[]>([...MCP_DEFAULT_SCOPES]);
   const [owner, setOwner] = useState(false);
   const [expiry, setExpiry] = useState<ExpiryPreset>("never");
   const [creating, setCreating] = useState(false);
@@ -209,7 +218,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
     const trimmed = name.trim();
     if (!trimmed || scopes.length === 0) return;
     const chosen: McpScope[] = [
-      ...DEFAULT_SCOPES.filter((scope) => scopes.includes(scope)),
+      ...ALL_SCOPES.filter((scope) => scopes.includes(scope)),
       ...(ownerOn ? (["mcp.owner"] as const) : []),
     ];
     setCreating(true);
@@ -232,7 +241,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
   return (
     <form
       onSubmit={(event) => void create(event)}
-      className="space-y-3 rounded-lg border border-border p-3"
+      className="space-y-4 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4"
       aria-label="Create a harness key"
       data-harness-key-create
     >
@@ -243,7 +252,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
           onChange={(event) => setName(event.target.value)}
           placeholder="Claude Code (laptop)"
           autoComplete="off"
-          className="h-8 text-xs sm:max-w-sm"
+          className="h-11 text-xs sm:h-8 sm:max-w-sm"
         />
       </label>
 
@@ -256,8 +265,10 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
             type="multiple"
             value={scopes}
             onValueChange={(next) => {
-              setScopes(next);
-              if (!next.includes("mcp.chat")) setOwner(false);
+              // The owner switch and the model scope both act through chat messages.
+              const withChat = next.includes("mcp.chat");
+              setScopes(withChat ? next : next.filter((scope) => scope !== "mcp.model"));
+              if (!withChat) setOwner(false);
             }}
             aria-label="What the harness may do"
             className="flex-wrap justify-start gap-1.5"
@@ -269,8 +280,9 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
                   key={scope.scope}
                   value={scope.scope}
                   title={scope.hint}
+                  disabled={scope.scope === "mcp.model" && !scopes.includes("mcp.chat")}
                   variant="outline"
-                  className="h-8 gap-1 rounded-full px-3 text-xs data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-foreground"
+                  className="h-11 gap-1 rounded-full px-3 text-xs [corner-shape:round] sm:h-8 data-[state=on]:border-primary data-[state=on]:bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] data-[state=on]:text-foreground"
                 >
                   {on ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
                   {scope.label}
@@ -285,7 +297,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
             disabled={!canOwn}
             variant="outline"
             aria-describedby={`${ids}-owner`}
-            className="h-8 gap-1 rounded-full px-3 text-xs data-[state=on]:border-amber-500 data-[state=on]:bg-amber-500/10 data-[state=on]:text-foreground"
+            className="h-11 gap-1 rounded-full px-3 text-xs [corner-shape:round] sm:h-8 data-[state=on]:border-[hsl(var(--tone-warning))] data-[state=on]:bg-[color-mix(in_srgb,hsl(var(--tone-warning))_16%,hsl(var(--card)))] data-[state=on]:text-foreground"
           >
             {ownerOn ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
             {MCP_OWNER_LABEL}
@@ -293,7 +305,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
         </div>
         <p
           id={`${ids}-owner`}
-          className={`text-xs ${ownerOn ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+          className={`text-xs ${ownerOn ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground"}`}
         >
           {canOwn
             ? "Owner lets agents treat its messages as yours, owner-only tools included. Only for a harness you trust as yourself."
@@ -305,7 +317,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
         <label className="block space-y-1 text-xs">
           <span className="font-medium">Expires</span>
           <Select value={expiry} onValueChange={(value) => setExpiry(value as ExpiryPreset)}>
-            <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectTrigger className="h-11 w-36 text-xs sm:h-8">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -320,7 +332,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
         <Button
           type="submit"
           size="sm"
-          className="ml-auto h-8 text-xs"
+          className={cn(KEYS_ACTION_BUTTON_CLASS, "ml-auto")}
           disabled={creating || !name.trim() || scopes.length === 0}
         >
           {creating ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
@@ -341,11 +353,8 @@ function ExistingKey({
   onReissued: (issued: { record: HarnessKeyRecord; token: string }) => void;
 }) {
   const gw = useGateway();
-  const ids = useId();
-  const [pasted, setPasted] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [reissuing, setReissuing] = useState(false);
-  const wrong = pasted.length >= record.keyPrefix.length && !pasted.startsWith(record.keyPrefix);
   useAssistDefinition(confirming ? REISSUE_ASSIST_DEF : null, "modal");
 
   const reissue = async () => {
@@ -363,45 +372,15 @@ function ExistingKey({
   };
 
   return (
-    <div className="space-y-2.5 rounded-lg border border-border p-3" data-harness-key-existing={record.id}>
+    <div className="space-y-3 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4" data-harness-key-existing={record.id}>
       <p className="text-xs text-muted-foreground">
         {keySummary(record)}. Player One keeps only a fingerprint of a key, so it cannot show this one again: paste the key
         you saved, or reissue it.
       </p>
-      <div className="space-y-1 text-xs">
-        <label htmlFor={`${ids}-input`} className="block font-medium">
-          Paste the key
-        </label>
-        <Input
-          id={`${ids}-input`}
-          value={pasted}
-          onChange={(event) => {
-            const value = event.target.value.trim();
-            if (pastedKeyMatches(record, value)) {
-              setPasted("");
-              onPasted(value);
-              return;
-            }
-            setPasted(value);
-          }}
-          placeholder={`${record.keyPrefix}…`}
-          autoComplete="off"
-          spellCheck={false}
-          data-1p-ignore
-          data-lpignore="true"
-          aria-invalid={wrong || undefined}
-          aria-describedby={`${ids}-paste`}
-          className="h-8 font-mono text-xs sm:max-w-md"
-        />
-        <p id={`${ids}-paste`} className={wrong ? "text-destructive" : "text-muted-foreground"}>
-          {wrong
-            ? `That is not this key: it starts with ${record.keyPrefix}.`
-            : "It stays on this page only, and fills in everything below."}
-        </p>
-      </div>
+      <PasteKeyField record={record} onPasted={onPasted} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>Lost it?</span>
-        <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setConfirming(true)}>
+        <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setConfirming(true)}>
           <RefreshCw aria-hidden="true" />
           Reissue key
         </Button>
@@ -440,10 +419,10 @@ function ExistingKey({
 }
 
 const HELD_LINES: Record<HeldHarnessKey["how"], string> = {
-  created: "New key, filled into everything below. Once you leave this page it cannot be shown again.",
+  created: "New key, filled into every setup prompt and line. Once you leave this page it cannot be shown again.",
   reissued:
-    "New secret; the old one no longer works. Filled into everything below, and once you leave this page it cannot be shown again.",
-  pasted: "Filled into everything below, and kept on this page only.",
+    "New secret; the old one no longer works. Filled into every setup prompt and line, and once you leave this page it cannot be shown again.",
+  pasted: "Filled into every setup prompt and line, and kept on this page only.",
 };
 
 function HeldKey({
@@ -477,7 +456,7 @@ function HeldKey({
     >
       <div className="flex flex-wrap items-center gap-1">
         <code
-          className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
+          className="min-w-0 flex-1 truncate rounded-lg bg-muted px-2.5 py-1.5 font-mono text-xs text-foreground"
           aria-label={`${held.record.name} key`}
           data-harness-key-value
         >
@@ -486,7 +465,7 @@ function HeldKey({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 text-xs"
+          className={KEYS_ACTION_BUTTON_CLASS}
           aria-label={revealed ? "Hide key" : "Show key"}
           onClick={() => onRevealedChange(!revealed)}
         >
@@ -497,7 +476,7 @@ function HeldKey({
           ref={copyButton}
           variant="ghost"
           size="sm"
-          className="h-8 text-xs"
+          className={KEYS_ACTION_BUTTON_CLASS}
           aria-label="Copy key"
           onClick={() => {
             copyText(held.token, "Key");

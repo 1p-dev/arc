@@ -9,6 +9,7 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-m
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../../sessions/team-chat.js";
+import { makeAbortReason } from "../../abort-reason.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
 import {
@@ -21,7 +22,13 @@ import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
-import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure, stopEmbeddedRun } from "./queue-handle.js";
+import {
+  createEmbeddedRunQueueHandle,
+  resolveRunSteeringClosure,
+  settleStoppedRunPrompt,
+  stopEmbeddedRun,
+} from "./queue-handle.js";
+import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 
 /**
@@ -174,7 +181,7 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
   const callStarted = new Promise<void>((resolve) => {
     markCallStarted = resolve;
   });
-  let finishFirstCall: (outcome: "stop" | "error" | "aborted") => void = () => {};
+  let finishFirstCall: (outcome: "stop" | "error" | "aborted", errorMessage?: string) => void = () => {};
   const calls: string[][] = [];
   const streamFn: StreamFn = (_model, context, options) => {
     calls.push(context.messages.map(messageText));
@@ -186,7 +193,7 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
       return stream;
     }
     let finished = false;
-    finishFirstCall = (outcome) => {
+    finishFirstCall = (outcome, errorMessage) => {
       if (finished) {
         return;
       }
@@ -194,7 +201,11 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
       if (outcome === "stop") {
         stream.push({ type: "done", reason: "stop", message: assistant([{ type: "text", text: "FIRST_OK" }], "stop") });
       } else {
-        stream.push({ type: "error", reason: outcome, error: { ...assistant([], outcome), errorMessage: outcome } });
+        stream.push({
+          type: "error",
+          reason: outcome,
+          error: { ...assistant([], outcome), errorMessage: errorMessage ?? outcome },
+        });
       }
       stream.end();
     };
@@ -202,7 +213,8 @@ function createHeldCallTurn(abortedAs: "aborted" | "error" = "aborted") {
     markCallStarted();
     return stream;
   };
-  const finish = (outcome: "stop" | "error" | "aborted") => finishFirstCall(outcome);
+  const finish = (outcome: "stop" | "error" | "aborted", errorMessage?: string) =>
+    finishFirstCall(outcome, errorMessage);
   return { streamFn, callStarted, finish, calls };
 }
 
@@ -557,6 +569,38 @@ describe("a run's queue handle with the real pi session", () => {
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     });
 
+    it.each([
+      ["a model-fallback continuation", startContinuation],
+      ["a typed system-entry turn", startSystemEntryTurn],
+    ])("but not when %s's final model call is refused as too long", async (_label, prepare) => {
+      const refusal = "400 prompt is too long: 1006581 tokens > 1000000 maximum";
+      const sessionManager = SessionManager.inMemory("queue-handle-refused-for-size");
+      const turn = createHeldCallTurn();
+      const session = await createSession(turn, sessionManager);
+      // As the attempt installs it: no call passes, since no compaction call is in flight.
+      session.agent.streamFunction = guardStreamAfterRefusalForSize(session.agent.streamFunction, {
+        passes: () => false,
+      });
+      const start = prepare(session, sessionManager);
+      const handle = registerRun(session);
+
+      const run = start();
+      await turn.callStarted;
+      expect(sendRuntimeSteer("ANNOUNCE_FROM_CHILD")).toBe(true);
+      turn.finish("error", refusal);
+      await run;
+
+      // The history goes to the provider once; resending it could only be refused again.
+      expect(turn.calls).toHaveLength(1);
+      // The steer is in the transcript, as Pi stores a runtime steer (a custom
+      // message), for the turn resumed after compaction.
+      const steer = sessionManager.getBranch().find((entry) => entry.type === "custom_message");
+      expect(JSON.stringify(steer)).toContain("ANNOUNCE_FROM_CHILD");
+      expect(session.agent.state.messages.at(-1)).toMatchObject({ stopReason: "error", errorMessage: refusal });
+      expect(session.agent.hasQueuedMessages()).toBe(false);
+      clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    });
+
     it("when the steer is pushed while pi's agent_end listeners run", async () => {
       const sessionManager = SessionManager.inMemory("queue-handle-agent-end");
       const turn = createHeldCallTurn();
@@ -789,5 +833,62 @@ describe("an ordinary prompt run stopped while a user's message is queued for it
     expect(turn.calls).toHaveLength(1);
     expect(run.transcriptHas("USER_DURING_TOOL")).toBe(false);
     expect(run.session.agent.hasQueuedMessages()).toBe(false);
+  });
+});
+
+/**
+ * A browser voice call's turn whose caller left. A barge-in cancels the voice
+ * tunnel's request, the endpoint's disconnect handler aborts the run with
+ * connection_lost (gateway/openai-http.ts), and the attempt stops it with
+ * stopEmbeddedRun. The voice-bot sends only the newest utterance, so a
+ * sentence split by a pause reaches the model whole only through the
+ * transcript: the caller's words must stay there (mai, 2026-11-13). These
+ * drive the real pi session behind the guard the attempt installs.
+ */
+describe("a voice turn whose caller left", () => {
+  const callerLeft = () => makeAbortReason("connection_lost", "caller disconnected before the turn finished");
+
+  it("keeps the caller's words when the turn is stopped mid-call, so the next turn's model sees both halves", async () => {
+    const turn = createHeldCallTurn();
+    const sessionManager = SessionManager.inMemory("voice-caller-left-mid-call");
+    const session = await createSession(turn, sessionManager);
+    const first = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, first.signal);
+    const firstRun = session.prompt("FIRST_HALF");
+    await turn.callStarted;
+    stopEmbeddedRun({ session, runAbortController: first, reason: callerLeft() });
+    await firstRun;
+
+    // The caller's next turn runs on an attempt of its own.
+    const second = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, second.signal);
+    await session.prompt("SECOND_HALF");
+
+    expect(turn.calls).toHaveLength(2);
+    expect(turn.calls[1]).toEqual(expect.arrayContaining(["FIRST_HALF", "SECOND_HALF"]));
+    expect(JSON.stringify(sessionManager.getEntries())).toContain("FIRST_HALF");
+  });
+
+  it("writes the caller's words before the attempt lets go, and never reaches the provider, when its prompt runs after the stop", async () => {
+    // A turn whose caller left while it waited in the session lane starts with
+    // its abort signal already fired: the attempt stops the run, then prompts,
+    // and waits for that prompt (settleStoppedRunPrompt) before its teardown.
+    const turn = createHeldCallTurn();
+    const sessionManager = SessionManager.inMemory("voice-caller-left-queued");
+    const session = await createSession(turn, sessionManager);
+    const runAbortController = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, runAbortController.signal);
+    stopEmbeddedRun({ session, runAbortController, reason: callerLeft() });
+
+    const prompting = session.prompt("QUEUED_WORDS");
+    // pi appends the words a few async steps in: a teardown that did not wait
+    // could dispose the session before they land.
+    expect(JSON.stringify(sessionManager.getEntries())).not.toContain("QUEUED_WORDS");
+    await settleStoppedRunPrompt(prompting);
+
+    expect(turn.calls).toHaveLength(0);
+    expect(session.messages.map(messageText)).toContain("QUEUED_WORDS");
+    expect(session.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
+    expect(JSON.stringify(sessionManager.getEntries())).toContain("QUEUED_WORDS");
   });
 });

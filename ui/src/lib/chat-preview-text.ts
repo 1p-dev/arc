@@ -48,10 +48,12 @@
 import {
   INTERNAL_EVENT_MARKER,
   parseSubagentContext,
+  stripSayTags,
   SUBAGENT_CONTEXT_MARKER,
 } from "@/components/assistant-ui/thread/parsing";
 import { describeUiResponse } from "@/components/ui-cards/chat/answerSummary";
 import { readUiResponsePreview } from "@/components/ui-cards/chat/uiResponseEntry";
+import { ABORT_NOTICE_RE } from "@/lib/abort-notice";
 import { internalContextMarkerIndex } from "@/lib/internal-context-marker";
 import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
 
@@ -96,6 +98,7 @@ const TEAM_CHAT_MODEL_BLOCK_RE = /^\s*\[Team chat\b[^\]\n]*\]\n\[thread=[^\]\n]*
 const SYSTEM_EVENTS_BLOCK_RE = /^(?:System: [^\n]*\n)*System: [^\n]*\n\n(?=\S)/;
 const SYSTEM_EVENT_LINE_RE = /^\s*System:\s*\[/;
 const SYSTEM_ENTRY_RE = /^\s*\[(?:system|System message)\]/i;
+const SAY_ROW_RE = /^(?:\[\[e:say\]\]|\[e:say\])/;
 const MARKER_HEAD_RE = /^\[\[(oc|e):([a-z0-9-]+)/i;
 const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
 const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder)|$)/;
@@ -105,7 +108,7 @@ const ASYNC_COMMAND_RE = /^\s*(?:System:\s*\[[^\]\n]*\]\s*)?An async command you
 const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+([^\]\n]*)\]/;
 const JOB_COMPLETION_RE = /^\[job-completion\]/;
 const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
-const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/g;
+const ABORT_NOTICES_RE = new RegExp(ABORT_NOTICE_RE.source, "g");
 const BRIEF_DELIMITER = "--- BRIEF FOLLOWS ---";
 
 /** Control events with nothing for a person to read. */
@@ -287,7 +290,7 @@ function summariseMarker(marker: Marker, wrapperSource: ChatPreviewSource): Chat
     default:
       // Any other orchestration event is the runtime talking to the model.
       if (marker.kind.startsWith("oc:")) return NOTHING;
-      // An external event's body is someone's words (`[[e:say]]` is the agent's own speech).
+      // An external event's body is someone's words (a say row never gets here: `readPreview` reads it as the agent's own prose).
       return preview(cleanProse(marker.after), wrapperSource);
   }
 }
@@ -322,11 +325,13 @@ function cleanProse(text: string): string {
   let out = text;
   const internal = internalContextMarkerIndex(out);
   if (internal !== -1) out = out.slice(0, internal);
-  out = stripComments(out)
+  // Say tags go by the chat's own rule (both spellings, a tag in code stays as written), so the generic marker
+  // scan below leaves them alone.
+  out = stripSayTags(stripComments(out))
     .replace(/^[ \t]*\[\[oc:[^\n]*$/gm, "")
     // Stopping at `[` as well as `]` keeps each scan inside one marker: linear.
-    .replace(/\[\[\/?(?:oc|e):[^[\]\n]*\]\]/g, "")
-    .replace(ABORT_NOTICE_RE, "");
+    .replace(/\[\[(?!\/?e:say\]\])\/?(?:oc|e):[^[\]\n]*\]\]/g, "")
+    .replace(ABORT_NOTICES_RE, "");
   out = sanitizeAssistantText(parseAssistantTaggedText(out).text);
   return out
     .split("\n")
@@ -375,10 +380,14 @@ function readPreview(raw: string, cardAnswers: boolean): ChatPreview {
   }
   text = text.replace(STAMP_BEFORE_MARKER_RE, "").trimStart();
 
-  const marker = readMarker(text);
-  if (marker) return summariseMarker(marker, source);
-  // A marker head cut off before it even names its kind is still the runtime's.
-  if (/^\[\[(?:oc|e):/i.test(text)) return NOTHING;
+  // A row that opens with a say tag is the agent's own speech, whichever spelling it used: it reads as prose, so the
+  // tag is taken off with the rest of the row in view (a backtick inside the block cannot hide its close).
+  if (!SAY_ROW_RE.test(text)) {
+    const marker = readMarker(text);
+    if (marker) return summariseMarker(marker, source);
+    // A marker head cut off before it even names its kind is still the runtime's.
+    if (/^\[\[(?:oc|e):/i.test(text)) return NOTHING;
+  }
 
   // A system entry's body is context for the model, never somebody's words.
   if (SYSTEM_ENTRY_RE.test(text)) return NOTHING;

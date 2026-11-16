@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ChevronDown, Star, Zap } from "lucide-react";
 import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { notRoutablePresentation } from "@/lib/notRoutable";
 import { cn } from "@/lib/utils";
 import { capabilityChips, modelDetailLines, modelDocsLink, type ModelRowFacts } from "./pickerRows";
 import {
@@ -12,6 +13,7 @@ import {
   CHIP_NEUTRAL,
   CHIP_OUTLINE,
   CHIP_WARN,
+  MODEL_DESCRIPTION,
   OK_TEXT,
   ROW_CURRENT,
   ROW_HOVER,
@@ -38,7 +40,9 @@ export function ModelRow({
   accountKind,
   expanded,
   onToggleExpanded,
+  highlighted,
   onPick,
+  onApply,
   onCompact,
   onMoreDetails,
   tabStop,
@@ -50,7 +54,12 @@ export function ModelRow({
   accountKind: AccountKind | undefined;
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** The row the bar's Use would apply (the draft), which wears the fill. */
+  highlighted: boolean;
+  /** A click: highlight the row. */
   onPick: () => void;
+  /** Enter or a double click: highlight it and apply it, as Use does. */
+  onApply: () => void;
   /** Set when the row is "Compaction needed": the click compacts instead. */
   onCompact?: () => void;
   /** Opens the full model information (grades, usage, routing switch). */
@@ -64,9 +73,16 @@ export function ModelRow({
   const chips = capabilityChips(model, accountKind);
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
+  const notRoutable = notRoutablePresentation(model.notRoutable);
 
   const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "ArrowRight") {
+    if (e.key === "Enter") {
+      // Enter applies; Space and a click only highlight (the button's own click).
+      e.preventDefault();
+      e.stopPropagation();
+      if (compactCta) onCompact?.();
+      else if (!unusable) onApply();
+    } else if (e.key === "ArrowRight") {
       e.preventDefault();
       e.stopPropagation();
       (e.currentTarget.parentElement?.querySelector("[data-picker-expand]") as HTMLElement | null)?.focus();
@@ -84,18 +100,20 @@ export function ModelRow({
     <div
       data-model-row={facts.fullId}
       data-selected={facts.isSelected || undefined}
+      data-highlighted={highlighted || undefined}
       className={cn(
         "relative rounded-[9px] transition-colors",
         // The fill runs 8px under an open card, as the mock's `.m` padding
         // keeps it; a margin on the card would collapse out of the row.
         expanded && "pb-2",
-        facts.isSelected ? ROW_CURRENT : !unusable && ROW_HOVER,
+        highlighted ? ROW_CURRENT : !unusable && ROW_HOVER,
       )}
     >
       <button
         type="button"
         data-picker-item
         aria-current={facts.isSelected ? "true" : undefined}
+        aria-pressed={highlighted}
         aria-disabled={unusable || undefined}
         tabIndex={tabStop ? 0 : -1}
         title={facts.title}
@@ -104,6 +122,9 @@ export function ModelRow({
         onClick={() => {
           if (compactCta) onCompact?.();
           else if (!unusable) onPick();
+        }}
+        onDoubleClick={() => {
+          if (!compactCta && !unusable) onApply();
         }}
         className={cn(
           "flex w-full flex-col gap-[3px] rounded-[9px] px-2 pb-2 pr-9 pt-[7px] text-left text-sm tracking-normal outline-none",
@@ -170,22 +191,21 @@ export function ModelRow({
           ))}
           {facts.isPinned && (
             <span
-              title="Pinned to this chat. Pick it again, or Follow routing, to un-pin."
+              title="Pinned to this chat. Choose Your routing, then Use, to un-pin."
               className={cn(CHIP_BASE, CHIP_OUTLINE)}
             >
               Pinned
             </span>
           )}
-          {model.routed === false && (
-            <span
-              title="Not in any routing chain, so never picked automatically. Choosing it here pins it to this chat."
-              className={cn(CHIP_BASE, CHIP_OUTLINE)}
-            >
-              Manual only
+          {/* The one mark for a model Player One does not use by itself, from the runtime's verdict. A model in no
+              chain is not that: Auto, a pick by need and a fallback may still choose it ("Also used automatically"). */}
+          {notRoutable && (
+            <span title={notRoutable.title} className={cn(CHIP_BASE, CHIP_OUTLINE)}>
+              {notRoutable.chip}
             </span>
           )}
         </span>
-        {model.tagline && <span className={cn("text-muted-foreground", TEXT_11)}>{model.tagline}</span>}
+        {model.tagline && <span className={MODEL_DESCRIPTION}>{model.tagline}</span>}
       </button>
       <button
         type="button"

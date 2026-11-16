@@ -54,6 +54,12 @@
     "readAt": "2026-09-24",
     "note": "Artificial Analysis's measurements: each row is pinned to its maker's own endpoint, which Artificial Analysis measures; graded 0 to 10, its figures not published here",
   },
+  // The wire its decision rows speak (judge/wires.ts): TypeSafe's envelope, on OpenRouter's ALPHA decisions endpoint
+  // (openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request, read 2026-11-12). Not under
+  // `/api/v1`, where chat lives and that path is 404: it hangs off the connection's origin, so a connection on
+  // another OpenRouter host, such as the EU one, keeps its decisions on that host.
+  "judgementApi": "typesafe-decisions",
+  "judgementPath": "/api/alpha/decisions",
   "models": [
     // Closed: the Anthropic endpoint at Anthropic's price. Recommended, as anthropic.jsonc recommends it.
     // OpenRouter marks its reasoning mandatory, so there is no off. Like on Anthropic's own API, it refuses a forced
@@ -78,15 +84,52 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through OpenRouter",
-      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through OpenRouter",
+      "description": "Claude Opus 5.5 through OpenRouter: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-opus-5.5",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-06",
+    },
+    // Closed: the Anthropic endpoint at Anthropic's price. https://openrouter.ai/api/v1/models (read 2026-11-09):
+    // anthropic/claude-fable-5.2, context_length 1000000, max_completion_tokens 128000, $8/$40, cache read $0.20, cache
+    // write $10 (the five-minute writes the extension's cache markers request; one-hour $16), reasoning mandatory, so
+    // there is no off. Like on Anthropic's own API, it refuses a forced tool choice (anthropic.jsonc). OpenRouter also
+    // lists an anthropic/fast endpoint for it at $16/$80; nobody has checked that a request cannot be routed to it.
+    // No live call has been made.
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "high",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      "forcedToolChoice": false,
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through OpenRouter",
+      "description": "Claude Fable 5.2 through OpenRouter: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-fable-5.2",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
@@ -116,7 +159,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       "forcedToolChoice": false,
@@ -148,7 +191,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
@@ -178,7 +221,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
@@ -211,7 +254,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6.1 Terra's public release, as openai.jsonc records it.
@@ -245,7 +288,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; thinking cannot be switched off.",
       },
       // GPT-6.1 Sol's public release, as openai.jsonc records it.
@@ -278,7 +321,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Gemini 3.8 Flash's public release, as google.jsonc records it.
@@ -286,6 +329,73 @@
       "tagline": "Google's current Gemini Flash, through OpenRouter",
       "description": "Gemini 3.8 Flash through OpenRouter: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount.",
       "docs": "https://openrouter.ai/google/gemini-3.8-flash",
+    },
+    // Closed: Google's endpoints (https://openrouter.ai/api/v1/models and .../models/google/gemini-4-carbon/endpoints,
+    // read 2026-11-12). OpenRouter lists $2/$10 with a 0.5 `discount` on every Google endpoint, a promotion that is
+    // Google's introductory price (through 30 Nov 2026); the row carries the durable rate, $4/$20 and $0.20 cache
+    // reads, which is also Google's own list price (google.jsonc). Cache writes: OpenRouter lists $0.1875 at the
+    // discount, so $0.375 durable (Google itself bills no cache write: its caching is implicit only). The endpoints'
+    // output caps run from 32,768 (Google AI Studio's default endpoint) to 943,718 (long decode); the row carries
+    // Google's 65,536 synchronous cap. Reasoning is mandatory, with efforts high, medium and low and medium the
+    // default. OpenRouter also lists `google/gemini-4-carbon:batch`, left out like the other `:batch` variants.
+    {
+      "id": "google/gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host).
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      // Gemini 4 Carbon's public release, as google.jsonc records it.
+      "releasedAt": "2026-11-10",
+      // "The knowledge cutoff for Gemini 4 Carbon is March 2026" (deepmind.google/models/model-cards/gemini-4-carbon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through OpenRouter",
+      "description": "Gemini 4 Carbon through OpenRouter: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output and vision. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-carbon",
+    },
+    // Closed: Google's endpoints, priced as Gemini 4 Carbon above (the same 0.5 `discount`, the same durable $4/$20,
+    // $0.20 cache reads and $0.375 cache writes; .../models/google/gemini-4-argon/endpoints, read 2026-11-12). Same
+    // efforts and caps. OpenRouter's `:batch` variant left out.
+    {
+      "id": "google/gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+      // Estimates, as google.jsonc records them.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      // Gemini 4 Argon's public release, as google.jsonc records it.
+      "releasedAt": "2026-10-13",
+      // "The knowledge cutoff for Gemini 4 is March 2026" (deepmind.google/models/model-cards/gemini-4-argon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through OpenRouter",
+      "description": "Gemini 4 Argon through OpenRouter: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output and vision. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-argon",
     },
     // Closed: xAI is its only provider on OpenRouter. The extension applies the xAI wire compat to every `x-ai/`
     // model. Reasoning is mandatory.
@@ -308,7 +418,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Grok 4.7's public release, as xai.jsonc records it.
@@ -471,10 +581,10 @@
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/deepseek/deepseek-v4-pro-0813",
     },
-    // Perplexity Sonar Pro, the model the Perplexity web-search provider runs on when it searches through
-    // chat completions (an OpenRouter key, or a base URL or model override; extensions/perplexity), so it carries
-    // the web-search purpose here. With a direct Perplexity key the provider uses Perplexity's Search API, which runs
-    // no model. Perplexity's own endpoint, from https://openrouter.ai/api/v1/models/perplexity/sonar-pro/endpoints
+    // Perplexity Sonar Pro, the model OpenRouter's own web search provider runs on, on the OpenRouter connection
+    // (extensions/openrouter/src/openrouter-web-search-provider.ts), so it carries the web-search purpose here. The
+    // Perplexity search provider runs on the Perplexity connection only, on Perplexity's Search API, which runs no
+    // model (revision 213). Perplexity's own endpoint, from https://openrouter.ai/api/v1/models/perplexity/sonar-pro/endpoints
     // (read 2026-09-24): a 200,000-token context, 8,000 output tokens, $3/$15 per 1M tokens, no cache price (so
     // cacheRead equals input), and no tools or reasoning among its parameters. OpenRouter also bills $0.005 per
     // search request, which a row's per-token cost cannot carry. Its creation date on OpenRouter is 2025-03-07.
@@ -498,6 +608,147 @@
       "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Player One's Perplexity web search runs on it when it searches through OpenRouter.",
       "docs": "https://openrouter.ai/perplexity/sonar-pro",
     },
+    // DECISION MODELS (2026-11-12). OpenRouter lists them apart from chat models:
+    // https://openrouter.ai/api/v1/models?output_modalities=decisions (the default listing hides them), with each
+    // model's endpoints at /api/v1/models/<id>/endpoints (read 2026-11-12). They run on OpenRouter's Decisions API, an
+    // ALPHA endpoint ("the shape may change"): POST https://openrouter.ai/api/alpha/decisions, which takes the
+    // {model, state, questions} envelope TypeSafe's own API takes and answers by question name
+    // (https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request, read 2026-11-12). The
+    // judge calls it on that envelope's wire (judge/wires.ts, from this file's `judgementApi` and `judgementPath`), and
+    // every row here carries minRuntimeVersion 4.0.25, the first release that could call it: an older runtime would
+    // list a model it cannot call.
+    // Display-only specialists like Vercel's decision rows: no chat `api`, never chat-dispatched. Graded
+    // `judgement: "limited"`, so they are FALLBACKS and opt-ins, never the lead. `judgementFallbackRank: 1` puts
+    // OpenRouter behind the fallbacks tenants already route through (OpenAI, and Vercel AI Gateway, which the index
+    // lists after OpenRouter), so a key for OpenRouter moves no existing judge. Jev leads the provider, as it does
+    // Vercel's, since it is the model TypeSafe's own row names and customers tune thresholds against. The id is the
+    // versioned slug, never a `~...-latest` alias. Prices are per 1M input tokens; output is free on every one.
+    // Left out: Liquid d1 (OpenRouter lists its retirement as 2026-11-20), the Baseten and Jared Palmer models
+    // (contexts of 8K to 16K) and Together's experimental Tev1 4B, the models with their own state shapes (ScaleDown
+    // Classify-1, Respan Span), and the rest of the listing (Jev 1.14, Parallel, Cloudflare, Nace.AI and others),
+    // which the operator can add. Gemini Decision 1 is the last row below (added 2026-11-12).
+    {
+      "id": "typesafe/jev-1.13",
+      "name": "Jev 1.13",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      // 262,144-token context and $0.042 (the TypeSafe endpoint, the only one). The judge holds a request to Jev's own
+      // limits whatever the provider (judge/budget.ts).
+      "contextWindow": 262144,
+      "cost": { "input": 0.042, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-typesafe",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      // As typesafe.jsonc records it.
+      "releasedAt": "2026-09-10",
+      "tagline": "TypeSafe's decision model, through OpenRouter",
+      "description": "Jev 1.13 from TypeSafe through OpenRouter's Decisions API (an alpha endpoint), served by TypeSafe: answers narrow typed questions about a piece of text with probabilities, and writes no text. 262K-token context. $0.042 per 1M input tokens, output free. The judge falls back to it when no other decision model is connected.",
+      "docs": "https://openrouter.ai/typesafe/jev-1.13",
+    },
+    // Text only. Served by Azure, 32,768-token context, $0.042 (read 2026-11-12). The OpenRouter listing calls it a
+    // "small model built for fast decision-making".
+    {
+      "id": "microsoft/microsoft-decision-1",
+      "name": "Microsoft Decision-1",
+      "reasoning": false,
+      "input": ["text"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 32768,
+      "cost": { "input": 0.042, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-microsoft-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Microsoft's decision model, through OpenRouter",
+      "description": "Microsoft Decision-1 through OpenRouter's Decisions API (an alpha endpoint), served by Azure: typed answers with probabilities, no text, text input only, with a 32K-token context. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/microsoft/microsoft-decision-1",
+    },
+    // Served by Perplexity, 262,144-token context, $0.02, the cheapest of these (read 2026-11-12). OpenRouter's
+    // listing calls it a 27B checkpoint succeeding Decider V1.1.
+    {
+      "id": "perplexity/pplx-decider-v1.2",
+      "name": "Perplexity Decider 1.2",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 262144,
+      "cost": { "input": 0.02, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-perplexity-decider",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Perplexity's decision model, the cheapest, through OpenRouter",
+      "description": "Perplexity Decider 1.2, a 27B decision model, through OpenRouter's Decisions API (an alpha endpoint), served by Perplexity: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/perplexity/pplx-decider-v1.2",
+    },
+    // GPT-6 Luna through OpenAI's Decisions API, on Azure or OpenAI. 1,050,000-token context, $0.10, no cache prices
+    // (both 0), and a $0.01 web-search price that a plain request does not use (read 2026-11-12). OpenRouter marks it
+    // moderated, so an input OpenAI's checks flag is refused with a 403.
+    {
+      "id": "openai/gpt-6-luna-decisions",
+      "name": "GPT-6 Luna Decisions",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 1050000,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-openai-decisions",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "OpenAI's Decisions API, through OpenRouter",
+      "description": "GPT-6 Luna on OpenAI's Decisions API through OpenRouter's Decisions API (an alpha endpoint), served by Azure or OpenAI: typed answers with probabilities, no text, with a 1.05M-token context. $0.10 per 1M input tokens. OpenRouter moderates it, so an input OpenAI flags is refused. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/openai/gpt-6-luna-decisions",
+    },
+    // Google's Gemini Decision 1 (released 2026-11-11), served by Google AI Studio: the endpoint listing shows one
+    // endpoint, 262,144-token context, $0.10 per 1M input tokens, output free (the listing also carries a $0.014
+    // web-search price that a plain request does not use), not moderated (read 2026-11-12). Google's own row
+    // (google.jsonc) has the facts from Google's pages. Last, so Jev stays OpenRouter's fallback model.
+    {
+      "id": "google/gemini-decision-1",
+      "name": "Gemini Decision 1",
+      "reasoning": false,
+      "input": ["text", "image", "document"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 262144,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0.1, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-google-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-11-11",
+      "tagline": "Google's decision model, through OpenRouter",
+      "description": "Gemini Decision 1 from Google through OpenRouter's Decisions API (an alpha endpoint), served by Google AI Studio: typed answers with probabilities, no text, with a 262K-token context. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/google/gemini-decision-1",
+    },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:
     // no api or cost, because they never chat; the image provider prices its own requests. Windows are the smaller
     // of OpenRouter's endpoints and the maker's own row.
@@ -516,6 +767,25 @@
       "tagline": "Fast image generation and editing, through OpenRouter",
       "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3.1-flash-image",
+    },
+    // Nano Banana 2.1 (https://openrouter.ai/api/v1/models, read 2026-11-12: 65,536 context, text and image input, image
+    // and text output, $1.50 input, $7.50 text output, $30 image output). After Nano Banana 2, so the default image
+    // model does not move.
+    {
+      "id": "google/gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 65536,
+      "maxTokens": 32768,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      // As google.jsonc records it.
+      "releasedAt": "2026-10-06",
+      "tagline": "Higher-quality image generation and editing, through OpenRouter",
+      "description": "Gemini Nano Banana 2.1 through OpenRouter: Google's update to Nano Banana 2, for fast image generation and editing with better visual quality and text rendering. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-nano-banana-2.1",
     },
     {
       "id": "google/gemini-3.1-flash-lite-image",

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   registerRunModelSwitch,
   resetRunModelSwitchHandlersForTests,
@@ -46,6 +46,23 @@ vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
 }));
 
 const { createModelsTool } = await import("./models.js");
+const { setModelSwitch } = await import("../routing/store.js");
+
+/**
+ * The next `sessions.patch` answers with `answer`. A switch to a named model reads the catalogue first (to judge it
+ * against routing), so a once-only mock would be spent on that read.
+ */
+function answerNextPatch(answer: () => Promise<unknown>): void {
+  const usual = loopbackRequest.getMockImplementation();
+  let spent = false;
+  loopbackRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    if (method === "sessions.patch" && !spent) {
+      spent = true;
+      return (await answer()) as never;
+    }
+    return usual ? await usual(method, params) : {};
+  });
+}
 
 type ToolResult = Record<string, unknown>;
 
@@ -67,8 +84,15 @@ const WORKER = "agent:researcher:main";
  * saves the switch, offers it to the live run, and says which happened.
  */
 describe("models switch, mid-turn", () => {
+  // The dev fake is never used by itself (canon/fixture-providers.ts), and an agent's own switch to a model outside
+  // routing is the gate's to refuse: the operator allows the fake's model, as they turn one on.
+  beforeEach(() => {
+    setModelSwitch("chat", "player-one-dev-fake/echo-128k", "always");
+  });
+
   afterEach(() => {
     resetRunModelSwitchHandlersForTests();
+    setModelSwitch("chat", "player-one-dev-fake/echo-128k", null);
   });
 
   it("hands the resolved model to the live run and says the switch applies now", async () => {
@@ -101,12 +125,9 @@ describe("models switch, mid-turn", () => {
     const handler = vi.fn(() => ({ accepted: true as const }));
     registerRunModelSwitch([WORKER], handler);
     loopbackRequest.mockClear();
-    loopbackRequest.mockImplementationOnce(
-      async () =>
-        ({
-          modelRefused: { message: "That provider is switched off.", candidate: "player-one-dev-fake/echo-128k" },
-        }) as never,
-    );
+    answerNextPatch(async () => ({
+      modelRefused: { message: "That provider is switched off.", candidate: "player-one-dev-fake/echo-128k" },
+    }));
     const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-128k" });
     expect(result.error).toBe("switch_refused");
     expect(handler).not.toHaveBeenCalled();

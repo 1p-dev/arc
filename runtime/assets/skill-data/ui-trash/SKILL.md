@@ -1,7 +1,7 @@
 ---
 name: ui-trash
 description: "The Trash page (/trash): deleted chats grouped by project, with preview, individual and bulk restore, and permanent deletion, linked child chats included. Load when the operator wants a deleted chat back or wants Trash emptied; the session recovery tools restore or delete one exact known chat."
-tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety]
+tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety, chat-label]
 parent: ui-assistant
 metadata:
   player-one:
@@ -15,7 +15,7 @@ Trash holds deleted chats until they are restored or permanently removed. It fol
 
 **Hide is not deletion.** Hiding a chat removes only its sidebar row, leaves the chat live and searchable, and offers **Unhide** from the open chat's action menu. Only deleted chats appear here.
 
-Deleting a parent chat moves its complete linked child-chat tree with it. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work. A chat whose first turn never completed carries no generation at all; there is no current work to protect, so it deletes through the ordinary permanent delete.
+Deleting a parent chat moves its complete linked child-chat tree with it. A child chat deleted on its own leaves its parent's linked tree at once, so it no longer lists under the chat that started it, and restoring it puts it back under its parent. A deleted chat also gives up its label (the short name a harness chat is started under), which becomes free for another chat; restoring takes the label back when nobody else holds it, otherwise the chat keeps a short suffix after its label. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work. A chat whose first turn never completed carries no generation at all; there is no current work to protect, so it deletes through the ordinary permanent delete.
 
 ## Acting on this page
 
@@ -23,7 +23,7 @@ Deleting a parent chat moves its complete linked child-chat tree with it. Restor
 - The `oc_sessions_delete` tool with permanent mode can irreversibly remove an exact trashed chat group after the operator explicitly confirms that consequence. Treat any unverified probe or generation conflict as a refusal, not success.
 - The page owns preview, row selection, project grouping and bulk actions. Ask which chat the operator means when an exact key is not available; do not infer one from a title alone.
 
-The operator may restore or permanently delete one row, a selection, or every matching chat in a project group. The sidebar's Trash badge counts the same scope, one project or the whole installation under **All projects**, and the sidebar's own **Empty Trash now** empties what that badge counts. Under **All projects** the page header also offers **Delete everything**, which permanently deletes every project's Trash after a confirmation that states the total. Broad actions use the complete filtered group, including rows not yet loaded. The sidebar's Trash badge, and its **Empty Trash now** action, follow the same header scope: the selected project's count, or the instance total under All projects. The progress dialog runs the queue sequentially and can be minimised while the operator uses the rest of Player One; a persistent progress notice restores it. Keep the browser tab open. Cancel stops the remaining items after the current action finishes and does not roll completed work back.
+The operator may restore or permanently delete one row, a selection, or every matching chat in a project group. The sidebar's Trash badge counts the same scope, one project or the whole installation under **All projects**, and the sidebar's own **Empty Trash now** empties what that badge counts. Under **All projects** the page header also offers **Delete everything**, which permanently deletes every project's Trash after a confirmation that states the total. Broad actions use the complete filtered group, including rows not yet loaded. The progress dialog runs the queue sequentially and can be minimised while the operator uses the rest of Player One; a persistent progress notice restores it. Keep the browser tab open. Cancel stops the remaining items after the current action finishes and does not roll completed work back.
 
 **Force delete broken chats** is an opt-in checkbox in a permanent-delete confirmation, not the default action. Use it only for broken Trash metadata after the operator explicitly approves that exception. It removes the captured trashed generations. When the frozen root is still the exact current generation, it also removes linked child subtrees omitted by the broken snapshot, child-first. A different current chat at the same key and its children are preserved.
 

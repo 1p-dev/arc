@@ -53,7 +53,7 @@ describe("spoken stream filter: the say block", () => {
     expect(outsideOnly.out.join("")).toBe("");
     expect(outsideOnly.filter.state.hangup).toBe(true);
     const dangling = drive(["[[e:say]]ends with ["]);
-    expect(dangling.out.join("")).toBe("ends with [");
+    expect(dangling.out.join("")).toBe("ends with ");
   });
 
   it("filters a whole reply at once for the non-streaming path", () => {

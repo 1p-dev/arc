@@ -1,6 +1,10 @@
 import { Type } from "@sinclair/typebox";
+import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
+import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { type AgentCompactionOffer, offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
 import { optionalStringEnum } from "../schema/typebox.js";
+import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
   buildSubagentList,
   DEFAULT_RECENT_MINUTES,
@@ -14,35 +18,162 @@ import {
   resolveSubagentController,
   steerControlledSubagentRun,
   createPendingDescendantCounter,
+  describeBranchStopGaps,
+  describeHalt,
 } from "../subagent-control.js";
+import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import type { AnyAgentTool } from "./common.js";
-import { jsonResult, readNumberParam, readStringParam } from "./common.js";
+import { jsonResult, readNumberParam, readStringParam, textResult } from "./common.js";
+import { buildSubagentTreeView, renderSubagentTreeView } from "./subagents-tree-view.js";
 
-const SUBAGENT_ACTIONS = ["list", "kill", "steer"] as const;
+const SUBAGENT_ACTIONS = ["list", "kill", "steer", "status", "compact"] as const;
 type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 const SubagentsToolSchema = Type.Object({
   action: optionalStringEnum(SUBAGENT_ACTIONS),
   target: Type.Optional(Type.String()),
-  message: Type.Optional(Type.String()),
+  message: Type.Optional(
+    Type.String({
+      description:
+        "steer: the message to send. status: this session's own one line on what it is doing now, shown to the sessions above it; an empty string clears it.",
+    }),
+  ),
   recentMinutes: Type.Optional(Type.Number({ minimum: 1 })),
+  below: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SUBTREE_DEPTH,
+      description:
+        "list: show the sessions below this one as a tree, this many levels down, each with its kind, state, what it is for and what it says it is doing now. Leave out for the run list.",
+    }),
+  ),
+  above: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SUBTREE_DEPTH,
+      description: "list: show the sessions above this one, this many levels up, nearest first.",
+    }),
+  ),
+  beside: Type.Optional(
+    Type.Boolean({
+      description:
+        "list: show the sessions beside this one, under the same manager, each with what it is for, its state, its status line, and the label and session key to message it by.",
+    }),
+  ),
 });
 
-export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAgentTool {
+const COMPACT_REFUSALS: Record<Exclude<AgentCompactionOffer, { accepted: true }>["reason"], string> = {
+  no_live_run:
+    "No running turn of this session can take a compaction request, so nothing was compacted. Automatic compaction still runs when the context is full.",
+  unavailable:
+    "This session's compaction is not Player One's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
+  model_switch_pending:
+    "A model switch is already pending in this turn, so nothing was compacted: the turn moves to the new model at its next step. Ask again after the switch if you still want to compact.",
+};
+
+/**
+ * `action: "compact"`: the calling session asks its own running turn to compact
+ * at the next safe seam (pi-embedded-runner/run/agent-compaction-seam.ts). Only
+ * ever the caller's own session, and only from inside its run: a tool built
+ * without the run's facts (the HTTP `/tools/invoke` route) names no turn of its
+ * own, and its request would be recorded as the agent's (review finding 9).
+ */
+function compactOwnSession(params: { runId?: string; sessionKeys: readonly string[]; sessionKey: string }) {
+  const offer = params.runId ? offerRunAgentCompaction(params.sessionKeys) : undefined;
+  if (offer?.accepted) {
+    return {
+      status: "ok",
+      action: "compact",
+      sessionKey: params.sessionKey,
+      text:
+        "Compaction runs once this batch of tool calls finishes: before your next model call, or as your turn ends " +
+        "if this batch ends it. You then continue from the summary, with anything pinned to this session given " +
+        "again and your persistent skills and loaded tools in place.",
+    };
+  }
+  const reason = offer?.reason ?? "no_live_run";
+  return { status: "error", action: "compact", reason, error: COMPACT_REFUSALS[reason] };
+}
+
+export function createSubagentsTool(opts?: {
+  agentSessionKey?: string;
+  /** The run's sandbox, and who started the turn: both narrow how far it reaches. */
+  sandboxed?: boolean;
+  runId?: string;
+  senderIsOwner?: boolean;
+}): AnyAgentTool {
   return {
     label: "Subagents",
     name: "subagents",
     description:
-      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration.",
+      "List, kill, or steer spawned sub-agents for this requester session. Use this for sub-agent orchestration. Two actions act on this session itself: status sets its status line, and compact compacts its own context at the next safe point, after which the turn continues from the summary.",
     parameters: SubagentsToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const action = (readStringParam(params, "action") ?? "list") as SubagentAction;
       const cfg = loadConfig();
-      const controller = resolveSubagentController({
+      const resolvedController = resolveSubagentController({
         cfg,
         agentSessionKey: opts?.agentSessionKey,
+        callerRunId: opts?.runId,
       });
+      if (action === "compact") {
+        const self = resolvedController.callerSessionKey;
+        return jsonResult(
+          compactOwnSession({ runId: opts?.runId, sessionKeys: [opts?.agentSessionKey ?? "", self], sessionKey: self }),
+        );
+      }
+      const reach = resolveSubagentReach({
+        sessionKey: resolvedController.controllerSessionKey,
+        sandboxed: opts?.sandboxed,
+        runId: opts?.runId,
+        senderIsOwner: opts?.senderIsOwner,
+      });
+      const controller = { ...resolvedController, reach };
+
+      if (action === "status") {
+        const parsed = parseStatusLine(params.message);
+        if (!parsed.ok) {
+          return jsonResult({ status: "error", action: "status", error: parsed.error });
+        }
+        const written = await writeSessionStatusLine({
+          cfg,
+          sessionKey: controller.callerSessionKey,
+          statusLine: parsed.statusLine,
+        });
+        if (!written) {
+          return jsonResult({
+            status: "error",
+            action: "status",
+            error: "This session has no stored record yet, so it has nowhere to keep a status line.",
+          });
+        }
+        return jsonResult({
+          status: "ok",
+          action: "status",
+          sessionKey: controller.callerSessionKey,
+          ...(parsed.statusLine ? { statusLine: parsed.statusLine } : { cleared: true }),
+        });
+      }
+
+      const below = readNumberParam(params, "below");
+      const above = readNumberParam(params, "above");
+      const beside = params.beside === true;
+      if (action === "list" && (below !== undefined || above !== undefined || beside)) {
+        if (reach === "children" && ((below ?? 1) > 1 || above !== undefined || beside)) {
+          return jsonResult({
+            status: "forbidden",
+            action: "list",
+            maxBelow: 1,
+            error:
+              "This session sees only the sessions it spawned itself (sandboxed, or a turn another instance started): list with below=1 or without below, and without above or beside.",
+          });
+        }
+        const view = buildSubagentTreeView({ sessionKey: controller.controllerSessionKey, below, above, beside });
+        return textResult(renderSubagentTreeView(view), view);
+      }
+
       const runs = listControlledSubagentRunsAndSessions({
         cfg,
         controllerSessionKey: controller.controllerSessionKey,
@@ -53,6 +184,21 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
         : DEFAULT_RECENT_MINUTES;
       const pendingDescendantCount = createPendingDescendantCounter();
       const isActive = (entry: (typeof runs)[number]) => isActiveSubagentRun(entry, pendingDescendantCount);
+      // This session's own runs first, as before arc; then, with positional
+      // authority, a session further down. Either way the kill and steer
+      // paths prove the controller is above what it names.
+      const resolveTarget = (target: string): SubagentTargetResolution => {
+        const own = resolveControlledSubagentTarget(runs, target, { recentMinutes, isActive });
+        if (own.entry || reach !== "descendants") {
+          return own;
+        }
+        const deeper = resolveDescendantSubagentTarget({
+          cfg,
+          controllerSessionKey: controller.controllerSessionKey,
+          token: target,
+        });
+        return deeper.entry || deeper.error ? deeper : own;
+      };
 
       if (action === "list") {
         const list = buildSubagentList({
@@ -89,22 +235,27 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
               error: result.error,
             });
           }
+          const failed = "failed" in result ? result.failed : undefined;
           return jsonResult({
             status: "ok",
             action: "kill",
             target: "all",
             killed: result.killed,
             labels: result.labels,
+            ...(failed ? { failed } : {}),
+            halted: result.halted,
+            wakesRemoved: result.wakesRemoved,
+            commandsEnded: result.commandsEnded,
+            commandsNotEnded: result.commandsNotEnded,
             text:
-              result.killed > 0
+              (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
-                : "no running subagents to kill.",
+                : "no running subagents to kill.") +
+              describeBranchStopGaps({ failed }) +
+              describeHalt(result),
           });
         }
-        const resolved = resolveControlledSubagentTarget(runs, target, {
-          recentMinutes,
-          isActive,
-        });
+        const resolved = resolveTarget(target);
         if (!resolved.entry) {
           return jsonResult({
             status: "error",
@@ -127,6 +278,11 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
           label: result.label,
           cascadeKilled: "cascadeKilled" in result ? result.cascadeKilled : undefined,
           cascadeLabels: "cascadeLabels" in result ? result.cascadeLabels : undefined,
+          cascadeFailed: "cascadeFailed" in result ? result.cascadeFailed : undefined,
+          halted: result.halted,
+          wakesRemoved: result.wakesRemoved,
+          commandsEnded: result.commandsEnded,
+          commandsNotEnded: result.commandsNotEnded,
           error: "error" in result ? result.error : undefined,
           text: result.text,
         });
@@ -143,10 +299,7 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
             error: `Message too long (${message.length} chars, max ${MAX_STEER_MESSAGE_CHARS}).`,
           });
         }
-        const resolved = resolveControlledSubagentTarget(runs, target, {
-          recentMinutes,
-          isActive,
-        });
+        const resolved = resolveTarget(target);
         if (!resolved.entry) {
           return jsonResult({
             status: "error",

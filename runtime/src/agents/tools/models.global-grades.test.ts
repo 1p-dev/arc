@@ -22,8 +22,8 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   loadConfig: () => ({ agents: { list: [{ id: "main", default: true }], defaults: {} } }),
 }));
 
-vi.mock("./model-billing.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./model-billing.js")>()),
+vi.mock("../model-billing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model-billing.js")>()),
   isSubscriptionServed: () => false,
 }));
 

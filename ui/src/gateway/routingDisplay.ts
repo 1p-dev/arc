@@ -26,6 +26,7 @@ export function listRefModels(
   use: RoutingListRef | undefined,
 ): string[] {
   if (!use) return [];
+  if ("auto" in use) return use.models ?? [];
   if ("models" in use) return use.models;
   // Capability and need routes resolve against the catalogue on the server.
   if ("role" in use || "need" in use) return [];
@@ -40,6 +41,7 @@ export function listRefModels(
  */
 export function catalogueRouteLabel(use: RoutingListRef | undefined): string | undefined {
   if (!use) return undefined;
+  if ("auto" in use) return use.models && use.models.length > 0 ? undefined : "Auto pick";
   if ("need" in use) return use.need === "fast" ? "Fast pick" : "Cheap pick";
   if ("role" in use) return `Role: ${use.role}${use.provider ? ` on ${use.provider}` : ""}`;
   return undefined;

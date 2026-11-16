@@ -1,17 +1,27 @@
 import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { findArcTeamLeadInTree, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
+import { decideArcStartTeam, readArcTeamPlace, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
+import { originToRecord, originStamp, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
+import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
+import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
+import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
-import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
+import type { claimLabelFromHolder, LabelTakeoverPlan, planLabelTakeover } from "./label-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -31,6 +41,27 @@ export type TeamChatRuntimeDeps = {
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
+  /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
+  applySessionHandOver: ApplySessionHandOver;
+  /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
+  labelTakeover: { plan: typeof planLabelTakeover; claim: typeof claimLabelFromHolder };
+  /** The new session's team and role, and the team its manager founds (`sessions/arc-team-store.ts`). */
+  arcTeams: {
+    read: ArcTeamEntryReader;
+    write: typeof writeArcTeam;
+    recordLed: typeof recordArcTeamLed;
+    findLead: typeof findArcTeamLeadInTree;
+  };
+  /**
+   * Core teams on start (`start-team.ts`): the project's teams, the writer of
+   * the team a new session works in (`sessions/session-core-team.ts`), and the
+   * placement of work a start names no agent for (`teams/placement/`).
+   */
+  teams: {
+    list: (projectId: string) => readonly Team[];
+    writeSessionTeam: (params: { sessionKey: string; team: string }) => Promise<boolean>;
+    place: (request: PlacementRequest) => Promise<PlacementAnswer>;
+  };
 };
 
 type OrientedThread = {
@@ -75,6 +106,15 @@ export type StartedTeamChatExchange = {
   deliveryId: string;
   outgoing: TeamChatRecord;
   incoming: TeamChatRecord;
+  /** The ended session whose label (position) the new one took, and the label it keeps now. */
+  replaced?: { sessionKey: string; label: string };
+  /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
+  pins?: HandOverNotes;
+  /** The new session's team, when it has one (arc), and its role. */
+  team?: string;
+  role?: string;
+  /** The team the new session works in (core teams), when it has one. */
+  coreTeam?: TeamRef;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
@@ -123,12 +163,14 @@ export async function resolveTeamChatThread(params: {
   const threadId = typeof params.args.threadId === "string" ? params.args.threadId.trim() : "";
   const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
   if (params.forceNew) {
-    if (!agentId || threadId || params.args.label) {
+    // A `label` here names the session start creates (its position), never a
+    // target: start always creates (`createTeamChatSession`).
+    if (!agentId || threadId) {
       return {
         ok: false,
         result: jsonResult({
           status: "error",
-          error: "start requires agentId and does not accept threadId or label.",
+          error: "start requires agentId and does not accept threadId.",
         }),
       };
     }
@@ -312,41 +354,133 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
 async function createTeamChatSession(params: {
   oriented: OrientedThread;
   deps: TeamChatRuntimeDeps;
-  /**
-   * The mark on the chain that starts this chat, when a turn that may not reach
-   * the operator's paired devices started it: the chat keeps it for good.
-   */
-  deviceDenial?: string;
+  /** Where the turn that starts this chat came from: the chat keeps it for good; none when it has none. */
+  origin: MessageOrigin | undefined;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
+  /** Its own compaction settings, already checked; written as the agent's with its parentage. */
+  compaction?: CompactionSettings;
   /** What the starter called this chat and what it said it is for, already trimmed. */
   identity?: TeamChatSessionIdentity;
-}): Promise<void> {
-  const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
-  await params.deps.callGateway({
-    method: "sessions.create",
-    params: {
-      key: params.oriented.recipientSessionKey,
-      agentId: params.oriented.recipientAgentId,
-      parentSessionKey: params.oriented.senderSessionKey,
-      label,
-      failIfExists: true,
-    },
-    timeoutMs: 10_000,
+  /** The files, texts, skills and tools `start` named, already validated; pinned to the new session below. */
+  handOver?: SessionHandOver;
+  cfg: AgentChatToolContext["cfg"];
+  /** How far the starter reaches below it: whether it may take a label from an ended session there. */
+  reach: SubagentReach;
+}): Promise<{
+  replaced?: { sessionKey: string; label: string };
+  pins?: HandOverNotes;
+  team?: string;
+  role?: string;
+  coreTeam?: TeamRef;
+  /** Its member's role in `coreTeam`, when that is the role it took. */
+  coreTeamRole?: string;
+}> {
+  // The starter's label is the session's position (arc), unique like every
+  // label: one another session holds refuses the start before a row exists,
+  // unless that session has ended below the starter, when the new session is
+  // created under a claiming label and takes the position as the start's last
+  // step, the old one keeping `<label>~<id>` (`label-takeover.ts`).
+  const label =
+    params.identity?.label ??
+    `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
+  const takeover: LabelTakeoverPlan = params.identity?.label
+    ? await params.deps.labelTakeover.plan({
+        cfg: params.cfg,
+        label,
+        newSessionKey: params.oriented.recipientSessionKey,
+        callerSessionKey: params.oriented.senderSessionKey,
+        reach: params.reach,
+      })
+    : { kind: "none" };
+  if (takeover.kind === "refused") {
+    throw new Error(takeover.message);
+  }
+  // A replacement goes where its position is, under the holder's own manager;
+  // any other new session goes under its starter.
+  const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
+  // Its team and role (arc): named, else its position's, else the team its
+  // manager leads or, leading none, belongs to. Refused before anything exists,
+  // as is an id another team in this tree already has.
+  const decided = decideArcStartTeam({
+    team: params.identity?.team,
+    role: params.identity?.role,
+    position: takeover.kind === "planned" ? takeover.position : undefined,
+    manager: params.deps.arcTeams.read(parentKey) ?? undefined,
+    managerInATeam: () => Boolean(readArcTeamPlace(parentKey, params.deps.arcTeams.read)?.team),
   });
+  if (!decided.ok) {
+    throw new Error(decided.message);
+  }
+  const { founds, ...placed } = decided.value;
+  // Outside an arc, a session started into a core team takes its member's
+  // role there when the start named none; inside one the role is Arc's: the
+  // start's, else its position's, else worker (the teams plan, "Team and role
+  // on a chat").
+  const memberRole = params.identity?.memberRole;
+  if (!placed.team && !placed.role && memberRole) {
+    placed.role = memberRole;
+  }
+  // The role the new chat is told it has in its core team: only its member's
+  // role there. An arc's role, or another the start named, is not a role in
+  // that team, so the chat is told only the team.
+  const coreTeam = params.identity?.coreTeam;
+  const coreTeamRole = !placed.team && memberRole && placed.role === memberRole ? memberRole : undefined;
+  const lead =
+    founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
+  if (lead && lead !== parentKey) {
+    throw new Error(
+      `${placed.team} is already the id of a division in this tree, led by ${lead}. Mint another id for your division. No session was created.`,
+    );
+  }
+  let created = false;
+  let pins: HandOverNotes | undefined;
   try {
-    const patched = (await params.deps.callGateway({
+    await params.deps.callGateway({
+      method: "sessions.create",
+      params: {
+        key: params.oriented.recipientSessionKey,
+        agentId: params.oriented.recipientAgentId,
+        parentSessionKey: parentKey,
+        label: takeover.kind === "planned" ? takeover.claimLabel : label,
+        failIfExists: true,
+      },
+      timeoutMs: 10_000,
+    });
+    created = true;
+    // Its team, role and the team its position led on its own row, inside the
+    // rollback like everything after it.
+    if (
+      (placed.team || placed.role || placed.teamsLed?.length) &&
+      !(await params.deps.arcTeams.write({ sessionKey: params.oriented.recipientSessionKey, ...placed }))
+    ) {
+      throw new Error(
+        "The new session's division could not be recorded: the session store has no row for it. No session was created.",
+      );
+    }
+    // The core team it works in, on its row and inside the same rollback.
+    if (
+      coreTeam &&
+      !(await params.deps.teams.writeSessionTeam({
+        sessionKey: params.oriented.recipientSessionKey,
+        team: coreTeam.id,
+      }))
+    ) {
+      throw new Error(
+        `The new session's team ${coreTeam.name} could not be recorded: the session store has no row for it. No session was created.`,
+      );
+    }
+    const patched = await params.deps.callGateway<
+      { modelRefused?: { message?: string; candidate?: string } } | undefined
+    >({
       method: "sessions.patch",
       params: {
         key: params.oriented.recipientSessionKey,
-        spawnedBy: params.oriented.senderSessionKey,
-        // Stamped with its parentage, so every later turn of the new chat is
-        // refused the operator's devices, not only the one this message wakes.
-        ...(params.deviceDenial
-          ? {
-              operatorDeviceDenial: isOperatorDeviceDenial(params.deviceDenial) ? params.deviceDenial : "passed-on",
-            }
-          : {}),
+        spawnedBy: parentKey,
+        // Where the turn that starts it came from, with its parentage, so every
+        // later turn of the new chat is judged by it, not only the one this
+        // message wakes.
+        messageOrigin: params.origin,
         // The starter's model and effort, written as a session pin on the
         // same call that records the parentage -- the SAME field and the same
         // handler the dashboard picker writes (`gateway/sessions-patch.ts`),
@@ -357,12 +491,20 @@ async function createTeamChatSession(params: {
         // leaving a teammate running on a model nobody picked.
         ...(params.pin?.model ? { model: params.pin.model, initiatedBy: "agent" } : {}),
         ...(params.pin?.effort ? { thinkingLevel: params.pin.effort, initiatedBy: "agent" } : {}),
+        // Or Auto: the first turn asks the decision model and pins its answer.
+        // Refused (and so rolled back) while no decision model can answer.
+        ...(params.pin?.auto ? { autoModel: true } : {}),
+        // Its compaction settings, as the agent's, by the one writer
+        // (session-compaction-strategies, task 5.3): a manager's long-lived
+        // worker can start with idle on. Written before its first message, and
+        // a refusal rolls the session back with the rest.
+        ...(params.compaction ? { compaction: params.compaction, initiatedBy: "agent" } : {}),
         // What this chat is for, on the same call that records the parentage,
         // so it is unwound with the session if anything here is refused.
         ...(params.identity?.description ? { description: params.identity.description } : {}),
       },
       timeoutMs: 10_000,
-    })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+    });
     // A refused pin rides the RESULT rather than throwing, so without this the
     // teammate would start on a model nobody picked and the starter would be
     // told it worked. Throwing lands in the rollback below.
@@ -371,6 +513,24 @@ async function createTeamChatSession(params: {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    // Its files, texts, skills and tools, once its row and project exist, so
+    // every file is checked against the workspace it will be read from and
+    // every tool against its agent's policy. A refusal rolls the session back
+    // below.
+    if (params.handOver) {
+      const applied = await params.deps.applySessionHandOver({
+        cfg: params.cfg,
+        sessionKey: params.oriented.recipientSessionKey,
+        handOver: params.handOver,
+        pinnedBy: params.oriented.senderSessionKey,
+        caller: "team-chat:start",
+      });
+      if (!applied.ok) {
+        throw new Error(applied.message);
+      }
+      const { ok: _ok, ...notes } = applied;
+      pins = Object.keys(notes).length > 0 ? notes : undefined;
+    }
     // The chat's name, once the row exists and best effort: a title that did
     // not land is a worse name, not a start to unwind (mirrors the spawns).
     await writeSpawnChatTitle({
@@ -380,28 +540,44 @@ async function createTeamChatSession(params: {
       onError: (message) =>
         log.warn(`team chat: title not written for ${params.oriented.recipientSessionKey}: ${message}`),
     });
-  } catch (error) {
-    try {
-      await params.deps.callGateway({
-        method: "sessions.delete",
-        params: {
-          key: params.oriented.recipientSessionKey,
-          internalDeleteKind: "ephemeral",
-          deleteTranscript: true,
-          emitLifecycleHooks: false,
-        },
-        timeoutMs: 10_000,
+    // Last, so a refusal anywhere above leaves the holder in its position: the
+    // label passes in one write under the store's lock, or not at all.
+    if (takeover.kind === "planned") {
+      const claimed = await params.deps.labelTakeover.claim({
+        cfg: params.cfg,
+        plan: takeover,
+        newSessionKey: params.oriented.recipientSessionKey,
       });
-    } catch {
-      // Best-effort rollback of a session that never received its first input.
+      if (!claimed.ok) {
+        throw new Error(claimed.message);
+      }
     }
+  } catch (error) {
+    if (created) {
+      try {
+        await params.deps.callGateway({
+          method: "sessions.delete",
+          params: {
+            key: params.oriented.recipientSessionKey,
+            internalDeleteKind: "ephemeral",
+            deleteTranscript: true,
+            emitLifecycleHooks: false,
+          },
+          timeoutMs: 10_000,
+        });
+      } catch {
+        // Best-effort rollback of a session that never received its first input.
+      }
+    }
+    // The holder's label moves only in the claim, the last step, so a start
+    // refused anywhere leaves it where it was: nothing to give back.
     throw error;
   }
   try {
     await params.deps.callGateway({
       method: "sessions.patch",
       params: {
-        key: params.oriented.senderSessionKey,
+        key: parentKey,
         appendChildSessionKey: params.oriented.recipientSessionKey,
       },
       timeoutMs: 10_000,
@@ -409,12 +585,35 @@ async function createTeamChatSession(params: {
   } catch {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
+  // The first start into a team not the manager's own founds the team it
+  // leads. Best effort, as the forward index above.
+  if (founds && placed.team) {
+    try {
+      await params.deps.arcTeams.recordLed({ sessionKey: parentKey, team: placed.team });
+    } catch (error) {
+      log.warn("team chat: the team a manager leads was not recorded", {
+        evt: "arc-team-led-not-recorded",
+        manager: parentKey,
+        error: formatErrorMessage(error),
+      });
+    }
+  }
+  return {
+    ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
+    ...(pins ? { pins } : {}),
+    ...(placed.team ? { team: placed.team } : {}),
+    ...(placed.role ? { role: placed.role } : {}),
+    ...(coreTeam ? { coreTeam } : {}),
+    ...(coreTeamRole ? { coreTeamRole } : {}),
+  };
 }
 
 /** What `teammate action=start` may pin on the session it creates. */
 export type TeamChatSessionPin = {
   model?: string;
   effort?: string;
+  /** Start on Auto: never beside `model` or `effort`. */
+  auto?: true;
 };
 
 /**
@@ -427,6 +626,14 @@ export type TeamChatSessionPin = {
 export type TeamChatSessionIdentity = {
   title?: string;
   description?: string;
+  /** The unique label the starter gave the new session, trimmed; absent gets the generated one. */
+  label?: string;
+  /** The team it joins (arc) and its role, already parsed; the rest is `decideArcStartTeam`. */
+  team?: string;
+  role?: string;
+  /** The core team it works in (`start-team.ts`), and its member's role there: the role outside an arc when none is named. */
+  coreTeam?: TeamRef;
+  memberRole?: string;
 };
 
 export async function startTeamChatExchange(params: {
@@ -436,6 +643,8 @@ export async function startTeamChatExchange(params: {
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
   chain: TeamChatCausalChain;
+  /** Where the sending turn came from: the message carries it, and a session it starts keeps it. */
+  senderOrigin: TurnOrigin;
   replyTo?: string[];
   idempotencyKey?: string;
   jobId?: string;
@@ -443,7 +652,11 @@ export async function startTeamChatExchange(params: {
   /** Only read on first contact, which is the call that creates the session. */
   pin?: TeamChatSessionPin;
   /** Only read on first contact, for the same reason as `pin`. */
+  compaction?: CompactionSettings;
+  /** Only read on first contact, for the same reason as `pin`. */
   identity?: TeamChatSessionIdentity;
+  /** Only read on first contact, for the same reason as `pin`. */
+  handOver?: SessionHandOver;
 }): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
@@ -489,18 +702,36 @@ export async function startTeamChatExchange(params: {
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
+      ...originStamp(params.senderOrigin.origin),
     };
 
     try {
-      if (shouldCreateSession) {
-        await createTeamChatSession({
-          oriented,
-          deps: params.deps,
-          pin: params.pin,
-          identity: params.identity,
-          deviceDenial: params.chain.deviceDenial,
-        });
-      }
+      const created = shouldCreateSession
+        ? await createTeamChatSession({
+            oriented,
+            deps: params.deps,
+            pin: params.pin,
+            ...(params.compaction ? { compaction: params.compaction } : {}),
+            identity: params.identity,
+            handOver: params.handOver,
+            cfg: params.context.cfg,
+            origin: originToRecord(params.senderOrigin),
+            reach: resolveSubagentReach({
+              sessionKey: oriented.senderSessionKey,
+              sandboxed: params.options.sandboxed,
+              runId: params.options.runId,
+              senderIsOwner: params.options.senderIsOwner,
+            }),
+          })
+        : undefined;
+      // A chat started into a core team is told it, and its role there, on
+      // this first message's guidance and nowhere else.
+      const delivered: TeamChatRecord = created?.coreTeam
+        ? {
+            ...incoming,
+            team: { ...created.coreTeam, ...(created.coreTeamRole ? { role: created.coreTeamRole } : {}) },
+          }
+        : incoming;
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,
         idempotencyKey,
@@ -508,7 +739,7 @@ export async function startTeamChatExchange(params: {
           kind: "user",
           text: redactTeamChatMessage(params.message).text,
           inputProvenance: provenance,
-          teamChat: buildRunContext(incoming),
+          teamChat: buildRunContext(delivered),
         },
         // OPERATOR RULING 2026-09-06: a teammate's reply reaches a busy receiver
         // on its CURRENT turn, not after it goes idle. The durable queue's head
@@ -535,6 +766,11 @@ export async function startTeamChatExchange(params: {
           deliveryId: delivery.deliveryId,
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
+          ...(created?.replaced ? { replaced: created.replaced } : {}),
+          ...(created?.pins ? { pins: created.pins } : {}),
+          ...(created?.team ? { team: created.team } : {}),
+          ...(created?.role ? { role: created.role } : {}),
+          ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
         },
       };
     } catch (error) {
@@ -557,6 +793,8 @@ export async function queueTeamChatPost(params: {
   context: AgentChatToolContext;
   postId?: string;
   chain?: TeamChatCausalChain;
+  /** Where the sending turn came from: the queued message carries it. */
+  senderOrigin?: TurnOrigin;
   jobId?: string;
   taskId?: string;
 }): Promise<
@@ -652,6 +890,7 @@ export async function queueTeamChatPost(params: {
             kind: "inter_session",
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
+            ...originStamp(params.senderOrigin?.origin),
           },
         },
       });

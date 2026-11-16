@@ -1,8 +1,6 @@
 import { REMOTE_AGENT_CONTROL_REASON } from "@/lib/a2a-connections";
-import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { isRemoteAgentExecutionKind, type AgentExecutionKind } from "@/lib/agentExecutionKind";
-
-export const ENGRAM_AGENT_ID = "engram";
 
 /** Engram is coordinator-owned and cannot be selected as an ordinary chat target. */
 export function canChatWithAgent(agentId: string | null | undefined): agentId is string {
@@ -207,7 +205,7 @@ export function agentRunsLocally(
 }
 
 /** Detail tabs whose whole content is a control the host instance owns. */
-const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Task", "Advanced"] as const;
+const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Settings", "Advanced"] as const;
 
 /**
  * What the page says when it cannot tell whose agent this is.
@@ -291,7 +289,7 @@ export type AgentDetailAccess = {
   showChat: boolean;
   showTagsEditor: boolean;
   topTabs: readonly string[] | null;
-  advancedTabs: readonly string[] | null;
+  settingsTabs: readonly string[] | null;
 };
 
 const ENGRAM_ACCESS: AgentDetailAccess = {
@@ -299,8 +297,8 @@ const ENGRAM_ACCESS: AgentDetailAccess = {
   editableIdentity: false,
   showChat: false,
   showTagsEditor: false,
-  topTabs: ["Advanced"],
-  advancedTabs: ["models"],
+  topTabs: ["Settings"],
+  settingsTabs: ["models"],
 };
 
 const ORDINARY_ACCESS: AgentDetailAccess = {
@@ -309,10 +307,42 @@ const ORDINARY_ACCESS: AgentDetailAccess = {
   showChat: true,
   showTagsEditor: true,
   topTabs: null,
-  advancedTabs: null,
+  settingsTabs: null,
 };
 
 /** Engram exposes static identity and Model Routing as its sole control. */
 export function agentDetailAccess(agentId: string | undefined): AgentDetailAccess {
   return agentId === ENGRAM_AGENT_ID ? ENGRAM_ACCESS : ORDINARY_ACCESS;
+}
+
+export type DangerousActions = {
+  delete: boolean;
+  /** One line for why Delete is not offered, or null when it is. */
+  note: string | null;
+};
+
+/**
+ * What the agent page's Dangerous section offers this agent: Delete, or a line
+ * that says why not.
+ *
+ * The main agent says so first, whatever else is true of it. The main agent and a
+ * system agent are never deleted. The gateway refuses the same cases, so a missing
+ * button is never a gap a script can walk through. A system agent is one of the
+ * fixed ids the gateway names, never one the System tag is found on: the tag also
+ * sits on agents the gateway deletes, and they keep their Delete button.
+ *
+ * There is no Make main agent here. The gateway has no method to back one, and the
+ * operator ruled the button out (2026-11-12).
+ */
+export function allowedDangerousActions(agent: { id: string; isDefault?: boolean }): DangerousActions {
+  if (agent.isDefault) {
+    return { delete: false, note: "This is the main agent, so it cannot be deleted." };
+  }
+  if (isRequiredSystemAgentId(agent.id)) {
+    return {
+      delete: false,
+      note: "This is a system agent. Player One relies on it, so it cannot be deleted.",
+    };
+  }
+  return { delete: true, note: null };
 }

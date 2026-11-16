@@ -179,7 +179,6 @@ export function listSecretTargetRegistryEntries(): SecretTargetRegistryEntry[] {
       ? { accountIdPathSegmentIndex: entry.accountIdPathSegmentIndex }
       : {}),
     ...(entry.authProfileType ? { authProfileType: entry.authProfileType } : {}),
-    ...(entry.trackProviderShadowing ? { trackProviderShadowing: true } : {}),
   }));
 }
 

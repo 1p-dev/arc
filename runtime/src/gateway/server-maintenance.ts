@@ -8,6 +8,11 @@ import { MANAGED_PLAYER_ONE_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries }
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { markGatewayMediaRetention } from "../media/gateway-retention.js";
 import { cleanOldMedia } from "../media/store.js";
+import {
+  BACKFILL_INTERVAL_MS as CHAT_MEANING_BACKFILL_INTERVAL_MS,
+  runScheduledChatMeaningRound,
+} from "../search/chat-meaning/backfill.js";
+import { productionChatMeaningDeps } from "../search/chat-meaning/deps.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
@@ -335,6 +340,18 @@ export function startGatewayMaintenanceTimers(params: {
     description: "Removes chat history index entries whose chat no longer exists.",
     intervalMs: ORPHAN_INDEX_SWEEP_INTERVAL_MS,
     run: () => runOrphanIndexSweep(),
+  });
+
+  // "Search chats by meaning" (search/chat-meaning/): while it is on, each run embeds a small batch of chat titles
+  // and summaries not yet embedded, newest first; while it is off, a run reads the switch and returns. A run stays
+  // inside its own deadline, below the queue's ceiling, and a failure shows here and on the switch's card.
+  jobs.push({
+    name: "chat-meaning-backfill",
+    label: "Chat meaning search",
+    description:
+      "While Search chats by meaning is on, embeds the titles and summaries of chats that are not embedded yet, newest first.",
+    intervalMs: CHAT_MEANING_BACKFILL_INTERVAL_MS,
+    run: () => runScheduledChatMeaningRound(productionChatMeaningDeps),
   });
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;

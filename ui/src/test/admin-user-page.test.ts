@@ -22,14 +22,20 @@ describe("Admin > User", () => {
     expect(app).toContain('<Route path="/admin/user" element={<AdminUser />} />');
   });
 
-  it("links to the operator's contact card, and holds the theme", () => {
-    expect(user).toContain("<UserSection />");
-    expect(user).toContain("<AppearanceSection />");
+  it("shows the operator's contact card, and holds the theme", () => {
+    expect(user).toContain("<UserCardSection />");
+    expect(user).toContain("<UserThemeSection />");
     // Branding keeps only what the whole instance shows, and a line to the card.
     expect(branding).toContain("<BrandingSection />");
     expect(branding).not.toContain("AppearanceSection");
     expect(branding).not.toContain("<UserSection />");
     expect(branding).toContain("<OperatorCardLink />");
+  });
+
+  // The working animation's switch moved to Chat settings › All chats › Display on 2026-11-13, with the other
+  // settings for every chat (chat-settings-all-chats.test.tsx); one home, so none is left here.
+  it("no longer holds the working animation's switch", () => {
+    expect(user).not.toContain("WorkingAnimation");
   });
 
   // The old path is in the platform skills and in links agents have already

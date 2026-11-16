@@ -18,7 +18,10 @@
 # landing, rather than a hook on every commit).
 #
 # WHAT IT RUNS, every step even after one fails:
-#   lint               oxlint --type-aware on the changed runtime files
+#   lint               oxlint --type-aware --type-check on the changed runtime
+#                      files: the lint rules and the compiler's own errors.
+#                      Without --type-check a type error passed here and stopped
+#                      the mai deploy of ac3f6c3ad4 at the host's tsgo (2026-11-09)
 #   boundaries         pnpm --dir runtime check:boundaries, when runtime/ changed
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
@@ -31,10 +34,11 @@
 #
 # WHAT IT LEAVES OUT. `vitest related`, which stays its own step (AGENTS.md): on a
 # widely imported module it selects most of the runtime, and in this script it held
-# the shared lock for 48 minutes on one file. The whole-package type-check (not on
+# the shared lock for 48 minutes on one file. The whole-package type-check (the lint step type-checks only the changed files; not on
 # this box), whole lanes, and e2e. A change that makes a battery lane run whole (a
 # manifest, a config, a file the runtime reads from disk) cannot be narrowed by the
-# rules, so this says so and adds FALLBACK_TESTS below. UI changes keep their own
+# rules, so this says so and adds FALLBACK_TESTS below to what the rules select for
+# the other paths. UI changes keep their own
 # checks (AGENTS.md).
 #
 # It takes the test-runner lock itself, and no step runs past STEP_LIMIT, so it
@@ -141,6 +145,61 @@ printf 'runtime-unit\truntime\tpnpm vitest run --config vitest.config.ts\tgraph:
 python3 "$SCOPE" scope --root "$ROOT" --changed "$CHANGED" --hits-out "$WORK/hits.json" \
   < "$WORK/lanes.tsv" > "$WORK/scopes.tsv" || exit 2
 
+# A lane the rules cannot narrow reports no hits at all. So, lane by lane, the
+# path that made the lane whole is set aside and the rules are asked again about
+# the rest, until the lane is narrowed or nothing more can be set aside: the
+# named tests are then added to what the rules select for the other paths, never
+# run in place of it. Per lane, because a path is whole for one lane and
+# narrowable for another (a Dockerfile, a script). On 2026-11-11 an asset named
+# among source paths ran 29 tests where the source paths alone select 82, and the
+# guard that walks every file under runtime/src was not among the 29: it went
+# red on main.
+python3 - "$SCOPE" "$ROOT" "$CHANGED" "$WORK" <<'EOF'
+import json, re, subprocess, sys
+
+scope, root, changed_path, work = sys.argv[1:]
+lane_lines = {line.split("\t", 1)[0]: line for line in open(f"{work}/lanes.tsv", encoding="utf-8") if line.strip()}
+changed = open(changed_path, encoding="utf-8").read().splitlines()
+first = dict(line.split("\t", 1) for line in open(f"{work}/scopes.tsv", encoding="utf-8").read().splitlines())
+merged = json.load(open(f"{work}/hits.json", encoding="utf-8"))
+WHOLE = re.compile(r"full:[a-z-]+=(\S+)$")
+
+def token_of(line):
+    # As lane-scope writes a path into a scope reason: one whitespace-free token.
+    path = line[len("#deleted: "):] if line.startswith("#deleted: ") else line
+    return re.sub(r"\s+", "_", path.strip())
+
+for lane, verdict in first.items():
+    lines = changed
+    # One path is named per round, so at most one round per path.
+    for _ in range(len(changed)):
+        named = WHOLE.match(verdict)
+        kept = [line for line in lines if named and token_of(line) != named.group(1)]
+        if not kept or len(kept) == len(lines):
+            break
+        lines = kept
+        narrowable = f"{work}/narrowable-{lane}.txt"
+        with open(narrowable, "w", encoding="utf-8") as fh:
+            fh.writelines(line + "\n" for line in lines)
+        hits_out = f"{work}/hits-{lane}.json"
+        try:
+            out = subprocess.run(
+                ["python3", scope, "scope", "--root", root, "--changed", narrowable, "--hits-out", hits_out],
+                input=lane_lines[lane], capture_output=True, text=True, check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            sys.stderr.write(error.stderr or "")
+            raise SystemExit(2)
+        verdict = out.stdout.strip().split("\t", 1)[1]
+        into = merged.setdefault(lane, {})
+        for key, files in (json.load(open(hits_out, encoding="utf-8")).get(lane) or {}).items():
+            if isinstance(files, list) and isinstance(into.get(key, []), list):
+                into[key] = sorted(set(into.get(key, [])) | set(files))
+with open(f"{work}/hits.json", "w", encoding="utf-8") as fh:
+    json.dump(merged, fh, indent=1, sort_keys=True)
+EOF
+[ $? -eq 0 ] || exit 2
+
 # One list per line of what to run, from the changed files and the rules' hits.
 python3 - "$ROOT" "$CHANGED" "$WORK" "${#PINS[@]}" "${PINS[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
 import json, os, re, subprocess, sys
@@ -189,6 +248,10 @@ platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_run
 # The ci-* tests walk the repository, so the rules select them for every change.
 ci_changed = any(CI_PATH.search(p) for p in changed)
 platform_whole = {p for p in platform_whole if not os.path.basename(p).startswith("ci-")}
+# The smoke tests need .env.test and a live runtime (PLAYER_ONE_URL), and the unit
+# lane (`vitest run --dir unit`) never runs them; the rules' reference walk can
+# still reach one, and a path they cannot narrow adds every test under the tree.
+platform_whole = {p for p in platform_whole if not p.startswith("platform-tests/smoke/")}
 
 lists = {
     "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/")],
@@ -219,7 +282,7 @@ if [ "$NOTHING" = 1 ]; then
   exit 0
 fi
 if [ -s "$WORK/full.txt" ]; then
-  echo "check-landing: a battery would run these whole, which is not for this box; the named whole-tree tests run instead:"
+  echo "check-landing: a battery would run these whole, which is not for this box; the named whole-tree tests are added to what the rules select for the other paths:"
   sed 's/^/  /' "$WORK/full.txt"
 fi
 
@@ -259,7 +322,7 @@ step() {
   FAILED+=("$name")
 }
 
-[ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware "${LINT[@]}"
+[ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware --type-check "${LINT[@]}"
 [ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"

@@ -49,6 +49,8 @@ export type PlayerOneManifestRequires = {
   anyBins: string[];
   env: string[];
   config: string[];
+  /** Provider ids whose connection must serve (requirements.ts); present only when the manifest names some. */
+  providers?: string[];
 };
 
 export function resolvePlayerOneManifestRequires(
@@ -61,11 +63,13 @@ export function resolvePlayerOneManifestRequires(
   if (!requiresRaw) {
     return undefined;
   }
+  const providers = normalizeStringList(requiresRaw.providers);
   return {
     bins: normalizeStringList(requiresRaw.bins),
     anyBins: normalizeStringList(requiresRaw.anyBins),
     env: normalizeStringList(requiresRaw.env),
     config: normalizeStringList(requiresRaw.config),
+    ...(providers.length > 0 ? { providers } : {}),
   };
 }
 

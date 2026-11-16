@@ -29,9 +29,12 @@
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
+import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
+import { readPluginStateFile, updatePluginStateFile } from "../agents/agent-record/plugin-state-file.js";
 import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
+import { reconcileAuthProfileRegistrations } from "../agents/auth-profiles/registration-reconcile.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
@@ -50,7 +53,6 @@ import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { sweepDeadConfigLockCandidates } from "../config/write-transaction.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
-import { writeFileAtomic } from "../infra/atomic-write.js";
 import { sleepWithAbort } from "../infra/backoff.js";
 import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
 import {
@@ -72,6 +74,7 @@ import { ensureProjectDefaults, registerProjectDefaultWorkspaceReconciler } from
 import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { reconcileTeamsAtBoot } from "../teams/boot.js";
 import { initUpdates } from "../update-gate/agent-updates.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
@@ -172,7 +175,6 @@ export function runPlayerOneBootSequence({
   bootJobs: BootJobs;
 }): void {
   setBootLogger(log);
-  const stateDir = resolvePlayerOneStateDir();
 
   // ── Model catalogue: confirm the cache once, before anything serves a model.
   // Synchronous and never fatal: a missing or bad cache is re-seeded from this
@@ -335,14 +337,7 @@ export function runPlayerOneBootSequence({
         );
 
         // Legacy preloadSkills from plugin-state.json (used for seeding only)
-        const profileStateDir = resolvePlayerOneStateDir();
-        const pluginStatePath = nodePath.join(profileStateDir, "plugin-state.json");
-        let pluginState: Record<string, unknown> = {};
-        try {
-          pluginState = JSON.parse(await fs.readFile(pluginStatePath, { encoding: "utf-8", signal }));
-        } catch {
-          /* first run */
-        }
+        const pluginState = await readPluginStateFile();
         signal.throwIfAborted();
         const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
 
@@ -450,22 +445,28 @@ export function runPlayerOneBootSequence({
             if (!freshConfig.pluginData) {
               return SKIP_WRITE;
             }
-            const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
-            let pluginState: Record<string, unknown> = {};
-            try {
-              pluginState = JSON.parse(await fs.readFile(pluginStatePath, "utf-8"));
-            } catch {
-              /* first run */
-            }
-            const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
             const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<string, string[]>;
             if (Object.keys(legacyMap).length > 0) {
-              const merged = { ...preloadMap, ...legacyMap };
-              pluginState.preloadSkills = merged;
-              // Whole or not at all: a restart can land between this and
-              // the config write, and a half-written plugin-state.json is
-              // read as a first run.
-              await writeFileAtomic(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n");
+              // One update of the file through its owner, which replaces it
+              // whole or not at all: a restart can land between this and the
+              // config write. A file that cannot be parsed refuses the write,
+              // and so does one that cannot be written. Either way the lists
+              // stay in the config for the next boot, and this boot goes on:
+              // a throw from here would skip the provisioning below it.
+              let merged: Record<string, string[]>;
+              try {
+                merged = await updatePluginStateFile((pluginState) => {
+                  const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
+                  const next = { ...preloadMap, ...legacyMap };
+                  pluginState.preloadSkills = next;
+                  return next;
+                });
+              } catch (error) {
+                log.warn(
+                  `[startup] pluginData kept in 1p.json: its preload lists could not be moved into the plugin state file: ${textFromUnknown(error)}`,
+                );
+                return SKIP_WRITE;
+              }
               await loadPreloadSkillsFromConfig(
                 Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })),
               );
@@ -521,6 +522,61 @@ export function runPlayerOneBootSequence({
       );
       if (projectLinksAdded > 0) {
         log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
+      }
+      // An agent's row in agent_profiles is its profile, and the fill writes
+      // one for a registered agent that has none (agents/agent-profiles/fill.ts).
+      // After provisioning, whose tool sweep settles what the guess reads; a
+      // failure here leaves such an agent answered by the guess until the next
+      // boot. Every boot it runs, it says how many agents' guessed rows decide
+      // another profile than their facts alone, zero included, and names each.
+      signal.throwIfAborted();
+      try {
+        const profileFill = await bootTime("agent-profiles:fill", () => fillGuessedAgentProfiles());
+        if (!profileFill.registryUnreadable) {
+          log.info(
+            `[agent-profiles] evt=agent-profile-rows agents=${profileFill.agents} differ=${profileFill.rowsDiffer.length}`,
+          );
+        }
+        for (const difference of profileFill.rowsDiffer) {
+          log.info(
+            `[agent-profiles] evt=agent-profile-row-differs agent=${difference.agentId} row=${difference.row} facts=${difference.facts}`,
+          );
+        }
+        if (profileFill.changed > 0) {
+          log.info(`[agent-profiles] changed ${profileFill.changed} guessed agent profile row(s)`);
+        }
+        if (profileFill.debuggerSkillsRemoved.length > 0) {
+          log.info(
+            `[agent-profiles] the debugger's skills left the force-loaded list of ${profileFill.debuggerSkillsRemoved.join(", ")}: creation gave them by the words on the card`,
+          );
+        }
+        for (const failure of profileFill.failed) {
+          log.warn(`[agent-profiles] no profile could be guessed for ${failure.agentId}: ${failure.reason}`);
+        }
+        if (profileFill.registryUnreadable) {
+          log.warn("[agent-profiles] fill skipped: the agent registrations could not be read");
+        }
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(`[agent-profiles] fill failed: ${textFromUnknown(err)}`);
+      }
+      // Teams (teams/boot.ts): the memberships of agents no longer registered
+      // go, and a team in no project lands in the Default Project. After
+      // provisioning and the agents' project links, so the registry it reads
+      // is settled; a failure costs a stale membership until the next boot.
+      signal.throwIfAborted();
+      try {
+        const teams = await bootTime("teams:reconcile", () => reconcileTeamsAtBoot());
+        if (teams.registryUnreadable) {
+          log.warn("[teams] membership sweep skipped: the agent registrations could not be read");
+        }
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(`[teams] boot reconcile failed: ${textFromUnknown(err)}`);
       }
       signal.throwIfAborted();
       await bootTime("updates:init", () => initUpdates(allAgentIds, log));
@@ -611,10 +667,15 @@ export function runPlayerOneBootSequence({
     try {
       await bootRun("auth-profile:prepare", async () => {
         signal.throwIfAborted();
-        return prepareAuthProfilesForBoot({
+        const prepared = await prepareAuthProfilesForBoot({
           logger: log,
           afterPreparation: () => startAuthHealthCheck(log),
         });
+        // A credential whose registration the config lost is put back, so the
+        // router sees the provider as connected (see registration-reconcile.ts).
+        const { flushRouterCaches } = await import("../agents/routing/router.js");
+        await reconcileAuthProfileRegistrations(log, flushRouterCaches);
+        return prepared;
       });
     } catch (err: unknown) {
       if (signal.aborted) {
@@ -622,6 +683,15 @@ export function runPlayerOneBootSequence({
       }
       log.warn(`[auth-profiles] locked boot migration failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+  });
+
+  // A model the operator allowed on an account that bills and was never allowed for that kind waits for the
+  // operator's OK (canon `needsOk`, Frank 2026-11-16). This writes nothing: it asks every kind's list once, after the
+  // plugins that fill them are loaded, so each held row is logged once with a summary.
+  bootJobs.start("routing:needs-ok-check", async (signal) => {
+    await sleepWithAbort(20_000, signal);
+    const { checkNeedsOkAtBoot } = await import("./needs-ok-boot-check.js");
+    checkNeedsOkAtBoot();
   });
 
   // Hard-remove stale passthrough sessions -- store row + transcript + index

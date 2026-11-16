@@ -210,16 +210,6 @@ export function statusStyle(status: string) {
 
 // ── System event markers ─────────────────────────────────────────────
 
-// Matches both the canonical user-stop notice and the reason-tagged form
-// "[Response interrupted: <reason>]" emitted for non-user aborts.
-export const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/;
-
-/** Pull the human reason out of an abort notice, if present. */
-export function parseAbortNoticeReason(text: string): string | null {
-  const m = text.match(/\[Response interrupted(?::\s*([^\]]+)|\s+by user)?\]/);
-  if (!m) return null;
-  return m[1]?.trim() ?? "You stopped this response.";
-}
 // Sentry (formerly "heartbeat") ack + poll detection. Accept the legacy
 // HEARTBEAT_OK token / HEARTBEAT.md prompt as well as the new SENTRY ones so
 // in-flight messages from older runtimes still render as the right badge.
@@ -289,6 +279,10 @@ const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
 
 // ── Voice "say" block parsing ────────────────────────────────────────
 // Assistant voice replies wrap the spoken part in [[e:say]] ... [[/e:say]].
+// The single-bracket spelling ([e:say] ... [/e:say]) opens and closes a block
+// too, in any pairing: a model sometimes writes it, and the voice-bot and the
+// telephony filter read both. The double form stays the canonical one written.
+// A tag inside inline code or a fenced block is text about the tag, not an open.
 // The voice-bot speaks only that; on screen it renders as a "voice quote"
 // widget while the rest renders as normal markdown. An unclosed block runs to
 // the end of the text (matches the bot, which treats it as closing at end of
@@ -298,6 +292,157 @@ export type SayPart = { type: "text" | "say"; content: string };
 
 export const SAY_BLOCK_OPEN = "[[e:say]]";
 export const SAY_BLOCK_CLOSE = "[[/e:say]]";
+const SAY_OPENS = [SAY_BLOCK_OPEN, "[e:say]"] as const;
+const SAY_CLOSES = [SAY_BLOCK_CLOSE, "[/e:say]"] as const;
+/** Every say tag in both spellings, each double before the single it contains, so a double goes whole. */
+const SAY_TAGS = [...SAY_OPENS, ...SAY_CLOSES] as const;
+
+/** Whether the text holds a say tag in either spelling. */
+export function hasSayTag(text: string): boolean {
+  return SAY_TAGS.some((tag) => text.includes(tag));
+}
+
+/**
+ * The text without its say tags, in either spelling; the words between them stay.
+ * A tag inside inline code or a fenced block is text about the tag and stays as
+ * written, the rule {@link parseSayBlocks} reads by; inside a say block a close
+ * is a close wherever it sits, as there. A tag cut off at the very end is
+ * dropped, as the voice-bot and the telephony filter drop it.
+ */
+export function stripSayTags(text: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const tag = findOutsideCode(text, SAY_TAGS, from);
+    if (!tag) return out + trimUnfinishedTag(text, from);
+    out += text.slice(from, tag.index);
+    from = tag.index + tag.length;
+    if (!SAY_OPENS.some((open) => text.startsWith(open, tag.index))) continue;
+    const close = findSayMarker(text, SAY_CLOSES, from);
+    if (!close) return out + trimUnfinishedClose(text.slice(from));
+    out += text.slice(from, close.index);
+    from = close.index + close.length;
+  }
+}
+
+/** The end of the run of the character at `from`. */
+function runEnd(text: string, from: number): number {
+  let end = from;
+  while (text[end] === text[from]) end++;
+  return end;
+}
+
+/**
+ * The code run that starts at `i`: any run of backticks opens a code span, a run
+ * of tildes opens a fence from three (a shorter one is plain text, as `~~` is
+ * strikethrough), the same rule the voice-bot and the telephony filter read.
+ */
+function codeRunAt(text: string, i: number): { char: string; length: number; end: number } | null {
+  const char = text[i];
+  if (char !== "`" && char !== "~") return null;
+  const end = runEnd(text, i);
+  return char === "`" || end - i >= 3 ? { char, length: end - i, end } : null;
+}
+
+/** Where a code span that opened with a run of `length` of `char` ends, looking from `from`: at the next run of exactly that many, and for an inline backtick span (fewer than three) at the line end too. */
+function endOfCodeSpan(text: string, from: number, char: string, length: number): number {
+  const inline = char === "`" && length < 3;
+  let i = from;
+  while (i < text.length) {
+    if (text[i] === "\n" && inline) return i + 1;
+    if (text[i] === char) {
+      const end = runEnd(text, i);
+      if (end - i === length) return end;
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return text.length;
+}
+
+/** A single-spelling tag that ends the text right behind a `[` may be the tail of a double one that was cut off: not a tag, as the voice-bot reads it. */
+function isTailOfCutDouble(text: string, index: number, marker: string): boolean {
+  return (marker === "[e:say]" || marker === "[/e:say]") && index > 0 && text[index - 1] === "[" && index + marker.length === text.length;
+}
+
+/** The first of `markers` at or after `from` that is not inside inline code or a fenced block: such a tag is text about the tag, as the voice-bot and the telephony filter read it. */
+function findOutsideCode(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
+  let i = from;
+  while (i < text.length) {
+    const run = codeRunAt(text, i);
+    if (run) {
+      i = endOfCodeSpan(text, run.end, run.char, run.length);
+      continue;
+    }
+    if (text[i] === "[") {
+      const marker = markers.find((candidate) => text.startsWith(candidate, i));
+      if (marker && !isTailOfCutDouble(text, i, marker)) return { index: i, length: marker.length };
+    }
+    i++;
+  }
+  return null;
+}
+
+/** Whether `upTo` lies outside every code span or fence that starts at or after `from`. */
+function isOutsideCode(text: string, from: number, upTo: number): boolean {
+  let i = from;
+  while (i < upTo) {
+    const run = codeRunAt(text, i);
+    if (run) {
+      i = endOfCodeSpan(text, run.end, run.char, run.length);
+      if (i > upTo) return false;
+      continue;
+    }
+    i++;
+  }
+  return true;
+}
+
+/** The first say open at or after `from` that is not inside code. */
+function findSayOpen(text: string, from: number): { index: number; length: number } | null {
+  return findOutsideCode(text, SAY_OPENS, from);
+}
+
+/** The leftmost marker at or after `from`, as its index and length. */
+function findSayMarker(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
+  let best: { index: number; length: number } | null = null;
+  for (const marker of markers) {
+    let index = text.indexOf(marker, from);
+    // Only the last occurrence can end the text, and then nothing follows it.
+    if (index !== -1 && isTailOfCutDouble(text, index, marker)) index = -1;
+    if (index !== -1 && (!best || index < best.index)) best = { index, length: marker.length };
+  }
+  return best;
+}
+
+/** Where the text ends in a cut-off prefix of one of `markers` (never the whole marker), at or after `from`; -1 when it does not. */
+function cutTagStart(text: string, from: number, markers: readonly string[]): number {
+  let best = -1;
+  for (const marker of markers) {
+    for (let length = Math.min(marker.length - 1, text.length - from); length >= 1; length--) {
+      const start = text.length - length;
+      if (text.startsWith(marker.slice(0, length), start)) {
+        if (best === -1 || start < best) best = start;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+/** The text from `from` without a say tag cut off at its end, outside code and outside a say block. A lone `[` or `[[` stays: that is a bracket, not yet a tag. */
+function trimUnfinishedTag(text: string, from: number): string {
+  const start = cutTagStart(text, from, SAY_TAGS);
+  if (start === -1 || !text.slice(start).includes("e") || !isOutsideCode(text, from, start)) return text.slice(from);
+  return text.slice(from, start);
+}
+
+/** What a say block says without a close tag cut off at its end: never speech, so never shown as the quote either. */
+function trimUnfinishedClose(spoken: string): string {
+  const start = cutTagStart(spoken, 0, SAY_CLOSES);
+  return start === -1 ? spoken : spoken.slice(0, start);
+}
 
 /** Wrap words that were spoken aloud so they render as the voice quote. */
 export function wrapSayBlock(spoken: string): string {
@@ -319,28 +464,26 @@ export function stripVoiceControlTagsForDisplay(text: string): string {
 }
 
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
-  const OPEN = SAY_BLOCK_OPEN;
-  const CLOSE = SAY_BLOCK_CLOSE;
-  if (!text.includes(OPEN)) return { parts: [{ type: "text", content: text }], hasSay: false };
+  if (!findSayOpen(text, 0)) return { parts: [{ type: "text", content: trimUnfinishedTag(text, 0) }], hasSay: false };
 
   const parts: SayPart[] = [];
   let i = 0;
   while (i < text.length) {
-    const open = text.indexOf(OPEN, i);
-    if (open === -1) {
-      if (i < text.length) parts.push({ type: "text", content: text.slice(i) });
+    const open = findSayOpen(text, i);
+    if (!open) {
+      parts.push({ type: "text", content: trimUnfinishedTag(text, i) });
       break;
     }
-    if (open > i) parts.push({ type: "text", content: text.slice(i, open) });
-    const innerStart = open + OPEN.length;
-    const close = text.indexOf(CLOSE, innerStart);
-    if (close === -1) {
-      // Unclosed: the rest of the message is spoken content.
-      parts.push({ type: "say", content: text.slice(innerStart) });
+    if (open.index > i) parts.push({ type: "text", content: text.slice(i, open.index) });
+    const innerStart = open.index + open.length;
+    const close = findSayMarker(text, SAY_CLOSES, innerStart);
+    if (!close) {
+      // Unclosed: the rest of the message is spoken content, less a close tag cut off at its end.
+      parts.push({ type: "say", content: trimUnfinishedClose(text.slice(innerStart)) });
       break;
     }
-    parts.push({ type: "say", content: text.slice(innerStart, close) });
-    i = close + CLOSE.length;
+    parts.push({ type: "say", content: text.slice(innerStart, close.index) });
+    i = close.index + close.length;
   }
   // Drop empty fragments left by adjacent markers / whitespace-only gaps.
   const cleaned = parts.filter((p) => p.content.trim().length > 0);

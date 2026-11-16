@@ -25,6 +25,7 @@ import type { AnyAgentTool } from "./tools/common.js";
 import { createConnectionsTool } from "./tools/connections-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
 import { createDecideTool } from "./tools/decide-tool.js";
+import { createEmbeddingsTool } from "./tools/embeddings-tool.js";
 import { createGatewayTool } from "./tools/gateway-tool.js";
 import { createImageGenerateTool } from "./tools/image-generate-tool.js";
 import { createImageTool } from "./tools/image-tool.js";
@@ -33,7 +34,12 @@ import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import {
+  type OperatorDeviceTurn,
+  resolveOperatorDeviceDenial,
+  withOperatorDeviceCheckAtCall,
+} from "./tools/policy/operator-devices.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 import { createRemoteSendTool } from "./tools/remote-send-tool.js";
 import { createResourceStatusTool } from "./tools/resource-status-tool.js";
 import { createSessionReportsTool } from "./tools/session-reports-tool.js";
@@ -45,6 +51,7 @@ import { createSessionsSpawnTool } from "./tools/sessions-spawn-tool.js";
 import { createSessionsYieldTool } from "./tools/sessions-yield-tool.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { createSummariseFileTool } from "./tools/summarise-file-tool.js";
+import { createTeammateSendTool } from "./tools/teammate-send-tool.js";
 import { createTeammateTool } from "./tools/teammate-tool.js";
 import { createTimerTool } from "./tools/timer-tool.js";
 import { createTtsTool } from "./tools/tts-tool.js";
@@ -255,6 +262,8 @@ export function createPlayerOneTools(
           agentAccountId: options?.agentAccountId,
           agentTo: options?.agentTo,
           agentThreadId: options?.agentThreadId,
+          // The turn setting a timer, whose origin the callback carries.
+          operatorDeviceTurn: options?.operatorDeviceTurn ?? { runId: options?.runId },
         });
   const chatFoldersTool =
     requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
@@ -308,24 +317,65 @@ export function createPlayerOneTools(
   const operatorDeviceTurn: OperatorDeviceTurn = options?.operatorDeviceTurn ?? {
     sessionKey: options?.agentSessionKey,
     agentId: options?.requesterAgentIdOverride,
-    senderIsOwner: options?.senderIsOwner,
-    messageChannel: options?.agentChannel,
-    teamChatChain: options?.teamChatChain,
+    runId: options?.runId,
   };
   // Every action of `nodes` is on one of the operator's paired devices, so a
-  // turn that may not reach them is not given the tool at all.
+  // turn that may not reach them is not given the tool at all, and each call
+  // asks again, as exec and the browser do.
+  // The turn a side model locates elements for, in a page (`browser`) or in a window (`nodes` input_steps).
+  const locateContext = {
+    agentId: requesterAgentId,
+    sessionKey: options?.agentSessionKey,
+    config: options?.config,
+    agentDir: options?.agentDir,
+    modelProvider: options?.modelProvider,
+    modelId: options?.modelId,
+    jailed: isAgentJailed(requesterAgentId),
+  };
   const nodesTool = resolveOperatorDeviceDenial(operatorDeviceTurn)
     ? null
-    : createNodesTool({
-        agentSessionKey: options?.agentSessionKey,
-        agentChannel: options?.agentChannel,
-        agentAccountId: options?.agentAccountId,
-        currentChannelId: options?.currentChannelId,
-        currentThreadTs: options?.currentThreadTs,
-        config: options?.config,
-        modelHasVision: options?.modelHasVision,
-        allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
-      });
+    : withOperatorDeviceCheckAtCall(
+        operatorDeviceTurn,
+        createNodesTool({
+          agentSessionKey: options?.agentSessionKey,
+          agentChannel: options?.agentChannel,
+          agentAccountId: options?.agentAccountId,
+          currentChannelId: options?.currentChannelId,
+          currentThreadTs: options?.currentThreadTs,
+          config: options?.config,
+          modelHasVision: options?.modelHasVision,
+          modelProvider: options?.modelProvider,
+          modelId: options?.modelId,
+          allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
+          locate: locateContext,
+        }),
+      );
+  // One set of options for `teammate` and its send-only form, which a coding
+  // agent holds in its place (tools/teammate-send-tool.ts).
+  const teammateOptions = {
+    agentSessionKey: options?.agentSessionKey,
+    teamChatChain: options?.teamChatChain,
+    operatorDeviceTurn,
+    agentChannel: options?.agentChannel,
+    agentAccountId: options?.agentAccountId,
+    agentTo: options?.agentTo,
+    agentThreadId: options?.agentThreadId,
+    agentGroupId: options?.agentGroupId,
+    agentGroupChannel: options?.agentGroupChannel,
+    agentGroupSpace: options?.agentGroupSpace,
+    workspaceDir: spawnWorkspaceDir,
+    sandboxed: options?.sandboxed,
+    runId: options?.runId,
+    senderIsOwner: options?.senderIsOwner,
+    ownerAuthoritySource: options?.ownerAuthoritySource,
+    // The model that places work a start names no agent for is chosen on this turn's account.
+    agentDir: options?.agentDir,
+    modelProvider: options?.modelProvider,
+    modelId: options?.modelId,
+    config: resolvedConfig,
+    loadConfig: loadTeamChatConfig,
+    callGateway: playerOneToolsDeps.callGateway,
+  };
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
@@ -336,15 +386,7 @@ export function createPlayerOneTools(
       allowHostControl: options?.allowHostBrowserControl,
       agentSessionKey: options?.agentSessionKey,
       operatorDeviceTurn,
-      locate: {
-        agentId: requesterAgentId,
-        sessionKey: options?.agentSessionKey,
-        config: options?.config,
-        agentDir: options?.agentDir,
-        modelProvider: options?.modelProvider,
-        modelId: options?.modelId,
-        jailed: isAgentJailed(requesterAgentId),
-      },
+      locate: locateContext,
     }),
     ...(nodesTool ? [nodesTool] : []),
     // Agents never change permissions; they ask (private-repo/1p/plans/exec-approvals/
@@ -367,6 +409,7 @@ export function createPlayerOneTools(
       turnProvider: options?.agentChannel,
       turnSenderId: options?.requesterSenderId ?? undefined,
       turnAccountId: options?.agentAccountId,
+      operatorDeviceTurn,
     }),
     ...(timerTool ? [timerTool] : []),
     createWebhookTool({
@@ -385,12 +428,16 @@ export function createPlayerOneTools(
     createTtsTool({
       agentChannel: options?.agentChannel,
       config: options?.config,
+      agentId: channelPairingAgentIds.sessionAgentId,
     }),
     imageGenerateTool,
     // Attached unconditionally, like image_generate above and for the same
     // reason (#91): with no judgment provider connected it answers "not
     // connected" rather than vanishing from under a catalogue that lists it.
     createDecideTool({ config: options?.config, agentDir: options?.agentDir }),
+    // Attached unconditionally for the same reason: with no embedding model it says so and sends nothing.
+    // The run's own workspace, unresolved: with none, large vectors are refused rather than written beside the gateway.
+    createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir: options?.workspaceDir }),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,
@@ -417,23 +464,8 @@ export function createPlayerOneTools(
       config: resolvedConfig,
       callGateway: playerOneToolsDeps.callGateway,
     }),
-    createTeammateTool({
-      agentSessionKey: options?.agentSessionKey,
-      teamChatChain: options?.teamChatChain,
-      operatorDeviceTurn,
-      agentChannel: options?.agentChannel,
-      agentAccountId: options?.agentAccountId,
-      agentTo: options?.agentTo,
-      agentThreadId: options?.agentThreadId,
-      agentGroupId: options?.agentGroupId,
-      agentGroupChannel: options?.agentGroupChannel,
-      agentGroupSpace: options?.agentGroupSpace,
-      workspaceDir: spawnWorkspaceDir,
-      sandboxed: options?.sandboxed,
-      config: resolvedConfig,
-      loadConfig: loadTeamChatConfig,
-      callGateway: playerOneToolsDeps.callGateway,
-    }),
+    createTeammateTool(teammateOptions),
+    createTeammateSendTool(teammateOptions),
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
@@ -485,9 +517,15 @@ export function createPlayerOneTools(
       requesterAgentIdOverride: options?.requesterAgentIdOverride,
       workspaceDir: spawnWorkspaceDir,
       operatorDeviceTurn,
+      runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
+      ownerAuthoritySource: options?.ownerAuthoritySource,
     }),
     createSubagentsTool({
       agentSessionKey: options?.agentSessionKey,
+      sandboxed: options?.sandboxed,
+      runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
     }),
     createSessionStatusTool({
       agentSessionKey: options?.agentSessionKey,
@@ -541,6 +579,7 @@ export function createPlayerOneTools(
     "web_fetch",
     "image_generate",
     "decide",
+    "embeddings",
     "webhook",
     "connections",
     "channel_pairing",
@@ -549,6 +588,7 @@ export function createPlayerOneTools(
     "summarise_file",
     "timer",
     "teammate",
+    TEAMMATE_SEND_TOOL_NAME,
     "chat_folders",
     "session_reports",
     "phone_line",

@@ -1,10 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Loader2, RefreshCw, Share } from "lucide-react";
+import { AlertCircle, Inbox, RefreshCw, Share } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
-import { ConnectionsLoading } from "@/components/connections/ConnectionsSection";
+import { ConnectionsEmpty, ConnectionsLoading } from "@/components/connections/ConnectionsSection";
+import { SHARING_ACTION_CLASS } from "@/components/connections/sharing-page-classes";
 import { CONNECTIONS_ASSIST_DEFS, connectionsAssistDefinitionId } from "@/components/connections/assist";
 import { ConnectionsPanels } from "@/components/connections/ConnectionsPanels";
 import {
@@ -24,7 +25,8 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { useTabRoute } from "@/lib/tab-routes";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
-import { Notice, NoticeText, noticeClassName } from "@/components/ui/notice";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { cn } from "@/lib/utils";
 
 /**
@@ -51,33 +53,23 @@ import { cn } from "@/lib/utils";
  * lists are read once, here, and handed down, so moving between tabs costs no
  * round trip and the count on Requests is true whichever tab is open.
  */
-/** What the header says on each tab: one line, so the blocks below need not repeat it. */
-const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string }> = {
-  sharedByYou: {
-    description: "Everything you share: files, public links and chat invites, with their links.",
-    prompt:
-      "Explain what I am sharing on the Sharing page: the kinds of share, who can use each, and how I copy a link, give it a new one or end a share.",
-  },
-  requests: {
-    description: "People asking to join your shares, and pairing requests waiting for your code.",
-    prompt:
-      "Explain the requests on the Sharing page: how I check who is asking to join, why a pairing needs a code, and what refusing does.",
-  },
-  sharedWithYou: {
-    description: "Shares you joined or asked to join, and joining from a link someone sent you.",
-    prompt:
-      "Someone sent me a sharing link. Explain what happens when I paste it on the Sharing page, who approves it, and where the shared files end up.",
-  },
-  pairing: {
-    description: "Agents paired between installations for good: publishing, codes, and who has access.",
-    prompt:
-      "Explain pairing on the Sharing page: what publishing an agent does, why there is a code to send, and how I end one installation's access.",
-  },
-  people: {
-    description: "Everybody who has talked to your agents from another installation or a public link.",
-    prompt:
-      "Explain the People & agents tab on the Sharing page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
-  },
+/** The page's own line, under its title on every tab: the sections below say what each block is for. */
+const SHARING_PAGE_DESCRIPTION =
+  "What you share with other Player One installations and the public: files other agents work on with yours, " +
+  "chat invites, public links and agents paired for good, and who has asked to join.";
+
+/** What the help button beside the title asks, on each tab. */
+const TAB_PROMPTS: Record<ConnectionsTab, string> = {
+  sharedByYou:
+    "Explain what I am sharing on the Sharing page: the kinds of share, who can use each, and how I copy a link, give it a new one or end a share.",
+  requests:
+    "Explain the requests on the Sharing page: how I check who is asking to join, why a pairing needs a code, and what refusing does.",
+  sharedWithYou:
+    "Someone sent me a sharing link. Explain what happens when I paste it on the Sharing page, who approves it, and where the shared files end up.",
+  pairing:
+    "Explain pairing on the Sharing page: what publishing an agent does, why there is a code to send, and how I end one installation's access.",
+  people:
+    "Explain the People & agents tab on the Sharing page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
 };
 
 export default function Connections() {
@@ -130,6 +122,9 @@ export default function Connections() {
     [data.requests, data.shareRequests],
   );
 
+  // A skeleton, and only once the first read has taken 300 ms (ui-design).
+  const showSkeleton = useDelayedTrue(loading && !loaded, LOADER_DELAY_MS);
+
   if (highlightTab !== null && highlightTab !== tab) {
     return <Navigate to={`${routeFor(highlightTab)}${location.search}`} replace />;
   }
@@ -164,6 +159,40 @@ export default function Connections() {
     </ResponsiveTabHeader>
   );
 
+  let body: ReactNode;
+  if (loaded) {
+    body = <ConnectionsPanels tab={tab} data={data} onChanged={changed} />;
+  } else if (error) {
+    // Nothing was read, so nothing below can be drawn: the runtime's words,
+    // as given, and a way to ask again.
+    body = (
+      <div role="alert">
+        <ConnectionsEmpty
+          icon={AlertCircle}
+          size="lg"
+          title="Could not read what this installation shares"
+          action={(
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={SHARING_ACTION_CLASS}
+              disabled={loading}
+              onClick={() => void reload()}
+            >
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
+              Try again
+            </Button>
+          )}
+        >
+          {error}
+        </ConnectionsEmpty>
+      </div>
+    );
+  } else {
+    body = showSkeleton ? <ConnectionsLoading /> : null;
+  }
+
   return (
     <PageShell
       stickyHeader={stickyHeader}
@@ -171,22 +200,36 @@ export default function Connections() {
       pageHeader={(
         <PageHeader
           icon={Share}
-          title={CONNECTIONS_TAB_LABELS[tab]}
-          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with sharing" />}
-          description={TAB_HEADERS[tab].description}
+          title={CONNECTIONS_PAGE_LABEL}
+          titleAction={<AssistExplainButton prompt={TAB_PROMPTS[tab]} title="Help with sharing" />}
+          description={SHARING_PAGE_DESCRIPTION}
           actions={(
-            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={loading} onClick={() => void reload()}>
-              {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="relative h-8 gap-1.5 px-3 text-xs"
+              disabled={loading}
+              onClick={() => void reload()}
+            >
+              {/* A 44px press on a touch screen, as the header's filter has. */}
+              <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
               Refresh
             </Button>
           )}
         />
       )}
     >
-      <div className="w-full" data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › ${CONNECTIONS_TAB_LABELS[tab]}`}>
-        {error ? (
-          <Notice role="alert" tone="danger" accent className="mb-6">
-            <NoticeText>{error}</NoticeText>
+      <div
+        className="w-full outline-none"
+        data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › ${CONNECTIONS_TAB_LABELS[tab]}`}
+      >
+        {/* A later read failed: what is on screen is the last one that worked. */}
+        {error && loaded ? (
+          <Notice role="alert" tone="warning" accent className="mb-8">
+            <AlertCircle aria-hidden="true" />
+            <NoticeText>Could not refresh, so this is what the page read last. {error}</NoticeText>
           </Notice>
         ) : null}
 
@@ -195,42 +238,33 @@ export default function Connections() {
             cannot be folded away, because the strip moves tabs that do not fit
             into a popover and a request runs out while it sits unseen. The
             region is here before it has anything to say, so a request that
-            arrives on the fifteen-second read is announced. Margins rather than
-            a spaced stack, so the empty region takes no room. */}
+            arrives on the fifteen-second read is announced. Margins rather
+            than a spaced stack, so the empty region takes no room. */}
         <div role="status">
           {incomingCount > 0 && tab !== "requests" ? (
-            <div
-              className={cn(
-                noticeClassName({ tone: "warning", accent: true }, false),
-                "mb-6 flex flex-wrap items-center justify-between gap-2 px-[14px] py-3",
-              )}
-              data-connections-waiting={incomingCount}
-            >
-              <p>
+            <Notice tone="warning" accent className="mb-8" data-connections-waiting={incomingCount}>
+              <Inbox aria-hidden="true" />
+              <NoticeText>
                 {incomingCount === 1
                   ? "1 request is waiting for you."
                   : `${incomingCount} requests are waiting for you.`}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-11 shrink-0 text-xs sm:h-8"
-                onClick={() => selectTab("requests")}
-              >
-                Review requests
-              </Button>
-            </div>
+              </NoticeText>
+              <NoticeEnd>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={SHARING_ACTION_CLASS}
+                  onClick={() => selectTab("requests")}
+                >
+                  Review requests
+                </Button>
+              </NoticeEnd>
+            </Notice>
           ) : null}
         </div>
 
-        {/* Nothing is drawn from lists that have not been read: an empty state
-            shown meanwhile would be an answer to a question not yet asked. After
-            a failed first read the error above stands alone, with Refresh. */}
-        {loaded ? (
-          <ConnectionsPanels tab={tab} data={data} onChanged={changed} onSelectTab={selectTab} />
-        ) : loading ? (
-          <ConnectionsLoading />
-        ) : null}
+        {body}
       </div>
     </PageShell>
   );

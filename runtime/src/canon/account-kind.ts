@@ -41,7 +41,7 @@
  * of its stored accounts is (#524: a Claude Max sign-in connected as a named
  * account still proves the plan), or, with none stored (an env key), when an
  * account that states nothing is. That is `isSubscriptionServed`'s answer
- * (agents/tools/model-billing.ts), and the model pickers rank their groups by
+ * (agents/model-billing.ts), and the model pickers rank their groups by
  * it (`provider-preference.ts`), so a label and the order can never disagree.
  *
  * The UI keeps a copy in ui/src/lib/accountKind.ts, pinned to this file by

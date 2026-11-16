@@ -499,10 +499,7 @@ export async function runSetupWizard(
     await prompter.note("Skipping search setup.", "Search");
   } else {
     const { setupSearch } = await import("../commands/onboard-search.js");
-    nextConfig = await setupSearch(nextConfig, runtime, prompter, {
-      quickstartDefaults: flow === "quickstart",
-      secretInputMode: opts.secretInputMode,
-    });
+    nextConfig = await setupSearch(nextConfig, runtime, prompter);
   }
 
   if (opts.skipSkills) {

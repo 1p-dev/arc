@@ -14,7 +14,7 @@
 import type { Candidate } from "../context-search-candidates.js";
 import type { RankerRun } from "../context-search-ranked.js";
 import { assignCandidateKeys, joinRankerScores, type KeyedCandidate } from "../context-search-rankers.js";
-import { groupOfKind, HYDRATE_GROUPS, type HydrateGroup, type JudgedCandidate } from "./plan.js";
+import { groupOfKind, HYDRATE_GROUPS, namedThenBest, type HydrateGroup, type JudgedCandidate } from "./plan.js";
 import { problemText } from "./problems.js";
 
 export type GroupedCandidates = ReadonlyMap<HydrateGroup, readonly Candidate[]>;
@@ -91,7 +91,8 @@ export type MergedJudgement = {
 };
 
 /**
- * One ranking across the groups, best first. `sizeOf` gives each candidate
+ * One ranking across the groups, a named source's first, then best first
+ * (`namedThenBest`). `sizeOf` gives each candidate
  * its cost; a candidate the judge did not score is left out, since the
  * selector cannot place what has no probability.
  */
@@ -131,6 +132,6 @@ export function mergeJudgements(
       judged.push({ candidate, probability, sizeBytes: sizeOf(candidate), group });
     }
   }
-  judged.sort((a, b) => b.probability - a.probability);
+  judged.sort(namedThenBest);
   return { judged, failed, model, inputTokens, outputTokens, latencyMs };
 }

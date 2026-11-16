@@ -25,6 +25,7 @@ import openAIPlugin from "../../../extensions/openai/index.js";
 import opencodeGoPlugin from "../../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../../extensions/opencode/index.js";
 import openrouterPlugin from "../../../extensions/openrouter/index.js";
+import perplexityPlugin from "../../../extensions/perplexity/index.js";
 import qianfanPlugin from "../../../extensions/qianfan/index.js";
 import sglangPlugin from "../../../extensions/sglang/index.js";
 import syntheticPlugin from "../../../extensions/synthetic/index.js";
@@ -40,8 +41,11 @@ import { bundledWebSearchPluginRegistrations } from "../../bundled-web-search-re
 import { createCapturedPluginRegistration } from "../captured-registration.js";
 import { resolvePluginProviders } from "../provider-auth-choice.runtime.js";
 import type {
+  AnyAgentTool,
   ImageGenerationProviderPlugin,
   MediaUnderstandingProviderPlugin,
+  PlayerOnePluginToolFactory,
+  PlayerOnePluginToolOptions,
   ProviderPlugin,
   SpeechProviderPlugin,
   WebSearchProviderPlugin,
@@ -59,9 +63,7 @@ type CapabilityContractEntry<T> = {
 
 type ProviderContractEntry = CapabilityContractEntry<ProviderPlugin>;
 
-type WebSearchProviderContractEntry = CapabilityContractEntry<WebSearchProviderPlugin> & {
-  credentialValue: unknown;
-};
+type WebSearchProviderContractEntry = CapabilityContractEntry<WebSearchProviderPlugin>;
 
 type SpeechProviderContractEntry = CapabilityContractEntry<SpeechProviderPlugin>;
 type MediaUnderstandingProviderContractEntry = CapabilityContractEntry<MediaUnderstandingProviderPlugin>;
@@ -77,11 +79,7 @@ type PluginRegistrationContractEntry = {
   toolNames: string[];
 };
 
-const bundledWebSearchPlugins: Array<RegistrablePlugin & { credentialValue: unknown }> =
-  bundledWebSearchPluginRegistrations.map(({ plugin, credentialValue }) => ({
-    ...plugin,
-    credentialValue,
-  }));
+const bundledWebSearchPlugins: RegistrablePlugin[] = bundledWebSearchPluginRegistrations.map(({ plugin }) => plugin);
 const bundledSpeechPlugins: RegistrablePlugin[] = [elevenLabsPlugin, microsoftPlugin, openAIPlugin];
 
 const bundledMediaUnderstandingPlugins: RegistrablePlugin[] = [
@@ -98,10 +96,30 @@ const bundledMediaUnderstandingPlugins: RegistrablePlugin[] = [
 
 const bundledImageGenerationPlugins: RegistrablePlugin[] = [falPlugin, googlePlugin, openAIPlugin];
 
+/** The names a registered tool goes by: a tool's own, or those a factory declares in its options. */
+function registeredToolNames(
+  tool: AnyAgentTool | PlayerOnePluginToolFactory,
+  opts?: PlayerOnePluginToolOptions,
+): string[] {
+  if (typeof tool !== "function") {
+    return [tool.name];
+  }
+  return opts?.names ?? (opts?.name ? [opts.name] : []);
+}
+
 function captureRegistrations(plugin: RegistrablePlugin) {
   const captured = createCapturedPluginRegistration();
-  plugin.register(captured.api);
-  return captured;
+  const toolNames: string[] = [];
+  // A tool factory (Tavily's and Firecrawl's tools, shown only while their
+  // provider is connected) is never called here: its declared names count.
+  const api = {
+    ...captured.api,
+    registerTool: (tool: AnyAgentTool | PlayerOnePluginToolFactory, opts?: PlayerOnePluginToolOptions) => {
+      toolNames.push(...registeredToolNames(tool, opts));
+    },
+  } as typeof captured.api;
+  plugin.register(api);
+  return { ...captured, api, toolNames };
 }
 
 function buildCapabilityContractRegistry<T>(params: {
@@ -274,7 +292,6 @@ function loadWebSearchProviderContractRegistry(): WebSearchProviderContractEntry
       return captured.webSearchProviders.map((provider) => ({
         pluginId: plugin.id,
         provider,
-        credentialValue: plugin.credentialValue,
       }));
     });
   }
@@ -350,6 +367,7 @@ const bundledProviderPlugins = dedupePlugins([
   opencodePlugin,
   opencodeGoPlugin,
   openrouterPlugin,
+  perplexityPlugin,
   qianfanPlugin,
   sglangPlugin,
   syntheticPlugin,
@@ -429,7 +447,7 @@ function loadPluginRegistrationContractRegistry(): PluginRegistrationContractEnt
         mediaUnderstandingProviderIds: captured.mediaUnderstandingProviders.map((provider) => provider.id),
         imageGenerationProviderIds: captured.imageGenerationProviders.map((provider) => provider.id),
         webSearchProviderIds: captured.webSearchProviders.map((provider) => provider.id),
-        toolNames: captured.tools.map((tool) => tool.name),
+        toolNames: captured.toolNames,
       });
     }
     pluginRegistrationContractRegistryCache = entries;

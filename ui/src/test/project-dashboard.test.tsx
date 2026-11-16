@@ -2,6 +2,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -127,6 +128,7 @@ const project = {
     flow: 3,
     scheduled_task: 4,
     contact_list: 2,
+    team: 1,
   },
 };
 
@@ -229,7 +231,7 @@ describe("ProjectDashboard", () => {
     expect(screen.getAllByText("12").length).toBeGreaterThan(0);
     expect(screen.getByText("Recent chats")).toBeInTheDocument();
     expect(
-      screen.queryByPlaceholderText("Search jobs..."),
+      screen.queryByPlaceholderText("Search jobs"),
     ).not.toBeInTheDocument();
   });
 
@@ -302,6 +304,7 @@ describe("ProjectDashboard", () => {
     );
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       expect.stringContaining("Contact lists"),
+      expect.stringContaining("Teams"),
       expect.stringContaining("Skills"),
     ]);
 
@@ -383,6 +386,44 @@ describe("ProjectDashboard", () => {
     expect(
       screen.queryByText("Project membership"),
     ).not.toBeInTheDocument();
+  });
+
+  it("gives teams their own Resources section, where a team is added to the project", async () => {
+    state.gateway.request.mockImplementation(async (method: string) =>
+      method === "teams.list"
+        ? { ok: true, payload: { teams: [{ id: "team-1", name: "Research", members: [], projectIds: [] }] } }
+        : { ok: true, payload: { lists: [] } },
+    );
+    renderDashboard("/project/manage/team");
+
+    expect(await screen.findByRole("tab", { name: /Teams/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Current project route")).toHaveTextContent("/project/manage/team");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Research" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    await waitFor(() =>
+      expect(state.linkEntity).toHaveBeenCalledWith(state.gateway, project.id, "team", "team-1"),
+    );
+  });
+
+  it("loads the links it knows when the runtime answers a type this build does not", async () => {
+    const toastError = vi.spyOn(toast, "error");
+    state.gateway.request.mockImplementation(async (method: string) =>
+      method === "teams.list"
+        ? { ok: true, payload: { ok: true, teams: [{ id: "team-1", name: "Research", members: [], projectIds: [] }] } }
+        : { ok: true, payload: { lists: [] } },
+    );
+    state.listProjectLinks.mockResolvedValue([
+      { projectId: project.id, entityType: "team", entityId: "team-1" },
+      { projectId: project.id, entityType: "widget", entityId: "widget-1" },
+      { projectId: project.id, entityType: "contact_list", entityId: "list-1" },
+    ]);
+    renderDashboard("/project/manage/team");
+
+    const teamsTab = await screen.findByRole("tab", { name: /Teams/ });
+    await waitFor(() => expect(teamsTab).toHaveTextContent("Teams1"));
+    expect(screen.getByRole("tab", { name: /Contact lists/ })).toHaveTextContent("Contact lists1");
+    expect(toastError).not.toHaveBeenCalled();
+    toastError.mockRestore();
   });
 
   it.each([
@@ -744,7 +785,7 @@ describe("ProjectDashboard", () => {
     renderDashboard("/project/automations");
 
     expect(
-      await screen.findByPlaceholderText("Search jobs..."),
+      await screen.findByPlaceholderText("Search jobs"),
     ).toBeInTheDocument();
     expect(screen.getByText("Job 20")).toBeInTheDocument();
     expect(screen.queryByText("Job 21")).not.toBeInTheDocument();
@@ -764,12 +805,11 @@ describe("ProjectDashboard", () => {
       screen.queryByRole("button", { name: "Next jobs page" }),
     ).not.toBeInTheDocument();
 
-    const searchInput = screen.getByPlaceholderText("Search jobs...");
+    const searchInput = screen.getByPlaceholderText("Search jobs");
     fireEvent.change(searchInput, { target: { value: "Job 45" } });
     expect(await screen.findByText("Job 45")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Clear jobs search" }));
+    fireEvent.change(searchInput, { target: { value: "" } });
     expect(searchInput).toHaveValue("");
-    expect(searchInput).toHaveFocus();
     fireEvent.scroll(list);
     await waitFor(() => expect(screen.getByText("Job 21")).toBeInTheDocument());
 
@@ -783,5 +823,82 @@ describe("ProjectDashboard", () => {
         "job-21",
       ),
     );
+  });
+  describe("the project's membership tables open like the Projects tab", () => {
+    it("heads a table with its heading, its count and one line, on the page's paint", async () => {
+      renderDashboard("/project/automations");
+
+      const header = await screen.findByTestId("project-section-header");
+      expect(within(header).getByRole("heading", { level: 2, name: "Jobs in this project" })).toBeInTheDocument();
+      expect(header).toHaveTextContent("1 of 45 assigned");
+      expect(
+        within(header).getByText(
+          "Jobs assigned to this project. Moving a job here removes it from its previous project.",
+        ),
+      ).toBeInTheDocument();
+      // The section is named by its heading, and nothing of it sticks or paints a band.
+      const section = screen.getByRole("region", { name: "Jobs in this project" });
+      expect(section).toContainElement(header);
+      expect(screen.queryByTestId("project-knowledge-toolbar")).not.toBeInTheDocument();
+      expect(section.querySelector(".sticky")).toBeNull();
+    });
+
+    it("draws the shell's shared search and keeps it to a long list", async () => {
+      renderDashboard("/project/automations");
+
+      const search = await screen.findByRole("searchbox", { name: "Search jobs" });
+      expect(search.closest("[data-shell-search-field]")).not.toBeNull();
+      expect(screen.getByTestId("project-list-toolbar")).toContainElement(search);
+      // The table has no filter, so it draws none.
+      expect(screen.queryByRole("group", { name: /^Show / })).not.toBeInTheDocument();
+
+      // Flows is a short list (none here): the toolbar keeps its bulk controls and drops the search.
+      fireEvent.mouseDown(screen.getByRole("tab", { name: /Flows/i }), { button: 0, ctrlKey: false });
+      await waitFor(() =>
+        expect(screen.getByLabelText("Current project route")).toHaveTextContent("/project/automations/flows"),
+      );
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("project-list-toolbar")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Select loaded" })).toBeDisabled();
+    });
+
+    it("shows Select loaded alone until something is ticked, then the rest in the same first row of the card", async () => {
+      renderDashboard("/project/automations");
+      await screen.findByRole("searchbox", { name: "Search jobs" });
+
+      const controls = screen.getByTestId("project-selection-controls");
+      expect(screen.getByTestId("project-list-toolbar")).not.toContainElement(controls);
+      expect(controls.nextElementSibling).toContainElement(screen.getByTestId("project-membership-list"));
+      expect(within(controls).getAllByRole("button").map((button) => button.textContent)).toEqual(["Select loaded"]);
+      expect(screen.queryByRole("button", { name: "Clear selected" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Move selected here" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select Job 02" }));
+      expect(screen.getByTestId("project-selection-controls")).toBe(controls);
+      expect(within(controls).getByText("1 selected")).toBeInTheDocument();
+      expect(within(controls).getAllByRole("button").map((button) => button.textContent)).toEqual([
+        "Select loaded",
+        "Clear selected",
+        "Move selected here",
+        "Remove selected",
+      ]);
+
+      fireEvent.click(within(controls).getByRole("button", { name: "Select loaded" }));
+      expect(within(controls).getByText("20 selected")).toBeInTheDocument();
+      expect(within(controls).getByRole("button", { name: "Select loaded" })).toBeDisabled();
+
+      fireEvent.click(within(controls).getByRole("button", { name: "Clear selected" }));
+      expect(within(controls).getAllByRole("button").map((button) => button.textContent)).toEqual(["Select loaded"]);
+    });
+
+    it("says an empty table is empty, under its heading and a zero count", async () => {
+      renderDashboard("/project/automations/flows");
+
+      const header = await screen.findByTestId("project-section-header");
+      expect(within(header).getByRole("heading", { level: 2, name: "Flows in this project" })).toBeInTheDocument();
+      expect(header).toHaveTextContent("0 of 0 assigned");
+      expect(header).toHaveTextContent("Flows available to this project.");
+      expect(screen.getByText("No flows found.")).toBeInTheDocument();
+    });
   });
 });

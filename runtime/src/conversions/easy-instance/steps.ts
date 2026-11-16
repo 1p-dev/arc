@@ -27,7 +27,7 @@ import {
   resolvePlayerOneConfigPath,
   WORKSPACE_STATE_DIRNAME,
 } from "../../canon/paths.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { adoptLegacyDbFile, LEGACY_DB_FILENAME, PLAYER_ONE_DB_FILENAME } from "../../player-one-db/database.js";
 import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
 import {

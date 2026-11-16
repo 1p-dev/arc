@@ -444,7 +444,7 @@ export default function Alerts() {
                 {TIERS.map((tier) => {
                   const selected = new Set(routing[tier.key] ?? []);
                   return (
-                    <div key={tier.key} className="rounded-lg border border-border bg-card p-5">
+                    <div key={tier.key} className="rounded-lg bg-card shadow-surface p-5">
                       <div className="mb-4">
                         <div className="text-sm font-bold text-foreground">{tier.label}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">{tier.blurb}</div>
@@ -459,10 +459,10 @@ export default function Alerts() {
                               key={id}
                               onClick={() => { if (!forced) void toggleTier(tier.key, id); }}
                               disabled={forced}
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                                 active
-                                  ? "border-brand-icon/40 bg-brand-icon/10 text-brand-icon"
-                                  : "border-border bg-card text-muted-foreground hover:bg-accent"
+                                  ? "bg-[color-mix(in_srgb,hsl(var(--brand-icon))_12%,hsl(var(--card)))] text-brand-icon"
+                                  : "bg-card shadow-surface text-muted-foreground hover:bg-accent"
                               } ${forced ? "cursor-default" : "cursor-pointer"}`}
                               title={forced ? "In-app is always included" : active ? "Click to remove" : "Click to add"}
                             >
@@ -503,8 +503,10 @@ export default function Alerts() {
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-lg border transition-colors overflow-hidden ${
-                      enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
+                    className={`rounded-lg transition-shadow overflow-hidden ${
+                      enabled
+                        ? "bg-card shadow-surface"
+                        : "bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))]"
                     }`}
                   >
                     {/* Row layout: on phones we stack so the buttons get their own
@@ -596,8 +598,10 @@ export default function Alerts() {
                           return (
                             <div
                               key={`${spec.id}-${i}-${label}`}
-                              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
-                                err ? "border-destructive/30 bg-destructive/10" : "border-border bg-muted/30"
+                              className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs ${
+                                err
+                                  ? "bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))]"
+                                  : "bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))]"
                               }`}
                             >
                               <span className="font-semibold text-foreground">{label}</span>
@@ -657,7 +661,7 @@ export default function Alerts() {
                         {enabled && (
                           <div>
                             <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Label <span className="ml-1 opacity-60 normal-case">(optional — e.g. &ldquo;personal&rdquo;, &ldquo;work&rdquo;)</span>
+                              Label <span className="ml-1 opacity-60 normal-case">(optional: e.g. &ldquo;personal&rdquo;, &ldquo;work&rdquo;)</span>
                             </label>
                             <input
                               type="text"
@@ -707,9 +711,9 @@ export default function Alerts() {
                   />
                 </div>
               ) : (
-                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                <div className="rounded-lg bg-card shadow-surface overflow-hidden">
                   <table className="w-full text-xs">
-                    <thead className="bg-muted/50">
+                    <thead className="bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))]">
                       <tr>
                         <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">When</th>
                         <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Question</th>

@@ -6,7 +6,7 @@
  *
  * Key behaviours:
  *  - Per-session `OpenAIWebSocketManager` (keyed by sessionId)
- *  - Tracks `previous_response_id` to send only incremental tool-result inputs
+ *  - Tracks `previous_response_id` to send only the messages added since the last response
  *  - Falls back to `streamSimple` (HTTP) if the WebSocket connection fails
  *  - Cleanup helpers for releasing sessions after the run completes
  *
@@ -35,7 +35,9 @@ import type {
 } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { curatedSupportsExplicitPromptCacheMode } from "../catalog/curated-models.js";
+import type { CompactionCacheCallTransport } from "./compaction-cache-call-transport.js";
 import {
+  OPENAI_PROMPT_CACHE_TTL,
   OpenAIWebSocketManager,
   type ContentPart,
   type FunctionToolDefinition,
@@ -53,6 +55,18 @@ import {
   buildUsageWithNoCost,
   buildStreamErrorAssistantMessage,
 } from "./stream-message-shared.js";
+
+/**
+ * How the compaction call asks this stream for a whole request
+ * (compaction-cache-call-transport.ts). `transport: "sse"` goes over HTTP
+ * before the session's chain is read or written: the request carries the
+ * whole conversation and no `previous_response_id`, and the chain the turn
+ * built is left as it was.
+ */
+export const OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT: CompactionCacheCallTransport = {
+  name: "openai-websocket",
+  wholeRequestOptions: { transport: "sse" },
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Per-session state
@@ -679,7 +693,7 @@ function applyPromptCachePolicy(params: {
         prompt_cache_key: params.sessionId,
         prompt_cache_options: {
           mode: "implicit",
-          ttl: "30m",
+          ttl: OPENAI_PROMPT_CACHE_TTL,
         } satisfies PromptCacheOptions,
         ...(params.retention === "long" ? { prompt_cache_retention: "24h" } : {}),
       },
@@ -701,8 +715,8 @@ function applyPromptCachePolicy(params: {
 /**
  * Creates a `StreamFn` backed by a persistent WebSocket connection to the
  * OpenAI Responses API.  The first call for a given `sessionId` opens the
- * connection; subsequent calls reuse it, sending only incremental tool-result
- * inputs with `previous_response_id`.
+ * connection; subsequent calls reuse it, sending only the messages added since
+ * the last response, with `previous_response_id`.
  *
  * If the WebSocket connection is unavailable, the function falls back to the
  * standard `streamSimple` HTTP path and logs a warning.
@@ -786,26 +800,29 @@ export function createOpenAIWebSocketStreamFn(
       // ── 3. Compute incremental vs full input ─────────────────────────────
       const prevResponseId = session.manager.previousResponseId;
       let inputItems: InputItem[];
+      // The response this request continues. Only a request that sends what is
+      // new continues one: a whole request chained to a previous response would
+      // land on top of the conversation the server already holds, and the model
+      // would read it twice.
+      let chainedTo: string | undefined;
 
-      if (prevResponseId && session.lastContextLength > 0) {
-        // Subsequent turn: only send new messages (tool results) since last call
-        const newMessages = context.messages.slice(session.lastContextLength);
-        // Filter to only tool results — the assistant message is already in server context
-        const toolResults = newMessages.filter((m) => (m as AnyMessage).role === "toolResult");
-        if (toolResults.length === 0) {
-          // Shouldn't happen in a well-formed turn, but fall back to full context
-          log.debug(`[ws-stream] session=${sessionId}: no new tool results found; sending full context`);
-          inputItems = buildFullInput(context, model);
-        } else {
-          inputItems = convertMessagesToInputItems(toolResults, model);
-        }
+      const newItems =
+        prevResponseId && session.lastContextLength > 0
+          ? incrementalInputItems(context.messages, session.lastContextLength, model)
+          : undefined;
+      if (prevResponseId && newItems) {
+        inputItems = newItems;
+        chainedTo = prevResponseId;
         log.debug(
-          `[ws-stream] session=${sessionId}: incremental send (${inputItems.length} tool results) previous_response_id=${prevResponseId}`,
+          `[ws-stream] session=${sessionId}: incremental send (${inputItems.length} new items) previous_response_id=${prevResponseId}`,
         );
       } else {
-        // First turn: send full context
+        // The first request, or one that does not continue the chain: the whole context, unchained.
         inputItems = buildFullInput(context, model);
-        log.debug(`[ws-stream] session=${sessionId}: full context send (${inputItems.length} items)`);
+        log.debug(
+          `[ws-stream] session=${sessionId}: full context send (${inputItems.length} items)` +
+            (prevResponseId ? "; the request does not continue the chain" : ""),
+        );
       }
 
       // ── 4. Build & send response.create ──────────────────────────────────
@@ -862,7 +879,7 @@ export function createOpenAIWebSocketStreamFn(
         input: promptCache.inputItems,
         instructions: context.systemPrompt ?? undefined,
         tools: tools.length > 0 ? tools : undefined,
-        ...(prevResponseId ? { previous_response_id: prevResponseId } : {}),
+        ...(chainedTo ? { previous_response_id: chainedTo } : {}),
         ...promptCache.payloadFields,
         ...extraParams,
       };
@@ -1072,6 +1089,28 @@ export function describeProviderErrorFrame(event: {
 /** Build full input items from context (system prompt is passed via `instructions` field). */
 function buildFullInput(context: Context, model: ReplayModelInfo): InputItem[] {
   return convertMessagesToInputItems(context.messages, model);
+}
+
+/**
+ * What a request continuing the chain sends: every message after the reply the
+ * server already holds, whatever its role, so a message steered in after the
+ * tool results reaches the model too. `sentLength` is how many messages the
+ * request that produced that reply carried, so the reply is the message at that
+ * index. Undefined when the request does not continue the chain: its messages
+ * after `sentLength` do not start with exactly one reply, or carry nothing to
+ * send. It then goes out whole, with no previous response.
+ */
+function incrementalInputItems(
+  messages: Context["messages"],
+  sentLength: number,
+  model: ReplayModelInfo,
+): InputItem[] | undefined {
+  const [reply, ...added] = messages.slice(sentLength);
+  if (reply?.role !== "assistant" || added.some((message) => message.role === "assistant")) {
+    return undefined;
+  }
+  const items = convertMessagesToInputItems(added, model);
+  return items.length > 0 ? items : undefined;
 }
 
 /**

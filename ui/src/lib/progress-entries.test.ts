@@ -257,6 +257,10 @@ describe("labels", () => {
     expect(toolEntryLabel("exec", { command: "pnpm build\n&& echo done" })).toBe("Running command · pnpm build");
     expect(toolEntryLabel("web_fetch", { url: "https://www.example.com/a/" })).toBe("Fetching page · example.com/a");
     expect(toolEntryLabel("oc_sessions_history", { limit: 5 })).toBe("Reading session history");
+    // An ACP harness step reads by its title, or its kind, never with the internal "harness" prefix.
+    expect(toolEntryLabel("harness_read", { title: "Read src/app.ts", kind: "read" })).toBe("Read src/app.ts");
+    expect(toolEntryLabel("harness_edit", {})).toBe("Edit");
+    expect(toolEntryLabel("harness_tool", undefined)).toBe("Tool call");
     expect(toolEntryLabel("workspace_edit_file", { path: "/data/notes/todo.md" })).toBe("Editing file · todo.md");
     expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create job");
     expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");

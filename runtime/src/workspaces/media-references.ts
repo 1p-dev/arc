@@ -6,8 +6,8 @@
  * plugin's boot still installs the hooks through the `player-one-workspaces` seam
  * until the runtime registers its own hooks (chunk 22's mechanism).
  */
-import { constants } from "node:fs";
-import { copyFile, rm } from "node:fs/promises";
+import { closeSync, constants } from "node:fs";
+import { copyFile, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
@@ -19,6 +19,7 @@ import {
   WorkspaceMediaError,
   type ParsedWorkspaceMediaReference,
 } from "./media-reference-grammar.js";
+import { type ContainedFile, openContainedFileSync } from "./pinned-fs.js";
 
 // The link grammar is pure and has its own module; existing callers still see it here.
 export { parseWorkspaceMediaReference, type ParsedWorkspaceMediaReference } from "./media-reference-grammar.js";
@@ -64,7 +65,12 @@ const WORKSPACE_REFERENCE_PREFIX = /^workspace:\/\//i;
  * that was hundreds of megabytes per reference and multi-second event-loop
  * blocks. Nothing downstream ever wanted the bytes in this process.
  */
-export type WorkspaceMediaFile = { fileName: string; sourcePath: string };
+export type WorkspaceMediaFile = {
+  fileName: string;
+  sourcePath: string;
+  /** The workspace root the file was resolved in; when present, staging re-checks the file against it. */
+  root?: string;
+};
 
 export type WorkspaceMediaReferenceDeps = {
   read: (reference: ParsedWorkspaceMediaReference, context: WorkspaceCallerContext) => Promise<WorkspaceMediaFile>;
@@ -85,21 +91,34 @@ const defaultDeps: WorkspaceMediaReferenceDeps = {
       { provider: "local", uri: access.workspace.localPath },
       reference.relativePath,
     );
-    return { fileName: resolved.fileName, sourcePath: resolved.absolutePath };
+    return { fileName: resolved.fileName, sourcePath: resolved.absolutePath, root: resolved.root };
   },
   async stage(file) {
     const stagedPath = buildRandomTempFilePath({
       prefix: "player-one-workspace-media",
       extension: path.extname(file.fileName),
     });
+    let held: ContainedFile | undefined;
     try {
+      // The check that produced `sourcePath` ran earlier. The file is opened
+      // again here and proven to be inside the root and shared with no other
+      // name, and on Linux the copy reads that open descriptor, so a swap in
+      // between cannot read anything else.
+      held = file.root
+        ? openContainedFileSync(await realpath(file.root), file.sourcePath, { noFollow: true, rejectHardlinks: true })
+        : undefined;
+      const source = held && process.platform === "linux" ? `/proc/self/fd/${held.fd}` : file.sourcePath;
       // COPYFILE_EXCL preserves the previous `flag: "wx"` contract; the copy
       // itself is kernel-side, so a 500 MB asset costs this process nothing.
-      await copyFile(file.sourcePath, stagedPath, constants.COPYFILE_EXCL);
+      await copyFile(source, stagedPath, constants.COPYFILE_EXCL);
       return stagedPath;
     } catch (error) {
       await rm(stagedPath, { force: true }).catch(() => {});
       throw error;
+    } finally {
+      if (held) {
+        closeSync(held.fd);
+      }
     }
   },
   async remove(stagedPath) {

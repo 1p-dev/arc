@@ -1,24 +1,28 @@
 {
   "id": "perplexity",
+  "providers": ["perplexity"],
+  "providerLabels": {
+    "perplexity": "Perplexity"
+  },
   "providerAuthEnvVars": {
-    "perplexity": ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]
+    "perplexity": ["PERPLEXITY_API_KEY"]
   },
-  "uiHints": {
-    "webSearch.apiKey": {
-      "label": "Perplexity API Key",
-      "help": "Perplexity or OpenRouter API key for web search.",
-      "sensitive": true,
-      "placeholder": "pplx-..."
-    },
-    "webSearch.baseUrl": {
-      "label": "Perplexity Base URL",
-      "help": "Optional Perplexity/OpenRouter chat-completions base URL override."
-    },
-    "webSearch.model": {
-      "label": "Perplexity Model",
-      "help": "Optional Sonar/OpenRouter model override."
+  "providerAuthChoices": [
+    {
+      "provider": "perplexity",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "perplexity-api-key",
+      "choiceLabel": "Perplexity API key",
+      "groupId": "perplexity",
+      "groupLabel": "Perplexity",
+      "groupHint": "Kimi K3, GLM 5.3 and more, billed per token",
+      "optionKey": "perplexityApiKey",
+      "cliFlag": "--perplexity-api-key",
+      "cliOption": "--perplexity-api-key <key>",
+      "cliDescription": "Perplexity API key"
     }
-  },
+  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -26,17 +30,7 @@
       "webSearch": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {
-          "apiKey": {
-            "type": ["string", "object"]
-          },
-          "baseUrl": {
-            "type": "string"
-          },
-          "model": {
-            "type": "string"
-          }
-        }
+        "properties": {}
       }
     }
   }

@@ -21,6 +21,20 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
+    "description": "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), and locks (lock).",
+    "id": "arc",
+    "label": "Arc",
+    "tools": [
+      "journal",
+      "teammate",
+      "oc_subagents",
+      "timer",
+      "pins",
+      "teammate_send",
+      "lock",
+    ],
+  },
+  {
     "description": "Render speech (a reply, a pronunciation, or a narration or voiceover file) and embed it as an inline audio player in the chat reply (different from oc_tts, which attaches audio for messaging channels and is unavailable on live voice calls).",
     "id": "audio",
     "label": "Inline audio reply",
@@ -119,6 +133,18 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
+    "description": "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
+    "id": "import-export",
+    "label": "Import and export",
+    "tools": [
+      "import_conversations",
+      "import_archive",
+      "import_plan",
+      "import_apply",
+      "backup_status",
+    ],
+  },
+  {
     "description": "Create, list, close, and inspect jobs. Top-level job lifecycle. Includes teammate because job_create starts its coordinator through the canonical agent-chat transport.",
     "id": "job-admin",
     "label": "Job admin",
@@ -184,6 +210,15 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "run_create",
       "run_start",
       "run_complete",
+    ],
+  },
+  {
+    "description": "Find somewhere to run a coding harness or heavy work: the installation's own machine and servers over SSH (machines), with who holds a seat on each, and take or give back a seat (lock).",
+    "id": "machines",
+    "label": "Machines",
+    "tools": [
+      "machines",
+      "lock",
     ],
   },
   {
@@ -282,6 +317,24 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "oc_sessions_restore_from_archive",
       "oc_sessions_find_reset_stubs",
       "oc_session_index_repair",
+    ],
+  },
+  {
+    "description": "Make, change and remove teams and their members, and add an agent or a team to a project. The main agent changes any team, a team's manager its own.",
+    "id": "team-admin-set",
+    "label": "Team administration",
+    "tools": [
+      "team_list",
+      "team_admin",
+      "project_membership",
+    ],
+  },
+  {
+    "description": "List the teams in this chat's project with their members and roles, or the teams you are in.",
+    "id": "team-set",
+    "label": "Teams",
+    "tools": [
+      "team_list",
     ],
   },
   {

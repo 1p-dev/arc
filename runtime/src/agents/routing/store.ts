@@ -1,11 +1,15 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT } from "../../canon/agent-model-choice.js";
 import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/legacy-names.js";
+import type { ModelSwitch } from "../../canon/model-routability.js";
+import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { canonicalModelKey } from "../model-key.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
@@ -29,6 +33,7 @@ const log = createSubsystemLogger("model-router");
 // Bumped to 2 for the #491 key collapse: every existing install already stores
 // version 1, so the migration below only runs if this moves.
 const SCHEMA_VERSION = 2;
+const readRoutingSchema = readSettingsSchema("routing_settings", "value_json");
 
 export type RoutingSessionRow = { sessionKey: string; use: RoutingListRef };
 export type RoutingActivationRow = {
@@ -177,6 +182,26 @@ function collapseDoubledModelKeys(db: DatabaseSync): void {
   }
 }
 
+/**
+ * An additive column, for a store made before it: ALTER TABLE ... ADD COLUMN is not idempotent, and a fresh store
+ * already has the column from CREATE TABLE. No schema version is needed: the previous image names its columns and
+ * never reads the new one.
+ */
+function addColumnIfMissing(db: DatabaseSync, table: string, column: string, decl: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (columns.some((entry) => entry.name === column)) {
+    return;
+  }
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+  } catch (err) {
+    // Another process opening the same old store added it between the check and here: it is there, as wanted.
+    if (!String(err).includes("duplicate column name")) {
+      throw err;
+    }
+  }
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS routing_settings (
@@ -217,6 +242,51 @@ function migrate(db: DatabaseSync): void {
       catalog_signature TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS routing_not_routable_models (
+      model_key TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS routing_kind_rows (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      place TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      PRIMARY KEY (kind, row_key)
+    );
+    -- A model's own switch for one kind (routing experience, section 05): "always" (the operator allowed it), "never"
+    -- (blocked) or "off" (turned off for the kind, 2026-11-15). Apart from the kind's order, so a drag sets no switch. The two tables above are what the 4.0.29
+    -- upgrade read these from; nothing writes them now, and the previous image still reads them after a rollback.
+    -- off_from: on an "off" row, the switch the model had when it was turned off ("always" or "never"; NULL: none),
+    -- which Turn back on puts back. Added after the table (addColumnIfMissing below); the previous image ignores it.
+    CREATE TABLE IF NOT EXISTS routing_model_switches (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      model_switch TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      off_from TEXT,
+      PRIMARY KEY (kind, row_key)
+    );
+    CREATE TABLE IF NOT EXISTS routing_kind_order (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      PRIMARY KEY (kind, row_key)
+    );
+    CREATE TABLE IF NOT EXISTS routing_pin_grants (
+      model_key TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
+  `);
+  addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
+  // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
+  // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS routing_model_switches_off_from_clear
+    AFTER UPDATE OF model_switch ON routing_model_switches
+    WHEN NEW.model_switch <> 'off' AND NEW.off_from IS NOT NULL
+    BEGIN
+      UPDATE routing_model_switches SET off_from = NULL WHERE kind = NEW.kind AND row_key = NEW.row_key;
+    END;
   `);
   const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`).get() as
     | { value_json: string }
@@ -271,6 +341,15 @@ function open(): StoreState | null {
     // database that is not already in WAL. 5000 matches the value the sessions,
     // usage and player-one-db stores already use.
     db.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
+    // A file this build would migrate is copied first, before the WAL pragma
+    // writes to it; a copy that cannot be made leaves it unmigrated and the
+    // store unavailable, as any failed open does.
+    try {
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readRoutingSchema });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };
@@ -523,6 +602,7 @@ export function readRoutingTable(): ModelRoutingConfig {
     rules,
     default: readSetting<RoutingListRef>(s, "default"),
     providerOrder: readSetting<string[]>(s, "providerOrder"),
+    autoNote: readSetting<string>(s, "autoNote"),
     migratedFrom: readSetting<string>(s, "migratedFrom"),
   };
 }
@@ -570,6 +650,7 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
     }
     writeSetting(s, "default", table.default);
     writeSetting(s, "providerOrder", table.providerOrder);
+    writeSetting(s, "autoNote", table.autoNote);
     writeSetting(s, "migratedFrom", table.migratedFrom);
     tx.exec("COMMIT");
   } catch (err) {
@@ -738,14 +819,16 @@ export async function compareAndSwapSessionRoute(
         | { use_json: string }
         | undefined;
       // Compare parsed, not raw: the same route written by another writer may
-      // differ only in formatting.
-      const current = row ? JSON.stringify(parseJson<RoutingListRef>(row.use_json) ?? null) : undefined;
+      // differ only in formatting. Who chose it is kept across the repair.
+      const stored = row ? parseJson<StoredSessionRoute>(row.use_json) : undefined;
+      const { setBy, ...storedUse } = stored ?? {};
+      const current = row ? JSON.stringify(stored ? storedUse : null) : undefined;
       if (current !== expectedJson) {
         db.exec("COMMIT");
         return false;
       }
       db.prepare(`UPDATE routing_sessions SET use_json = ?, updated_at = ? WHERE session_key = ?`).run(
-        JSON.stringify(next),
+        JSON.stringify(setBy ? { ...next, setBy } : next),
         Date.now(),
         sessionKey,
       );
@@ -764,8 +847,29 @@ export async function compareAndSwapSessionRoute(
 
 // ── Per-chat routes ─────────────────────────────────────────────────────────
 
+/**
+ * Who chose a chat's own route, kept beside it (canon/agent-model-choice.ts):
+ * the operator set it (`operator`), confirmed an agent's on a card
+ * (`confirmed`), or an agent set it from an instruction the operator wrote
+ * that names its models (`told`). The router honours such a route's first row
+ * as it honours a pin. A route with none (an agent's, or one an older build
+ * stored) is asked of the rule like any chain.
+ */
+export const SESSION_ROUTE_SET_BY = ["operator", "confirmed", "told"] as const;
+export type SessionRouteSetBy = (typeof SESSION_ROUTE_SET_BY)[number];
+
+type StoredSessionRoute = RoutingListRef & { setBy?: SessionRouteSetBy };
+
 /** Point lookup on the hot path: one cached prepared SELECT by session key. */
 export function getSessionRoute(sessionKey: string | undefined): RoutingListRef | undefined {
+  const entry = getSessionRouteEntry(sessionKey);
+  return entry?.use;
+}
+
+/** A chat's own route and who chose it (`setBy`, absent when an agent did or an older build stored it). */
+export function getSessionRouteEntry(
+  sessionKey: string | undefined,
+): { use: RoutingListRef; setBy?: SessionRouteSetBy } | undefined {
   if (!sessionKey) {
     return undefined;
   }
@@ -776,10 +880,23 @@ export function getSessionRoute(sessionKey: string | undefined): RoutingListRef 
   const row = stmt(s, `SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(sessionKey) as
     | { use_json: string }
     | undefined;
-  return parseJson<RoutingListRef>(row?.use_json);
+  const stored = parseJson<StoredSessionRoute>(row?.use_json);
+  if (!stored) {
+    return undefined;
+  }
+  const { setBy, ...use } = stored;
+  return {
+    use: use as RoutingListRef,
+    ...((SESSION_ROUTE_SET_BY as readonly unknown[]).includes(setBy) ? { setBy } : {}),
+  };
 }
 
-export async function setSessionRoute(sessionKey: string, use: RoutingListRef | null): Promise<void> {
+export async function setSessionRoute(
+  sessionKey: string,
+  use: RoutingListRef | null,
+  /** Who chose it; left out for an agent's route, which the router asks of the rule. */
+  setBy?: SessionRouteSetBy,
+): Promise<void> {
   // ONE export, not a sync/async pair. A twin would move the seam every
   // double of this module names, which is what four gateway tests found the
   // hard way when the external-user stamp grew one: the callers import the
@@ -807,7 +924,7 @@ export async function setSessionRoute(sessionKey: string, use: RoutingListRef | 
             `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
              ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
           )
-          .run(sessionKey, JSON.stringify(use), Date.now());
+          .run(sessionKey, JSON.stringify(setBy ? { ...use, setBy } : use), Date.now());
       }
     },
   });
@@ -1038,6 +1155,463 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
     .run(modelKey, Date.now());
   bump(s);
   return true;
+}
+
+// ── A model's switch, and a kind's order ────────────────────────────────────
+
+/**
+ * A model's own switch for one kind (canon/model-routability.ts): "always" is
+ * the operator allowing it, "never" is blocking it, "off" is turning it off for
+ * the kind (it serves nothing there, picked or not), null takes the switch away
+ * so the model follows its account again. One switch per model and kind, kept
+ * apart from the kind's order (`writeKindOrder`): a drag writes the order and
+ * never a switch. Turning a model off keeps the switch it had beside the off
+ * (`readSwitchesBeforeOff`), so Turn back on can put exactly that back; any
+ * other switch clears it. Returns whether anything changed. Throws when the
+ * store is unavailable: a write must never silently do nothing.
+ */
+export function setModelSwitch(kind: RoutingKind, rowKey: string, modelSwitch: ModelSwitch | null): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const existing = s.db
+    .prepare(`SELECT model_switch FROM routing_model_switches WHERE kind = ? AND row_key = ?`)
+    .get(kind, rowKey) as { model_switch: string } | undefined;
+  if ((existing?.model_switch ?? null) === modelSwitch) {
+    return false;
+  }
+  if (modelSwitch === null) {
+    s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, rowKey);
+  } else {
+    const before = existing?.model_switch;
+    const offFrom = modelSwitch === "off" && (before === "always" || before === "never") ? before : null;
+    s.db
+      .prepare(
+        `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at, off_from) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = excluded.model_switch, created_at = excluded.created_at,
+           off_from = excluded.off_from`,
+      )
+      .run(kind, rowKey, modelSwitch, Date.now(), offFrom);
+  }
+  bump(s);
+  return true;
+}
+
+/**
+ * The switch each model turned off for a kind had when it was turned off, by
+ * row key: "always" or "never". A model turned off with no switch, or turned
+ * off by a build before this was kept, has none here, and Turn back on leaves it
+ * following its account. Empty when the store cannot be read.
+ */
+export function readSwitchesBeforeOff(kind: RoutingKind): Record<string, Exclude<ModelSwitch, "off">> {
+  const s = open();
+  if (!s) {
+    return {};
+  }
+  const rows = s.db
+    .prepare(
+      `SELECT row_key, off_from FROM routing_model_switches WHERE kind = ? AND model_switch = 'off' AND off_from IS NOT NULL`,
+    )
+    .all(kind) as Array<{ row_key: string; off_from: string }>;
+  const before: Record<string, Exclude<ModelSwitch, "off">> = {};
+  for (const row of rows) {
+    if (row.off_from === "always" || row.off_from === "never") {
+      before[row.row_key] = row.off_from;
+    }
+  }
+  return before;
+}
+
+/**
+ * The switches the operator set for a kind: the keys allowed, blocked and
+ * turned off, oldest first. Empty when the store cannot be read. A value this
+ * build does not know is read as no switch, as an older build reads "off".
+ */
+export function readModelSwitches(kind: RoutingKind): { allowed: string[]; blocked: string[]; off: string[] } {
+  const s = open();
+  if (!s) {
+    return { allowed: [], blocked: [], off: [] };
+  }
+  const rows = s.db
+    .prepare(`SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`)
+    .all(kind) as Array<{ row_key: string; model_switch: string }>;
+  return {
+    allowed: rows.filter((row) => row.model_switch === "always").map((row) => row.row_key),
+    blocked: rows.filter((row) => row.model_switch === "never").map((row) => row.row_key),
+    off: rows.filter((row) => row.model_switch === "off").map((row) => row.row_key),
+  };
+}
+
+/** The models the operator allowed for a kind, as the kind's row keys. */
+export function readAllowedModelKeys(kind: RoutingKind = "chat"): Set<string> {
+  return new Set(readModelSwitches(kind).allowed);
+}
+
+/**
+ * Block a model for chat, or take the block away (the Agent Models page's and
+ * `routing.model.setNotRoutable`'s old write): the chat kind's "never" switch.
+ * Taking a block away leaves an "always" alone. Returns whether it changed.
+ */
+export function setModelNotRoutable(modelKey: string, notRoutable: boolean): boolean {
+  if (notRoutable) {
+    return setModelSwitch("chat", modelKey, "never");
+  }
+  return readModelSwitches("chat").blocked.includes(modelKey) ? setModelSwitch("chat", modelKey, null) : false;
+}
+
+/** The routing setting that holds the switch "Agents can ask to use models outside routing". */
+const AGENTS_MAY_ASK_SETTING = "agentsMayAskOutsideRouting";
+
+/**
+ * The switch "Agents can ask to use models outside routing"
+ * (canon/agent-model-choice.ts): off unless the operator turned it on. A store
+ * that cannot be read answers off, so trouble in the store never lets an agent
+ * choose a model that bills by itself.
+ */
+export function readAgentsMayAskOutsideRouting(): boolean {
+  try {
+    const s = open();
+    if (!s) {
+      return AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT;
+    }
+    return readSetting<boolean>(s, AGENTS_MAY_ASK_SETTING) === true;
+  } catch {
+    return AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT;
+  }
+}
+
+/** Set the switch. Who may turn it on is the caller's question (the RPC asks it). Returns whether it changed. */
+export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (readAgentsMayAskOutsideRouting() === on) {
+    return false;
+  }
+  writeSetting(s, AGENTS_MAY_ASK_SETTING, on ? true : undefined);
+  bump(s);
+  return true;
+}
+
+/** The operator's blocked chat models, as `provider/model` keys. Empty when the store cannot be read. */
+export function readNotRoutableModelKeys(): Set<string> {
+  return new Set(readModelSwitches("chat").blocked);
+}
+
+/** Whether a kind's row key is `provider` itself or `provider/<model>`. */
+function isKeyOfProvider(key: string, provider: string): boolean {
+  const slash = key.indexOf("/");
+  return (slash > 0 ? key.slice(0, slash) : key).toLowerCase() === provider.trim().toLowerCase();
+}
+
+/** The models of `provider` the operator turned off for a kind, as the kind's row keys. Empty when the store cannot be read. */
+export function readTurnedOffModelsOfProvider(kind: RoutingKind, provider: string): string[] {
+  return readModelSwitches(kind).off.filter((key) => isKeyOfProvider(key, provider));
+}
+
+/**
+ * Switch off the models allowed one by one for a kind whose key is `provider`
+ * itself or `provider/<model>`: what switching a provider's last account off
+ * for the kind does ("the last word"). Returns the keys it cleared.
+ */
+export function clearAllowedModelsOfProvider(kind: RoutingKind, provider: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const cleared = readModelSwitches(kind).allowed.filter((key) => isKeyOfProvider(key, provider));
+  for (const key of cleared) {
+    s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, key);
+  }
+  if (cleared.length > 0) {
+    bump(s);
+  }
+  return cleared;
+}
+
+/** The operator's order for a kind, as row keys. Empty is the kind's default order, and when the store cannot be read. */
+export function readKindOrder(kind: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = stmt(s, `SELECT row_key FROM routing_kind_order WHERE kind = ? ORDER BY position`).all(kind) as Array<{
+    row_key: string;
+  }>;
+  return rows.map((row) => row.row_key);
+}
+
+/**
+ * Replace a kind's order, in one transaction that takes the write lock first (so
+ * a competing writer's wait is the safe writer's, not a blocked event loop).
+ * Writes no switch. An empty order is the default order. Throws when the store
+ * is unavailable.
+ */
+export async function writeKindOrder(kind: string, keys: readonly string[]): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const order = [...new Set(keys)];
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        s.db.prepare(`DELETE FROM routing_kind_order WHERE kind = ?`).run(kind);
+        const insert = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        order.forEach((key, position) => insert.run(kind, key, position));
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
+// ── A kind's order with its switches ────────────────────────────────────────
+
+/**
+ * What the operator set for a kind, in the shape the kind resolver reads:
+ * `routable` is the kind's ORDER (the rows the operator ordered, first to
+ * last), `notRoutable` the models blocked, `allowed` the models allowed and
+ * `off` the models turned off for the kind (each absent when none are). The
+ * names are the older two lists': a caller that reads only `routable` and
+ * `notRoutable` still gets the operator's order and blocks.
+ */
+export type KindListsValue = {
+  routable: string[];
+  notRoutable: string[];
+  allowed?: string[];
+  off?: string[];
+  /** Of the keys turned off, the switch each had before ("always" or "never"); a key absent had none. */
+  offFrom?: Record<string, Exclude<ModelSwitch, "off">>;
+};
+
+/**
+ * What the operator set for a kind (routable model lists plan, phase 4; the
+ * routing experience split the two lists into an order and the models'
+ * switches; the meaning is agents/routing/kind-resolver.ts). A key is
+ * `provider/model` for a model kind and a search provider's id for web search.
+ * Nothing set is the kind's default order. Empty when the store cannot be read.
+ */
+export function readKindLists(kind: string): KindListsValue {
+  if (!isRoutingKind(kind)) {
+    return { routable: [], notRoutable: [] };
+  }
+  const { allowed, blocked, off } = readModelSwitches(kind);
+  const offFrom = off.length > 0 ? readSwitchesBeforeOff(kind) : {};
+  return {
+    routable: readKindOrder(kind),
+    notRoutable: blocked,
+    ...(allowed.length > 0 ? { allowed } : {}),
+    ...(off.length > 0 ? { off } : {}),
+    ...(Object.keys(offFrom).length > 0 ? { offFrom } : {}),
+  };
+}
+
+/**
+ * Replace a kind's order and its blocked models in one call, the older writer
+ * the seed, `/tts provider` and the previous page used: `routable` becomes the
+ * order, `notRoutable` the blocked models (a key in both is in the order and not
+ * blocked), and models allowed one by one are left as they are, as are models
+ * turned off: only `setModelSwitch` and a reset turn one back on. It sets no
+ * "always": a row put above the line by this call is allowed only by
+ * `setModelSwitch`. Writing both lists empty clears the order and the blocks.
+ * Throws when the store is unavailable.
+ */
+export async function writeKindLists(kind: string, lists: KindListsValue): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (!isRoutingKind(kind)) {
+    throw new Error(`${kind} is not a routing kind`);
+  }
+  const routable = [...new Set(lists.routable)];
+  const notRoutable = [...new Set(lists.notRoutable)].filter((key) => !routable.includes(key));
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        s.db.prepare(`DELETE FROM routing_kind_order WHERE kind = ?`).run(kind);
+        const insertOrder = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        routable.forEach((key, position) => insertOrder.run(kind, key, position));
+        s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND model_switch = 'never'`).run(kind);
+        const now = Date.now();
+        const insertBlock = s.db.prepare(
+          `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, 'never', ?)
+           ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = 'never', created_at = excluded.created_at
+           WHERE model_switch <> 'off'`,
+        );
+        for (const key of notRoutable) {
+          insertBlock.run(kind, key, now);
+        }
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
+/** Return a kind to its default order: the order and every switch of the kind, turned-off models included, are cleared. */
+export async function resetKindLists(kind: string): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  await writeKindLists(kind, { routable: [], notRoutable: [] });
+  s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ?`).run(kind);
+  bump(s);
+}
+
+// ── What the 4.0.28 build kept, for the 4.0.29 upgrade ──────────────────────
+
+/**
+ * What the build before the routing experience kept in the routing store: each
+ * kind's two lists (`routing_kind_rows`) and the chat models the operator kept
+ * out (`routing_not_routable_models`). Nothing writes those tables now; the
+ * upgrade (`migrations/2026-11-14-account-places-per-kind.ts`) reads them once,
+ * and the previous image still reads them after a rollback.
+ */
+export function readLegacyKindData(): {
+  kinds: Record<string, { routable: string[]; notRoutable: string[] }>;
+  chatBlocked: string[];
+} {
+  const s = open();
+  if (!s) {
+    return { kinds: {}, chatBlocked: [] };
+  }
+  const rows = s.db
+    .prepare(`SELECT kind, row_key, place FROM routing_kind_rows ORDER BY kind, position`)
+    .all() as Array<{ kind: string; row_key: string; place: string }>;
+  const kinds: Record<string, { routable: string[]; notRoutable: string[] }> = {};
+  for (const row of rows) {
+    const entry = (kinds[row.kind] ??= { routable: [], notRoutable: [] });
+    (row.place === "routable" ? entry.routable : entry.notRoutable).push(row.row_key);
+  }
+  const blocked = s.db
+    .prepare(`SELECT model_key FROM routing_not_routable_models ORDER BY created_at, rowid`)
+    .all() as Array<{
+    model_key: string;
+  }>;
+  return { kinds, chatBlocked: blocked.map((row) => row.model_key) };
+}
+
+/**
+ * Write what the upgrade derived into the new tables, in one transaction that
+ * takes the write lock first. Safe to run twice and never over the operator's
+ * later changes: a switch is written only where the model has none, and a kind's
+ * order only where it has none.
+ */
+export async function writeUpgradedKindData(data: {
+  order: Record<string, readonly string[]>;
+  switches: ReadonlyArray<{ kind: RoutingKind; rowKey: string; modelSwitch: ModelSwitch }>;
+}): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        const hasOrder = s.db.prepare(`SELECT 1 FROM routing_kind_order WHERE kind = ? LIMIT 1`);
+        const insertOrder = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        for (const [kind, keys] of Object.entries(data.order)) {
+          if (!hasOrder.get(kind)) {
+            [...new Set(keys)].forEach((key, position) => insertOrder.run(kind, key, position));
+          }
+        }
+        const insertSwitch = s.db.prepare(
+          `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(kind, row_key) DO NOTHING`,
+        );
+        const now = Date.now();
+        for (const entry of data.switches) {
+          insertSwitch.run(entry.kind, entry.rowKey, entry.modelSwitch, now);
+        }
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
+/** What the seed read into a kind's lists, and when: the value of the old setting it carried, so it is carried once. */
+export function readKindSeed(kind: string): string | undefined {
+  const s = open();
+  return s ? readSetting<string>(s, `kindSeed:${kind}`) : undefined;
+}
+
+export function writeKindSeed(kind: string, value: string): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  writeSetting(s, `kindSeed:${kind}`, value);
+}
+
+/**
+ * The operator said yes to an agent pinning a not-routable model (the approval
+ * card, permission-requests kind `model-pin`). One pin may use it before
+ * `expiresAt`; `redeemModelPinGrant` spends it. Kept in the store so a restart
+ * does not lose an answer the operator already gave.
+ */
+export function grantModelPin(modelKey: string, expiresAt: number): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_pin_grants (model_key, expires_at) VALUES (?, ?)
+       ON CONFLICT(model_key) DO UPDATE SET expires_at = excluded.expires_at`,
+    )
+    .run(modelKey, expiresAt);
+}
+
+/** Whether a live grant is held for a model, without spending it. */
+export function hasModelPinGrant(modelKey: string, now: number = Date.now()): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+    | { expires_at: number }
+    | undefined;
+  return row !== undefined && row.expires_at > now;
+}
+
+/** Spend the grant for a model: true once per grant, and false when none is held or it has lapsed. */
+export function redeemModelPinGrant(modelKey: string, now: number = Date.now()): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+    | { expires_at: number }
+    | undefined;
+  if (!row) {
+    return false;
+  }
+  s.db.prepare(`DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
+  return row.expires_at > now;
 }
 
 /**

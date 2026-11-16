@@ -2,7 +2,10 @@ import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
+import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
+import type { CompactionSettings } from "../compaction-settings.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
 /**
@@ -165,6 +168,32 @@ export type SessionParticipant = {
   isAgent?: boolean;
 };
 
+/** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
+export type ModelInitiatedBy = "agent" | "auto";
+
+/**
+ * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
+ * pin itself. A skill or a tool is loaded in `loadedSkills` or `loadedTools`,
+ * and its entry here only says who pinned it and when.
+ */
+export type SessionPin = {
+  id: string;
+  kind: "file" | "text" | "skill" | "tool";
+  /** A workspace path, the text, a skill name or a tool name. */
+  value: string;
+  /** The session that pinned it, by key and its label then, or the operator (the gateway's `pins.*`). */
+  by: { sessionKey: string; label?: string } | { operator: true };
+  /** When, epoch milliseconds. */
+  at: number;
+};
+
+/** A session's first request as the provider counted it, and the model that counted it. */
+export type MeasuredBasePrompt = {
+  tokens: number;
+  provider: string;
+  model: string;
+};
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -202,9 +231,16 @@ export type SessionEntry = {
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
   spawnedWorkspaceDir?: string;
   /**
-   * Set on a helper chat started by a turn that may not reach the operator's
-   * paired devices, with that turn's reason; immutable once set. The helper
-   * inherits the refusal for good (`agents/tools/policy/operator-devices.ts`).
+   * Where the turn that started this helper chat came from
+   * (`sessions/message-origin.ts`); immutable once set. Every later turn of the
+   * chat is judged by it when it is outside (`sessions/session-origin.ts`).
+   * Not `origin`, which is where the chat delivers its replies.
+   */
+  messageOrigin?: MessageOrigin;
+  /**
+   * Written by an older build on a helper chat started by a turn that could
+   * not reach the operator's paired devices, with that turn's reason. No
+   * longer written; read as an outside origin (`sessions/session-origin.ts`).
    */
   operatorDeviceDenial?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */
@@ -280,9 +316,31 @@ export type SessionEntry = {
    * `models` tool, and cleared by any other writer, so the run that first
    * executes on the new model can stamp the actor onto its model snapshot and
    * the divider can say who moved the session (old tracker #331).
-   * Absent means the operator did it, which is the ordinary case.
+   * Absent means the operator did it, which is the ordinary case. `auto` is
+   * Auto's choice for a chat started on Auto (agents/auto-model).
    */
-  modelInitiatedBy?: "agent";
+  modelInitiatedBy?: ModelInitiatedBy;
+  /**
+   * The chat was started on Auto and has not chosen yet: its next turn asks
+   * the decision model for its model and effort before it runs, pins the
+   * answer, and clears this either way (agents/auto-model, commands/agent.ts).
+   */
+  autoModelPending?: true;
+  /**
+   * Auto has been asked for this chat, because it started on Auto or its
+   * route is an Auto pick, so an Auto pick does not ask again whatever the
+   * answer was (agents/auto-model, commands/agent.ts).
+   */
+  autoModelAsked?: true;
+  /**
+   * What Auto decided for this chat, once, for the "why this model" read
+   * (whoami): an operator's route matched it and serves it (`route`, nothing
+   * pinned), the decision model matched the work to a route (`classified`),
+   * or Auto chose by itself (`auto`). `model` is `provider/model`; `route` is
+   * the route's name for a person (agents/auto-model/precedence.ts). Cleared
+   * with any pin that is not Auto's.
+   */
+  autoModelChoice?: { via: "route" | "classified" | "auto"; model: string; route?: string };
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
@@ -297,6 +355,39 @@ export type SessionEntry = {
    * a restart or a config write -- see `sessions/model-copy-capture.ts`.
    */
   captureModelCopy?: boolean;
+  /**
+   * This session's own compaction settings: when it compacts, how large the
+   * summary is, and whether it compacts while idle. Absent on every session
+   * nobody has changed. A field it does not set takes the configuration's
+   * default. Written only by `sessions.patch`, read only through
+   * `resolveCompactionSettings` (agents/compaction-settings.ts).
+   */
+  compaction?: CompactionSettings;
+  /**
+   * How this chat draws its messages between agents, when the operator chose
+   * for this chat alone (Chat settings, This chat, Messages): it wins over the
+   * operator's one value for every chat (`teamChatDisplay` on their contact
+   * card). Absent when the chat follows that one. Written only by
+   * `sessions.patch`; a display fact the UI reads off `session_index.get`, it
+   * changes nothing the agent sees.
+   */
+  teamChatDisplay?: TeamChatDisplayMode;
+  /**
+   * What the session's last measured turn was, so a compaction with no turn
+   * running can repeat its request after a restart, and idle can be timed from
+   * it. Written at the end of a run whose last reply the provider measured;
+   * one for an earlier transcript is refused when read
+   * (agents/pi-embedded-runner/run/session-last-turn-store.ts).
+   */
+  lastTurn?: StoredSessionLastTurn;
+  /**
+   * The provider's count of this session's first request, its system prompt,
+   * tools and first message, with the model that measured it: the base a
+   * compaction percentage counts the room above (agents/compaction-base-prompt.ts).
+   * Recorded once, by the turn that first measures it, so a compaction that
+   * later removes that request from the transcript does not lose it.
+   */
+  measuredBasePrompt?: MeasuredBasePrompt;
   queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;
@@ -379,6 +470,12 @@ export type SessionEntry = {
   /** Independent title-write timestamp. Title changes never alter `updatedAt`. */
   titleUpdatedAt?: string | null;
   label?: string;
+  /**
+   * The label this chat had when it was moved to the Trash, which gave the
+   * label up for another chat to take (`trash/chat-trash-label.ts`); restored
+   * with the chat when no other chat has taken it since.
+   */
+  trashedLabel?: string;
   displayName?: string;
   /**
    * One sentence saying what this chat is for, written by the agent that
@@ -387,6 +484,61 @@ export type SessionEntry = {
    * the team surfaces show under the name. Absent on chats nobody described.
    */
   description?: string;
+  /**
+   * One line the session writes about itself: what it is doing now (arc).
+   * Only the session itself sets it (`subagents action=status`), and the tree
+   * shows it beside `description`, which its creator wrote. Absent until set.
+   */
+  statusLine?: string;
+  /**
+   * A manager's stop halted this session (arc): when, and the key of the
+   * session that stopped its branch ("operator" for the operator's own kill).
+   * Written for every session in the halted branch, idle or running, beside
+   * `status`, which still says how its last run ended: a worker that finished
+   * cleanly stays `done`. Cleared when a message from its own manager starts
+   * its next turn, the resume (`gateway/session-lifecycle-state.ts`).
+   */
+  haltedAt?: number;
+  haltedBy?: string;
+  /**
+   * Arc's team: the id of the team this session is a member of, a short slug
+   * the manager that leads that team made (`sessions/arc-team.ts`). Written by
+   * `teammate` start and kept across a reset; absent outside an arc. Not the
+   * lineage "team" above, which is derived from who spawned whom.
+   */
+  arcTeam?: string;
+  /**
+   * The session's role, free text such as "manager", "worker" or
+   * "specialist" (`sessions/session-role.ts`). Written by `teammate` start and
+   * kept across a reset. For Arc "manager" leads and any other role is a
+   * worker. Rows written before 2026-11-11 named it `arcRole`; the session
+   * store renames it once when it opens (`sessions-db.ts`).
+   */
+  role?: string;
+  /**
+   * The team this session leads, founded by its first `teammate` start into a
+   * team not its own; never more than one. Written mid-run, so the live row
+   * owns it (`merge-load-state.ts`).
+   */
+  arcTeamsLed?: string[];
+  /**
+   * The operator's go-ahead for the arc this session heads, when (Frank,
+   * 2026-11-14). Only on an arc's top session, written only by `arc.approve`
+   * from an operator connection (`sessions/arc-approval.ts`): the sessions
+   * working inside the arc may then count the brief and directives pinned to
+   * them as the operator's instruction when they choose a model outside
+   * routing. Written mid-run, so the live row owns it, and kept across a reset.
+   */
+  arcApprovedAt?: number;
+  /**
+   * The team this session works in: a team's id in the teams store
+   * (`teams/`), core and not Arc's (`arcTeam` is an arc's own). Written by
+   * `teammate` start when it names the team, places the work within it, or
+   * starts from a session in one, which the new session then stays in; kept
+   * across a reset (`sessions/session-core-team.ts`). No column: it lives in
+   * the row's document, as `arcTeam` does.
+   */
+  team?: string;
   channel?: string;
   groupId?: string;
   subject?: string;
@@ -418,6 +570,16 @@ export type SessionEntry = {
    * this list). Mutated by `skills_load`.
    */
   loadedSkills?: string[];
+  /**
+   * What is pinned to this session (`sessions/session-pins.ts`, the `pins`
+   * tool): each file and text pinned to it, and who pinned each skill in
+   * `loadedSkills` and each tool in `loadedTools`, which stay those loaders'
+   * one store. A file's or a text's full text reaches the model as a
+   * `pinned-files` transcript entry before the first model call and again
+   * after each compaction; never in the system prompt. Absent on every session
+   * nobody pinned anything to.
+   */
+  pins?: SessionPin[];
   /**
    * What a hydrated context_search has put in the model's window this side of
    * the last compaction: skill bodies and note spans, each with the digest it
@@ -504,6 +666,14 @@ export function setSessionRuntimeModel(entry: SessionEntry, runtime: { provider:
   entry.model = model;
   return true;
 }
+
+/**
+ * What the question "does the model's window hold this skill" reads of a
+ * session row: the skills it keeps loaded (rebuilt into the system prompt),
+ * the hydration record and the compaction count the record is read against
+ * (`search/hydrate/record.ts`).
+ */
+export type SkillWindowRow = Pick<SessionEntry, "loadedSkills" | "hydrated" | "compactionCount">;
 
 export type SessionEntryMergePolicy = "touch-activity" | "preserve-activity";
 
@@ -779,6 +949,38 @@ export type GroupKeyResolution = {
   channel?: string;
   id?: string;
   chatType?: SessionChatType;
+};
+
+/**
+ * The session's last request the provider measured: when it started, where it
+ * went and how large it was. The provider's cache for it counts from its start.
+ */
+export type SessionLastRequest = {
+  /** Epoch milliseconds: the reply's timestamp, which is set before its request is sent. */
+  startedAt: number;
+  provider: string;
+  model: string;
+  /** The model's API, which with the provider and model gives the route's cache lifetime. */
+  api?: string;
+  /** The account it was sent on, by profile id. */
+  authProfileId?: string;
+  /** The provider's count of the request's prompt: input, cache reads and cache writes. */
+  promptTokens: number;
+};
+
+/**
+ * A session's last measured turn as its row stores it. `turn` is the run's
+ * parameters less its input, its delivery and the configuration
+ * (run/session-last-turn.ts), plain data; its skills snapshot is left out when
+ * it is the row's own, and read back from the row.
+ */
+export type StoredSessionLastTurn = {
+  /** The transcript it was recorded for. */
+  sessionId: string;
+  turn: Record<string, unknown>;
+  /** The turn ran on the row's own skills snapshot, which is not stored twice. */
+  skillsSnapshotFromRow?: true;
+  request: SessionLastRequest;
 };
 
 export type SessionSkillSnapshot = {

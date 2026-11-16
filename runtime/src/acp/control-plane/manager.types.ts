@@ -1,3 +1,4 @@
+import type { HarnessLoginFailover, HarnessTurnFailure } from "../../agents/harness-login/failover.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type {
   SessionAcpIdentity,
@@ -8,7 +9,7 @@ import type {
 } from "../../config/sessions/types.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
-import { listAcpSessionEntries, readAcpSessionEntry, upsertAcpSessionMeta } from "../runtime/session-meta.js";
+import { listAcpSessionEntries, readAcpSessionEntry, type upsertAcpSessionMeta } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -18,6 +19,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import { upsertAcpSessionMetaAndKind } from "./harness-chat-kind.js";
 import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
 
 export type AcpSessionResolution =
@@ -43,6 +45,8 @@ export type AcpInitializeSessionInput = {
   mode: AcpRuntimeSessionMode;
   resumeSessionId?: string;
   cwd?: string;
+  /** The model the session's harness runs on, as `/acp model` sets it; absent, its route decides. */
+  model?: string;
   backendId?: string;
 };
 
@@ -60,6 +64,26 @@ export type AcpRunTurnInput = {
   requestId: string;
   signal?: AbortSignal;
   onEvent?: (event: AcpRuntimeEvent) => Promise<void> | void;
+  /**
+   * Called when the turn takes the session (on its actor queue), before the
+   * harness gets the prompt; `onTurnSettled` when it gives the session back,
+   * failed or not. A caller that writes the session's transcript writes there,
+   * so the turn before it has finished writing and the next one has not
+   * started. A hook that throws is logged and never fails the turn.
+   *
+   * `cancelled` is true when the turn was cut short on purpose, by a newer
+   * prompt, a cancel or the caller's own signal. Such a turn is not an answer,
+   * even when the harness reported its end or failed as it stopped.
+   */
+  onTurnStart?: () => Promise<void> | void;
+  onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+  /**
+   * Asked when the turn takes the session, before `onTurnStart`: true leaves
+   * the turn unrun, with no hook called. For a check that must see the
+   * session as it is once any turn ahead has ended (a halt that turn's stop
+   * set), not as it was when the turn was queued.
+   */
+  skipTurn?: () => boolean;
 };
 
 export type AcpCloseSessionInput = {
@@ -116,6 +140,8 @@ export type ActiveTurnState = {
   handle: AcpRuntimeHandle;
   abortController: AbortController;
   cancelPromise?: Promise<void>;
+  /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it). */
+  cancelState?: { cancelled: boolean };
 };
 
 export type TurnLatencyStats = {
@@ -130,13 +156,19 @@ export type AcpSessionManagerDeps = {
   readSessionEntry: typeof readAcpSessionEntry;
   upsertSessionMeta: typeof upsertAcpSessionMeta;
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
+  /** A harness turn that hit its account's usage limit: resend it on the next account, or stop it. */
+  failOverHarnessLogin: (failure: HarnessTurnFailure) => Promise<HarnessLoginFailover | null>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   listAcpSessions: listAcpSessionEntries,
   readSessionEntry: readAcpSessionEntry,
-  upsertSessionMeta: upsertAcpSessionMeta,
+  upsertSessionMeta: upsertAcpSessionMetaAndKind,
   requireRuntimeBackend: requireAcpRuntimeBackend,
+  // Loaded on the first failed turn only: it reaches the usage meters and the
+  // credential projection, which no healthy turn needs.
+  failOverHarnessLogin: async (failure) =>
+    (await import("../../agents/harness-login/failover.js")).failOverHarnessLogin(failure),
 };
 
 export type { AcpSessionRuntimeOptions, SessionAcpIdentityReconcile, SessionAcpMeta, SessionEntry };

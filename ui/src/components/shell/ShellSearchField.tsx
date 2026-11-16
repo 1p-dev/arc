@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { forwardRef, type InputHTMLAttributes } from "react";
+import { forwardRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SEGMENT_ICON_STROKE } from "./corner-segments";
 import { SHELL_PILL_CLASS } from "./ShellSearch";
@@ -31,17 +31,7 @@ export interface ShellSearchFieldProps
 export const ShellSearchField = forwardRef<HTMLInputElement, ShellSearchFieldProps>(
   function ShellSearchField({ value, onChange, glow = false, className, onKeyDown, ...inputProps }, ref) {
     return (
-      <label
-        data-shell-search-field
-        className={cn(
-          SHELL_PILL_CLASS,
-          "relative cursor-text text-xs focus-within:shadow-floating",
-          glow && "search-border-glow",
-          className,
-        )}
-      >
-        <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
-        <Search className="relative z-[1] h-4 w-4 shrink-0" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
+      <ShellSearchFrame glow={glow} className={className}>
         <input
           ref={ref}
           value={value}
@@ -52,27 +42,58 @@ export const ShellSearchField = forwardRef<HTMLInputElement, ShellSearchFieldPro
           }}
           autoComplete="off"
           {...inputProps}
-          className="relative z-[1] h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+          className={SHELL_SEARCH_INPUT_CLASS}
         />
-      </label>
+      </ShellSearchFrame>
     );
   },
 );
 
+/** The input inside the pill: no box and no ring of its own, the pill's text colour and placeholder. */
+export const SHELL_SEARCH_INPUT_CLASS =
+  "relative z-[1] h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground";
+
+/**
+ * The pill around a search input, for an input ShellSearchField cannot be
+ * (the Admin search's, which is cmdk's combobox): the label, the touch layer
+ * and the glyph, with the input and anything after it as children.
+ */
+export function ShellSearchFrame({ glow = false, className, children }: { glow?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <label
+      data-shell-search-field
+      className={cn(
+        SHELL_PILL_CLASS,
+        "relative cursor-text text-xs focus-within:shadow-floating",
+        glow && "search-border-glow",
+        className,
+      )}
+    >
+      <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
+      <Search className="relative z-[1] h-4 w-4 shrink-0" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
+      {children}
+    </label>
+  );
+}
+
 /**
  * /search's own input (B6): in the page, at every width, bound to `?q=` by
- * useSearchQuery (typing writes it with replace), with the scope's
+ * useSearchQuery (typing writes it with replace once it pauses), with the scope's
  * placeholder, the glow, the caret on arrival and the phone keyboard's Search
  * key. Ctrl K focuses and selects it (useShellSearch).
  */
 export function SearchQueryInput({ className }: { className?: string }) {
-  const { value, onChange, placeholder } = useSearchQuery();
+  const { value, onChange, commit, placeholder } = useSearchQuery();
   return (
     <ShellSearchField
       type="search"
       enterKeyHint="search"
       value={value}
       onChange={onChange}
+      // Enter searches now rather than after the pause (the field then blurs).
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
       placeholder={placeholder}
       aria-label={placeholder}
       aria-keyshortcuts="Control+K Meta+K"

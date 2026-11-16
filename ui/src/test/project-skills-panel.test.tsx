@@ -45,6 +45,7 @@ const project = {
     flow: 0,
     scheduled_task: 0,
     contact_list: 0,
+    team: 0,
   },
 };
 

@@ -31,6 +31,8 @@ import {
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { memoryConnectionOf } from "../memory-providers/accounts/connection.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   listInheritedKnowledge,
@@ -49,6 +51,7 @@ import {
   type FoldEndpointProjectReading,
   type FoldSourceAvailabilitySweep,
 } from "./availability.js";
+import { sourceBackendKind } from "./source-backend.js";
 import {
   deleteFoldSource,
   getFoldSource,
@@ -64,6 +67,8 @@ import {
   type ProjectFoldSource,
   upsertFoldSource,
 } from "./store.js";
+
+const log = createSubsystemLogger("context-sources");
 
 // ---------------------------------------------------------------------------
 // Types
@@ -201,6 +206,11 @@ const _clientCache = resolveGlobalSingleton(
  * Falls back to the global client if no url/tokenVar stored.
  */
 export async function getClientForSource(source: ContextSource): Promise<FoldClient | null> {
+  // A Fold Space is not a Fold server: it is reached through its backend
+  // (`providerFor(source).open`), and Fold Community's management has nothing to do there.
+  if (sourceBackendKind(source) === "fold-spaces") {
+    return null;
+  }
   const cfg = source.config as Partial<FoldSourceConfig>;
   const url = source.endpointUrl || cfg.url;
   const tokenVar = cfg.tokenVar;
@@ -556,9 +566,30 @@ export function getProjectEffectiveSourceBindings(projectId: string): ProjectCon
   const inherited = [...resolveInheritedAccess(projectId, "source", projectDirectSourceAccess).values()].filter(
     (item) => !directIds.has(item.itemId),
   );
-  if (inherited.length === 0) {
-    return bindings;
+  if (inherited.length > 0) {
+    bindings.push(...inheritedSourceBindings(inherited));
   }
+  // A memory connected to every project reaches this one as its own
+  // connection would, after the project's own and inherited sources.
+  const reached = new Set(bindings.map((binding) => binding.sourceId));
+  for (const sourceId of everyProjectMemorySourceIds()) {
+    if (!reached.has(sourceId)) {
+      bindings.push({ sourceId, relation: "direct" });
+    }
+  }
+  return bindings;
+}
+
+/** The memories connected from an account to every project (`memory-providers/accounts/connection.ts`). */
+function everyProjectMemorySourceIds(): string[] {
+  return listSources()
+    .filter((source) => memoryConnectionOf(source.config)?.everyProject === true)
+    .map((source) => source.id);
+}
+
+/** Inherited sources in search order: nearest level first, each in its origin's own order. */
+function inheritedSourceBindings(inherited: readonly InheritedKnowledgeItem[]): ProjectContextSourceBinding[] {
+  const bindings: ProjectContextSourceBinding[] = [];
   const originOrder = new Map<string, Map<string, number>>();
   const positionAtOrigin = (item: InheritedKnowledgeItem): number => {
     let order = originOrder.get(item.fromProjectId);
@@ -1083,26 +1114,36 @@ async function readEndpointProjects(
       if (!options.upsert) {
         continue;
       }
-      upsertSource({
-        id: `fold:${p.slug}`,
-        type: "fold",
-        name: p.name,
-        description: p.description ?? null,
-        config: {
-          slug: p.slug,
-          projectId: p.id,
-          provider: p.provider,
-          rootPath: p.root_path,
-          // Named fields only: nothing else Fold answers with is stored, so a
-          // credential in its answer could never land here.
-          ...(p.remote_owner ? { remoteOwner: p.remote_owner } : {}),
-          ...(p.remote_repo ? { remoteRepo: p.remote_repo } : {}),
-          ...(p.remote_branch ? { remoteBranch: p.remote_branch } : {}),
-          url: endpoint.url,
-          tokenVar: endpoint.tokenVar,
-        },
-      });
-      synced++;
+      try {
+        upsertSource({
+          id: `fold:${p.slug}`,
+          type: "fold",
+          name: p.name,
+          description: p.description ?? null,
+          config: {
+            slug: p.slug,
+            projectId: p.id,
+            provider: p.provider,
+            rootPath: p.root_path,
+            // Named fields only: nothing else Fold answers with is stored, so a
+            // credential in its answer could never land here.
+            ...(p.remote_owner ? { remoteOwner: p.remote_owner } : {}),
+            ...(p.remote_repo ? { remoteRepo: p.remote_repo } : {}),
+            ...(p.remote_branch ? { remoteBranch: p.remote_branch } : {}),
+            url: endpoint.url,
+            tokenVar: endpoint.tokenVar,
+          },
+        });
+        synced++;
+      } catch (error) {
+        // One project that cannot be written (another row already holds its
+        // identity, as after a slug change) is skipped. The endpoint did
+        // answer, and the project stays in the reading, so the rest of the
+        // list is still written and no row is judged on half a reading.
+        log.warn(
+          `sync skipped Fold project ${p.slug || p.id} on ${endpointKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     return { synced, reading: { endpointKey, answered: true, projectIds, projectSlugs } };
   } catch (error) {

@@ -293,7 +293,6 @@ export default function SidekickPanel() {
         style={{
           height: "100dvh",
           fontFamily,
-          ["--mobile-fab-bottom" as string]: "1.5rem",
         }}
       >
         <SidekickHeader
@@ -334,7 +333,7 @@ export default function SidekickPanel() {
           // layout is untouched -- the list and the chat never show together.
           data-sidekick-chat={showChat ? "" : undefined}
           className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
-          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+          style={{ paddingBottom: "var(--safe-bottom)" }}
         >
           {!showChat ? (
             // The sidebar's own list, scoped to the header's agent across

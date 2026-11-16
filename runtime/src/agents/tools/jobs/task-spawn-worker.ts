@@ -42,6 +42,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { isSamePath } from "../../../canon/paths.js";
+import { loadConfig } from "../../../config/config.js";
 import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
 import {
   classifyFlowdownCompileComplexity,
@@ -71,6 +72,7 @@ import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import type { Job } from "../../../orchestration/types.js";
 import { markWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { autoModelUnavailable } from "../../auto-model/available.js";
 import { resolveNamedEffortChoice } from "../../session-model-authority.js";
 import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
@@ -144,6 +146,8 @@ type SpawnFn = (params: {
   label?: string;
   model?: string;
   thinking?: string;
+  /** Start the worker on Auto (never beside `model` or `thinking`). */
+  autoModel?: true;
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
@@ -232,6 +236,11 @@ export const TaskSpawnWorkerInput = {
       description:
         "Optional. The reasoning effort this worker runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
     },
+    auto: {
+      type: "boolean",
+      description:
+        "Optional. Start the worker on Auto: before its first turn the decision model reads the brief and picks the worker's model and effort, from the connected models and the operator's routing. Use it when the operator asked for Auto, or the job brief, a skill, AGENTS.md or a team page you are following says to; otherwise leave it off and let taskType route. Never with `model` or `effort`. Refused, before the claim, when no decision model is connected.",
+    },
   },
 } as const;
 
@@ -255,7 +264,7 @@ export function createTaskSpawnWorkerTool(
       "only when no reusable worker session exists. Flowdown jobs re-check their stored operator pre-flight permit before claim or spawn; a changed FLOW.md or REVIEW.md must return to the build chat instead of using job_request_input.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, taskId, agentId, brief, label, taskType, model, effort, assignmentReason } = params as {
+      const { jobId, taskId, agentId, brief, label, taskType, model, effort, auto, assignmentReason } = params as {
         jobId: string;
         taskId: string;
         agentId: string;
@@ -264,6 +273,7 @@ export function createTaskSpawnWorkerTool(
         taskType?: string;
         model?: string;
         effort?: string;
+        auto?: unknown;
         assignmentReason?: unknown;
       };
       // taskType is the required, coordinator-facing classification; the
@@ -277,6 +287,22 @@ export function createTaskSpawnWorkerTool(
       const namedEffort = namedEffortRaw ? resolveNamedEffortChoice(namedEffortRaw) : undefined;
       if (namedEffort && !namedEffort.ok) {
         return err("invalid_effort", namedEffort.refusal.message);
+      }
+      // Auto chooses both, from the brief; and only while a decision model
+      // can answer, which is checked here, before the claim, as well as where
+      // the start flag is written.
+      const startOnAuto = auto === true;
+      if (startOnAuto) {
+        if (namedModel || namedEffortRaw) {
+          return err(
+            "invalid_params",
+            "auto chooses the model and the effort: name neither beside it, or leave auto off.",
+          );
+        }
+        const unavailable = autoModelUnavailable({ cfg: loadConfig(), agentId });
+        if (unavailable) {
+          return err("auto_unavailable", unavailable);
+        }
       }
       let flowdownStage: FlowdownCompileDispatchStage | null = null;
       let flowdownPlanHash: string | undefined;
@@ -682,6 +708,7 @@ export function createTaskSpawnWorkerTool(
           // catch below with the claim rolled back.
           ...(namedModel ? { model: namedModel } : {}),
           ...(namedEffort?.ok ? { thinking: namedEffort.effort } : {}),
+          ...(startOnAuto ? { autoModel: true as const } : {}),
           ...(routeRole ? { routeRole } : {}),
           cleanup: "keep",
           expectsCompletionMessage: false,

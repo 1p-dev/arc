@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { insertTeamRecord } from "../teams/store.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import {
   FRESH_CHECK_STORE_KEYS,
@@ -78,6 +80,7 @@ function newTenant(): {
       teamChat: [],
       modelRouting: [],
       providerConnections: [],
+      teams: [],
     },
   };
 }
@@ -94,6 +97,7 @@ const LISTED = [
   "teamChat",
   "modelRouting",
   "providerConnections",
+  "teams",
 ] as const;
 
 function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> {
@@ -115,6 +119,7 @@ function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources
     teamChat: () => world.listed.teamChat,
     modelRouting: () => world.listed.modelRouting,
     providerConnections: () => world.listed.providerConnections,
+    teams: () => world.listed.teams,
   };
 }
 
@@ -447,6 +452,29 @@ describe("the databases a restore replaces whole", () => {
         process.env.PLAYER_ONE_STATE_DIR = saved;
       }
       rmSync(state, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the teams a target already holds", () => {
+  it("are read through the teams store: a target with none is fresh, one with a team is not and the finding names it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fresh-teams-"));
+    setPlayerOneDbPathForTests(join(dir, "1p.db"));
+    try {
+      // Every other store is the new tenant's; the teams are read from a real 1p.db.
+      const { teams: _teams, ...rest } = sources(newTenant());
+      expect(await checkFresh(rest, at)).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+      await insertTeamRecord(
+        { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Legal", summary: "", description: "", members: [] },
+        "2026-09-30T11:00:00.000Z",
+      );
+      expect(findings(await checkFresh(rest, at))).toEqual([
+        { area: { kind: "store", censusKey: "table:1p.db:teams", store: "teams" }, count: 1, examples: ["Legal"] },
+      ]);
+    } finally {
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(null);
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

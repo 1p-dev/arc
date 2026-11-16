@@ -10,7 +10,7 @@ The resource monitor (`runtime/src/infra/resource-monitor.ts`) runs one tick loo
 
 | Signal | Source |
 |---|---|
-| Memory | cgroup `memory.current` minus `file`, so page cache is excluded from the working set |
+| Memory | cgroup `memory.current` minus `file` and, on cgroup v2, `slab_reclaimable`, so page cache and reclaimable kernel caches (dentries and inodes) are excluded from the working set (#99) |
 | Memory ceiling | the smaller of the cgroup limit and what the machine can still give (`/proc/meminfo` `MemAvailable`), never below current usage plus the reserve; reported everywhere, and what command admission is measured against |
 | CPU | cgroup throttling percentage, not utilisation |
 | Disk | `statfs` on the state directory, the workspaces root and any configured extra paths |
@@ -35,7 +35,7 @@ Beside the percentage sits the **effective ceiling** (`runtime/src/infra/resourc
 
 Command admission works to the ceiling. The pressure percentage does not: it stays on the container limit, so the state, the trend escalation and the governor's posture are decided on exactly the number they were before the ceiling existed. Pressure notices report the ceiling and what bound it alongside, together with how far usage sits above the memory guaranteed to the instance, which is what a host sheds on first.
 
-Escalation is immediate and de-escalation is hysteretic, so a value near a boundary cannot flap the state. Memory escalates one level early in two more cases: a two-minute slope projecting into the limit within five minutes while usage is above 70%, and a kernel-reported reclaim stall (cgroup `memory.pressure`, `some` avg10 above 10 or `full` above 5), which covers what excluding page cache hides.
+Escalation is immediate and de-escalation is hysteretic, so a value near a boundary cannot flap the state. Memory escalates one level early in two more cases: a two-minute slope projecting into the limit within five minutes while usage is above 70%, and a kernel-reported reclaim stall (cgroup `memory.pressure`, `some` avg10 above 10 or `full` above 5), which covers what excluding page cache hides. The stall counts only while the cgroup's whole charge, page cache included, is at 70% of the limit or more. Below that the container cannot be reclaiming against its own limit, so the stall belongs to the host (global reclaim or swap on a shared machine) and shedding the container's work would not relieve it.
 
 CPU pressure is sustained throttling over a 60-second window, not utilisation: a busy but unthrottled box is healthy, and a box with no quota reads `ok`. It caps at `high` by design, because halting on starvation would turn slowness into an outage.
 
@@ -60,7 +60,7 @@ Three further levers act alongside the posture.
 
 **Managed browsers** are swept every five minutes: orphans reaped, any owned idle browser released past the idle failsafe (default one hour, `browser.idleFailsafe.idleHours`), and, while the governor enforces `shed` or `halt`, one further release of the longest-idle browser past 30 minutes idle. Releases are recorded as events and marked on the page. See [Managed browser](browser.md).
 
-Command memory is governed always, not only under pressure (`runtime/src/infra/resource-exec-budget.ts`). One command may reserve up to 40% of the same effective ceiling, all active commands share a pool of 50%, and the runtime keeps the greater of 25% or 1 GiB. The fractions are the same on every installation; what differs is the ceiling they apply to, so a machine with nothing left to give refuses a command rather than admitting one it cannot hold. The admission floor is 384 MiB, or 128 MiB for a lightweight command. Reservations are synchronous and worst-case, so a refusal reports remaining protected budget rather than free memory, and the supervisor kills the whole process tree with reason `memory-limit` if it crosses its grant.
+Command memory is governed always, not only under pressure (`runtime/src/infra/resource-exec-budget.ts`). One command may reserve up to 40% of the same effective ceiling, all active commands share a pool of 50%, and the runtime keeps the greater of 25% or 1 GiB. The fractions are the same on every installation; what differs is the ceiling they apply to, so a machine with nothing left to give refuses a command rather than admitting one it cannot hold. The admission floor is 384 MiB, or 128 MiB for a lightweight command; a command given an explicit `memoryMiB` cap is admitted against that cap instead (at least 128 MiB, at most the per-command share), and a refusal with at least 128 MiB left says how large a capped command would still fit. Reservations are synchronous and worst-case, so a refusal reports remaining protected budget rather than free memory, and the supervisor kills the whole process tree with reason `memory-limit` if it crosses its grant.
 
 ## The disk safeguard
 

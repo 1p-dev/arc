@@ -4,8 +4,9 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { subscribeProviderUsageRefresh } from "@/gateway/providerUsage";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
-import { providerDisplayName } from "@/components/settings/ProvidersSection";
+import { providerDisplayName } from "@/lib/provider-display";
 import { parseProviderLinks } from "@/lib/provider-links";
+import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 
 // inject-curated-models writes KEYLESS anthropic/openai/openai-codex provider
 // entries on every boot so the curated default models stay dispatchable. They
@@ -43,9 +44,12 @@ export function ProviderStatusBar() {
     const statusPages = new Map<string, string>();
     if (statusRes.ok) {
       const list =
-        (statusRes.payload as { providers?: { provider: string; catalogueLinks?: unknown }[] }).providers ?? [];
+        (statusRes.payload as { providers?: { provider: string; source?: string; catalogueLinks?: unknown }[] })
+          .providers ?? [];
       for (const p of list) {
-        if (!p.provider) continue;
+        // An environment key row is listed for import only: it calls no
+        // provider, so its provider is not in use.
+        if (!p.provider || p.source === "env") continue;
         ids.add(p.provider);
         const url = providerStatusUrl(p.provider, parseProviderLinks(p.catalogueLinks));
         if (url) statusPages.set(p.provider, url);
@@ -55,11 +59,10 @@ export function ProviderStatusBar() {
       const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
       const customProviders = cfg?.models?.providers ?? {};
       for (const [id, entry] of Object.entries(customProviders)) {
-        if (ids.has(id) || !entry || typeof entry !== "object") continue;
-        const hasKey =
-          typeof (entry as { apiKey?: string }).apiKey === "string" &&
-          (entry as { apiKey?: string }).apiKey!.trim().length > 0;
-        if (!hasKey && CURATED_KEYLESS_IDS.has(id)) continue;
+        // A config entry holds no key (retired, plan one-provider-connection,
+        // phase 7): a curated id here is the keyless catalogue entry, and any
+        // other is in use only when it runs with no key.
+        if (ids.has(id) || CURATED_KEYLESS_IDS.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
         ids.add(id);
       }
     }

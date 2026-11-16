@@ -104,6 +104,7 @@ import {
 } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
 import { resolveSessionActivity } from "../session-activity.js";
+import { liftSessionHalt } from "../session-lifecycle-state.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
@@ -118,6 +119,7 @@ import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
+import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
@@ -269,27 +271,6 @@ function resolveChatSendOriginatingRoute(params: {
     messageThreadId: routeThreadIdCandidate,
     explicitDeliverRoute: true,
   };
-}
-
-function stripDisallowedChatControlChars(message: string): string {
-  let output = "";
-  for (const char of message) {
-    const code = char.charCodeAt(0);
-    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)) {
-      output += char;
-    }
-  }
-  return output;
-}
-
-export function sanitizeChatSendMessageInput(
-  message: string,
-): { ok: true; message: string } | { ok: false; error: string } {
-  const normalized = message.normalize("NFC");
-  if (normalized.includes("\u0000")) {
-    return { ok: false, error: "message must not contain null bytes" };
-  }
-  return { ok: true, message: stripDisallowedChatControlChars(normalized) };
 }
 
 function normalizeOptionalChatSystemReceipt(
@@ -835,6 +816,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     // chat.history.page and run-state + overrides from here).
     providerOverride: entry?.providerOverride ?? null,
     modelOverride: entry?.modelOverride ?? null,
+    // Who pinned it when it was not the operator, for the composer's chip.
+    modelInitiatedBy: entry?.modelInitiatedBy ?? null,
     thinkingLevel: activityThinking.level,
     thinkingLevelIsOverride: activityThinking.isOverride,
     // Which tier of the ladder answered, and the route's per-entry levels, so
@@ -1008,6 +991,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionActivity,
       providerOverride: entry?.providerOverride ?? null,
       modelOverride: entry?.modelOverride ?? null,
+      modelInitiatedBy: entry?.modelInitiatedBy ?? null,
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {
@@ -1227,6 +1211,16 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Where a message came from is the runtime's to stamp
+    // (`sessions/message-origin.ts`), never a caller's, the bridge's included.
+    if (p.systemInputProvenance?.origin !== undefined) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
+      );
+      return;
+    }
     // A CODING HARNESS, calling through `/mcp` with its API key. Its words are
     // never the operator's, so it never takes the direct run below: it goes
     // through the attributed-peer door onto the durable queue, named as itself
@@ -1245,6 +1239,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         {
           sanitize: sanitizeChatSendMessageInput,
           isChatBusy: (key) => Boolean(findActiveChatRunId(context, key)) || resolveQueuedRunPending(key),
+          loadModelCatalog: () => context.loadGatewayModelCatalog(),
           log: context.logGateway,
         },
       );
@@ -1713,6 +1708,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 }
               : {}),
           rawError: failureMessage,
+          failure,
         });
         if (!persisted.ok) {
           context.logGateway.warn(`webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`);
@@ -1812,6 +1808,16 @@ export const chatHandlers: GatewayRequestHandlers = {
         ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
       });
       const mintsSessionOwnerAuthority = shouldStampSessionOwnerAuthority(turnOwnerAuthority);
+      // The operator's own message lifts a halt on this session, whoever
+      // stopped it (arc lane F review, re-check 2). Taken at this door because
+      // only here is the sender known to be the operator: the connection arm
+      // of the owner-authority rule, which a write-scoped internal caller
+      // never reaches. A message steered into a running turn is covered too.
+      if (turnOwnerAuthority.source === "connection" && typeof entry?.haltedAt === "number") {
+        void liftSessionHalt({ sessionKey, from: { operator: true } }).catch((error: unknown) => {
+          context.logGateway.warn(`halt lift failed for ${sessionKey}: ${formatForLog(error)}`);
+        });
+      }
       // Stamped after the turn, which is where the agent RPC's own post-run
       // write puts it, and only for a turn that actually RAN: a command-only
       // send (`/model`, `/compact`) starts no agent run and the stamp records

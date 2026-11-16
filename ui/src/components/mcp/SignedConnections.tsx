@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertCircle, Plus, ShieldCheck, Unplug } from "lucide-react";
 import { toast } from "sonner";
+import EmptyState from "@/components/EmptyState";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,112 +12,76 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Notice, NoticeText } from "@/components/ui/notice";
-import { Switch } from "@/components/ui/switch";
-import { CopyBlock } from "@/components/mcp/HarnessSetup";
-import { SignedDestinationDialog } from "@/components/mcp/SignedDestinationDialog";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SignedConnectionRow } from "@/components/mcp/SignedConnectionRow";
+import { SignedDestinationForm } from "@/components/mcp/SignedDestinationForm";
+import { SignedIdentity } from "@/components/mcp/SignedIdentity";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import {
   callSignedRequests,
   destinationInput,
   SIGNED_REQUESTS_METHODS,
   type SignedRequestDestination,
   type SignedRequestDestinationInput,
-  type SignedRequestsInstance,
   type SignedRequestsStatus,
 } from "@/lib/signed-requests";
+import { cn } from "@/lib/utils";
+import { SIGNED_ACTION_BUTTON_CLASS, SIGNED_DIALOG_CONTROL_CLASS } from "./signed-connection-classes";
 
 /**
- * Signed connections, on the MCP page: the services this installation signs in
- * to with its own Ed25519 identity, so no key or token is shared. Its key id
- * and public key are public, and are what the operator gives the service
- * (Meme links them with `meme-admin instance link`). Each write answers the
- * whole status, which is drawn as it comes.
+ * Signed connections, the MCP page's tab of that name: the services this
+ * installation signs in to with its own Ed25519 identity, so no key or token
+ * is shared, each with the MCP server bound to it, whose tools reach the
+ * agents. First the services, each a row with its state, origin, signed paths
+ * and server; then this installation's key ID and public key, which are
+ * public and are what the operator gives the service (Meme links them with
+ * `meme-admin instance link`). Adding and editing happen in the tab: Add
+ * opens the form at the top of the list and Edit opens its row in place, one
+ * form at a time, and focus goes back to the button that opened it. Each
+ * write answers the whole status, which is drawn as it comes.
  */
+
+/** Which form is open: a new connection's, or the one editing a row. */
+type OpenForm = { mode: "add" } | { mode: "edit"; id: string } | null;
+
+/** The open form's surface: the raised tier, since it is the one thing being worked on. */
+const FORM_SURFACE_CLASS = "rounded-xl bg-card px-4 py-5 shadow-raised sm:px-5";
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 type WriteMethod = typeof SIGNED_REQUESTS_METHODS.set | typeof SIGNED_REQUESTS_METHODS.remove;
 
-function InstanceIdentity({ instance }: { instance: SignedRequestsInstance }) {
-  if ("unavailable" in instance) {
-    return (
-      <Notice tone="warning" accent compact data-signed-identity="unavailable">
-        <NoticeText>This installation&rsquo;s identity could not be read, so it cannot sign requests.</NoticeText>
-      </Notice>
-    );
-  }
+/** The shape of what is coming, shown only once a read has lasted 300 ms (ui-design). */
+function SignedConnectionsSkeleton() {
   return (
-    <div className="space-y-2" data-signed-identity>
-      <p className="text-xs text-muted-foreground">
-        Give both to the service so it can link this installation to your account. Neither is a secret.
-      </p>
-      <CopyBlock label="Key ID" text={instance.keyId} copyWhat="Key ID" wrap />
-      <CopyBlock label="Public key" text={instance.publicKey} copyWhat="Public key" wrap />
-    </div>
-  );
-}
-
-function DestinationRow({
-  destination,
-  busy,
-  onToggle,
-  onEdit,
-  onRemove,
-}: {
-  destination: SignedRequestDestination;
-  busy: boolean;
-  onToggle: (enabled: boolean) => void;
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
-  const { label, origin, pathPrefixes, mcpServers } = destination;
-  return (
-    <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-4" data-signed-destination={destination.id}>
-      <div className="min-w-0 flex-1 space-y-0.5 text-xs text-muted-foreground">
-        <div className="text-sm font-medium text-foreground">{label}</div>
-        <div className="break-all font-mono">{origin}</div>
-        <div>
-          Paths{" "}
-          {pathPrefixes.map((prefix, index) => (
-            <span key={prefix}>
-              {index > 0 ? ", " : null}
-              <code className="font-mono text-foreground">{prefix}</code>
-            </span>
-          ))}
-        </div>
-        {mcpServers.map((server) => (
-          <div key={server.name} className="break-all" data-signed-mcp-server={server.name}>
-            MCP server <code className="font-mono text-foreground">{server.url}</code>
+    <div className="space-y-6" data-signed-skeleton>
+      <span className="sr-only" role="status">
+        Loading signed connections
+      </span>
+      <div className={SECTION_LIST_CLASS} aria-hidden="true">
+        {[0, 1].map((row) => (
+          <div key={row} className="space-y-2 px-4 py-4 sm:px-5">
+            <Skeleton className="h-4 w-32 rounded-md" />
+            <Skeleton className="h-3 w-56 max-w-full rounded-md" />
+            <Skeleton className="h-3 w-72 max-w-full rounded-md" />
           </div>
         ))}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Switch
-          checked={destination.enabled}
-          disabled={busy}
-          onCheckedChange={onToggle}
-          aria-label={`${label} enabled`}
-          className="mr-2"
-        />
-        <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={busy} onClick={onEdit} aria-label={`Edit ${label}`}>
-          <Pencil aria-hidden="true" />
-          Edit
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 text-xs"
-          disabled={busy}
-          onClick={onRemove}
-          aria-label={`Remove ${label}`}
-        >
-          <Trash2 aria-hidden="true" />
-          Remove
-        </Button>
+      <div className="space-y-3" aria-hidden="true">
+        <Skeleton className="h-5 w-48 rounded-md" />
+        <div className={SECTION_LIST_CLASS}>
+          {[0, 1].map((row) => (
+            <div key={row} className="space-y-1.5 px-4 py-3 sm:px-5">
+              <Skeleton className="h-3 w-16 rounded-md" />
+              <Skeleton className="h-3 w-80 max-w-full rounded-md" />
+            </div>
+          ))}
+        </div>
       </div>
-    </li>
+    </div>
   );
 }
 
@@ -125,7 +90,10 @@ export function SignedConnections() {
   const connected = useGatewayStatus().status === "connected";
   const [status, setStatus] = useState<SignedRequestsStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ open: boolean; editing: SignedRequestDestination | null }>({ open: false, editing: null });
+  const [attempt, setAttempt] = useState(0);
+  const [form, setForm] = useState<OpenForm>(null);
+  // Where the focus goes once the form closes: the button that opened it, or a new connection's row.
+  const returnFocus = useRef<{ to: "add" } | { to: "row"; id: string } | null>(null);
   const [removing, setRemoving] = useState<SignedRequestDestination | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -144,7 +112,36 @@ export function SignedConnections() {
     return () => {
       live = false;
     };
-  }, [gw, connected]);
+  }, [gw, connected, attempt]);
+
+  useEffect(() => {
+    const target = returnFocus.current;
+    if (form || !target) return;
+    returnFocus.current = null;
+    if (target.to === "add") {
+      document.querySelector<HTMLElement>("[data-signed-add]")?.focus();
+      return;
+    }
+    // Compared as a value rather than spliced into a selector, so an id never has to be escaped.
+    const row = Array.from(document.querySelectorAll("[data-signed-destination]")).find(
+      (element) => element.getAttribute("data-signed-destination") === target.id,
+    );
+    row?.querySelector<HTMLElement>("[data-signed-edit]")?.focus();
+  }, [form]);
+
+  const openForm = (next: Exclude<OpenForm, null>) => {
+    returnFocus.current = next.mode === "add" ? { to: "add" } : { to: "row", id: next.id };
+    setForm(next);
+  };
+  const closeForm = () => setForm(null);
+
+  const loading = connected && !status && !loadError;
+  const showSkeleton = useDelayedTrue(loading, LOADER_DELAY_MS);
+
+  const retry = () => {
+    setLoadError(null);
+    setAttempt((count) => count + 1);
+  };
 
   /** A write from a row: the switch or Remove. A refusal is a toast, since there is no form to show it in. */
   const write = async (id: string, method: WriteMethod, params: Record<string, unknown>) => {
@@ -164,7 +161,9 @@ export function SignedConnections() {
     // The dialog shows a refusal itself, so this throws rather than toasts.
     setStatus(await callSignedRequests(gw, SIGNED_REQUESTS_METHODS.set, input));
     toast.success(`Saved ${input.label}`);
-    setDialog({ open: false, editing: null });
+    // A new connection's row is the place to land; an edited one's Edit is back in its row.
+    if (form?.mode === "add") returnFocus.current = { to: "row", id: input.id };
+    setForm(null);
   };
 
   const remove = async (destination: SignedRequestDestination) => {
@@ -174,71 +173,121 @@ export function SignedConnections() {
     setRemoving(null);
   };
 
-  return (
-    <section
-      aria-labelledby="signed-connections-title"
-      className="space-y-4 border-t border-border pt-6"
-      data-assist-surface="Admin › MCP › Signed connections"
+  const count = status?.destinations.length ?? 0;
+  const addButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={SIGNED_ACTION_BUTTON_CLASS}
+      onClick={() => openForm({ mode: "add" })}
+      data-signed-add
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 id="signed-connections-title" className="text-base font-semibold">
-            Signed connections
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Services this installation signs in to with its own identity, so no key or token is shared.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 shrink-0 text-xs"
-          disabled={!status}
-          onClick={() => setDialog({ open: true, editing: null })}
-        >
-          <Plus aria-hidden="true" />
-          Add
-        </Button>
-      </div>
+      <Plus aria-hidden="true" />
+      Add connection
+    </Button>
+  );
 
-      {loadError ? (
-        <Notice tone="danger" accent compact role="alert">
-          <NoticeText>{loadError}</NoticeText>
-        </Notice>
-      ) : null}
-      {!status && !loadError ? <p className="text-xs text-muted-foreground">Loading&hellip;</p> : null}
-
-      {status ? (
-        <>
-          <InstanceIdentity instance={status.instance} />
-          {status.destinations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No signed connections yet.</p>
-          ) : (
-            <ul className="divide-y divide-border border-y border-border" aria-label="Signed connections">
-              {status.destinations.map((destination) => (
-                <DestinationRow
+  let body: ReactNode = null;
+  if (status) {
+    const canSign = !("unavailable" in status.instance);
+    const profiles = status.profiles ?? [];
+    body = (
+      <>
+        {form?.mode === "add" ? (
+          <div className={FORM_SURFACE_CLASS} data-assist-surface="Admin › MCP › Signed connection">
+            <SignedDestinationForm editing={null} profiles={profiles} onSave={save} onCancel={closeForm} />
+          </div>
+        ) : null}
+        {count === 0 ? (
+          form?.mode === "add" ? null : (
+            <EmptyState
+              icon={ShieldCheck}
+              title="No signed connections yet"
+              description="Add a service such as Meme. This installation then signs its requests to it, and the tools of its MCP server reach your agents."
+              action={addButton}
+              className="py-8"
+            />
+          )
+        ) : (
+          <ul className={SECTION_LIST_CLASS} aria-label="Signed connections">
+            {status.destinations.map((destination) =>
+              form?.mode === "edit" && form.id === destination.id ? (
+                // The row opens in place: the same place in the list, now its form.
+                <li
+                  key={destination.id}
+                  className="bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))] px-4 py-5 first:rounded-t-xl last:rounded-b-xl sm:px-5"
+                  data-signed-destination={destination.id}
+                  data-assist-surface="Admin › MCP › Signed connection"
+                >
+                  <SignedDestinationForm editing={destination} profiles={profiles} onSave={save} onCancel={closeForm} />
+                </li>
+              ) : (
+                <SignedConnectionRow
                   key={destination.id}
                   destination={destination}
+                  canSign={canSign}
                   busy={busy === destination.id}
                   onToggle={(enabled) =>
                     void write(destination.id, SIGNED_REQUESTS_METHODS.set, { ...destinationInput(destination), enabled })
                   }
-                  onEdit={() => setDialog({ open: true, editing: destination })}
+                  onEdit={() => openForm({ mode: "edit", id: destination.id })}
                   onRemove={() => setRemoving(destination)}
                 />
-              ))}
-            </ul>
-          )}
-        </>
-      ) : null}
-
-      <SignedDestinationDialog
-        open={dialog.open}
-        editing={dialog.editing}
-        profiles={status?.profiles ?? []}
-        onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
-        onSave={save}
+              ),
+            )}
+          </ul>
+        )}
+        <SignedIdentity instance={status.instance} />
+      </>
+    );
+  } else if (loadError) {
+    body = (
+      <EmptyState
+        icon={AlertCircle}
+        title="Signed connections could not be read"
+        description={<span role="alert">{loadError}</span>}
+        action={
+          <Button type="button" variant="outline" size="sm" className={SIGNED_ACTION_BUTTON_CLASS} onClick={retry}>
+            Try again
+          </Button>
+        }
+        className="py-8"
       />
+    );
+  } else if (!connected) {
+    body = (
+      <EmptyState
+        icon={Unplug}
+        title="Not connected"
+        description="Signed connections show once this page is connected to Player One again."
+        className="py-8"
+      />
+    );
+  } else if (showSkeleton) {
+    body = <SignedConnectionsSkeleton />;
+  }
+
+  return (
+    <section
+      id="signed-connections"
+      aria-labelledby="signed-connections-title"
+      className="scroll-mt-24 space-y-6"
+      data-assist-surface="Admin › MCP › Signed connections"
+      data-signed-connections
+    >
+      <SectionHeader
+        headingId="signed-connections-title"
+        testId="signed-connections-header"
+        title="Signed connections"
+        count={count > 0 ? <SectionCount value={count} label={count === 1 ? "service" : "services"} /> : undefined}
+        description="Services this installation signs in to with its own identity, so no key or token is shared. A service’s MCP server gives its tools to your agents."
+        // The empty state offers the same action, so the header leaves it out until there is a first service
+        // (ui-design), and while the add form is open, which it would only repeat.
+        actions={count > 0 && form?.mode !== "add" ? addButton : undefined}
+      />
+
+      {body}
 
       <AlertDialog
         open={removing !== null}
@@ -251,13 +300,16 @@ export function SignedConnections() {
             <AlertDialogTitle>Remove {removing?.label}?</AlertDialogTitle>
             <AlertDialogDescription>
               This installation stops signing requests to {removing?.origin}
-              {removing?.mcpServers.length ? ", and its MCP server is removed with it." : "."}
+              {removing?.mcpServers.length ? ", and its MCP server is removed with it, so its tools leave your agents." : "."}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>
+          <AlertDialogFooter className="gap-2 sm:gap-0">
+            <AlertDialogCancel disabled={busy !== null} className={cn("mt-0", SIGNED_DIALOG_CONTROL_CLASS)}>
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction
               disabled={busy !== null}
+              className={cn(buttonVariants({ variant: "destructive" }), SIGNED_DIALOG_CONTROL_CLASS)}
               onClick={(event) => {
                 event.preventDefault();
                 if (removing) void remove(removing);

@@ -1632,7 +1632,12 @@ describe("gateway chat history index switch-marker rendering", () => {
     thinkingLevel,
     timestamp: "2026-06-01T09:59:00.000Z",
   });
-  const snapModel = (provider: string, modelId: string, credentialType?: string, initiatedBy?: "agent"): Entry => ({
+  const snapModel = (
+    provider: string,
+    modelId: string,
+    credentialType?: string,
+    initiatedBy?: "agent" | "auto",
+  ): Entry => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -1784,6 +1789,21 @@ describe("gateway chat history index switch-marker rendering", () => {
     };
     expect(divider.__playerOne?.initiatedBy).toBe("agent");
     expect(divider.content[0].text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
+  });
+
+  it("says so on a switch Auto chose", () => {
+    writeTranscript([
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+      snapModel("openai", "gpt-5.5", undefined, "auto"),
+      msg("e3", "e2", "user", "three"),
+    ]);
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const divider = page.messages[2] as { content: { text: string }[]; __playerOne?: { initiatedBy?: string } };
+    expect(divider.__playerOne?.initiatedBy).toBe("auto");
+    expect(divider.content[0].text).toBe("Switched to gpt-5.5 · effort medium · chosen by Auto");
   });
 
   it("leaves an operator switch unattributed", () => {

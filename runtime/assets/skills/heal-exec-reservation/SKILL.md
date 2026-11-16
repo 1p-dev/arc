@@ -20,7 +20,7 @@ Restore exec capacity without discarding useful work or editing memory accountin
 - `process` lists the background exec sessions owned by this chat. Its list also recovers active supervisor-managed commands whose friendly session handle was lost.
 - `process kill` terminates the complete managed process tree and succeeds only after the supervisor confirms exit.
 - `process remove` also deletes the session record, but only after termination is confirmed. Prefer `kill` when the record is still useful for diagnosis.
-- A refreshed status with zero reservations is real memory pressure, not reservation cleanup. Preserve running work and load `resource-guard`: its `gatewayMemory.diagnosis` says whether the pressure is even reducible, and when Player One's own process holds the memory, killing exec sessions costs work and frees nothing. If one genuinely small status or read-only shell command is still needed, call `exec` with `memoryClass: "lightweight"`; Player One hard-caps its complete process tree at 128 MiB while keeping the platform reserve unchanged.
+- A refreshed status with zero reservations is real memory pressure, not reservation cleanup. Preserve running work and load `resource-guard`: its `gatewayMemory.diagnosis` says whether the pressure is even reducible, and when Player One's own process holds the memory, killing exec sessions costs work and frees nothing. If one genuinely small status or read-only shell command is still needed, call `exec` with `memoryClass: "lightweight"`; Player One hard-caps its complete process tree at 128 MiB while keeping the platform reserve unchanged. Work that needs more but still fits the headroom the refusal names (a small script) runs with `memoryMiB` set to that size or less.
 
 ## Recovery flow
 

@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
-import { apiKeyDataTermsId } from "@/components/setup/ProviderSetupScreen";
+import { apiKeyDataTermsId } from "@/components/setup/provider-defs";
 import { isProviderDataTermsConfirmed, setProviderDataTermsConfirmed } from "@/lib/provider-data-terms";
 
 /**

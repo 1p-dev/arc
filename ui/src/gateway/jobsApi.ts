@@ -974,7 +974,7 @@ export function useJobsApi() {
 
       /**
        * Live versions of the four platform components surfaced in the
-       * Settings → Site panel and the system prompt's `## Component
+       * Admin → Runtime page and the system prompt's `## Component
        * versions` block. Backed by the server-side cache in
        * `plugin/src/component-versions.ts` -- one source of truth for both
        * surfaces. `runtime` is the single platform version (runtime and the
@@ -1102,15 +1102,13 @@ export function useJobsApi() {
 
       // Raw server-paged list (filter by raw status). summary:true so each row is
       // a lean JobSummary. Used by callers that just want N recent/active jobs.
+      // A failed read rejects: an empty answer would read as "no jobs" (useJobList keeps what it showed).
       listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>
         gw.request("job.list", { ...params, summary: true }).then((r) => {
-          const fallback: ListJobsResult = {
-            jobs: [],
-            total: 0,
-            offset: params.offset ?? 0,
-            limit: params.limit ?? 20,
-          };
-          if (!r.ok || !r.payload) return fallback;
+          if (!r.ok || !r.payload) {
+            const payload = r.payload as { message?: string } | undefined;
+            throw new Error(payload?.message || r.error?.message || "Failed to list jobs.");
+          }
           // Handle both paged response and legacy plain-array response
           const payload = r.payload as ListJobsResult | JobSummary[];
           if (Array.isArray(payload)) {
@@ -2124,6 +2122,21 @@ export function useJobsApi() {
         }
       },
 
+      /** The bell's "Restore my settings" button: the runtime restores, and answers in plain words. */
+      restoreSwappedSettings: async (
+        requestId: string,
+      ): Promise<{ ok: boolean; message: string }> => {
+        const res = await gw.request("config.restoreSwappedSettings", { requestId });
+        const payload = res.payload as { ok?: boolean; message?: string } | undefined;
+        if (!res.ok || !payload) {
+          return { ok: false, message: res.error?.message ?? "Could not restore your settings." };
+        }
+        return {
+          ok: payload.ok === true,
+          message: payload.message ?? (payload.ok === true ? "Your settings are back." : "Nothing was restored."),
+        };
+      },
+
       /** The operator read or dismissed these notices in the bell (#880). */
       markOperatorNoticesRead: async (requestIds: string[]): Promise<boolean> => {
         if (requestIds.length === 0) return true;
@@ -2168,6 +2181,11 @@ export type OperatorRequestAction =
   | {
       kind: "open_path";
       path: string;
+      label?: string;
+    }
+  | {
+      /** Puts back the settings a boot swapped for a backup (config.restoreSwappedSettings). */
+      kind: "restore_settings";
       label?: string;
     };
 
@@ -3548,53 +3566,16 @@ export function useJobHealthCheck() {
   const connectedRef = useRef(status === "connected");
   connectedRef.current = status === "connected";
 
-  // Coordinator resume is now dispatched server-side by the orchestrator
-  // (plugin/src/orchestrator.ts) so jobs progress with no browser open.
-  // This hook is kept for worker-session resume nudges after a runtime
-  // restart. Only the browser-driven agent RPC has the right channel routing
-  // for the worker's webchat-shaped sessionKey.
-  // The `alerts` array is intentionally ignored; older server bundles may
-  // still emit it but the server now also fires those resumes itself.
+  // The runtime does the work: `job.healthCheck` resumes a stalled coordinator
+  // and sends a worker its restart nudge itself (runtime
+  // jobs/orchestrator/task-resume-nudge.ts). This poll only makes both happen
+  // sooner while a tab is open. The browser used to send the worker nudges; a
+  // message the browser sends is recorded as a person writing in that chat.
   useEffect(() => {
     const poll = async () => {
       if (!connectedRef.current) return;
       try {
-        const res = await gw.request("job.healthCheck");
-        if (!res.ok) return;
-        const { taskResumeAlerts } = res.payload as {
-          taskResumeAlerts?: Array<{
-            jobId: string;
-            jobTitle: string;
-            taskId: string;
-            taskTitle: string;
-            sessionKey: string;
-            reason: string;
-          }>;
-        };
-
-        for (const t of taskResumeAlerts ?? []) {
-          // Lead with an [[oc:gateway-restart]] marker so the webchat UI can
-          // render this as a card (see GatewayRestartCard) instead of the raw
-          // text. The human-readable instruction still follows the marker so
-          // the LLM gets clear guidance and the message degrades gracefully on
-          // any surface that doesn't special-case the marker.
-          const markerPayload = JSON.stringify({
-            taskId: t.taskId,
-            jobId: t.jobId,
-            taskTitle: t.taskTitle,
-            jobTitle: t.jobTitle,
-          });
-          gw.request("agent", {
-            message:
-              `[[oc:gateway-restart]] ${markerPayload}\n\n` +
-              `[Runtime restart] The runtime restarted while you were working on ` +
-              `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
-              `Your prior context is still in this session -- pick up where you left off. ` +
-              `If you had already completed the work, call task_complete now; otherwise resume.`,
-            sessionKey: t.sessionKey,
-            idempotencyKey: crypto.randomUUID(),
-          });
-        }
+        await gw.request("job.healthCheck");
       } catch {
         // Silently ignore when runtime is unavailable.
       }
@@ -3610,6 +3591,9 @@ export function useJobHealthCheck() {
 // useSearch -- debounced Meili full-text search
 // ---------------------------------------------------------------------------
 
+/** What the last answered search holds: its hits, the query they answer and the request shape they answer it for. */
+type SearchAnswer = { results: SearchQueryResult; query: string; scopeKey: string };
+
 export function useSearch(params: {
   query: string;
   type?: string;
@@ -3621,7 +3605,7 @@ export function useSearch(params: {
 }) {
   const api = useJobsApi();
   const { query, type, filter, sort, limit = 25, debounceMs = 200, projectId } = params;
-  const [results, setResults] = useState<SearchQueryResult | null>(null);
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -3637,15 +3621,15 @@ export function useSearch(params: {
   // deliberately excluded so typing keeps showing the last results while the
   // debounce/round-trip runs, instead of flashing empty on every keystroke.
   const requestScopeKey = `${projectScopeKey}|${type ?? ""}|${filter ?? ""}|${sortKey}|${limit}`;
-  const [resultsScopeKey, setResultsScopeKey] = useState(requestScopeKey);
   const [errorScopeKey, setErrorScopeKey] = useState(requestScopeKey);
   const seqRef = useRef(0);
 
   useEffect(() => {
     const trimmed = query.trim();
+    // Every run, an empty box included, retires the request still in flight: its answer is for a query that is gone.
+    const seq = ++seqRef.current;
     if (!trimmed) {
-      setResults(null);
-      setResultsScopeKey(requestScopeKey);
+      setAnswer(null);
       setLoading(false);
       setError(null);
       setErrorScopeKey(requestScopeKey);
@@ -3657,20 +3641,20 @@ export function useSearch(params: {
     setLoading(true);
     setError(null);
     setErrorScopeKey(requestScopeKey);
-    const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
         .searchQuery({ q: trimmed, type, filter, sort: sortArr, limit, projectId })
         .then((r) => {
           if (seqRef.current === seq) {
-            setResults(r);
-            setResultsScopeKey(requestScopeKey);
+            setAnswer({ results: r, query: trimmed, scopeKey: requestScopeKey });
             setLoading(false);
           }
         })
         .catch((err) => {
           if (seqRef.current === seq) {
             setLoading(false);
+            // The hits held over from the last query do not answer this one: an error stands alone, not over them.
+            setAnswer(null);
             const msg = err instanceof Error ? err.message : String(err);
             setError(
               msg.includes("timed out") ? "Search service is not responding" : "Search failed",
@@ -3686,7 +3670,7 @@ export function useSearch(params: {
   // Scope changes are synchronous render-time boundaries. Effects run after
   // paint, so clearing in the effect would expose the prior scope's hits for
   // one render (and throughout the debounce) under the newly-selected scope.
-  const resultsAreCurrent = resultsScopeKey === requestScopeKey;
+  const resultsAreCurrent = answer !== null && answer.scopeKey === requestScopeKey;
   const errorIsCurrent = errorScopeKey === requestScopeKey;
   const currentError = errorIsCurrent ? error : null;
   const waitingForCurrentScope = query.trim().length > 0
@@ -3694,7 +3678,10 @@ export function useSearch(params: {
     && currentError === null;
 
   return {
-    results: resultsAreCurrent ? results : null,
+    results: resultsAreCurrent ? answer.results : null,
+    // The query `results` answer: the one typed before it while a new one is in flight, which is the
+    // page's cue that what it holds is not yet this query's.
+    answeredQuery: resultsAreCurrent ? answer.query : null,
     loading: loading || waitingForCurrentScope,
     error: currentError,
   };

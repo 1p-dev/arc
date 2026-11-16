@@ -1,6 +1,6 @@
 import { buildProbeTarget, type ProbeInput, type ProbeTarget } from "./probe.js";
 
-// Synchronous model discovery for `providers.discover` (the Settings -> Providers
+// Synchronous model discovery for `providers.discover` (the Admin → Accounts
 // "add provider" confirm step). Where `probe.ts` answers "is this endpoint
 // reachable?" with no credential and only a model COUNT, this answers "what are
 // the model ids?" WITH the operator's key, so the UI can show the live list and

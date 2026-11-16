@@ -4,6 +4,17 @@ import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js"
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { accountPlanMetadata } from "../canon/account-plan.js";
+import { OPENAI_CODEX_REGISTRY_PROVIDER } from "../catalog/register-curated-providers.js";
+import { setGlobalPluginLogger } from "../logging/tagged-log.js";
+
+/** The info lines the endpoint logged through the tagged logger. */
+const infoLines: string[] = [];
+
+/** A new sink gives the tagged logger a new de-duplication memory, so each case starts clean. */
+function captureInfoLines(): void {
+  infoLines.length = 0;
+  setGlobalPluginLogger({ info: (message: string) => infoLines.push(message), warn: vi.fn(), error: vi.fn() });
+}
 
 const mocks = vi.hoisted(() => ({
   applyLocalNoAuthHeaderOverride: vi.fn((model: unknown) => model),
@@ -99,6 +110,23 @@ describe("raw protocol model resolution", () => {
     expect(mocks.getApiKeyForModel).toHaveBeenCalledTimes(1);
     expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(
       expect.objectContaining({ allowProviderPlugins: false, apiKeyOnly: true }),
+    );
+  });
+
+  it("names chat as the kind of the account it picks, so an automatic account serves before a kept-out one", async () => {
+    const callable = model("openai", "gpt-test");
+    mocks.find.mockImplementation((provider: string, id: string) =>
+      provider === "openai" && id === "gpt-test" ? callable : null,
+    );
+    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toMatchObject({
+      id: "openai/gpt-test",
+    });
+    // One pick: the account order itself narrows to keys before it leaves out the kept-out accounts (model-auth.ts).
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledTimes(1);
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(
+      expect.objectContaining({ routableFor: "chat", apiKeyOnly: true }),
     );
   });
 
@@ -239,6 +267,257 @@ describe("raw protocol model resolution", () => {
       temperature: 0.2,
       apiKey: "provider-secret",
     });
+  });
+});
+
+/** A ChatGPT access token: a JWT whose auth claim names the account, as ChatGPT issues it. */
+function chatGptToken(accountId: string): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [
+    encode({ alg: "none" }),
+    encode({ "https://api.openai.com/auth": { chatgpt_account_id: accountId } }),
+    "sig",
+  ].join(".");
+}
+
+describe("a ChatGPT subscription serves its Codex rows (operator, 2026-11-11)", () => {
+  const CODEX = OPENAI_CODEX_REGISTRY_PROVIDER;
+  const SIGN_IN = chatGptToken("acct-operator");
+
+  /** A row on the ChatGPT subscription's connection, as the runtime registers it. */
+  function codexRow(overrides: Partial<Model<Api>> = {}): Model<Api> {
+    return { ...model(CODEX.id, "gpt-codex-test", CODEX.api), baseUrl: CODEX.baseUrl, ...overrides };
+  }
+
+  function serve(rows: Model<Api>[]): void {
+    mocks.getAll.mockReturnValue(rows);
+    mocks.find.mockImplementation(
+      (provider: string, id: string) => rows.find((row) => row.provider === provider && row.id === id) ?? null,
+    );
+  }
+
+  function signedIn(mode: "oauth" | "token" | "mixed" = "oauth"): void {
+    mocks.resolveModelAuthMode.mockReturnValue(mode);
+    mocks.getApiKeyForModel.mockResolvedValue({
+      apiKey: SIGN_IN,
+      source: `profile:${CODEX.id}:default`,
+      mode: mode === "mixed" ? "oauth" : mode,
+      profileId: `${CODEX.id}:default`,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.discoverModels.mockResolvedValue({ find: mocks.find, getAll: mocks.getAll });
+    // Every wire named here has a built-in adapter, so only the credential rule decides.
+    mocks.getBuiltInApiProvider.mockImplementation(() => ({ stream: vi.fn(), streamSimple: vi.fn() }));
+  });
+
+  it("lists and resolves a Codex row held by a ChatGPT sign-in, asking for no key and naming no account", async () => {
+    // RED at the parent commit: the rule was `anthropic-messages` alone, so an
+    // oauth mode on any other wire was refused before the resolver was called.
+    const row = codexRow();
+    serve([row]);
+    signedIn();
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    const listed = await listProtocolProxyModels();
+    const resolved = await resolveProtocolProxyModel({ requested: `${CODEX.id}/${row.id}` });
+
+    expect(listed.map((entry) => entry.id)).toEqual([`${CODEX.id}/${row.id}`]);
+    expect(resolved).toMatchObject({ id: `${CODEX.id}/${row.id}`, apiKey: SIGN_IN });
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(expect.not.objectContaining({ apiKeyOnly: true }));
+    // The account is the runtime's own choice (its order, cooldowns and
+    // refresh, as a chat turn's): the proxy pins no profile and states no
+    // preference.
+    for (const [call] of mocks.getApiKeyForModel.mock.calls) {
+      expect(call).not.toHaveProperty("profileId");
+      expect(call).not.toHaveProperty("preferredProfile");
+    }
+  });
+
+  it("carries a ChatGPT sign-in to the ChatGPT connection and to nothing that resembles it", async () => {
+    const hostile: Array<[string, Model<Api>]> = [
+      ["the per-token Responses wire", codexRow({ api: "openai-responses", baseUrl: "https://api.openai.com/v1" })],
+      ["another host", codexRow({ baseUrl: "https://evil.example/backend-api" })],
+      ["a lookalike host", codexRow({ baseUrl: "https://chatgpt.com.evil.example/backend-api" })],
+      ["a host under the real one", codexRow({ baseUrl: "https://evil.chatgpt.com/backend-api" })],
+      ["plain http", codexRow({ baseUrl: "http://chatgpt.com/backend-api" })],
+      ["another port", codexRow({ baseUrl: "https://chatgpt.com:8443/backend-api" })],
+      ["no base URL", codexRow({ baseUrl: "" })],
+      ["a base URL that does not parse", codexRow({ baseUrl: "chatgpt.com/backend-api" })],
+      ["another provider on the Codex wire", codexRow({ provider: "openai" })],
+      ["a custom provider on the Codex wire", codexRow({ provider: "custom-codex" })],
+    ];
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    for (const [label, row] of hostile) {
+      serve([row]);
+      for (const mode of ["oauth", "token", "mixed"] as const) {
+        signedIn(mode);
+        await expect(listProtocolProxyModels(), `${label} (${mode})`).resolves.toEqual([]);
+        await expect(
+          resolveProtocolProxyModel({ requested: `${row.provider}/${row.id}` }),
+          `${label} (${mode})`,
+        ).resolves.toBeUndefined();
+      }
+      // Where the provider reads as key-only, the resolver is asked for keys
+      // alone, and a sign-in it hands back anyway is still not carried.
+      mocks.resolveModelAuthMode.mockReturnValue("api-key");
+      await expect(listProtocolProxyModels(), `${label} (api-key)`).resolves.toEqual([]);
+    }
+    expect(mocks.getApiKeyForModel).not.toHaveBeenCalledWith(expect.not.objectContaining({ apiKeyOnly: true }));
+  });
+
+  it("still refuses a sign-in of every other provider, whatever its wire", async () => {
+    const others: Model<Api>[] = [
+      model("xai", "grok-test", "openai-completions"),
+      model("github-copilot", "copilot-test", "openai-completions"),
+      model("openai", "gpt-test", "openai-responses"),
+      model("google-gemini-cli", "gemini-test", "google-generative-ai"),
+      model("openrouter", "router-test", "openai-completions"),
+    ];
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    for (const row of others) {
+      serve([row]);
+      for (const mode of ["oauth", "token", "mixed"] as const) {
+        signedIn(mode);
+        await expect(listProtocolProxyModels(), `${row.provider} (${mode})`).resolves.toEqual([]);
+        await expect(
+          resolveProtocolProxyModel({ requested: `${row.provider}/${row.id}` }),
+          `${row.provider} (${mode})`,
+        ).resolves.toBeUndefined();
+      }
+    }
+    expect(mocks.getApiKeyForModel).not.toHaveBeenCalled();
+  });
+
+  it("decides each wire of a provider on its own, so a sign-in is never listed against a per-token row", async () => {
+    // RED with the listing memoised per provider alone: it resolved one
+    // credential for the provider's first row and reused it, so the sign-in
+    // the subscription row may carry was listed against the per-token row
+    // behind it as well.
+    const subscription = codexRow();
+    const perToken = codexRow({ id: "gpt-per-token", api: "openai-responses", baseUrl: "https://api.openai.com/v1" });
+    serve([subscription, perToken]);
+    signedIn();
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    const listed = await listProtocolProxyModels();
+
+    expect(listed.map((entry) => entry.id)).toEqual([`${CODEX.id}/${subscription.id}`]);
+  });
+
+  it("lists a Claude subscription and a ChatGPT subscription side by side, each on its own wire", async () => {
+    const claude = model("anthropic", "claude-sonnet-4-6", "anthropic-messages");
+    const codex = codexRow();
+    serve([claude, codex]);
+    mocks.resolveModelAuthMode.mockReturnValue("oauth");
+    mocks.getApiKeyForModel.mockImplementation(async ({ model: asked }: { model: Model<Api> }) => ({
+      apiKey: asked.provider === "anthropic" ? "sk-ant-oat01-subscription" : SIGN_IN, // secret-scan-ok: test fixture
+      source: `profile:${asked.provider}:default`,
+      mode: "oauth",
+    }));
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    const listed = await listProtocolProxyModels();
+
+    expect(listed.map((entry) => [entry.id, entry.apiKey])).toEqual([
+      [`anthropic/${claude.id}`, "sk-ant-oat01-subscription"], // secret-scan-ok: test fixture
+      [`${CODEX.id}/${codex.id}`, SIGN_IN],
+    ]);
+  });
+
+  it("leaves a model unavailable when its sign-in cannot be refreshed, as a Claude one is, and tries no other model", async () => {
+    // An expired access token is refreshed inside the runtime's own resolver,
+    // under its lock; a dead or revoked refresh chain throws there. Either
+    // way the endpoint answers "unavailable" for the model asked for and
+    // looks no further: there is no fallback to another model on this path.
+    const rows = [model("anthropic", "claude-sonnet-4-6", "anthropic-messages"), codexRow()];
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    for (const row of rows) {
+      vi.clearAllMocks();
+      serve([row]);
+      mocks.resolveModelAuthMode.mockReturnValue("oauth");
+      mocks.getApiKeyForModel.mockRejectedValue(
+        new Error(`OAuth session for ${row.provider} can no longer be refreshed. Reconnect this provider account.`),
+      );
+
+      await expect(listProtocolProxyModels(), row.provider).resolves.toEqual([]);
+      await expect(
+        resolveProtocolProxyModel({ requested: `${row.provider}/${row.id}` }),
+        row.provider,
+      ).resolves.toBeUndefined();
+      expect(mocks.find.mock.calls, row.provider).toEqual([[row.provider, row.id]]);
+    }
+  });
+
+  it("logs at info, by a stable event name, a sign-in it cannot turn into a credential, without the token, the account or the error text", async () => {
+    // RED before the log: the catch returned undefined silently, so a dead
+    // sign-in was a 404 for a model that exists, with nothing in the journal.
+    const row = codexRow();
+    serve([row]);
+    mocks.resolveModelAuthMode.mockReturnValue("oauth");
+    mocks.getApiKeyForModel.mockRejectedValue(
+      Object.assign(new Error(`refresh refused for ${SIGN_IN} acct-operator`), { name: "OAuthRefreshError" }),
+    );
+    captureInfoLines();
+    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    await expect(resolveProtocolProxyModel({ requested: `${CODEX.id}/${row.id}` })).resolves.toBeUndefined();
+
+    expect(infoLines).toEqual([
+      `[llm-endpoint] lvl=info evt=llm-endpoint-signin-unusable error=OAuthRefreshError mode=oauth provider=${CODEX.id}`,
+    ]);
+  });
+
+  it("logs the same unusable sign-in once, however many requests meet it", async () => {
+    // RED when it logged per request: a key holder could write one info line
+    // per call by asking for a model whose sign-in is dead.
+    const row = codexRow();
+    serve([row]);
+    mocks.resolveModelAuthMode.mockReturnValue("oauth");
+    mocks.getApiKeyForModel.mockRejectedValue(new Error("refresh refused"));
+    captureInfoLines();
+    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    for (let request = 0; request < 20; request++) {
+      await resolveProtocolProxyModel({ requested: `${CODEX.id}/${row.id}` });
+    }
+
+    expect(infoLines).toHaveLength(1);
+  });
+
+  it("logs no sign-in event for a plain-key provider whose key does not resolve", async () => {
+    const row = model("openai", "gpt-test");
+    serve([row]);
+    mocks.resolveModelAuthMode.mockReturnValue("api-key");
+    mocks.getApiKeyForModel.mockRejectedValue(new Error("no key"));
+    mocks.getBuiltInApiProvider.mockImplementation(() => ({ stream: vi.fn(), streamSimple: vi.fn() }));
+    captureInfoLines();
+    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toBeUndefined();
+
+    expect(infoLines).toEqual([]);
+  });
+
+  it("prices a Codex row at zero whatever the registry says, because every ChatGPT account is on a plan", async () => {
+    // The shipped catalogue's `account.plan: "always"` for this provider, read
+    // through the seam every turn uses (agents/account-plan-cost.ts).
+    const row = codexRow({ cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } });
+    serve([row]);
+    signedIn();
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    const resolved = await resolveProtocolProxyModel({ requested: `${CODEX.id}/${row.id}` });
+    const [listed] = await listProtocolProxyModels();
+
+    const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    expect(resolved?.model.cost).toEqual(zero);
+    expect(listed?.model.cost).toEqual(zero);
   });
 });
 

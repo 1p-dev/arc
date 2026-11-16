@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   sessionIndexGet,
+  sessionIndexSetHarnessMode,
   sessionIndexSetKind,
+  sessionIndexSetLineage,
   sessionIndexSetParticipantCountAsync,
 } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
@@ -686,6 +688,47 @@ describe("the room marker on a sidebar row", () => {
     });
     // The chat keeps its place: the mirror moves no timestamp.
     expect(sessionIndexGet("agent:bot:a2a:0123456789abcdef")?.updatedAt).toBe(before);
+  });
+});
+
+describe("harness chats in the sidebar's agent scope", () => {
+  const LEAD = "agent:main:aa:lead";
+  const keysFor = (kinds: string[], agentId = "main") =>
+    listSidebarChats({ projectId: PROJECT_ID, folder: null, agentId, kinds })
+      .sessions.map((row) => row.sessionKey)
+      .toSorted();
+
+  beforeEach(() => {
+    chat(LEAD, 10);
+    for (const [key, mode, minute] of [
+      ["agent:claude:acp:typed", "persistent", 9],
+      ["agent:claude:acp:once", "oneshot", 8],
+    ] as const) {
+      chat(key, minute, { agentId: "claude" });
+      sessionIndexSetLineage(key, { leadKey: LEAD, rootKey: LEAD, depth: 1 });
+      sessionIndexSetHarnessMode(key, mode);
+    }
+  });
+
+  it("lists a harness chat the operator can type into in the agent's default view, with its kind", () => {
+    expect(keysFor(["chat"])).toEqual([LEAD, "agent:claude:acp:typed"].toSorted());
+    const typed = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      agentId: "main",
+      kinds: ["chat"],
+    }).sessions.find((row) => row.sessionKey === "agent:claude:acp:typed");
+    expect(typed?.chatKind).toBe("chat");
+  });
+
+  it("keeps a one-shot harness task in the agent's Helpers view and out of the default one", () => {
+    expect(keysFor(["helper"])).toEqual(["agent:claude:acp:once"]);
+    expect(keysFor(["chat"])).not.toContain("agent:claude:acp:once");
+  });
+
+  it("holds both in All, and leaves another agent's view alone", () => {
+    expect(keysFor([])).toEqual([LEAD, "agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+    expect(keysFor(["chat"], "coder")).toEqual([]);
   });
 });
 

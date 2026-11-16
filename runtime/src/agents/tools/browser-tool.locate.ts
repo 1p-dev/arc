@@ -16,23 +16,42 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { BrowserActRequest } from "../../browser/client-actions-core.js";
+import {
+  type BrowserActRequest,
+  browserCover,
+  browserQuiet,
+  browserSecretFields,
+} from "../../browser/client-actions-core.js";
 import { browserSnapshot } from "../../browser/client.js";
+import { refSignatures } from "../../browser/goal/view.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
-import { actedLine, describeTarget, type LocateDecision, stoppedLine } from "../../browser/locate/decide.js";
+import {
+  actedLine,
+  describeTarget,
+  type LocateDecision,
+  notAgainLine,
+  stoppedLine,
+} from "../../browser/locate/decide.js";
 import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
 import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
-import type { LocateStep } from "../../browser/locate/questions.js";
+import { pageStructureFingerprint, stillShows } from "../../browser/locate/page-change.js";
+import { LOCATE_FIND_MAX_CHARS, type LocateStep } from "../../browser/locate/questions.js";
+import { timingLine } from "../../browser/locate/timing.js";
+import { isCoveredRefusal } from "../../browser/pw-tools-core.shared.js";
+import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
+import type { Dismissal, DismissalPlace } from "./browser-tool.locate.cover.js";
+import type { CutOffRetry } from "./browser-tool.locate.cutoff.js";
+import { isCutOff } from "./browser-tool.refusal.js";
 import { ToolInputError } from "./common.js";
 import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
 /** Steps one call may run: a form or a login, not a script (the oversight question in STEP-COST.md step 3). */
 export const LOCATE_MAX_STEPS = 8;
-/** The phrase is the agent's description of one element, not a page of text. */
-export const LOCATE_FIND_MAX_CHARS = 300;
+// The phrase's cap is the locator's own, which Sidekick's desktop steps hold to as well.
+export { LOCATE_FIND_MAX_CHARS } from "../../browser/locate/questions.js";
 /**
  * The locate snapshot never reaches the agent, so it is not held to the 80k
  * the agent reads: German Wikipedia's article is 930k characters, and the
@@ -53,10 +72,16 @@ type BrowserProxyRequest = (opts: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
+  holdToProxy?: boolean;
 }) => Promise<unknown>;
 
-/** One step as the agent wrote it: what to act on, and the action's own fields. */
-type ActStep = LocateStep & {
+/**
+ * One step as the agent wrote it: what to act on, in words (`find`) or by a
+ * ref it already holds, and the action's own fields.
+ */
+type ActStep = Omit<LocateStep, "find"> & {
+  find?: string;
+  ref?: string;
   text?: string;
   submit?: boolean;
   slowly?: boolean;
@@ -80,21 +105,66 @@ async function runCheck(ctx: LocateContext | null, params: ExpectParams): Promis
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * Get past what covers a click (browser-tool.locate.cover.ts), loaded only when a click was refused as
+ * covered. Its browser effects are this module's own, so a test's fakes for the snapshot, the act and the
+ * pause reach it too; it is loaded when needed and not imported, because the goal loop's client imports this file.
+ */
+async function runDismissal(input: {
+  ref: string;
+  place: DismissalPlace;
+  locate: LocateContext | null;
+  secretProbe?: SecretFieldProbe;
+  typed: ReadonlyMap<string, string>;
+}): Promise<Dismissal> {
+  const { dismissCover } = await import("./browser-tool.locate.cover.js");
+  return dismissCover({
+    ...input,
+    effects: {
+      browserSecretFields,
+      browserQuiet,
+      takeSnapshot,
+      executeActAction: (call) => deps.executeActAction(call),
+      browserCover: (base, opts) => deps.browserCover(base, opts),
+      pause: (ms) => deps.pause(ms),
+    },
+  });
+}
+
+/** A step the browser cut off is run again once, and once more, before the agent is told. */
+export const LOCATE_CUT_OFF_RETRIES = 2;
+
+/** Run a step again after a cut-off (browser-tool.locate.cutoff.ts), loaded only when one happened. */
+async function runCutOffRetry(
+  input: Parameters<typeof import("./browser-tool.locate.cutoff.js").prepareCutOffRetry>[0],
+): Promise<CutOffRetry> {
+  const { prepareCutOffRetry } = await import("./browser-tool.locate.cutoff.js");
+  return prepareCutOffRetry(input);
+}
+
 const deps = {
   browserSnapshot,
+  browserCover,
+  dismissCover: runDismissal,
+  retryCutOff: runCutOffRetry,
   executeActAction,
   locateSteps: runLocator,
   checkExpectation: runCheck,
   pause,
+  now: Date.now,
 };
 
 export const __testing = {
   setDepsForTest(overrides: Partial<typeof deps> | null): void {
     deps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
+    deps.browserCover = overrides?.browserCover ?? browserCover;
+    deps.dismissCover = overrides?.dismissCover ?? runDismissal;
+    deps.retryCutOff = overrides?.retryCutOff ?? runCutOffRetry;
     deps.executeActAction = overrides?.executeActAction ?? executeActAction;
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
     deps.checkExpectation = overrides?.checkExpectation ?? runCheck;
     deps.pause = overrides?.pause ?? pause;
+    deps.now = overrides?.now ?? Date.now;
   },
 };
 
@@ -137,13 +207,18 @@ export type SnapshotPlace = {
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   targetId?: string;
+  /**
+   * Asks which fields are secret, so their values are masked in the snapshot: a prefilled password never
+   * reaches a side model, and never the agent in a candidate's label or a stop's snapshot.
+   */
+  secretProbe?: SecretFieldProbe;
 };
 
 /** An AI snapshot of the tab for a side call; it never reaches the agent. */
 export async function takeSnapshot(
   place: SnapshotPlace,
 ): Promise<{ snapshot: string; url: string; targetId?: string }> {
-  const { baseUrl, profile, proxyRequest, targetId } = place;
+  const { baseUrl, profile, proxyRequest, targetId, secretProbe } = place;
   const query = {
     format: "ai" as const,
     refs: "aria" as const,
@@ -158,7 +233,9 @@ export async function takeSnapshot(
   if (taken.format !== "ai") {
     throw new Error("the browser returned no AI snapshot to read");
   }
-  return { snapshot: taken.snapshot, url: taken.url, targetId: taken.targetId || targetId };
+  const tab = taken.targetId || targetId;
+  const snapshot = secretProbe ? (await maskSecretValues(taken.snapshot, secretProbe, tab)).snapshot : taken.snapshot;
+  return { snapshot, url: taken.url, targetId: tab };
 }
 
 type ExpectReport = { verdict: ExpectOutcome["verdict"]; p?: number; model?: string; looks: number };
@@ -217,6 +294,7 @@ export async function executeExpectedAct(params: {
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   locate: LocateContext | null;
+  secretProbe?: SecretFieldProbe;
 }): Promise<AgentToolResult<unknown>> {
   const { expect, baseUrl, profile, proxyRequest } = params;
   const { expect: _expect, ...request } = params.request;
@@ -231,7 +309,11 @@ export async function executeExpectedAct(params: {
     (typeof details.targetId === "string" && details.targetId) ||
     (typeof request.targetId === "string" && request.targetId.trim()) ||
     undefined;
-  const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+  const checked = await checkAfterAct(
+    expect,
+    { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe },
+    params.locate,
+  );
   return {
     content: [
       ...acted.content,
@@ -251,8 +333,12 @@ function readStep(raw: unknown, where: string): ActStep {
     throw new ToolInputError(`${where}: find works with kind click, type or select`);
   }
   const find = typeof step.find === "string" ? step.find.trim() : "";
-  if (!find) {
-    throw new ToolInputError(`${where}: find says what to act on, in your own words`);
+  const ref = typeof step.ref === "string" ? step.ref.trim() : "";
+  if (find && ref) {
+    throw new ToolInputError(`${where}: give find or ref, not both`);
+  }
+  if (!find && !ref) {
+    throw new ToolInputError(`${where}: say what to act on: find, in your own words, or ref from a snapshot`);
   }
   if (find.length > LOCATE_FIND_MAX_CHARS) {
     throw new ToolInputError(`${where}: find is at most ${LOCATE_FIND_MAX_CHARS} characters`);
@@ -263,12 +349,9 @@ function readStep(raw: unknown, where: string): ActStep {
   if (kind === "select" && (!Array.isArray(step.values) || !step.values.every((value) => typeof value === "string"))) {
     throw new ToolInputError(`${where}: a select step needs values`);
   }
-  if (typeof step.ref === "string" && step.ref.trim()) {
-    throw new ToolInputError(`${where}: give find or ref, not both`);
-  }
   return {
     kind,
-    find,
+    ...(find ? { find } : { ref }),
     ...(typeof step.text === "string" ? { text: step.text } : {}),
     ...(typeof step.submit === "boolean" ? { submit: step.submit } : {}),
     ...(typeof step.slowly === "boolean" ? { slowly: step.slowly } : {}),
@@ -323,103 +406,433 @@ function toActRequest(step: ActStep, ref: string, targetId: string | undefined):
 }
 
 type StepReport = {
-  find: string;
+  find?: string;
+  ref?: string;
   kind: LocateKind;
   outcome: "acted" | "unsure" | "none" | "failed" | "not-run";
-  ref?: string;
   p?: number;
+  /** The control pressed to get past what covered this step's element, by its label. */
+  dismissed?: string;
+  /** The browser cut Player One off during this step, and it was read again and run again. */
+  retriedAfterCutOff?: true;
 };
 
-/** Locate the steps and act on them in order; the agent reads one line a step. */
-export async function executeLocateAct(params: {
+const PAST_TENSE: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "selected in" };
+
+/** Nodes known not to serve a batch, so the next call there goes straight to one act per step. */
+const nodesWithoutBatch = new Set<string>();
+
+/** Forget which nodes cannot batch (tests, and a node that has been updated). */
+export function forgetNodesWithoutBatch(): void {
+  nodesWithoutBatch.clear();
+}
+
+type LocateActParams = {
   request: Record<string, unknown>;
   baseUrl?: string;
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   locate: LocateContext | null;
-}): Promise<AgentToolResult<unknown>> {
+  /** The person's or the node host's browser this call goes to, for remembering that it cannot batch. */
+  nodeId?: string;
+  /** Whether an error is the browser answering that it serves no such route (`SIDEKICK_UNKNOWN_COMMAND`). */
+  isUnknownCommand?: (error: unknown) => boolean;
+  /** Masks the secret fields of every snapshot the call takes (browser-tool.secrets.ts). */
+  secretProbe?: SecretFieldProbe;
+};
+
+/** Whether acting on this step can change the page under the steps after it. */
+const changesPage = (step: ActStep): boolean =>
+  step.kind === "click" || step.kind === "select" || (step.kind === "type" && step.submit === true);
+
+const hasRef = (step: ActStep): step is ActStep & { ref: string } => typeof step.ref === "string";
+
+/**
+ * Steps that all name a ref go in ONE `/act` of kind batch, which stops at the
+ * first failure (`stopOnError`), and its `results` map onto the steps. Toward a
+ * person's browser the relay is held off for it, as `relay: false` does: an
+ * extension that serves no batch answers `SIDEKICK_UNKNOWN_COMMAND`, and then
+ * nothing ran and the steps go one act at a time, which is remembered for that
+ * node. Returns null for "go one at a time".
+ */
+async function runRefBatch(
+  params: LocateActParams,
+  steps: readonly ActStep[],
+  targetId: string | undefined,
+): Promise<{ lines: string[]; reports: StepReport[]; ok: boolean; targetId?: string } | null> {
+  const { baseUrl, profile, proxyRequest } = params;
+  if (!steps.every(hasRef) || (params.nodeId && nodesWithoutBatch.has(params.nodeId))) {
+    return null;
+  }
+  const request: BrowserActRequest = {
+    kind: "batch",
+    actions: steps.map((step) => toActRequest(step, step.ref ?? "", undefined)),
+    stopOnError: true,
+    ...(targetId ? { targetId } : {}),
+  };
+  let acted: AgentToolResult<unknown>;
+  try {
+    acted = await deps.executeActAction({
+      request,
+      baseUrl,
+      profile,
+      proxyRequest,
+      ...(proxyRequest ? { holdToProxy: true } : {}),
+    });
+  } catch (error) {
+    // Nothing ran when the browser serves no batch: one act per step instead, and remembered for that node.
+    if (proxyRequest && params.isUnknownCommand?.(error)) {
+      if (params.nodeId) {
+        nodesWithoutBatch.add(params.nodeId);
+      }
+      return null;
+    }
+    // An existing-session browser answers that it does not serve a batch, before it ran anything.
+    const reason = error instanceof Error ? error.message : String(error);
+    if (/batch is not supported/i.test(reason)) {
+      return null;
+    }
+    // Any other failure may have come after some steps ran: say so, and do not act again.
+    const reports = steps.map((step): StepReport => ({ ref: step.ref, kind: step.kind, outcome: "not-run" }));
+    return {
+      lines: [`The batch did not finish: ${reason}. Some steps may have run; take a snapshot to look.`],
+      reports,
+      ok: false,
+    };
+  }
+  const results = (acted.details as { results?: unknown } | undefined)?.results;
+  const reports: StepReport[] = steps.map((step) => ({ ref: step.ref, kind: step.kind, outcome: "not-run" }));
+  const lines: string[] = [];
+  if (!Array.isArray(results)) {
+    // Something ran, and the browser did not say what: say so rather than act again.
+    lines.push("The browser did not say which steps ran. Take a snapshot to look.");
+    return { lines, reports, ok: false };
+  }
+  for (const [index, step] of steps.entries()) {
+    const result = results[index] as { ok?: boolean; error?: string } | undefined;
+    if (!result) {
+      break;
+    }
+    if (result.ok === true) {
+      lines.push(`${PAST_TENSE[step.kind]} ${step.ref} (by ref)`);
+      reports[index].outcome = "acted";
+      continue;
+    }
+    lines.push(`${step.kind} on ${step.ref} failed: ${result.error ?? "no reason given"}`);
+    reports[index].outcome = "failed";
+    break;
+  }
+  const batchTarget = (acted.details as { targetId?: unknown } | undefined)?.targetId;
+  return {
+    lines,
+    reports,
+    ok: reports.every((report) => report.outcome === "acted"),
+    ...(typeof batchTarget === "string" && batchTarget ? { targetId: batchTarget } : {}),
+  };
+}
+
+/** Locate the steps and act on them in order; the agent reads one line a step. */
+export async function executeLocateAct(params: LocateActParams): Promise<AgentToolResult<unknown>> {
   const { request, baseUrl, profile, proxyRequest } = params;
+  const started = deps.now();
   const steps = readLocateSteps(request);
   const expect = readExpectation(request);
   let targetId = typeof request.targetId === "string" && request.targetId.trim() ? request.targetId.trim() : undefined;
 
-  const look = async (): Promise<{ snapshot: string; url: string }> => {
-    const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId });
-    targetId = taken.targetId;
-    return { snapshot: taken.snapshot, url: taken.url };
-  };
-  const locate = async (from: number): Promise<{ outcome: LocateOutcome; offset: number }> => {
-    const run = async () => {
-      const page = await look();
-      return deps.locateSteps(params.locate, {
-        steps: steps.slice(from),
-        snapshot: page.snapshot,
-        page: { url: page.url },
-      });
-    };
-    let outcome = await run();
-    if (outcome.candidateCount === 0) {
-      await deps.pause(LOCATE_EMPTY_PAGE_WAIT_MS);
-      outcome = await run();
-    }
-    return { outcome, offset: from };
-  };
-
   const lines: string[] = [];
-  const reports: StepReport[] = steps.map((step) => ({ find: step.find, kind: step.kind, outcome: "not-run" }));
-  let current = await locate(0);
-  const firstOutcome = current.outcome;
-  for (const [index, step] of steps.entries()) {
-    let decision: LocateDecision | undefined = current.outcome.decisions[index - current.offset];
-    let failure: string | undefined;
-    // One fresh look when Sidekick says its refs went stale: it checks the ref
-    // before it acts, so nothing happened, and the extension re-attaching to
-    // the tab mid-sequence is what makes them stale (live, 2026-11-02).
-    for (let attempt = 0; attempt < 2 && decision?.kind === "act"; attempt++) {
-      try {
-        await deps.executeActAction({
-          request: toActRequest(step, decision.candidate.ref, targetId),
-          baseUrl,
-          profile,
-          proxyRequest,
-        });
-        failure = undefined;
+  /** How long each call to the locator took, in the order they were made. */
+  const locateMs: number[] = [];
+  let reports: StepReport[] = steps.map((step) => ({
+    ...(step.find ? { find: step.find } : { ref: step.ref }),
+    kind: step.kind,
+    outcome: "not-run" as const,
+  }));
+  let route: LocateOutcome["route"] | "ref" = "ref";
+  let model: string | undefined;
+
+  const batched = await runRefBatch(params, steps, targetId);
+  if (batched) {
+    lines.push(...batched.lines);
+    reports = batched.reports;
+    targetId = batched.targetId ?? targetId;
+  } else {
+    const look = async (): Promise<{ snapshot: string; url: string }> => {
+      const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe });
+      targetId = taken.targetId;
+      return { snapshot: taken.snapshot, url: taken.url };
+    };
+    /** The snapshot the steps were last located against: a step that changes its structure makes the rest stale. */
+    let locatedPage: { snapshot: string; url: string } | null = null;
+    const changedSinceLocated = (page: { snapshot: string; url: string }): boolean =>
+      !locatedPage ||
+      pageStructureFingerprint(page.url, page.snapshot) !==
+        pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
+    /** The snapshot the steps were last located against, or none. */
+    const locatedSnapshot = (): string => locatedPage?.snapshot ?? "";
+    const locatedNow = (): { snapshot: string; url: string } | null => locatedPage;
+    /** Something was acted on since the page was last looked at. */
+    let actedSinceLook = false;
+    /** What this call typed, by ref with the line each ref was: a secret field the call did not fill stops a dismissal. */
+    const typed = new Map<string, string>();
+    /**
+     * Locate the steps that name their element in words, from `from` on; a step with a ref needs no locating.
+     * `fresh` is a snapshot already taken, so a look made to see whether the page changed is not made twice.
+     */
+    const locate = async (
+      from: number,
+      fresh?: { snapshot: string; url: string },
+    ): Promise<{ outcome: LocateOutcome | null; offset: number }> => {
+      const findSteps = steps.slice(from).filter((step): step is ActStep & { find: string } => step.find !== undefined);
+      if (findSteps.length === 0) {
+        return { outcome: null, offset: from };
+      }
+      const run = async (known?: { snapshot: string; url: string }) => {
+        const page = known ?? (await look());
+        locatedPage = page;
+        actedSinceLook = false;
+        const began = deps.now();
+        try {
+          return await deps.locateSteps(params.locate, {
+            steps: findSteps.map((step) => ({ kind: step.kind, find: step.find })),
+            snapshot: page.snapshot,
+            page: { url: page.url },
+          });
+        } finally {
+          locateMs.push(deps.now() - began);
+        }
+      };
+      let outcome = await run(fresh);
+      let note = outcome.note;
+      if (outcome.candidateCount === 0) {
+        await deps.pause(LOCATE_EMPTY_PAGE_WAIT_MS);
+        outcome = await run();
+        note ??= outcome.note;
+      }
+      if (note && !lines.includes(note)) {
+        lines.push(note);
+      }
+      return { outcome, offset: from };
+    };
+    /** Where a step's answer is among the decisions: the steps with a find before it, from the offset. */
+    const positionOf = (index: number, offset: number): number =>
+      steps.slice(offset, index).filter((step) => step.find !== undefined).length;
+
+    let current = await locate(0);
+    route = current.outcome?.route ?? "ref";
+    model = current.outcome?.model;
+    for (const [index, step] of steps.entries()) {
+      let decision: LocateDecision | undefined;
+      if (hasRef(step)) {
+        // The agent already holds the ref: nothing to locate.
+        decision = {
+          kind: "act",
+          via: "exact",
+          candidate: { ref: step.ref, role: "element", label: "", near: "", section: "", after: "", order: index },
+        };
+      } else {
+        decision = current.outcome?.decisions[positionOf(index, current.offset)];
+      }
+      // Typing alone is not looked at after, but it can open a list or enable a button: before giving up on a
+      // step that was not found, look once, and locate it again if the page changed.
+      if (decision?.kind !== "act" && !hasRef(step) && actedSinceLook) {
+        try {
+          const page = await look();
+          actedSinceLook = false;
+          if (changedSinceLocated(page)) {
+            current = await locate(index, page);
+            decision = current.outcome?.decisions[0];
+          }
+        } catch {
+          // The step answers as it did.
+        }
+      }
+      let failure: string | undefined;
+      let dismissed: string | undefined;
+      let retriedCutOff = false;
+      /** What happened before the step's outcome, told first: the press that got past what covered its element. */
+      const before: string[] = [];
+      /** Why a dismissal or a second run did nothing, or what it did, said after the step's own line. */
+      const notes: string[] = [];
+      // One fresh look when Sidekick says its refs went stale: it checks the ref
+      // before it acts, so nothing happened, and the extension re-attaching to
+      // the tab mid-sequence is what makes them stale (live, 2026-11-02). A ref
+      // the agent gave cannot be found again, so that one is its to renew.
+      // And one dismissal when a click was covered (a password manager's prompt, a banner), then the click
+      // once more: never a second dismissal for a step.
+      let retriedStale = false;
+      let triedDismissal = false;
+      let cutOffRuns = 0;
+      /** The page this step was located against: a press is run again after a cut-off only if it is unchanged. */
+      let locatedFor = locatedNow();
+      while (decision?.kind === "act") {
+        try {
+          await deps.executeActAction({
+            request: toActRequest(step, decision.candidate.ref, targetId),
+            baseUrl,
+            profile,
+            proxyRequest,
+          });
+          failure = undefined;
+          break;
+        } catch (error) {
+          failure = error instanceof Error ? error.message : String(error);
+          // After a cut-off the page is not the one the step was located on, and a plain look would bypass the gates.
+          if (!hasRef(step) && !retriedStale && cutOffRuns === 0 && isSidekickStaleElementRefusal(failure)) {
+            retriedStale = true;
+            current = await locate(index);
+            decision = current.outcome?.decisions[0];
+            continue;
+          }
+          // The browser cut Player One off mid-request (a password manager's frame): the refs went stale, and a
+          // step that named its element in words is found again in a fresh look and run once more (twice at
+          // most), through the loop's secret and commit gates for a press. A step by ref is the agent's to renew.
+          if (!hasRef(step) && cutOffRuns < LOCATE_CUT_OFF_RETRIES && isCutOff(error)) {
+            cutOffRuns += 1;
+            let pending: Awaited<ReturnType<typeof locate>> | undefined;
+            const again = await deps.retryCutOff({
+              step,
+              before: locatedFor,
+              look,
+              relocate: async (page) => {
+                // Held until the step is to run again: a failed re-find must not replace what failed.
+                pending = await locate(index, page);
+                const found = pending.outcome?.decisions[0];
+                return found?.kind === "act" ? found.candidate : null;
+              },
+              locate: params.locate,
+              secretProbe: params.secretProbe,
+              typed,
+            });
+            notes.push(again.line);
+            if (again.retry && pending) {
+              current = pending;
+              decision = pending.outcome?.decisions[0];
+              retriedCutOff = true;
+              continue;
+            }
+            break;
+          }
+          if (!hasRef(step) && cutOffRuns >= LOCATE_CUT_OFF_RETRIES && isCutOff(error)) {
+            notes.push(
+              `The browser cut Player One off again after ${cutOffRuns + 1} runs of this step, so it was not run again.`,
+            );
+            break;
+          }
+          if (step.kind !== "click" || triedDismissal || !isCoveredRefusal(failure)) {
+            break;
+          }
+          triedDismissal = true;
+          const got = await deps.dismissCover({
+            ref: decision.candidate.ref,
+            place: {
+              baseUrl,
+              profile,
+              proxyRequest,
+              targetId,
+              nodeId: params.nodeId,
+              isUnknownCommand: params.isUnknownCommand,
+            },
+            locate: params.locate,
+            secretProbe: params.secretProbe,
+            typed,
+          });
+          targetId = got.targetId ?? targetId;
+          dismissed = got.pressed;
+          if (!got.retry) {
+            // Nothing was pressed, or the page could not be read after the press: said after the click's failure.
+            notes.push(...got.lines);
+            break;
+          }
+          before.push(...got.lines);
+          // The dismissal did not change what the agent asked for: an element the page still shows after the
+          // press is clicked again with no new judgement. Asking again put the same lone button at 0.30 and
+          // stopped the click (live, mai, 2026-11-15). Only an element that has gone or changed is found again,
+          // in the page as it is now; when nothing was pressed (the cover had gone by itself), the click is
+          // simply made again.
+          const shown = locatedNow();
+          if (!hasRef(step) && got.page && !(shown && stillShows(shown, got.page, decision.candidate.ref))) {
+            try {
+              current = await locate(index, got.page);
+            } catch (error) {
+              // The press landed: said in the order it happened, after the click's failure, rather than lost.
+              const why = error instanceof Error ? error.message : String(error);
+              notes.push(
+                ...before.splice(0),
+                `The page could not be read after that (${why}), so it was not clicked again.`,
+              );
+              break;
+            }
+            decision = current.outcome?.decisions[0];
+          }
+          // The overlay is gone: a cut-off after this compares against the page as it is now.
+          locatedFor = got.page ?? locatedFor;
+        }
+      }
+      if (!decision || decision.kind !== "act") {
+        const stopped: Exclude<LocateDecision, { kind: "act" }> = decision ?? { kind: "unsure", options: [] };
+        const asked = { kind: step.kind, find: step.find ?? "" };
+        // After a press that landed, the step is told as not made again, never as nothing done.
+        lines.push(...before, dismissed ? notAgainLine(asked, stopped) : stoppedLine(asked, stopped));
+        if (current.outcome?.candidateCount === 0) {
+          lines.push("The page showed no elements to act on; it may still have been loading.");
+        }
+        if (current.outcome?.reason) {
+          lines.push(`The locator could not answer: ${current.outcome.reason}.`);
+        }
+        lines.push(...notes);
+        reports[index] = { ...reports[index], outcome: stopped.kind, ...(dismissed ? { dismissed } : {}) };
         break;
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-        if (attempt > 0 || !isSidekickStaleElementRefusal(failure)) {
+      }
+      if (failure !== undefined) {
+        lines.push(
+          ...before,
+          `${step.kind} on ${describeTarget(decision.candidate)} for "${step.find ?? step.ref}" failed: ${failure}`,
+          ...notes,
+        );
+        reports[index] = {
+          ...reports[index],
+          outcome: "failed",
+          ref: decision.candidate.ref,
+          ...(dismissed ? { dismissed } : {}),
+          ...(retriedCutOff ? { retriedAfterCutOff: true as const } : {}),
+        };
+        break;
+      }
+      lines.push(
+        ...before,
+        hasRef(step)
+          ? `${PAST_TENSE[step.kind]} ${step.ref} (by ref)`
+          : actedLine({ kind: step.kind, find: step.find ?? "" }, decision, current.outcome?.model),
+        ...notes,
+      );
+      reports[index] = {
+        ...reports[index],
+        outcome: "acted",
+        ref: decision.candidate.ref,
+        ...(decision.p !== undefined ? { p: decision.p } : {}),
+        ...(dismissed ? { dismissed } : {}),
+        ...(retriedCutOff ? { retriedAfterCutOff: true as const } : {}),
+      };
+      if (step.kind === "type") {
+        typed.set(decision.candidate.ref, refSignatures(locatedSnapshot()).get(decision.candidate.ref) ?? "");
+      }
+      // A step that can change the page (a click, a choice, a submit) makes the rest stale: look once, and
+      // locate them again only if what the page is made of changed. Typing alone does not change it.
+      actedSinceLook = true;
+      if (changesPage(step) && steps.slice(index + 1).some((next) => next.find)) {
+        try {
+          const page = await look();
+          actedSinceLook = false;
+          if (changedSinceLocated(page)) {
+            current = await locate(index + 1, page);
+          }
+        } catch (error) {
+          // The step landed: say so, and that the rest did not run, rather than lose the whole report.
+          const why = error instanceof Error ? error.message : String(error);
+          lines.push(`The page could not be read after step ${index + 1}: ${why}. Later steps did not run.`);
           break;
         }
-        current = await locate(index);
-        decision = current.outcome.decisions[0];
       }
-    }
-    if (!decision || decision.kind !== "act") {
-      const stopped: Exclude<LocateDecision, { kind: "act" }> = decision ?? { kind: "unsure", options: [] };
-      lines.push(stoppedLine(step, stopped));
-      if (current.outcome.candidateCount === 0) {
-        lines.push("The page showed no elements to act on; it may still have been loading.");
-      }
-      if (current.outcome.reason) {
-        lines.push(`The locator could not answer: ${current.outcome.reason}.`);
-      }
-      reports[index].outcome = stopped.kind;
-      break;
-    }
-    if (failure !== undefined) {
-      lines.push(`${step.kind} on ${describeTarget(decision.candidate)} for "${step.find}" failed: ${failure}`);
-      reports[index] = { ...reports[index], outcome: "failed", ref: decision.candidate.ref };
-      break;
-    }
-    lines.push(actedLine(step, decision, current.outcome.model));
-    reports[index] = {
-      ...reports[index],
-      outcome: "acted",
-      ref: decision.candidate.ref,
-      ...(decision.p !== undefined ? { p: decision.p } : {}),
-    };
-    if (step.kind === "click" && index < steps.length - 1) {
-      current = await locate(index + 1);
     }
   }
   const notRun = reports.filter((report) => report.outcome === "not-run").length;
@@ -429,12 +842,18 @@ export async function executeLocateAct(params: {
   const ok = reports.every((report) => report.outcome === "acted");
   let expected: ExpectReport | undefined;
   if (expect && ok) {
-    const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId }, params.locate);
+    const checked = await checkAfterAct(
+      expect,
+      { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe },
+      params.locate,
+    );
     lines.push(checked.line);
     expected = checked.report;
   } else if (expect) {
     lines.push(`Did not check "${expect}", because not every step ran.`);
   }
+  const ms = deps.now() - started;
+  lines.push(timingLine({ totalMs: ms, what: "locator", modelMs: locateMs }));
   return {
     // Element names come from the page, so the report is marked as page content.
     content: [
@@ -443,8 +862,11 @@ export async function executeLocateAct(params: {
     details: {
       ok,
       targetId,
-      route: firstOutcome.route,
-      ...(firstOutcome.model ? { model: firstOutcome.model } : {}),
+      route,
+      ...(model ? { model } : {}),
+      ...(batched ? { batch: true } : {}),
+      ms,
+      locateMs,
       steps: reports,
       ...(expected ? { expect: expected } : {}),
     },

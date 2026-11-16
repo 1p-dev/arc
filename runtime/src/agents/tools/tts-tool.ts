@@ -12,7 +12,11 @@ const TtsToolSchema = Type.Object({
   channel: Type.Optional(Type.String({ description: "Optional channel id to pick output format (e.g. telegram)." })),
 });
 
-export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: GatewayMessageChannel }): AnyAgentTool {
+export function createTtsTool(opts?: {
+  config?: PlayerOneConfig;
+  agentChannel?: GatewayMessageChannel;
+  agentId?: string;
+}): AnyAgentTool {
   return {
     label: "TTS",
     name: "tts",
@@ -27,11 +31,19 @@ export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: 
         text,
         cfg,
         channel: channel ?? opts?.agentChannel,
+        // An agent with a voice of its own speaks on that voice's provider or not at all.
+        ...(opts?.agentId ? { agentId: opts.agentId } : {}),
       });
 
       if (result.success && result.audioPath) {
         return {
-          content: [{ type: "text", text: "Generated audio reply." }],
+          // A later row of the Spoken replies list than the first spoke: the agent is told, to say so.
+          content: [
+            {
+              type: "text",
+              text: result.notice ? `Generated audio reply. ${result.notice}` : "Generated audio reply.",
+            },
+          ],
           details: {
             audioPath: result.audioPath,
             provider: result.provider,
@@ -47,7 +59,7 @@ export function createTtsTool(opts?: { config?: PlayerOneConfig; agentChannel?: 
         content: [
           {
             type: "text",
-            text: result.error ?? "TTS conversion failed",
+            text: [result.error ?? "TTS conversion failed", result.notSpokenNotice].filter(Boolean).join(" "),
           },
         ],
         details: { error: result.error },

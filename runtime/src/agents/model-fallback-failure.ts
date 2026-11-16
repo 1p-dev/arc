@@ -7,6 +7,7 @@ import {
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
+import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
@@ -25,7 +26,7 @@ export type TerminalModelFailureAction = {
   /** "/" is the chat itself: some failures are fixed by starting a new thread,
    * not by visiting an admin page (#529). Mirrored in
    * ui/src/lib/llm-error-classifier.ts -- keep the two in step. */
-  path: "/admin/providers" | "/admin/models" | "/";
+  path: "/admin/accounts" | "/admin/models" | "/";
 };
 
 export type TerminalModelFailurePresentation = {
@@ -254,11 +255,74 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
   return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Settings → Models.${additional}`;
 }
 
+/**
+ * When the soonest rate limit behind a walk lifts, if an attempt recorded it,
+ * as a clock: "at 10:00 UTC", or "on 2026-11-20 at 05:00 UTC" when it is not
+ * today. A clock and not a span, because the sentence is stored in the entry
+ * and read again hours later, when "about 50 minutes" would no longer be true.
+ * Said in the card's own sentence, so a reader of the entry as text (a
+ * harness's `chat_read`) learns when to try again without opening the trace.
+ */
+function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
+  const soonest = attempts
+    .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
+    // A value no clock can show (Infinity, past the Date range) is no time.
+    .filter(
+      (until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()),
+    )
+    .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
+  if (soonest === undefined) {
+    return undefined;
+  }
+  const iso = new Date(soonest).toISOString();
+  const clock = `at ${iso.slice(11, 16)} UTC`;
+  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `on ${iso.slice(0, 10)} ${clock}`;
+}
+
 function appendHint(message: string, hint: string | undefined): string {
   return hint ? `${message} ${hint}` : message;
 }
 
-export function presentTerminalModelFailure(params: {
+const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
+
+/**
+ * The sentence a limit card adds when a key could have answered: it names the
+ * key, says why it was not used, and gives both ways on, in the pages' words
+ * (routing experience, section 05). A choice on purpose lasts for that chat;
+ * the account's Chat switch in its Used for panel lasts for every chat.
+ */
+export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe[]): string | undefined {
+  const first = keys[0];
+  if (!first) {
+    return undefined;
+  }
+  const names = keys.map((key) => key.subject);
+  const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const verb = keys.length === 1 ? "is" : "are";
+  const one = keys.length === 1;
+  return (
+    `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
+    `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
+    `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
+    `To let Player One use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
+    `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
+  );
+}
+
+export function presentTerminalModelFailure(
+  params: Parameters<typeof presentTerminalModelFailureBase>[0],
+): TerminalModelFailurePresentation {
+  const presented = presentTerminalModelFailureBase(params);
+  if (!LIMIT_CARD_REASONS.has(presented.reason)) {
+    return presented;
+  }
+  const sentence = formatKeyThatCouldServeSentence(params.keysThatCouldServe ?? []);
+  return sentence
+    ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
+    : presented;
+}
+
+function presentTerminalModelFailureBase(params: {
   attempts: readonly FallbackAttempt[];
   availableProviderIds?: readonly string[];
   /** False when the chain ran with no fallback beyond its primary. */
@@ -272,6 +336,12 @@ export function presentTerminalModelFailure(params: {
    * refused before any model was tried. Ignored when there are attempts.
    */
   reason?: FailoverReason;
+  /**
+   * Keys that could answer now but are kept out of automatic use. A limit that
+   * ends the turn names them, with the two ways on: use one for this chat, or
+   * switch Chat on for it in its Used for panel (routable model lists plan, phase 1).
+   */
+  keysThatCouldServe?: readonly KeyThatCouldServe[];
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -308,10 +378,10 @@ export function presentTerminalModelFailure(params: {
       provider,
       title: providerIssue?.title ?? "Provider connections need attention",
       message: appendHint(
-        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Settings → Providers.`,
+        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Admin → Accounts.`,
         hint,
       ),
-      action: { label: "Reconnect provider", path: "/admin/providers" },
+      action: { label: "Reconnect provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -331,7 +401,7 @@ export function presentTerminalModelFailure(params: {
           `Add credits for ${formatProviderList(providers)}, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review provider", path: "/admin/providers" },
+      action: { label: "Review provider", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -342,15 +412,19 @@ export function presentTerminalModelFailure(params: {
   }
 
   if (reason === "rate_limit") {
+    const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
     return {
       reason,
       provider,
       title: providerIssue?.title ?? "Every configured provider is rate-limited",
       message: appendHint(
-        `Wait for ${formatProviderList(providers)} to reset, or switch to another connected provider.`,
+        `Wait for ${formatProviderList(providers)} to reset${
+          // With several providers the time is the first one's, not all of theirs.
+          resetAt ? (providers.length > 1 ? ` (the first ${resetAt})` : ` ${resetAt}`) : ""
+        }, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review providers", path: "/admin/providers" },
+      action: { label: "Review providers", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -418,10 +492,10 @@ export function presentTerminalModelFailure(params: {
       provider,
       title: providerIssue?.title ?? "No account can serve this model",
       message: appendHint(
-        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Settings → Providers.",
+        "Every account for this provider is switched off, cooling down, or needs reconnecting. Re-enable or reconnect one under Admin → Accounts.",
         hint,
       ),
-      action: { label: "Review accounts", path: "/admin/providers" },
+      action: { label: "Review accounts", path: "/admin/accounts" },
       attempts,
       availableProviders,
       trace,
@@ -632,6 +706,8 @@ export function createModelFallbackFailureError(params: {
   requestedRef?: string;
   /** The reason to present for a run refused before any attempt (see presentTerminalModelFailure). */
   reason?: FailoverReason;
+  /** Keys that could answer now but are kept out of automatic use (see presentTerminalModelFailure). */
+  keysThatCouldServe?: readonly KeyThatCouldServe[];
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -647,6 +723,7 @@ export function createModelFallbackFailureError(params: {
     priorTrace: params.priorTrace,
     requestedRef: params.requestedRef,
     reason: params.reason,
+    keysThatCouldServe: params.keysThatCouldServe,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {
@@ -672,6 +749,34 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
     message: "No model to run on: no model provider is connected",
     attempts: [],
     reason: "auth",
+  });
+}
+
+/** What the card says when every connected account is kept out of automatic use, in the pages' words. */
+export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
+const NO_ROUTABLE_MODEL_FIX =
+  "a model for this chat, or switch Chat on for an account in its Used for panel under Admin → Accounts, or for one model under Also used automatically on Admin → Agent Models.";
+export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automatically for chat: every account, or every model it serves, is used only when you pick it. Select ${NO_ROUTABLE_MODEL_FIX}`;
+
+/**
+ * The refusal for a turn with no model to run on because every connected
+ * account is kept out of automatic use (routable model lists plan): routing
+ * does not fall back to such an account, so the chat reads "Select a model" and
+ * a turn started any other way (a job, a teammate, a channel) stops here and
+ * names the fix. Same card as `noConnectedProviderFailure`, other words.
+ */
+export function noRoutableModelFailure(): ModelFallbackFailureError {
+  const base = presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" });
+  return new ModelFallbackFailureError(NO_ROUTABLE_MODEL_MESSAGE, {
+    attempts: [],
+    presentation: {
+      ...base,
+      title: NO_ROUTABLE_MODEL_TITLE,
+      message: NO_ROUTABLE_MODEL_MESSAGE,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      why: NO_ROUTABLE_MODEL_MESSAGE,
+      remedy: `What you can do: select ${NO_ROUTABLE_MODEL_FIX}`,
+    },
   });
 }
 

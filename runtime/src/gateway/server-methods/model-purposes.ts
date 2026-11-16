@@ -1,19 +1,26 @@
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
+import { accountKindServingKind } from "../../agents/model-billing.js";
+import { getKnownProvider } from "../../agents/providers/known-providers.js";
+import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
-import { accountKindServed } from "../../agents/tools/model-billing.js";
+import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
+import type { KindSources } from "../../agents/routing/kind-sources.js";
+import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
-import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
+import { FAST_VOICE_PROVIDER, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
   curatedCatalogueRevision,
   curatedDefaultFor,
   curatedDispatchModelId,
+  curatedImageGenerationChain,
   curatedKindDispatchId,
   curatedKindModel,
   curatedKindModels,
@@ -22,27 +29,45 @@ import {
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
-import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
+import { embeddingCatalogueProvider, REMOTE_EMBEDDING_PROVIDERS } from "../../embeddings/catalogue.js";
+import { embeddingKindOrder } from "../../embeddings/kind.js";
+import { imageGenerationProviderAccess } from "../../image-generation/access.js";
+import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
+import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
 import {
   decisionsEndpointFor,
   judgementDefaultFor,
   judgementOfferedModelIds,
 } from "../../judge/judgement-providers.js";
-import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
-import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
-import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
-import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
-import { resolveModelEntries } from "../../media-understanding/resolve.js";
-import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
-import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { getActiveRuntimeWebToolsMetadata } from "../../secrets/runtime.js";
-import { listVoiceCredentials } from "../../voice/credentials.js";
 import {
-  hasWebSearchProviderCredential,
-  listWebSearchProviders,
-  resolveWebSearchProviderId,
-} from "../../web-search/runtime.js";
+  judgementAdapterProviders,
+  judgementKindOrder,
+  productionDeps as judgeProductionDeps,
+} from "../../judge/service.js";
+import { defaultImageModelFor } from "../../media-understanding/defaults.js";
+import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import {
+  buildMediaUnderstandingRegistry,
+  normalizeMediaProviderId,
+} from "../../media-understanding/provider-registry.js";
+import {
+  listManagedInfrastructureProviders,
+  productionRecordingTranscriberDeps,
+  transcriptionKindOrder,
+} from "../../media-understanding/recording-transcriber.js";
+import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
+import { transcribesFiles } from "../../media-understanding/transcribes-files.js";
+import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
+import type { SpeechProviderPlugin } from "../../plugins/types.js";
+import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
+import { listSpeechProviders } from "../../tts/provider-registry.js";
+import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
+import { resolveTtsConfig } from "../../tts/tts.js";
+import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { voiceBotSupports } from "../../voice/tunnel-slot.js";
+import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
+import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -64,7 +89,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 /** The purposes `models.purposes` answers, named as the catalogue names them. */
 export const MODEL_PURPOSES = [
+  "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "transcription",
@@ -93,9 +120,9 @@ export type PurposeRow = {
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /**
-   * Spoken replies: false when a live call cannot speak with it (its
-   * provider's live-call socket does not serve it), so calls speak with the
-   * provider's default instead. Absent: calls can, or it is not known.
+   * Spoken replies: false when a live call cannot speak with it (no socket the
+   * connected voice-bot speaks for its provider serves it), so calls speak
+   * with the provider's default instead. Absent: calls can, or it is not known.
    */
   liveCalls?: false;
   /** Embedding: what it embeds. */
@@ -110,12 +137,12 @@ export type PurposeRow = {
 export type PurposeUnusableReason =
   /** No account for the provider at all. */
   | "not-connected"
-  /** The provider is connected, but this use reads a key of its own (a voice key, a web-search key). */
-  | "no-key"
-  /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
+  /** The operator switched the provider, or every account it has, off on the Accounts page, and this use honours that. */
   | "switched-off"
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
-  | "unavailable";
+  | "unavailable"
+  /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
+  | "needs-api-key";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -133,7 +160,7 @@ export type PurposeCurrent = {
 export type PurposeProvider = {
   /** The catalogue provider id (for a web-search provider that runs no model, its plugin id). */
   provider: string;
-  /** The id the setting uses for this provider, when it differs (memory calls Google `gemini`, web search calls xAI `grok`). */
+  /** The id the setting uses for this provider, when it differs (the embedding adapter calls Google `gemini`, web search calls xAI `grok`). */
   settingId?: string;
   /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Player One Provider's. */
   label?: string;
@@ -146,9 +173,9 @@ export type PurposeProvider = {
   /**
    * The kind of account this use runs on here: "api", "subscription" or
    * "included" (canon/account-kind.ts), the word the list shows beside the
-   * provider. A use that reads a key of its own (a live call's voice key, a
-   * web-search key) runs on that key, an API key; any other on the provider's
-   * own accounts. Absent for a provider the catalogue has no file for.
+   * provider. Voice runs on the provider's API-key account (the seam serves
+   * no sign-in); any other use on the provider's own accounts. Absent for a
+   * provider the catalogue has no file for.
    */
   accountKind?: AccountKind;
 };
@@ -157,15 +184,33 @@ export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something this list cannot show as one pick (a hand-made list, a local model). */
   custom?: true;
-  /** Web search: the search provider the config names (its `settingId` or `provider`), when it names one listed here. */
+  /** Web search: the first search provider the operator placed in the routable list (its `settingId` or `provider`). */
   configured?: string;
-  /** Web search: the search provider in effect (its `settingId` or `provider`), configured or auto-detected. */
+  /** Web search: the search provider in effect (its `settingId` or `provider`): the first in the routable list that can serve. */
   active?: string;
+  /** A kind with two lists (decision models, web search, images, media and spoken replies): the lists, from the kind resolver (agents/routing/kind-resolver.ts). */
+  lists?: PurposeLists;
 };
 
 export type ModelPurposesPayload = {
   revision: number;
   purposes: Record<ModelPurpose, PurposeAnswer>;
+  /**
+   * Live voice's lists (voice/live-voice-kind.ts): the providers a call for an agent with no voice of its own can
+   * start on, in order. Not a purpose of its own: the provider's models are chosen on the purposes above.
+   */
+  liveVoice?: { lists: PurposeLists };
+  /**
+   * Reading PDFs' lists (agents/tools/pdf-kind.ts): the chat models the `pdf` tool reads a document with, in order,
+   * for the PDFs list on the Vision tab. Not a purpose of its own: the rows are chat models, on chat's own dispatch.
+   */
+  pdfReading?: { lists: PurposeLists };
+  /**
+   * Auto (agents/auto-model/available.ts): `routable` is whether the rule lets Auto choose any chat model by itself.
+   * While it is false Auto does not start, and the chat picker and the Auto pick switch do not offer it. Left out when
+   * the stores could not be read, and by a gateway from before 4.0.29.
+   */
+  auto?: { routable: boolean };
 };
 
 /** What the answer reads besides the catalogue; tests replace these. */
@@ -173,19 +218,51 @@ export type ModelPurposesDeps = {
   cfg: PlayerOneConfig;
   hasProviderAuth: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
-  voiceKeyProviders: () => ReadonlySet<string>;
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
   platformProviders: () => readonly string[];
-  voiceProviders: () => readonly string[];
-  memoryEmbeddingProviders: () => readonly string[];
+  /** The live call providers, or those offered for one voice purpose (`voiceProvidersFor`). */
+  voiceProviders: (purpose?: VoicePurpose) => readonly string[];
+  embeddingAdapters: () => readonly string[];
+  /**
+   * Whether a provider's connection can serve a part other than chat, by the
+   * provider access seam (agents/providers/provider-access.ts), which reads
+   * the connection and nothing else: embeddings and decision models are
+   * reached through it, so their pages answer as it does.
+   */
+  connectionAccess: (provider: string) => { usable: true } | { usable: false; reason: PurposeUnusableReason };
   judgementProviders: () => string[];
-  /** The account the judge would use on a provider (judge/service.ts). Absent: nothing is known against any account. */
-  judgementAccount?: (provider: string) => JudgementAccount;
-  /** The provider's account kind from its stored accounts (agents/tools/model-billing.ts). Absent: none is known. */
-  accountKind?: (provider: string) => AccountKind | undefined;
+  /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
+  /** The kind of the accounts of `provider` that serve `kind` (the use a row is listed for), not its best account. */
+  accountKind?: (provider: string, kind: RoutingKind) => AccountKind | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
-  activeWebSearchProvider: (cfg: PlayerOneConfig) => string | undefined;
+  /** The Web Search lists' order (kind resolver). Absent: read from the stores. */
+  webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
+  /** The Decision Models lists' order (kind resolver). Absent: read from the stores. */
+  judgementOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** What the four media kinds' lists read besides the providers: the placement, the provider order, the ignore. Absent: the routing store. */
+  kindSources?: (kind: ListedKind) => KindSources;
+  /** The Image Models Generation list's order (kind resolver). Absent: read from the stores. */
+  imageGenerationOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** Whether an image adapter can generate now, by the provider's id; undefined when it has no adapter. Absent: asked of the adapters. */
+  imageGenerationAccess?: (provider: string) => { ok: true } | { ok: false; reason: PurposeUnusableReason } | undefined;
+  /** The Vision tab's Images list's order (kind resolver). Absent: read from the stores. */
+  imageDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
+  /** The Vision tab's Video list's order (kind resolver). Absent: read from the stores. */
+  videoDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
+  /** The Voice Models Spoken replies list's order (kind resolver). Absent: read from the stores. */
+  speechOrder?: (cfg: PlayerOneConfig, providers: readonly SpeechProviderPlugin[]) => KindOrder;
+  /** The registered speech providers, the rows of the Spoken replies list. Absent: the registry's. */
+  speechProviders?: () => readonly SpeechProviderPlugin[];
+  /** The Embedding Models list's order (kind resolver). Absent: read from the stores. */
+  embeddingOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** The Voice Models Live voice list's order (kind resolver). Absent: read from the stores. */
+  liveVoiceOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  pdfReadingOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** Whether Auto has a chat model the rule lets it choose by itself. Absent: `auto` is left out of the answer. */
+  autoHasRoutableChoice?: (cfg: PlayerOneConfig) => boolean;
+  /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
+  transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
 
 function productionDeps(): ModelPurposesDeps {
@@ -193,6 +270,7 @@ function productionDeps(): ModelPurposesDeps {
   const agentDir = resolvePlayerOneCodingAgentDir();
   return {
     cfg,
+    autoHasRoutableChoice,
     hasProviderAuth: (provider) => {
       try {
         return hasStaticProviderAuth({ provider, cfg, agentDir });
@@ -208,38 +286,23 @@ function productionDeps(): ModelPurposesDeps {
         return false;
       }
     },
-    voiceKeyProviders: () => {
-      try {
-        return new Set(listVoiceCredentials(resolvePlayerOneStateDir()).map((credential) => credential.provider));
-      } catch {
-        return new Set();
-      }
-    },
     mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
     platformProviders: listManagedInfrastructureProviders,
-    voiceProviders: () => VOICE_CALL_PROVIDERS,
-    memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
+    voiceProviders: voiceProvidersFor,
+    embeddingAdapters: () => REMOTE_EMBEDDING_PROVIDERS,
+    connectionAccess: (provider) => {
+      const status = providerAccessStatus({ provider, cfg, agentDir });
+      return status.ok ? { usable: true } : { usable: false, reason: connectionReasonOf(status.reason) };
+    },
     judgementProviders: judgementAdapterProviders,
-    judgementAccount: (provider) => judgementAccountFor(provider, { cfg, agentDir }),
-    accountKind: (provider) => {
+    accountKind: (provider, kind) => {
       try {
-        return accountKindServed(provider);
+        return accountKindServingKind(provider, kind);
       } catch {
         return undefined;
       }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
-    activeWebSearchProvider: (config) => {
-      const selected = getActiveRuntimeWebToolsMetadata()?.search.selectedProvider;
-      if (selected) {
-        return selected;
-      }
-      try {
-        return resolveWebSearchProviderId({ config, search: config.tools?.web?.search }) || undefined;
-      } catch {
-        return undefined;
-      }
-    },
   };
 }
 
@@ -285,7 +348,27 @@ function kindRow(kind: ModelKind, row: ReturnType<typeof curatedKindModels>[numb
 }
 
 /** The purposes a live call and audio_say run on the voice providers. */
-type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "realtime-voice";
+export type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "realtime-voice";
+
+/**
+ * The live call providers, or those a voice purpose's picks are offered for: a
+ * call provider is offered only for what runs on it. Narration speaks on a
+ * Spoken replies provider (`audio_say`), and a Fast voice call runs on one
+ * provider alone, so a call voice such as xAI has neither pick.
+ */
+export function voiceProvidersFor(
+  purpose?: VoicePurpose,
+  speechProviders: () => readonly SpeechProviderPlugin[] = listSpeechProviders,
+): readonly string[] {
+  if (purpose === "narration") {
+    const spoken = new Set(speechProviders().map(speechRowProvider));
+    return VOICE_CALL_PROVIDERS.filter((provider) => spoken.has(provider));
+  }
+  if (purpose === "realtime-voice") {
+    return VOICE_CALL_PROVIDERS.filter((provider) => provider === FAST_VOICE_PROVIDER);
+  }
+  return VOICE_CALL_PROVIDERS;
+}
 
 /** The `agents.defaults.voiceModels` key each voice purpose's pick is saved under. */
 const VOICE_MODELS_KEY = {
@@ -312,13 +395,19 @@ function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
   const kind = kindOfPurpose(purpose);
   if (kind) {
     const rows = curatedKindModels(kind, provider);
-    // A live call streams, so only a streaming row can listen on one.
+    // A live call streams, so only a streaming row can listen on one; a file needs a row that takes files.
     const usable =
-      purpose === "realtime-transcription" ? rows.filter((row) => "realtime" in row && row.realtime) : rows;
-    // Spoken replies are a live call's too: a row the call's socket does not
-    // serve is still offered (audio_say and channel replies use it) and marked.
+      purpose === "realtime-transcription"
+        ? rows.filter((row) => "realtime" in row && row.realtime)
+        : purpose === "transcription"
+          ? rows.filter((row) => transcribesFiles(provider, row.id))
+          : rows;
+    // Spoken replies are a live call's too: a row no socket the connected
+    // voice-bot speaks serves is still offered (audio_say and channel replies
+    // use it) and marked. A voice-bot that speaks Text to Dialogue takes
+    // Eleven v4, so the mark follows the voice-bot.
     return usable.map((row) =>
-      purpose === "speech" && kind === "speech" && !speaksOnLiveCalls(provider, row as SpeechRow)
+      purpose === "speech" && kind === "speech" && !speaksOnLiveCalls(provider, row as SpeechRow, voiceBotSupports)
         ? { ...kindRow(kind, row), liveCalls: false as const }
         : kindRow(kind, row),
     );
@@ -346,7 +435,7 @@ function defaultFor(purpose: ModelPurpose, provider: string): string | undefined
     // The chain's leading model on this provider; an opt-in-only provider has none.
     return judgementDefaultFor(provider);
   }
-  return curatedDefaultFor(provider, purpose);
+  return curatedDefaultFor(provider, purpose as Exclude<ModelPurpose, "image-generation" | "judgement">);
 }
 
 /** How the runtime reads a saved id on `provider` for `purpose`, against the purpose's rows. */
@@ -396,17 +485,6 @@ function kindField(kind: AccountKind | undefined): { accountKind?: AccountKind }
   return kind ? { accountKind: kind } : {};
 }
 
-/** A decision model provider's accounts as the page says it: every one switched off reads as switched off. */
-function judgementAccountState(account: JudgementAccount | undefined): {
-  usable: boolean;
-  reason?: PurposeUnusableReason;
-} {
-  if (!account || account.usable) {
-    return { usable: true };
-  }
-  return { usable: false, reason: account.reason === "accounts-off" ? "switched-off" : "unavailable" };
-}
-
 /** The catalogue's provider order, then anything the catalogue has no file for. */
 function inCatalogueOrder(providers: Iterable<string>): string[] {
   const wanted = new Set(providers);
@@ -418,15 +496,32 @@ function withCurrent(purpose: ModelPurpose, provider: PurposeProvider, saved: st
   return saved ? { ...provider, current: currentFor(purpose, provider.provider, provider.rows, saved) } : provider;
 }
 
-/** A key a use reads of its own (a voice key, a web-search key): an API key, whatever the provider's chat accounts are. */
-const OWN_KEY = { type: "api_key" } as const;
+/** Whether an image adapter can generate now, by the provider's id: the check `image_generate` makes. Undefined for a provider with no adapter. */
+function imageGenerationAccess(
+  cfg: PlayerOneConfig,
+  provider: string,
+): { ok: true } | { ok: false; reason: PurposeUnusableReason } | undefined {
+  try {
+    const adapter = getImageGenerationProvider(provider, cfg);
+    return adapter
+      ? imageGenerationProviderAccess({ provider: adapter, cfg, agentDir: resolvePlayerOneCodingAgentDir() })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
+const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
 export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
   const { cfg } = deps;
+  // The providers a call and Fast voice run on, so each voice list's row says what it is used for.
+  const voiceCalls = { calls: deps.voiceProviders(), fastVoice: deps.voiceProviders("realtime-voice") };
   // The kind each list shows beside a provider: its own accounts' for a use
   // that runs on them, an API key's for one that reads a key of its own.
-  const accountsKind = (provider: string) => kindField(deps.accountKind?.(provider));
-  const ownKeyKind = (provider: string) => kindField(accountKindForCredential(provider, OWN_KEY));
+  const accountsKind = (provider: string, kind: RoutingKind) => kindField(deps.accountKind?.(provider, kind));
+  const apiKeyKind = (provider: string) => kindField(accountKindForCredential(provider, API_KEY_ACCOUNT));
   const accountFor = (provider: string) =>
     deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };
   const media = deps.mediaProviders();
@@ -434,17 +529,42 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const mediaWith = (can: (provider: MediaUnderstandingProvider) => boolean) =>
     inCatalogueOrder(media.filter(can).map((provider) => provider.id));
 
-  // Image description: the model inbound images and the image tool describe with.
-  const imageModel = splitRef(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.imageModel));
-  const imageEntries = resolveModelEntries({
-    cfg,
-    capability: "image",
-    config: cfg.tools?.media?.image,
-    providerRegistry: mediaRegistry,
-  });
+  const mediaRegistryNormalised = new Map(
+    media.map((provider) => [normalizeMediaProviderId(provider.id), provider] as const),
+  );
+  const commandLineEntries = (capability: "image" | "audio" | "video") =>
+    resolveConfiguredEntries({
+      cfg,
+      capability,
+      config: cfg.tools?.media?.[capability],
+      providerRegistry: mediaRegistry,
+    });
+
+  // Image description: the models inbound images and the image tool describe with, in the Vision tab's Images list.
+  // The first row the operator placed is what the old one-pick setting was.
+  const imageOrder =
+    deps.imageDescriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    mediaKindOrder("image-description", {
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("image-description") } : {}),
+      registry: mediaRegistryNormalised,
+      managedProviders: deps.platformProviders,
+      // Chat's own dispatch serves it (a sign-in does), and the provider's switch holds.
+      blockOf: (provider) =>
+        deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
+    });
+  const imageModel = splitRef(imageOrder.placedFirst?.key);
   const imageDescription: PurposeAnswer = {
     providers: mediaWith((provider) => typeof provider.describeImage === "function")
-      .map((provider) => entry("image-description", provider, accountFor(provider), accountsKind(provider)))
+      .map((provider) =>
+        entry(
+          "image-description",
+          provider,
+          // Chat's own dispatch serves it (a sign-in does), and the provider's switch holds.
+          deps.isSwitchedOff(provider) ? { usable: false, reason: "switched-off" as const } : accountFor(provider),
+          accountsKind(provider, "image-description"),
+        ),
+      )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) =>
         withCurrent(
@@ -453,20 +573,70 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           imageModel?.provider === provider.provider ? imageModel.id : undefined,
         ),
       ),
-    // A hand-made tools.media.image list decides inbound images before the setting does.
-    ...(imageEntries.length > 0 ? { custom: true as const } : {}),
+    // Command-line describers the operator wrote run before the list.
+    ...(commandLineEntries("image").length > 0 ? { custom: true as const } : {}),
   };
+  imageDescription.lists = purposeLists("image-description", imageOrder, imageDescription.providers);
 
-  // Transcription of files, by a transcription row or (Google) a chat row marked for audio.
-  const audioEntries = resolveModelEntries({
-    cfg,
-    capability: "audio",
-    config: cfg.tools?.media?.audio,
-    providerRegistry: mediaRegistry,
-  });
-  const single = audioEntries.length === 1 && audioEntries[0]?.type !== "cli" ? audioEntries[0] : undefined;
-  const audioProvider = single?.provider?.trim();
-  const audioSaved = audioProvider ? single?.model?.trim() || defaultAudioModelFor(audioProvider) : undefined;
+  // Video description: the models inbound video is described with, in the Vision tab's Video list.
+  const videoOrder =
+    deps.videoDescriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    mediaKindOrder("video-description", {
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("video-description") } : {}),
+      registry: mediaRegistryNormalised,
+      managedProviders: deps.platformProviders,
+      blockOf: (provider) => {
+        const answer = deps.connectionAccess(provider);
+        return answer.usable ? undefined : answer.reason;
+      },
+    });
+  const videoModel = splitRef(videoOrder.placedFirst?.key);
+  const videoDescription: PurposeAnswer = {
+    providers: mediaWith((provider) => typeof provider.describeVideo === "function")
+      .map((provider) =>
+        entry(
+          "video-description",
+          provider,
+          deps.connectionAccess(provider),
+          accountsKind(provider, "video-description"),
+        ),
+      )
+      .filter((provider) => provider.rows.length > 0)
+      .map((provider) =>
+        withCurrent(
+          "video-description",
+          provider,
+          videoModel?.provider === provider.provider ? videoModel.id : undefined,
+        ),
+      ),
+    ...(commandLineEntries("video").length > 0 ? { custom: true as const } : {}),
+  };
+  videoDescription.lists = purposeLists("video-description", videoOrder, videoDescription.providers);
+
+  // Transcription of files, by a transcription row or (Google) a chat row marked for audio, in the Voice Models
+  // Transcription list. The first row the operator placed is what the old one-pick setting was.
+  // The one builder of transcription's rows, the call's (recording-transcriber.ts), so the page shows what a call tries.
+  const transcriptionSources = deps.kindSources?.("transcription");
+  const transcriptionOrder =
+    deps.transcriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    transcriptionKindOrder(cfg, {
+      ...productionRecordingTranscriberDeps,
+      mediaProviders: () => [...mediaRegistryNormalised.values()],
+      managedProviders: () => [...deps.platformProviders()],
+      blockOf: (provider) => {
+        const answer = deps.connectionAccess(provider);
+        return answer.usable ? undefined : answer.reason;
+      },
+      ...(transcriptionSources
+        ? {
+            stored: transcriptionSources.stored,
+            ignored: transcriptionSources.ignored,
+            providerOrder: () => [...transcriptionSources.providerOrder()],
+          }
+        : {}),
+    });
+  const transcriptionChoice = splitRef(transcriptionOrder.placedFirst?.key);
   // Player One Provider (canon/player-one-voice.ts), the provider holding the key the
   // platform supplies, is listed FIRST, as "Player One Provider" with its "Included"
   // label, and is the one in effect while the operator has chosen no provider:
@@ -476,20 +646,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const platform = new Set(deps.platformProviders().map((provider) => provider.trim().toLowerCase()));
   const isPlatform = (provider: string) => platform.has(provider.trim().toLowerCase());
   const platformKind = kindField(accountKindOf({ included: true }, undefined));
-  const chosenProvider = audioEntries.find(
-    (candidate) =>
-      (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
-  );
   const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
     .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
-  const voiceKeys = deps.voiceKeyProviders();
-  // A provider with no account whose transcriber runs on its voice key (ElevenLabs,
-  // voice/transcription-key.ts) is connected by that key, an API key.
-  const onVoiceKey = (provider: string) =>
-    !deps.hasProviderAuth(provider) &&
-    mediaRegistry.get(provider)?.transcribesOnVoiceKey === true &&
-    voiceKeys.has(provider);
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
@@ -497,38 +656,132 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
           ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
-          : onVoiceKey(provider)
-            ? entry(purpose, provider, { usable: true }, ownKeyKind(provider))
-            : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
+          : // A transcription call takes its key from the connection (media-understanding/provider-connection.ts).
+            entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider, "transcription")),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
-        if (audioProvider === provider.provider) {
-          return withCurrent(purpose, provider, audioSaved);
+        if (transcriptionChoice?.provider === provider.provider) {
+          return withCurrent(purpose, provider, transcriptionChoice.id);
         }
-        // No provider chosen: Player One Provider's default row is the one in effect.
-        if (!chosenProvider && isPlatform(provider.provider) && provider.default) {
+        // Nothing placed: Player One Provider's default row is the one in effect.
+        if (!transcriptionOrder.placedFirst && isPlatform(provider.provider) && provider.default) {
           return withCurrent(purpose, provider, provider.default);
         }
         return provider;
       }),
-    ...(audioEntries.length > 0 && !single ? { custom: true as const } : {}),
+    ...(commandLineEntries("audio").length > 0 ? { custom: true as const } : {}),
+  });
+  const transcription = fileAnswer("transcription");
+  const audioDescription = fileAnswer("audio-description");
+  // The list names Google's marked audio row beside the transcription rows, so its providers are one answer.
+  transcription.lists = purposeLists(
+    "transcription",
+    transcriptionOrder,
+    [
+      ...transcription.providers,
+      ...audioDescription.providers.filter(
+        (provider) => !transcription.providers.some((seen) => seen.provider === provider.provider),
+      ),
+    ],
+    voiceCalls,
+  );
+
+  // Image generation: the models `image_generate` draws with, in the Image Models Generation list. A row is a model
+  // on an image adapter (the ChatGPT sign-in's included); the first row the operator placed is the old pick.
+  const imageGenerationOrder =
+    deps.imageGenerationOrder?.(cfg) ??
+    imageGenerationKindOrder({
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("image-generation") } : {}),
+      accessOf: (adapter) => {
+        const answer = deps.imageGenerationAccess?.(adapter.id) ?? imageGenerationAccess(cfg, adapter.id);
+        return answer ?? { ok: false as const, reason: "not-connected" };
+      },
+    });
+  const imageGenerationChoice = splitRef(imageGenerationOrder.placedFirst?.key);
+  // The rows turned off too, so Turned off names each model as the lists do, and keeps a provider all of whose rows are off.
+  const generationRows = [
+    ...imageGenerationOrder.routable,
+    ...imageGenerationOrder.notRoutable,
+    ...imageGenerationOrder.off,
+  ].map((state) => state.row);
+  const generationDefaults = new Map(
+    curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
+  );
+  const imageGeneration: PurposeAnswer = {
+    providers: [...new Set(generationRows.map((row) => row.provider))].map((provider) => {
+      const rows = generationRows
+        .filter((row) => row.provider === provider)
+        .map((row) => row.key.slice(provider.length + 1));
+      const known = curatedRowsForProvider(provider);
+      const access = deps.imageGenerationAccess?.(provider) ??
+        imageGenerationAccess(cfg, provider) ?? { ok: false as const, reason: "not-connected" as const };
+      const fallback = generationDefaults.get(provider) ?? rows[0];
+      const base: PurposeProvider = {
+        provider,
+        rows: rows.map((id) => {
+          const row = known.find((candidate) => candidate.id === id);
+          return row ? chatRow(row) : { id, name: id };
+        }),
+        ...(fallback ? { default: fallback } : {}),
+        usable: access.ok,
+        ...(access.ok ? {} : { reason: access.reason }),
+        ...accountsKind(provider, "image-generation"),
+      };
+      return withCurrent(
+        "image-generation",
+        base,
+        imageGenerationChoice?.provider === provider ? imageGenerationChoice.id : undefined,
+      );
+    }),
+  };
+  imageGeneration.lists = purposeLists("image-generation", imageGenerationOrder, imageGeneration.providers);
+
+  // Voice: the providers a live call uses. A call, audio_say and spoken
+  // replies take the key from the connection (voice/connection.ts), on an
+  // API-key account, so the seam's answer is the list's.
+  // The Spoken replies list (kind resolver), which spoken replies, narration and audio_say choose by: a row is a
+  // speech provider, the free Microsoft voice included. The model each speaks with stays on the provider (the
+  // per-provider picks below), so the list's rows carry no model rows of their own.
+  const speechRegistered = deps.speechProviders?.() ?? listSpeechProviders();
+  const speechOrder =
+    deps.speechOrder?.(cfg, speechRegistered) ??
+    speechKindOrder({
+      cfg,
+      config: resolveTtsConfig(cfg),
+      providers: speechRegistered,
+      ...(deps.kindSources ? { sources: deps.kindSources("spoken-replies") } : {}),
+      blockOf: (provider) => {
+        if (provider.connection) {
+          const answer = deps.connectionAccess(provider.connection);
+          return answer.usable ? undefined : answer.reason;
+        }
+        return (provider.isConfigured?.({ cfg, config: resolveTtsConfig(cfg) }) ?? true) ? undefined : "switched-off";
+      },
+    });
+  const speechListStates = [...speechOrder.routable, ...speechOrder.notRoutable];
+  const speechListProviders: PurposeProvider[] = speechRegistered.map((plugin): PurposeProvider => {
+    const key = speechRowKey(plugin);
+    const provider = speechRowProvider(plugin);
+    const kept = speechListStates.find((state) => state.row.key === key)?.kept;
+    const reason = kept?.drop === "provider_unavailable" ? (kept.detail as PurposeUnusableReason) : undefined;
+    return {
+      provider,
+      ...(provider !== key ? { settingId: key } : {}),
+      label: speechProviderName(plugin),
+      rows: [],
+      usable: reason === undefined,
+      ...(reason ? { reason } : {}),
+      // A voice that needs no key has no account, so no kind.
+      ...(plugin.connection ? apiKeyKind(plugin.connection) : {}),
+    };
   });
 
-  // Voice: the providers a live call uses, with their own voice key.
   const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
-      .voiceProviders()
-      .map((provider) =>
-        entry(
-          purpose,
-          provider,
-          voiceKeys.has(provider)
-            ? { usable: true }
-            : { usable: false, reason: deps.hasProviderAuth(provider) ? "no-key" : "not-connected" },
-          ownKeyKind(provider),
-        ),
-      )
+      .voiceProviders(purpose)
+      .map((provider) => entry(purpose, provider, deps.connectionAccess(provider), apiKeyKind(provider)))
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
         // The installation's pick for this provider (agents.defaults.voiceModels).
@@ -547,53 +800,111 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       }),
   });
 
-  // Embedding: the installation's embedding model (Admin > Embedding Models). The setting keeps an older
-  // name, agents.defaults.memorySearch, and its providers are the remote ones that setting names, as it names them.
-  const memorySearch = cfg.agents?.defaults?.memorySearch;
-  const memoryProvider = memorySearch?.provider;
-  const memoryModel = memorySearch?.model?.trim();
-  const embedding: PurposeAnswer = {
-    providers: deps
-      .memoryEmbeddingProviders()
-      .map((memoryId) => {
-        const provider = embeddingCatalogueProvider(memoryId);
-        const base = entry("embedding", provider, accountFor(provider), {
-          ...(memoryId === provider ? {} : { settingId: memoryId }),
-          ...accountsKind(provider),
-        });
-        const saved = memoryProvider === memoryId ? memoryModel || base.default : undefined;
-        return withCurrent("embedding", base, saved);
-      })
-      .filter((provider) => provider.rows.length > 0),
-    // A local model or Ollama: set by hand, with no catalogue rows to show.
-    ...(memoryProvider === "local" || memoryProvider === "ollama" ? { custom: true as const } : {}),
-  };
+  // Embedding: the Embedding Models lists (kind resolver). A row is a model on one of the embedding adapters, named as
+  // the adapter names it (`gemini`). The first row the operator placed is the saved choice; the first candidate is the
+  // model a new index is built on. An index that exists stays on its model whatever the list says (embeddings/binding.ts).
+  const embeddingOrder =
+    deps.embeddingOrder?.(cfg) ??
+    embeddingKindOrder({
+      cfg,
+      adapters: deps.embeddingAdapters().map((id) => ({ id, provider: embeddingCatalogueProvider(id) })),
+      ...(deps.kindSources ? { sources: deps.kindSources("embedding") } : {}),
+      blockOf: (provider) => {
+        const access = deps.connectionAccess(provider);
+        return access.usable ? undefined : access.reason;
+      },
+    });
+  const embeddingChoice = splitRef(embeddingOrder.placedFirst?.key);
+  const embeddingProviders = deps.embeddingAdapters().flatMap((adapterId) => {
+    const provider = embeddingCatalogueProvider(adapterId);
+    const base = entry("embedding", provider, deps.connectionAccess(provider), {
+      ...(adapterId === provider ? {} : { settingId: adapterId }),
+      ...accountsKind(provider, "embedding"),
+    });
+    return base.rows.length > 0
+      ? [withCurrent("embedding", base, embeddingChoice?.provider === adapterId ? embeddingChoice.id : undefined)]
+      : [];
+  });
+  // A model the operator wrote by hand (Ollama, a custom connection) has no catalogue rows: it is a
+  // provider with the one row it was placed as.
+  const handWritten = [...embeddingOrder.routable, ...embeddingOrder.notRoutable, ...embeddingOrder.off]
+    .map((state) => state.row)
+    .filter((row) => !embeddingProviders.some((entry) => entry.provider === row.provider))
+    .map((row): PurposeProvider => {
+      const model = row.key.slice(row.key.indexOf("/") + 1);
+      return { provider: row.provider, label: row.provider, rows: [{ id: model, name: model }], usable: true };
+    });
+  const embedding: PurposeAnswer = { providers: [...embeddingProviders, ...handWritten] };
+  embedding.lists = purposeLists("embedding", embeddingOrder, embedding.providers);
 
-  // Web search: every search provider; those that run a model carry the catalogue's row.
+  // Live voice: the providers a call for an agent with no voice of its own can start on (voice/live-voice-kind.ts).
+  const liveVoiceOrder =
+    deps.liveVoiceOrder?.(cfg) ??
+    liveVoiceKindOrder({
+      ...(deps.kindSources ? { sources: deps.kindSources("live-voice") } : {}),
+      connected: deps.voiceProviders().filter((provider) => deps.connectionAccess(provider).usable),
+    });
+  const liveVoiceProviders = deps.voiceProviders().map((provider): PurposeProvider => {
+    const access = deps.connectionAccess(provider);
+    return {
+      provider,
+      label: getKnownProvider(provider)?.displayName ?? provider,
+      rows: [],
+      usable: access.usable,
+      ...(access.usable ? {} : { reason: access.reason }),
+      ...apiKeyKind(provider),
+    };
+  });
+
+  // Reading PDFs: the pdf tool's list (agents/tools/pdf-kind.ts), on chat's own dispatch, so a sign-in serves it and
+  // the provider's switch holds, as for describing images.
+  const pdfOrder =
+    deps.pdfReadingOrder?.(cfg) ??
+    pdfReadingKindOrder({
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("pdf-reading") } : {}),
+      blockOf: (provider) =>
+        deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
+    });
+  const pdfProviders = [
+    ...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable, ...pdfOrder.off].map((state) => state.row.provider)),
+  ].map((provider): PurposeProvider => {
+    const usable = deps.isSwitchedOff(provider)
+      ? { usable: false, reason: "switched-off" as const }
+      : accountFor(provider);
+    return {
+      provider,
+      rows: curatedRowsForProvider(provider).map(chatRow),
+      ...usable,
+      ...accountsKind(provider, "pdf-reading"),
+    };
+  });
+
+  // Web search: every search provider, each on its provider's connection (plan
+  // one-provider-connection, phase 4), so it is usable exactly when the provider
+  // access seam says that connection serves; those that run a model carry the
+  // catalogue's row. A keyless provider (DuckDuckGo) has no account, so no kind.
   const search = cfg.tools?.web?.search as Record<string, unknown> | undefined;
-  const configuredSearch = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
+  const searchPlugins = deps.webSearchProviders(cfg);
+  const searchOrder =
+    deps.webSearchOrder?.(cfg, searchPlugins) ??
+    webSearchCandidates({ config: cfg, providers: sortWebSearchProvidersForAutoDetect(searchPlugins) }).order;
+  // The first search provider the operator placed: what the one-pick setting was.
+  const configuredSearch = searchOrder.placedFirst?.key ?? "";
   const webSearch: PurposeAnswer = {
-    providers: deps.webSearchProviders(cfg).map((plugin) => {
-      const runsModel = curatedDefaultFor(plugin.pluginId, "web-search") !== undefined;
-      const credential = hasWebSearchProviderCredential(plugin, cfg);
-      // A provider connected for chat still needs a search key of its own, unless
-      // its search runs on the connected account (Kimi: the Kimi API account),
-      // which the credential check counts. Such an account makes the provider
-      // ready here; it never makes it the active one (see resolveWebSearchProviderId).
-      const usable = credential
-        ? { usable: true }
-        : {
-            usable: false,
-            reason: (deps.hasProviderAuth(plugin.pluginId) ? "no-key" : "not-connected") as PurposeUnusableReason,
-          };
-      if (!runsModel) {
-        // A search service that needs no key has no account at all, so no kind.
-        const keyKind = plugin.requiresCredential === false ? {} : ownKeyKind(plugin.pluginId);
-        return { provider: plugin.id, label: plugin.label, rows: [], ...usable, ...keyKind };
+    providers: searchPlugins.map((plugin) => {
+      const connection = plugin.connection;
+      const usable = connection ? deps.connectionAccess(connection) : { usable: true };
+      const kind = connection ? accountsKind(connection, "web-search") : {};
+      if (!connection || curatedDefaultFor(connection, "web-search") === undefined) {
+        // Named by the provider whose connection it runs on (`moonshot` for Kimi, whose
+        // search id is also the Kimi Code provider's), with its search id as the setting.
+        const settingId = connection && plugin.id !== connection ? { settingId: plugin.id } : {};
+        return { provider: connection ?? plugin.id, label: plugin.label, rows: [], ...settingId, ...usable, ...kind };
       }
-      const base = entry("web-search", plugin.pluginId, usable, {
-        ...(plugin.id === plugin.pluginId ? {} : { settingId: plugin.id }),
-        ...ownKeyKind(plugin.pluginId),
+      const base = entry("web-search", connection, usable, {
+        ...(plugin.id === connection ? {} : { settingId: plugin.id }),
+        ...kind,
       });
       const scoped = search?.[plugin.id] as { model?: unknown } | undefined;
       const pluginConfig = resolveProviderWebSearchPluginConfig(cfg, plugin.pluginId);
@@ -610,27 +921,26 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   if (webSearch.providers.some((entry) => (entry.settingId ?? entry.provider) === configuredSearch)) {
     webSearch.configured = configuredSearch;
   }
-  const active = deps.activeWebSearchProvider(cfg);
+  const active = searchOrder.candidates[0]?.key;
   if (active) {
     webSearch.active = active;
   }
+  webSearch.lists = purposeLists("web-search", searchOrder, webSearch.providers);
 
   // Judgement: the providers the judge has an adapter for, usable by the judge's own rule
-  // (connected, not switched off, an account that can serve), and the installation's
-  // choice (agents.defaults.judgementModel) on the provider it names.
-  const judgementChoice = splitRef(cfg.agents?.defaults?.judgementModel);
+  // (connected, not switched off, an account that can serve), and the Decision Models
+  // lists (agents/routing/kind-resolver.ts): the first row the operator placed is the saved choice.
+  const judgementOrder = deps.judgementOrder?.(cfg) ?? judgementKindOrder(judgeProductionDeps({ cfg }));
+  const judgementChoice = splitRef(judgementOrder.placedFirst?.key);
   const judgement: PurposeAnswer = {
     providers: inCatalogueOrder(deps.judgementProviders())
       .map((provider) =>
         entry(
           "judgement",
           provider,
-          !deps.hasProviderAuth(provider)
-            ? { usable: false, reason: "not-connected" }
-            : deps.isSwitchedOff(provider)
-              ? { usable: false, reason: "switched-off" }
-              : judgementAccountState(deps.judgementAccount?.(provider)),
-          accountsKind(provider),
+          // The judge takes its key through the provider access seam, so the page answers as the seam does.
+          deps.connectionAccess(provider),
+          accountsKind(provider, "judgement"),
         ),
       )
       .filter((provider) => provider.rows.length > 0)
@@ -642,22 +952,43 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         ),
       ),
   };
+  judgement.lists = purposeLists("judgement", judgementOrder, judgement.providers);
 
   return {
     revision: curatedCatalogueRevision(),
     purposes: {
+      "image-generation": imageGeneration,
       "image-description": imageDescription,
+      "video-description": videoDescription,
       "web-search": webSearch,
-      "audio-description": fileAnswer("audio-description"),
-      transcription: fileAnswer("transcription"),
+      "audio-description": audioDescription,
+      transcription,
       "realtime-transcription": voiceAnswer("realtime-transcription"),
-      speech: voiceAnswer("speech"),
+      speech: {
+        ...voiceAnswer("speech"),
+        lists: purposeLists("spoken-replies", speechOrder, speechListProviders, voiceCalls),
+      },
       narration: voiceAnswer("narration"),
       "realtime-voice": voiceAnswer("realtime-voice"),
       embedding,
       judgement,
     },
+    liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders, voiceCalls) },
+    pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
+    ...autoAnswer(deps),
   };
+}
+
+/** Whether Auto has anything to choose, or nothing when the stores cannot say: the run path asks again anyway. */
+function autoAnswer(deps: ModelPurposesDeps): Pick<ModelPurposesPayload, "auto"> {
+  if (!deps.autoHasRoutableChoice) {
+    return {};
+  }
+  try {
+    return { auto: { routable: deps.autoHasRoutableChoice(deps.cfg) } };
+  } catch {
+    return {};
+  }
 }
 
 export const modelPurposesHandlers: GatewayRequestHandlers = {

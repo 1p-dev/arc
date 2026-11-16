@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ENGRAM_AGENT_ID,
+  isInternalPassthroughSessionKey,
   isOperatorPassthroughSessionKey,
   isRequiredSystemAgentId,
   isSystemAgentTag,
@@ -15,6 +16,7 @@ import {
   PASSTHROUGH_OPERATOR_SCOPE,
   REQUIRED_SYSTEM_AGENT_IDS,
   SYSTEM_AGENT_TAG,
+  systemAgentRefusal,
 } from "./system-agents.js";
 
 describe("the reserved tag and ids", () => {
@@ -86,6 +88,23 @@ describe("isRequiredSystemAgentId", () => {
 // (`openai`), the auto-titler, provider probes, the flowdown lint and the flow
 // runtime each have their own. This predicate is what keeps the operator's own
 // chats out of the retention reaper and inside the sidebar's live feed.
+describe("isInternalPassthroughSessionKey", () => {
+  it("is every passthrough session that is not the operator's", () => {
+    for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
+      expect(isInternalPassthroughSessionKey(`agent:passthrough:${scope}:run-1`)).toBe(true);
+    }
+    const proxied = "agent:passthrough:openai:9f2b6c1e-0000-4000-8000-000000000001:proxy:x";
+    expect(isInternalPassthroughSessionKey(proxied)).toBe(true);
+    expect(isInternalPassthroughSessionKey("agent:passthrough:blank-catalogue")).toBe(true);
+  });
+
+  it("is never the operator's own chat, nor another agent's", () => {
+    expect(isInternalPassthroughSessionKey("agent:passthrough:aa:614f32bc-40aa-48d3-8e45-c5082352b5d0")).toBe(false);
+    expect(isInternalPassthroughSessionKey("agent:main:openai:run-1")).toBe(false);
+    expect(isInternalPassthroughSessionKey("agent:passthroughx:openai:run-1")).toBe(false);
+  });
+});
+
 describe("isOperatorPassthroughSessionKey", () => {
   it("names the scope the browser chat surface mints", () => {
     expect(PASSTHROUGH_OPERATOR_SCOPE).toBe("aa");
@@ -124,5 +143,27 @@ describe("isOperatorPassthroughSessionKey", () => {
     expect(isOperatorPassthroughSessionKey(" agent:passthrough:aa:x")).toBe(false);
     expect(isOperatorPassthroughSessionKey("passthrough:aa:x")).toBe(false);
     expect(isOperatorPassthroughSessionKey("")).toBe(false);
+  });
+});
+
+describe("systemAgentRefusal", () => {
+  it("refuses every built-in system agent, in the one code, for deleting and for making it the main agent", () => {
+    for (const agentId of REQUIRED_SYSTEM_AGENT_IDS) {
+      expect(systemAgentRefusal(agentId, "delete"), agentId).toEqual({
+        error: "protected_system_agent",
+        message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be deleted.`,
+      });
+      expect(systemAgentRefusal(agentId, "make_main"), agentId).toEqual({
+        error: "protected_system_agent",
+        message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be made the main agent.`,
+      });
+    }
+  });
+
+  it("says nothing about any other agent, the generic worker and main included", () => {
+    for (const agentId of ["main", "general", "writer", "system-notes", "Passthrough"]) {
+      expect(systemAgentRefusal(agentId, "delete"), agentId).toBeNull();
+      expect(systemAgentRefusal(agentId, "make_main"), agentId).toBeNull();
+    }
   });
 });

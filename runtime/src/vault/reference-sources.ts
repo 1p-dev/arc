@@ -1,7 +1,6 @@
 import { dynamicToolSecretSlotOf } from "../agents/tools/dynamic/secret-slot-alias.js";
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
-import { listVoiceCredentialVaultBindings, type VoiceCredentialVaultBinding } from "../voice/credentials.js";
 import {
   findNativePlayerOneVaultReferencePaths,
   registerVaultItemReferenceSource,
@@ -24,7 +23,6 @@ type FlowTriggerReferenceRecord = {
 };
 
 export type VaultReferenceSourceDependencies = {
-  listVoiceBindings: () => readonly VoiceCredentialVaultBinding[];
   listFoldSources: () => readonly FoldSourceReferenceRecord[];
   listFlowTriggers: () => Promise<readonly FlowTriggerReferenceRecord[]>;
 };
@@ -54,21 +52,6 @@ export function createPlayerOneVaultReferenceSource(
     id: "player-one-plugin-integrations",
     async listReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
       const references: VaultItemReference[] = [];
-
-      for (const binding of dependencies.listVoiceBindings()) {
-        if (binding.ref.id !== item.id) {
-          continue;
-        }
-        references.push(
-          nativeReference(
-            `voice:${binding.credentialId}`,
-            "voice-credentials",
-            `Voice credential ${binding.credentialId}`,
-            `voice:${binding.provider}`,
-            `Use for ${binding.kind ?? "shared"} voice requests`,
-          ),
-        );
-      }
 
       for (const source of dependencies.listFoldSources()) {
         for (const path of findNativePlayerOneVaultReferencePaths(source.config, item.id)) {
@@ -120,10 +103,9 @@ export function createPlayerOneVaultReferenceSource(
   };
 }
 
-export function registerPlayerOneVaultReferenceSources(stateDir?: string): void {
+export function registerPlayerOneVaultReferenceSources(): void {
   registerVaultItemReferenceSource(
     createPlayerOneVaultReferenceSource({
-      listVoiceBindings: () => listVoiceCredentialVaultBindings(stateDir),
       listFoldSources: () => listManualFoldSources(),
       listFlowTriggers: () => getAllFlowTriggerSubscriptions(),
     }),

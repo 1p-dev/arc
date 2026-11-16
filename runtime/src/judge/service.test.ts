@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import { judge, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
+import { judge, judgementCandidates, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
 const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
@@ -128,66 +125,148 @@ describe("judge", () => {
   });
 });
 
-// The operator's choice, Admin > Judgement Models: `agents.defaults.judgementModel`.
-// Two fixture judgement providers, each with an adapter, so the choice has somewhere to go.
-describe("the installation's judgement model", () => {
+// The Decision Models page's two lists, read by the kind resolver (agents/routing/kind-resolver.ts).
+// Two fixture judgement providers, each with an adapter, so a placement has somewhere to go.
+describe("the Decision Models lists", () => {
   const LEAD = "player-one-fixture-judge-a";
   const OTHER = "player-one-fixture-judge-b";
+  const placed = (routable: string[], notRoutable: string[] = []) => ({
+    kindLists: () => ({ routable, notRoutable }),
+  });
   const two = (overrides: Partial<JudgeServiceDeps> = {}) =>
     deps({
       chain: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`],
       adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })],
       ...overrides,
     });
-  const chosen = (ref: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel: ref } } });
+  const order = (overrides: Partial<JudgeServiceDeps> = {}, params: { model?: string } = {}) =>
+    judgementCandidates(params, two(overrides)).map((target) => `${target.provider}/${target.model}`);
 
-  it("answers with the chosen model when a call pins none and its provider is usable", () => {
-    expect(resolveJudgementTarget({ cfg: chosen(`${OTHER}/judge-b-other`) }, two())).toEqual({
-      provider: OTHER,
-      model: "judge-b-other",
-    });
+  it("keeps the catalogue's order when nothing is placed", () => {
+    expect(order()).toEqual([`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
   });
 
-  it("lets a call's own pin win over it", () => {
+  it("answers with the first placed row, and the rest of the order behind it", () => {
+    expect(order(placed([`${OTHER}/judge-b-lead`]))).toEqual([`${OTHER}/judge-b-lead`, `${LEAD}/judge-a-lead`]);
+  });
+
+  it("lets a call's own pin win over it, with no fallback", () => {
+    expect(resolveJudgementTarget({ model: `${LEAD}/judge-a-pinned` }, two(placed([`${OTHER}/judge-b-lead`])))).toEqual(
+      { provider: LEAD, model: "judge-a-pinned" },
+    );
+  });
+
+  it("passes over a placed row whose provider is not connected, switched off or has no adapter", () => {
+    const first = placed([`${OTHER}/judge-b-lead`]);
+    const lead = [`${LEAD}/judge-a-lead`];
+    expect(order({ ...first, isConnected: (provider) => provider !== OTHER })).toEqual(lead);
+    expect(order({ ...first, isSwitchedOff: (provider) => provider === OTHER })).toEqual(lead);
+    expect(order({ ...first, adapters: [adapter({ provider: LEAD })] })).toEqual(lead);
+  });
+
+  it("never picks a row in the Not routable list, and still answers a call that names it", () => {
+    const lower = placed([], [`${LEAD}/judge-a-lead`]);
+    expect(order(lower)).toEqual([`${OTHER}/judge-b-lead`]);
+    expect(order(lower, { model: `${LEAD}/judge-a-lead` })).toEqual([`${LEAD}/judge-a-lead`]);
+  });
+
+  it("passes over an ignored model for an unpinned call and a pin alike", () => {
+    const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
+    expect(order(ignored)).toEqual([`${OTHER}/judge-b-lead`]);
+    expect(order(ignored, { model: `${LEAD}/judge-a-lead` })).toEqual([]);
+  });
+
+  it("puts the operator's provider order first within the native tier, never across tiers", () => {
+    const tiers = {
+      chain: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`, "player-one-fixture-judge-c/judge-c-fallback"],
+      native: () => [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`],
+      adapters: [
+        adapter({ provider: LEAD }),
+        adapter({ provider: OTHER }),
+        adapter({ provider: "player-one-fixture-judge-c" }),
+      ],
+    };
+    expect(order({ ...tiers, providerOrder: () => [OTHER, "player-one-fixture-judge-c"] })).toEqual([
+      `${OTHER}/judge-b-lead`,
+      `${LEAD}/judge-a-lead`,
+      "player-one-fixture-judge-c/judge-c-fallback",
+    ]);
+  });
+
+  it("refuses a pin on an ignored model even when another model of its provider is usable", () => {
+    const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
     expect(
-      resolveJudgementTarget({ cfg: chosen(`${OTHER}/judge-b-other`), model: `${LEAD}/judge-a-pinned` }, two()),
-    ).toEqual({ provider: LEAD, model: "judge-a-pinned" });
+      order(
+        { ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] },
+        { model: `${LEAD}/judge-a-lead` },
+      ),
+    ).toEqual([]);
+    expect(
+      order(
+        { ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] },
+        { model: `${LEAD}/judge-a-second` },
+      ),
+    ).toEqual([`${LEAD}/judge-a-second`]);
   });
 
-  it("falls to the chain's lead when the chosen provider is not connected, switched off or has no adapter", () => {
-    const lead = { provider: LEAD, model: "judge-a-lead" };
-    const choice = { cfg: chosen(`${OTHER}/judge-b-other`) };
-    expect(resolveJudgementTarget(choice, two({ isConnected: (provider) => provider !== OTHER }))).toEqual(lead);
-    expect(resolveJudgementTarget(choice, two({ isSwitchedOff: (provider) => provider === OTHER }))).toEqual(lead);
-    expect(resolveJudgementTarget(choice, two({ adapters: [adapter({ provider: LEAD })] }))).toEqual(lead);
-    expect(resolveJudgementTarget({ cfg: chosen("player-one-fixture-judge-gone/judge-x") }, two())).toEqual(lead);
+  it("still lets a pin name a model of a provider whose lead row is ignored, as it could before", () => {
+    const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
+    expect(order(ignored, { model: `${LEAD}/judge-a-newer` })).toEqual([`${LEAD}/judge-a-newer`]);
   });
 
-  it("runs a superseded choice as its successor", () => {
-    const restore = installFixtureCatalogue();
-    try {
-      const judge = fixtureModel("media-judge");
-      const target = resolveJudgementTarget(
-        { cfg: chosen(`${judge.provider}/fixture-judge-legacy`) },
-        deps({
-          // A lead that differs from the successor, so only the choice can land on it.
-          chain: () => [`${judge.provider}/fixture-judge-lead`],
-          adapters: [adapter({ provider: judge.provider })],
-          dispatchModelId: curatedDispatchModelId,
-        }),
-      );
-      expect(target).toEqual({ provider: judge.provider, model: judge.id });
-    } finally {
-      restore();
+  it("never reshuffles the fallbacks with the provider order, which only orders the native tier", () => {
+    const chain = [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-fallback`, "player-one-fixture-judge-c/judge-c-fallback"];
+    const tiers = {
+      chain: () => chain,
+      native: () => [`${LEAD}/judge-a-lead`],
+      adapters: [
+        adapter({ provider: LEAD }),
+        adapter({ provider: OTHER }),
+        adapter({ provider: "player-one-fixture-judge-c" }),
+      ],
+    };
+    expect(order({ ...tiers, providerOrder: () => ["player-one-fixture-judge-c"] })).toEqual(chain);
+  });
+
+  it("offers a provider's other native models as rows a placement can name", () => {
+    const offered = { offered: () => [`${OTHER}/judge-b-second`] };
+    expect(order({ ...offered, ...placed([`${OTHER}/judge-b-second`]) })[0]).toBe(`${OTHER}/judge-b-second`);
+    expect(order(offered)).toEqual([`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
+  });
+
+  it("says the lists keep a model out, not that nothing is connected, when every row is placed or ignored", async () => {
+    const lower = placed([], [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
+    const refused = await judge({ state, questions }, two(lower)).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(JudgementError);
+    expect((refused as JudgementError).message).toContain("the Decision Models lists keep out");
+    expect((refused as JudgementError).message).not.toContain("is connected");
+  });
+
+  // Frank, 2026-11-15: a model turned off for one kind serves nothing there, picked or not.
+  it("never picks a model turned off for decisions, and refuses a pin on it, by key or bare id, with the way back on", async () => {
+    const off = { kindLists: () => ({ routable: [], notRoutable: [], off: [`${LEAD}/judge-a-lead`] }) };
+    expect(order(off)).toEqual([`${OTHER}/judge-b-lead`]);
+    expect(order(off, { model: `${LEAD}/judge-a-lead` })).toEqual([]);
+    for (const model of [`${LEAD}/judge-a-lead`, "judge-a-lead"]) {
+      const refused = await judge({ state, questions, model }, two(off)).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(JudgementError);
+      expect((refused as JudgementError).kind).toBe("invalid_request");
+      expect((refused as JudgementError).message).toContain(`${LEAD}/judge-a-lead is turned off for decisions`);
+      expect((refused as JudgementError).message).toContain("Decision Models");
     }
+    // An unpinned call answers on the next row, and a pin on another model of the same provider still runs.
+    expect(await judge({ state, questions }, two(off))).toMatchObject({ provider: OTHER });
+    expect(order(off, { model: `${LEAD}/judge-a-newer` })).toEqual([`${LEAD}/judge-a-newer`]);
   });
 
   it("is what the judge calls", async () => {
-    const other = adapter({ provider: OTHER });
     const result = await judge(
-      { state, questions, cfg: chosen(`${OTHER}/judge-b-other`) },
-      two({ adapters: [adapter({ provider: LEAD }), other] }),
+      { state, questions },
+      two({
+        ...placed([`${OTHER}/judge-b-lead`]),
+        adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })],
+      }),
     );
-    expect(result).toMatchObject({ provider: OTHER, model: "judge-b-other" });
+    expect(result).toMatchObject({ provider: OTHER, model: "judge-b-lead" });
   });
 });

@@ -23,12 +23,17 @@ export interface ContainerMemory {
   /** Bytes charged to the cgroup (memory.current / usage_in_bytes). */
   currentBytes: number;
   /**
-   * current minus ALL file cache (v2 `file`, v1 `total_cache`): anon plus
-   * charged kernel memory, the usage the kernel actually OOMs against. The
-   * kernel demotes and reclaims active file pages just like inactive ones
-   * before it OOMs, so subtracting only inactive_file (kubectl-top working-set
-   * semantics) let ordinary file I/O ratchet this figure upward on healthy
-   * instances and fire phantom "out of memory" alerts (#185).
+   * current minus ALL file cache (v2 `file`, v1 `total_cache`) and, on v2,
+   * minus reclaimable kernel slab (`slab_reclaimable`): anon plus the kernel
+   * memory that cannot be reclaimed, the usage the kernel actually OOMs
+   * against. The kernel demotes and reclaims active file pages just like
+   * inactive ones before it OOMs, so subtracting only inactive_file
+   * (kubectl-top working-set semantics) let ordinary file I/O ratchet this
+   * figure upward on healthy instances and fire phantom "out of memory"
+   * alerts (#185). Reclaimable slab is the same case one cache over: dentry
+   * and inode caches from walking /data, freed under pressure like page cache.
+   * On one idle 4 GiB tenant it was 1229 MiB of a 2816 MiB figure, so exec
+   * admission refused a 250 MiB script on an instance using 39% (#99).
    */
   workingSetBytes: number;
   /** Limit in bytes; null when unlimited ("max") or unknown. */
@@ -37,6 +42,12 @@ export interface ContainerMemory {
   anonBytes: number | null;
   /** Reclaimable file cache from memory.stat; null when unreadable. */
   fileBytes: number | null;
+  /**
+   * Reclaimable kernel slab (v2 `slab_reclaimable`: dentry and inode caches)
+   * from memory.stat; null when unreadable, and always null on v1, which does
+   * not publish it.
+   */
+  slabReclaimableBytes: number | null;
   /**
    * The kernel's own high-water mark for this cgroup (v2 `memory.peak`, v1
    * `memory.max_usage_in_bytes`); null when the kernel does not publish it
@@ -228,14 +239,16 @@ export class CgroupReader {
       const statRaw = readText(path.join(this.v2Dir, "memory.stat"));
       const stat = statRaw ? parseStatFile(statRaw) : null;
       const fileBytes = stat?.get("file") ?? null;
+      const slabReclaimableBytes = stat?.get("slab_reclaimable") ?? null;
       const eventsRaw = readText(path.join(this.v2Dir, "memory.events"));
       const events = eventsRaw ? parseStatFile(eventsRaw) : null;
       return {
         currentBytes: current,
-        workingSetBytes: Math.max(0, current - (fileBytes ?? 0)),
+        workingSetBytes: Math.max(0, current - (fileBytes ?? 0) - (slabReclaimableBytes ?? 0)),
         limitBytes,
         anonBytes: stat?.get("anon") ?? null,
         fileBytes,
+        slabReclaimableBytes,
         peakBytes: readNumber(path.join(this.v2Dir, "memory.peak")),
         // `?? null` and not `?? 0`: an absent file means the kernel did not
         // say, which must never be recorded as "never killed".
@@ -259,6 +272,7 @@ export class CgroupReader {
         limitBytes,
         anonBytes: stat?.get("total_rss") ?? null,
         fileBytes,
+        slabReclaimableBytes: null,
         peakBytes: readNumber(path.join(base, "memory.max_usage_in_bytes")),
         // v1 publishes the counter inside memory.oom_control, same key/value
         // shape; older kernels omit the key entirely, hence null not 0.
@@ -473,6 +487,7 @@ export class CgroupReader {
       limitBytes: os.totalmem(),
       anonBytes: null,
       fileBytes: null,
+      slabReclaimableBytes: null,
       // No cgroup, so no kernel high-water mark and no kill counter. Null,
       // never 0: this host cannot answer, which is not the same as answering
       // "never grew" and "never killed" -- and the safe-mode classifier

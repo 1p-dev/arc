@@ -13,6 +13,7 @@ import {
 import {
   isSidekickBrowserSurfaceNode,
   readSidekickSurfaceFromCaps,
+  SIDEKICK_ACCOUNT_CAP_PREFIX,
   SIDEKICK_BROWSER_ABSENT_CLIENT_FIELDS,
   SIDEKICK_BROWSER_LOWEST_MODE_BY_TOOL,
   SIDEKICK_BROWSER_MODES,
@@ -31,10 +32,21 @@ import {
   SIDEKICK_FILES_ALL_CAP_PREFIX,
   SIDEKICK_FILES_CAP_PREFIX,
   SIDEKICK_GATEWAY_METHODS,
+  SIDEKICK_CAPTURE_SHAPE_CAP,
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_CAPTURE_CAP,
+  SIDEKICK_INPUT_COMMON_PARAMS,
+  SIDEKICK_INPUT_PARAMS_BY_VERB,
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
   SIDEKICK_LEGACY_MODE_ALIASES,
   SIDEKICK_MODE_CAP_PREFIX,
   SIDEKICK_MODES,
   SIDEKICK_MODES_BY_SURFACE,
+  SIDEKICK_SHELL_CAP_PREFIX,
+  SIDEKICK_SUDO_CAP_PREFIX,
+  SIDEKICK_SUDO_STATES,
   SIDEKICK_SURFACE_CAP_PREFIX,
   SIDEKICK_SURFACES,
   SIDEKICK_TOOL_CAP_PREFIX,
@@ -44,6 +56,7 @@ import {
   SIDEKICK_VAULT_SUBSTITUTE_CAP,
   SIDEKICK_VERBS,
   SIDEKICK_VERBS_BY_TOOL,
+  SIDEKICK_WINDOWS_OWNER_CAP,
   sidekickLowestModeForVerb,
 } from "../infra/sidekick-contract.js";
 import {
@@ -272,6 +285,52 @@ describe("the Sidekick contract", () => {
     expect(readSidekickFileGrantsFromCaps([`${SIDEKICK_FILES_ALL_CAP_PREFIX}rw`]), "it is not a folder").toEqual([]);
     // And the reverse, so neither reader can grow into the other's caps.
     expect(readSidekickAllFilesAccessFromCaps([`${SIDEKICK_FILES_CAP_PREFIX}rw:Documents`])).toBeUndefined();
+  });
+
+  it("names the account and the sudo state a Linux server reports, in prefixes of their own", () => {
+    // Descriptive, as the shell is: the standing line reads them and nothing
+    // else does. The core's copy is `core/crates/core/tests/contract.rs`.
+    expect(SIDEKICK_ACCOUNT_CAP_PREFIX).toBe("sidekick.account:");
+    expect(SIDEKICK_SUDO_CAP_PREFIX).toBe("sidekick.sudo:");
+    expect([...SIDEKICK_SUDO_STATES]).toEqual(["all", "some", "none"]);
+    const prefixes = [SIDEKICK_SHELL_CAP_PREFIX, SIDEKICK_ACCOUNT_CAP_PREFIX, SIDEKICK_SUDO_CAP_PREFIX];
+    for (const prefix of prefixes) {
+      for (const other of prefixes.filter((candidate) => candidate !== prefix)) {
+        expect(prefix.startsWith(other), `${prefix} reads as ${other}`).toBe(false);
+      }
+    }
+  });
+
+  it("names the feature caps a companion's build advertises, as Sidekick 1.1.0 spells them", () => {
+    // The core's copy is `CAP_INPUT_*` and `CAP_WINDOWS_OWNER` in `core/crates/mode/src/lib.rs`, pinned by
+    // `core/crates/core/tests/contract.rs`.
+    expect(SIDEKICK_INPUT_PATH_CAP).toBe("sidekick.input:path");
+    expect(SIDEKICK_INPUT_REPLACE_CAP).toBe("sidekick.input:replace");
+    expect(SIDEKICK_INPUT_BATCHED_CAP).toBe("sidekick.input:batched");
+    expect(SIDEKICK_INPUT_STRICT_CAP).toBe("sidekick.input:strict");
+    expect(SIDEKICK_WINDOWS_OWNER_CAP).toBe("sidekick.windows:owner");
+  });
+
+  it("names the capture caps as the 1.1.1 contract spells them", () => {
+    // Sidekick's `docs/capture-shape-2026-11-15.md` (ae8132d) fixes both names; the browser extension announces
+    // the shape cap too (`SIDEKICK_BROWSER_FEATURE_CAPS` in `browser/chromium/src/access/contract.ts`).
+    expect(SIDEKICK_CAPTURE_SHAPE_CAP).toBe("sidekick.capture:shape");
+    expect(SIDEKICK_INPUT_CAPTURE_CAP).toBe("sidekick.input:capture");
+  });
+
+  it("names exactly the input params a strict companion accepts, verb by verb", () => {
+    // Sidekick's `INPUT_COMMON_FIELDS` and `INPUT_VERB_FIELDS` (`core/crates/dispatch/src/control.rs`), as 1.1.0
+    // ships them, with 1.1.1's `capture` on the two verbs that take points. A companion advertising `sidekick.input:strict` refuses anything else, so a param Player One
+    // starts sending is added on both sides together; `nodes-tool.control.test.ts` holds the tool's calls to it.
+    expect([...SIDEKICK_INPUT_COMMON_PARAMS]).toEqual(["window", "background", "takeover", "batched"]);
+    expect(SIDEKICK_INPUT_PARAMS_BY_VERB).toEqual({
+      "input.click": ["element", "x", "y", "button", "capture"],
+      "input.type": ["text", "element", "replace"],
+      "input.key": ["keys"],
+      "input.scroll": ["dx", "dy"],
+      "input.drag": ["from", "to", "path", "button", "durationMs", "capture"],
+    });
+    expect(Object.keys(SIDEKICK_INPUT_PARAMS_BY_VERB)).toEqual([...SIDEKICK_VERBS_BY_TOOL.act]);
   });
 
   it("is the source the node command constants read from", () => {
@@ -503,6 +562,24 @@ describe(GATE_COMMANDS, () => {
       isNodeCommandAllowed({ command: NODE_SHELL_RUN_COMMAND, declaredCommands: [], allowlist }),
       `${GATE_COMMANDS}: a node that declared nothing is refused`,
     ).toEqual({ ok: false, reason: "node did not declare commands" });
+  });
+
+  it("sends a Linux service that declares only the shell and Files no screen or input verb", () => {
+    // A system service has no screen. It declares the shell and Files verbs
+    // and nothing else, and what the node declared is what it may be sent,
+    // whatever the platform's allowlist would admit.
+    const linux = DESKTOP_NODES.find((node) => node.id === "linux");
+    const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, linux);
+    const declaredCommands = [...SIDEKICK_VERBS_BY_TOOL.shell, ...SIDEKICK_VERBS_BY_TOOL.files];
+    for (const verb of [...SIDEKICK_VERBS_BY_TOOL.screen, ...SIDEKICK_VERBS_BY_TOOL.act]) {
+      expect(
+        isNodeCommandAllowed({ command: verb, declaredCommands, allowlist }),
+        `${GATE_COMMANDS}: ${verb} reached a computer with no screen`,
+      ).toEqual({ ok: false, reason: "command not declared by node" });
+    }
+    for (const verb of declaredCommands) {
+      expect(isNodeCommandAllowed({ command: verb, declaredCommands, allowlist }), verb).toEqual({ ok: true });
+    }
   });
 
   it("admits the dangerous screen and camera verbs on desktops, where the companion's mode is the gate", () => {

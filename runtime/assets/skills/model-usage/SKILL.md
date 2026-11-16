@@ -25,13 +25,23 @@ role lacks this surface — tell the operator, do not self-grant.
 - **`whoami`** — live model + provider, and the signed-in account: email,
   **plan**, org.
 - **`providers_info`** — every provider and the account behind each (subscription
-  vs API key).
-- **`models`** (action `list`) — compact rows carry billing per model: the
-  `sub` flag = plan quota, otherwise per-token dollars (`cloud-ollama` is a
-  *paid* plan, not free), and the `P C S rc` grades, where C is the list price
+  vs API key). The `providers` tool's `used_for` says, for one account, what
+  each kind it serves bills and whether Player One uses it by itself: a use
+  that bills per use and is used automatically is where unattended spend can
+  come from.
+- **`models`** (action `list`) — compact rows carry how each model bills, in
+  the pages' five phrases: `bill:plan` (In your plan: plan quota, and
+  `cloud-ollama` is a *paid* plan, not free), `bill:included` (provided with
+  Player One), `bill:free` (a keyless or local provider), `bill:per-use` (Pay
+  per use: per-token dollars on an API key) and `bill:plan+extra` (Plan, can
+  cost extra: the plan is drawing on paid extra usage). Only the last two add
+  to a bill. They also carry the `P C S rc` grades, where C is the list price
   on one scale across every provider (each point about double; 0 is free) and
-  rc the cost against the provider's other models. A `sub` row costs nothing
-  per token whatever its C; it spends plan quota, and its rc says how fast.
+  rc the cost against the provider's other models. A `bill:plan` row costs
+  nothing per token whatever its C; it spends plan quota, and its rc says how
+  fast. A row flagged `not-routable:account` or `not-routable:blocked` is used
+  only when picked, so Player One never spends on it by itself: spend there
+  comes from a pin or a call that names it.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the
   model the background jobs run on.
 - **`oc_sessions_list`** — the core tool. Every session with `model`, `totalTokens`,

@@ -16,6 +16,7 @@ import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 import { optionalStringEnum } from "./schema/typebox.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
+import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export { normalizeExecAsk, normalizeExecHost, normalizeExecSecurity } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
@@ -30,6 +31,8 @@ import {
   EXEC_WAKE_KIND,
   execWakeIdempotencyKey,
   flushExecWakeSummaryForTests,
+  forgetExecExitWakeOf,
+  isExecWakeIdTaken,
   registerExecExitWake,
   resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-wake.js";
@@ -203,7 +206,18 @@ export const execSchema = Type.Object({
         "the complete process tree is stopped if it exceeds that cap, and the work is lost. " +
         "Document rendering (LibreOffice, WeasyPrint, pandoc to PDF, ImageMagick), browser " +
         "automation and compilers all exceed it: leave those on standard. Set standard to " +
-        "disable automatic classification.",
+        "disable automatic classification. memoryMiB, when set, takes precedence.",
+    }),
+  ),
+  memoryMiB: Type.Optional(
+    Type.Number({
+      description:
+        `Hard memory cap in MiB for the whole process tree, at least ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} and at most ` +
+        "this instance's per-command limit. The command starts when that much protected budget is free, instead of " +
+        "the standard class's larger minimum, and is stopped if it grows past the cap. Use it for work you can size, " +
+        "such as a small script, when a standard command is refused and the refusal says a smaller command fits; set " +
+        "the peak you expect plus a margin. Overrides memoryClass. Like memoryClass, it applies where Player One " +
+        "governs command memory: commands on this host, not sandboxed or node-host commands.",
     }),
   ),
   timeout: Type.Optional(
@@ -378,6 +392,14 @@ export function registerExecCompletionCallback(opts: {
   const deliver = opts.deliver ?? deliverSystemSessionInput;
   void opts.completion
     .then(async (outcome) => {
+      // A halt ended it (bash-process-halt.ts): its exit neither wakes the
+      // halted session nor reads as a failure, and the registry records that
+      // the halt ended it. The durable record goes too, or a restart would
+      // replay the exit.
+      if (session.endedByHalt) {
+        forgetExecExitWakeOf(session);
+        return;
+      }
       // A run that timed out has no exit code, and printing it as "code 0" told
       // the model the command had succeeded and the platform had lost its
       // output (2026-09-11, a two-minute disk scan on a companion: "Exec failed
@@ -392,7 +414,14 @@ export function registerExecCompletionCallback(opts: {
             ? "no exit code"
             : `code ${outcome.exitCode}`;
       const reason = outcome.status === "failed" && outcome.reason?.trim() ? `: ${outcome.reason.trim()}` : "";
-      const output = compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS));
+      // The wake hands the model the output itself, outside a tool result, so
+      // the tool-result mask is applied here (tool-result-mask/output.ts).
+      const output = await maskStoredSecretsInOutput({
+        text: compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS)),
+        sessionKey,
+        holdId: `exec-wake:${session.id}`,
+        source: "exec",
+      });
       // Named for what it is. Read as an auto-message this event was answered
       // NO_REPLY, and a scheduled callback's report died with it (#725): the
       // command belonged to the agent's own turn, and whatever that turn owed
@@ -601,6 +630,13 @@ export function formatExecFailureReason(params: {
       // class untouched -- telling it to split the work sends it to rewrite a
       // command that was never too big, only mis-classed. The standard class is
       // the instance budget, where splitting is the real remedy.
+      if (params.memoryClass === "explicit") {
+        return (
+          `Command stopped by its memoryMiB cap${measured}${limit}. ` +
+          "The cap is the one this call asked for, not the instance limit: re-run with a larger memoryMiB, " +
+          "or without memoryMiB to use the standard class."
+        );
+      }
       if (params.memoryClass === "lightweight") {
         return (
           `Command stopped by its lightweight memory cap${measured}${limit}. ` +
@@ -730,7 +766,7 @@ export async function runExecProcess(opts: {
   // command instead of losing its output.
   const outputSink: ExecOutputFileSink | null = opts.outputFile ? openExecOutputFile(opts.outputFile) : null;
   const startedAt = Date.now();
-  const sessionId = createSessionSlug();
+  const sessionId = createSessionSlug(isExecWakeIdTaken);
   const execCommand = opts.execCommand ?? opts.command;
   const supervisor = getProcessSupervisor();
   const runtimeEnv: Record<string, string> = {

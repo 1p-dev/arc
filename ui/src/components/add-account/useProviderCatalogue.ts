@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from "react";
+import { useGateway } from "@/gateway/hooks";
+import { memoryAccountsApi, type MemoryAccount, type MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
+import { parseConnectableProviders, type ConnectableProvider } from "@/lib/providerConnectCards";
+import type { ConnectedAccount } from "./catalogue";
+
+/**
+ * The connectable list (`providers.available`): the generic cards, the
+ * catalogue's notes, links and kinds, and what a new account would serve and
+ * bill. Read once per mount (the chooser and the connect step mount afresh each
+ * time the dialog opens), so a client object that changes identity between
+ * renders cannot read it in a loop. A failed read leaves the hand-written cards
+ * alone; `loaded` says the answer, or its failure, is in.
+ */
+export function useConnectableProviders(): { rows: ConnectableProvider[]; loaded: boolean } {
+  const gw = useGateway();
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+  const [state, setState] = useState<{ rows: ConnectableProvider[]; loaded: boolean }>({ rows: [], loaded: false });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      let rows: ConnectableProvider[] | undefined;
+      try {
+        const res = await gwRef.current.request("providers.available", {});
+        if (res?.ok) rows = parseConnectableProviders(res.payload);
+      } catch {
+        // Keep the hand-written cards.
+      }
+      if (!cancelled) setState((prev) => ({ rows: rows ?? prev.rows, loaded: true }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}
+
+/**
+ * The accounts already stored (`onboard.status`), so a card can say it is
+ * connected. Read once per mount; a failed read says nothing is, which only
+ * leaves the tags off.
+ */
+export function useConnectedAccounts(): ConnectedAccount[] {
+  const gw = useGateway();
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await gwRef.current.request("onboard.status", {});
+        const rows = res?.ok ? (res.payload as { providers?: unknown } | undefined)?.providers : undefined;
+        if (cancelled || !Array.isArray(rows)) return;
+        setAccounts(
+          rows.flatMap((row): ConnectedAccount[] => {
+            const provider = (row as { provider?: unknown })?.provider;
+            const type = (row as { type?: unknown })?.type;
+            return typeof provider === "string" ? [{ provider, ...(typeof type === "string" ? { type } : {}) }] : [];
+          }),
+        );
+      } catch {
+        // No tags.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return accounts;
+}
+
+/**
+ * The memory providers an account can be added for, and the memory accounts
+ * there are (`memory_accounts.list`), so the Memory group has its cards and a
+ * card can say it is connected. Read once per mount; a failed read leaves the
+ * group out, as it was before memory providers existed.
+ */
+export function useMemoryProviderCatalogue(): { providers: MemoryProviderChoice[]; accounts: MemoryAccount[] } {
+  const gw = useGateway();
+  const gwRef = useRef(gw);
+  gwRef.current = gw;
+  const [state, setState] = useState<{ providers: MemoryProviderChoice[]; accounts: MemoryAccount[] }>({
+    providers: [],
+    accounts: [],
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void memoryAccountsApi
+      .list(gwRef.current)
+      .then((answer) => {
+        if (!cancelled) setState({ providers: answer.providers ?? [], accounts: answer.accounts ?? [] });
+      })
+      .catch(() => {
+        // No Memory group.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}

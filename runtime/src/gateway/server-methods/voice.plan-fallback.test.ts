@@ -13,10 +13,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOUSE_SPEECH_VOICES } from "../../canon/voice-speech-models.js";
 import { __resetVoicePlanChecksForTests } from "../../voice/voice-plan-check.js";
 
-const { getAgentVoiceConfig, listVoiceCredentials, resolveVoiceCredentials, startVoiceSession } = vi.hoisted(() => ({
+const {
+  getAgentVoiceConfig,
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  resolveVoiceConnection,
+  startVoiceSession,
+} = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
-  listVoiceCredentials: vi.fn(),
-  resolveVoiceCredentials: vi.fn(),
+  connectedVoiceProviders: vi.fn(),
+  resolveVoiceCallConnections: vi.fn(),
+  resolveVoiceConnection: vi.fn(),
   startVoiceSession: vi.fn(),
 }));
 
@@ -35,13 +42,14 @@ vi.mock("../../voice/sessions.js", () => ({
   recordVoiceCallEnded: vi.fn(),
   startVoiceSession,
 }));
-vi.mock("../../voice/credentials.js", () => ({
-  listProviderVoices: vi.fn(),
-  listVoiceCredentials,
-  removeVoiceCredential: vi.fn(),
-  resolveVoiceCredentials,
-  validateVoiceCredential: vi.fn(),
+vi.mock("../../voice/connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../voice/connection.js")>()),
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  resolveVoiceConnection,
+  voiceConnectionStatuses: vi.fn(() => []),
 }));
+vi.mock("../../voice/provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("../../voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig: vi.fn(),
@@ -49,7 +57,6 @@ vi.mock("../../voice/config.js", () => ({
   getVoiceBotPublicUrl: () => "https://voice.example",
   hasVoiceBotUrl: () => true,
 }));
-vi.mock("../../voice/setup-tool.js", () => ({ linkVoiceCredentialRef: vi.fn() }));
 vi.mock("../../voice/conversation-modes.js", () => ({
   getSpeakBackMode: vi.fn(),
   setSpeakBackMode: vi.fn(),
@@ -104,15 +111,10 @@ beforeEach(() => {
   getAgentVoiceConfig
     .mockReset()
     .mockReturnValue({ ttsProvider: "elevenlabs", ttsVoiceId: NINA, ttsVoiceName: "Nina" });
-  listVoiceCredentials
-    .mockReset()
-    .mockReturnValue([{ provider: "elevenlabs", credentialId: "voice:elevenlabs:default" }]);
-  resolveVoiceCredentials.mockReset().mockResolvedValue({
-    sttCredentialId: "voice:elevenlabs:default",
-    sttApiKey: "el-key",
-    ttsCredentialId: "voice:elevenlabs:default",
-    ttsApiKey: "el-key",
-  });
+  connectedVoiceProviders.mockReset().mockReturnValue(["elevenlabs"]);
+  const connection = { provider: "elevenlabs", profileId: "elevenlabs:default", apiKey: "el-key" }; // secret-scan-ok
+  resolveVoiceCallConnections.mockReset().mockResolvedValue({ stt: connection, tts: connection });
+  resolveVoiceConnection.mockReset().mockResolvedValue(connection);
   startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => ({
     ...input,
     sessionKey: "agent:main:voice:plan",

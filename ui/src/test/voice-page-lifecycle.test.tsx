@@ -54,13 +54,11 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
       sttProvider: "elevenlabs",
       sttModel: "scribe_v2_realtime",
       sttLanguage: "en",
-      sttCredentialId: "voice:elevenlabs:default",
       ttsProvider: "elevenlabs",
       ttsModel: "eleven_flash_v2_5",
       ttsVoiceId: "voice-1",
       ttsInstructions: "",
       ttsSpeed: 1,
-      ttsCredentialId: "voice:elevenlabs:default",
     },
     update: vi.fn(),
   }),
@@ -71,10 +69,11 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 
-vi.mock("@/hooks/useVoiceCredentials", () => ({
-  useVoiceCredentials: () => ({
-    api: { upsertCredential: vi.fn() },
-    credentials: [{ credentialId: "voice:elevenlabs:default", provider: "elevenlabs" }],
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({
+    api: { listProviderVoices: vi.fn() },
+    connections: [{ provider: "elevenlabs", connected: true }],
+    connected: ["elevenlabs"],
     error: null,
     loading: false,
     ready: true,

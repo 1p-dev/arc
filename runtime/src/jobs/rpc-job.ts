@@ -20,6 +20,7 @@ import {
 } from "../workspaces/files.js";
 import { maybeRecordUpload, base64ByteLength } from "../workspaces/large-upload-tracker.js";
 import { workspaceFindByLocalPath, ensureNamedWorkspaceForLocalPath } from "../workspaces/manager.js";
+import { revalidateWorkspaceCommit } from "../workspaces/tools/shared.js";
 import { cancelJob } from "./lifecycle/cancel.js";
 import { rearmJobForResume } from "./lifecycle/resume.js";
 import {
@@ -36,6 +37,7 @@ import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "
 import type { SessionInputDeliver } from "./orchestrator/completion-turn.js";
 import { withJobLock } from "./orchestrator/job-mutex.js";
 import { resumeJob } from "./orchestrator/orchestrator.js";
+import { sendTaskResumeNudges } from "./orchestrator/task-resume-nudge.js";
 import { appendActivity, buildActivity, listActivities } from "./store/activities.js";
 import { listJobsView, type JobView } from "./store/job-views.js";
 import {
@@ -638,7 +640,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await listWorkspaceDirectory(workspace, path, includeHidden === true);
+      const result = await listWorkspaceDirectory(workspace, path, includeHidden === true, {
+        enforcePhysicalContainment: true,
+      });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -663,7 +667,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await searchWorkspace(workspace, query, path, limit ?? 100);
+      const result = await searchWorkspace(workspace, query, path, limit ?? 100, {
+        enforcePhysicalContainment: true,
+      });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -686,7 +692,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await readWorkspaceFileForDownload(workspace, path);
+      const result = await readWorkspaceFileForDownload(workspace, path, { enforcePhysicalContainment: true });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -711,7 +717,13 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await writeWorkspaceFileFromBase64(workspace, path, contentBase64, overwrite !== false);
+      const result = await writeWorkspaceFileFromBase64(
+        workspace,
+        path,
+        contentBase64,
+        overwrite !== false,
+        revalidateWorkspaceCommit,
+      );
       if (workspace.provider === "local") {
         const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
         if (workspaceId) {
@@ -1310,33 +1322,20 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
     const healthLog = createTaggedLogger(api.logger, "health-check");
     const jobs = await listJobs();
-
-    // Task-level resume nudges: tell an existing worker session to continue
-    // (preserves working context, avoids spawning a fresh worker). Drained
-    // here and handed to the UI -- the worker resume goes through the
-    // existing runtime agent API which the UI already wraps.
-    const taskResumeAlerts: Array<{
-      jobId: string;
-      jobTitle: string;
-      taskId: string;
-      taskTitle: string;
-      sessionKey: string;
-      reason: string;
-    }> = [];
+    // Sent after the loop, once every job's nudges are off its row: a send
+    // awaited inside the loop would hold this snapshot open while a second
+    // tab's poll reads the later jobs with their nudges still queued, and both
+    // polls would then nudge those workers and save those rows.
+    const nudgeSends: Array<() => Promise<void>> = [];
 
     for (const job of jobs) {
+      // Task-level resume nudges: tell an existing worker session to continue
+      // (preserves working context, avoids spawning a fresh worker). Drained
+      // here and sent from here, as the runtime's own message. They used to be
+      // handed to the browser, which sent each one as if a person had typed it
+      // (orchestrator/task-resume-nudge.ts).
       const pendingNudges = (job.orchestrator?.taskResumeNudges ?? []).filter((n) => !n.deliveredAt);
       if (pendingNudges.length > 0) {
-        for (const n of pendingNudges) {
-          taskResumeAlerts.push({
-            jobId: job.id,
-            jobTitle: job.title,
-            taskId: n.taskId,
-            taskTitle: n.taskTitle,
-            sessionKey: n.sessionKey,
-            reason: n.reason,
-          });
-        }
         job.orchestrator = {
           ...job.orchestrator,
           taskResumeNudges: (job.orchestrator?.taskResumeNudges ?? []).filter(
@@ -1345,6 +1344,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
         };
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
+        nudgeSends.push(() => sendTaskResumeNudges(job, pendingNudges, (p) => api.runtime.subagent.run(p), healthLog));
       }
 
       // Coordinator resume: now dispatched server-side. The orchestrator
@@ -1363,8 +1363,14 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       }
     }
 
+    for (const send of nudgeSends) {
+      await send();
+    }
+
     // `alerts` retained as empty for one release so older UI bundles that
     // still expect the field do not crash; remove once UI is past v?.?.?.
-    respond(true, { alerts: [], taskResumeAlerts });
+    // No `taskResumeAlerts`: the nudges are sent above, and a tab still on an
+    // older bundle reads the missing field as none to send.
+    respond(true, { alerts: [] });
   });
 }

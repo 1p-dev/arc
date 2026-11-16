@@ -187,6 +187,12 @@ describe("buildGatewayReloadPlan", () => {
     expect(plan.hotReasons).toContain("gateway.channelHealthCheckMinutes");
   });
 
+  it("treats the seat-key switch as no-op: it is read on every request, so no restart cuts harnesses off", () => {
+    const plan = buildGatewayReloadPlan(["gateway.apiKeys.seatKeys"]);
+    expect(plan.restartGateway).toBe(false);
+    expect(plan.noopPaths).toContain("gateway.apiKeys.seatKeys");
+  });
+
   it("treats gateway.remote as no-op", () => {
     const plan = buildGatewayReloadPlan(["gateway.remote.url"]);
     expect(plan.restartGateway).toBe(false);
@@ -374,14 +380,12 @@ describe("startGatewayConfigReloader", () => {
   it("uses a source-shaped reload baseline for unchanged SecretRefs and omitted defaults", async () => {
     const initialSourceConfig = {
       gateway: { reload: { debounceMs: 0 } },
-      plugins: {
-        entries: {
-          google: {
-            config: {
-              webSearch: {
-                apiKey: { source: "env" as const, provider: "default", id: "GEMINI_API_KEY" },
-              },
-            },
+      models: {
+        providers: {
+          openai: {
+            baseUrl: "https://api.openai.com/v1",
+            apiKey: { source: "env" as const, provider: "default", id: "OPENAI_API_KEY" },
+            models: [],
           },
         },
       },

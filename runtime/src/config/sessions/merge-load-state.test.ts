@@ -246,6 +246,38 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
   });
 
+  it("keeps the team a manager founds during its own turn, against its run-end snapshot either way", async () => {
+    // arc: the manager's first `teammate` start into a new team records it
+    // mid-run (`sessions/arc-team-store.ts`); the run then ends with the
+    // snapshot it took at its start.
+    await SessionStore.upsert(storePath, KEY, { sessionId: "lead", updatedAt: 1, arcTeam: "team-top" } as SessionEntry);
+    const stale = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ arcTeamsLed: ["team-ui"], updatedAt: 2 }));
+
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, { ...stale, updatedAt: 3 } as SessionEntry),
+    );
+    expect(SessionStore.get(storePath, KEY)?.arcTeamsLed).toEqual(["team-ui"]);
+
+    // A writer that puts the whole snapshot back in place of the row: the chokepoint keeps the live team.
+    await SessionStore.mutate(storePath, KEY, () => ({ ...stale, updatedAt: 4 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ arcTeamsLed: ["team-ui"], updatedAt: 4 });
+  });
+
+  it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {
+    // `arc.approve` writes the top chat's row while that chat may be mid-run (`sessions/arc-approval.ts`).
+    await SessionStore.upsert(storePath, KEY, { sessionId: "top", updatedAt: 1, arcApprovedAt: 5 } as SessionEntry);
+    const approvedSnapshot = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ arcApprovedAt: undefined, updatedAt: 2 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...approvedSnapshot, updatedAt: 3 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)?.arcApprovedAt).toBeUndefined();
+
+    const withdrawnSnapshot = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ arcApprovedAt: 9, updatedAt: 4 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ ...withdrawnSnapshot, updatedAt: 5 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ arcApprovedAt: 9, updatedAt: 5 });
+  });
+
   it("does not let a stale active snapshot re-enable a disabled conversation mode", async () => {
     await SessionStore.upsert(storePath, KEY, {
       sessionId: "onboarding",

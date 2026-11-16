@@ -33,7 +33,10 @@ import {
   type DurableWakeInput,
   type DurableWakeRecord,
   type DurableWakeSend,
+  forgetDurableWake,
   forgetDurableWakes,
+  getDurableWake,
+  listDurableWakes,
   registerDurableWake,
   registerDurableWakeHandler,
 } from "./durable-wake-ledger.js";
@@ -158,6 +161,76 @@ export function registerExecExitWake(session: ProcessSession): void {
     createdAt: registeredAt,
     payload: payload as unknown as Record<string, unknown>,
   });
+}
+
+/** Does a kept exit record already hold this process id? A new command must not take it. */
+export function isExecWakeIdTaken(processId: string): boolean {
+  return getDurableWake(execWakeIdempotencyKey(processId)) !== undefined;
+}
+
+/**
+ * Drop the exit record of a command a halt ended, so a restart cannot replay
+ * its exit into the halted chat (review of the background-command halt,
+ * finding 2). Only the record this command registered: the same chat and, when
+ * both are known, the same pid, so another chat's record under a reused id is
+ * never touched (finding 11).
+ */
+export function forgetExecExitWakeOf(session: Pick<ProcessSession, "id" | "sessionKey" | "pid">): void {
+  const key = execWakeIdempotencyKey(session.id);
+  const record = getDurableWake(key);
+  if (!record || record.kind !== EXEC_WAKE_KIND || record.sessionKey !== session.sessionKey?.trim()) {
+    return;
+  }
+  const payload = readExecWakePayload(record);
+  if (payload?.pid !== undefined && session.pid !== undefined && payload.pid !== session.pid) {
+    return;
+  }
+  forgetDurableWake(key);
+}
+
+/** A command from before a gateway restart that a chat is still owed the exit of. */
+export type PreRestartExecCommand = {
+  idempotencyKey: string;
+  processId: string;
+  /** Proven to be the same process by its /proc start time; only then may it be signalled. */
+  provenPid?: number;
+  /** Its pid is alive, but its start time was never read, so nothing proves it is this command's. */
+  unproven?: true;
+};
+
+/**
+ * The commands from before a restart whose exit `sessionKey` is still owed:
+ * the exit records the ledger kept for it whose process this gateway does not
+ * hold. A pid is offered only when the record proves it is the same process,
+ * the proof a reload uses.
+ */
+export function findPreRestartExecCommands(
+  sessionKey: string,
+  isHeldHere: (processId: string) => boolean,
+  /** The ledger as read once for a whole halt; read here when absent. */
+  records: readonly DurableWakeRecord[] = listDurableWakes(),
+): PreRestartExecCommand[] {
+  const key = sessionKey.trim();
+  const found: PreRestartExecCommand[] = [];
+  for (const record of records) {
+    if (record.kind !== EXEC_WAKE_KIND || record.sessionKey !== key) {
+      continue;
+    }
+    const payload = readExecWakePayload(record);
+    if (!payload || isHeldHere(payload.processId)) {
+      continue;
+    }
+    found.push({
+      idempotencyKey: record.idempotencyKey,
+      processId: payload.processId,
+      ...(isSameProcess(payload) && payload.pid !== undefined
+        ? { provenPid: payload.pid }
+        : payload.pidStartTimeSource !== "proc" && payload.pid !== undefined && isPidAlive(payload.pid)
+          ? { unproven: true as const }
+          : {}),
+    });
+  }
+  return found;
 }
 
 /**
@@ -305,6 +378,18 @@ function wakeBudget(sessionKey: string): ExecWakeBudget {
   const created: ExecWakeBudget = { wakes: [], deferred: [] };
   execWakeBudgets.set(sessionKey, created);
   return created;
+}
+
+/**
+ * Drop the exits a chat's budget is holding back for its summary: a halt does
+ * not let them wake the halted chat within the hour (re-check of the
+ * background-command halt, N7). Their ledger records go with the halt's.
+ */
+export function dropDeferredExecWakes(sessionKey: string): void {
+  const budget = execWakeBudgets.get(sessionKey);
+  if (budget) {
+    budget.deferred = [];
+  }
 }
 
 /** Take a slot if the rolling window has one. Records the delivery when it does. */

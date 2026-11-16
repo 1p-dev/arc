@@ -19,6 +19,7 @@ import { type ModelCopyMessage, projectModelCopyMessages } from "../../sessions/
 import { sanitizeDiagnosticPayload } from "../payload-redaction.js";
 import { testHarnessServerState } from "./registry.js";
 import type { TestHarnessCapture, TestHarnessState } from "./scenario.js";
+import { requestItems } from "./wire-protocols.js";
 
 /** Requests returned when the caller does not ask for a count. Matches `sessions.modelCopy`. */
 export const HARNESS_REQUESTS_DEFAULT_LIMIT = 20;
@@ -70,10 +71,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * read as text, so those are normalised here and nothing else is touched.
  */
 function wireMessages(capture: TestHarnessCapture): unknown[] {
-  if (!isRecord(capture.body)) {
-    return [];
-  }
-  const items = capture.protocol === "openai-responses" ? capture.body.input : capture.body.messages;
+  const items = requestItems(capture.protocol, capture.body);
   if (typeof items === "string") {
     return [{ role: "user", content: items }];
   }
@@ -118,7 +116,7 @@ function requestParams(capture: TestHarnessCapture): Record<string, unknown> {
   if (!isRecord(capture.body)) {
     return {};
   }
-  const { messages: _messages, input: _input, tools: _tools, ...rest } = capture.body;
+  const { messages: _messages, input: _input, contents: _contents, tools: _tools, ...rest } = capture.body;
   return rest;
 }
 

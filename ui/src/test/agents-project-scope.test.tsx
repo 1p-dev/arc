@@ -160,7 +160,13 @@ vi.mock("@/components/RowActionsMenu", () => ({
 }));
 
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
-  ProjectScopedEmptyState: () => <div>No agents in this project</div>,
+  EMPTY_STATE_BUTTON_SIZE: "lg",
+  ProjectScopedEmptyState: ({ actions }: { actions: ReactNode }) => (
+    <div data-testid="project-empty-state">
+      <p>No agents in this project</p>
+      {actions}
+    </div>
+  ),
 }));
 
 import { GatewayContext } from "@/gateway/store";
@@ -260,6 +266,27 @@ describe("Agents project scope", () => {
     ));
   });
 
+  it("shows one New agent in a project with no agents, the empty state's, and the header's returns with agents", () => {
+    // A phone showed the header's New agent and the empty state's at once (roll 33).
+    state.membership = { alpha: ["project-b"], beta: ["project-b"] };
+    const view = renderPage();
+    const empty = screen.getByTestId("project-empty-state");
+    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
+    expect(empty).toContainElement(screen.getByRole("button", { name: "New agent" }));
+
+    state.membership = { alpha: ["project-a"], beta: ["project-b"] };
+    view.rerenderPage();
+    expect(screen.queryByTestId("project-empty-state")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
+  });
+
+  it("keeps the header's New agent where the empty state has none: a search that finds nothing", () => {
+    state.query = "zzzz";
+    renderPage();
+    expect(screen.getByText("No agents match")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New agent" })).toBeEnabled();
+  });
+
   it("crosses the context scope with tag and query filters without rewriting the route", () => {
     const view = renderPage("/agents?view=cards");
 
@@ -327,6 +354,17 @@ describe("Agents project scope", () => {
     expect(beta.parentElement?.querySelector("[data-remote-agent-badge]")).not.toBeNull();
     expect(alpha.parentElement?.querySelector("[data-remote-agent-badge]")).toBeNull();
     expect(document.querySelectorAll("[data-remote-agent-badge]")).toHaveLength(1);
+  });
+
+  it("fills the top of each card with the agent's picture and sets the name on it", () => {
+    state.allProjects = true;
+
+    renderPage("/agents?view=cards");
+
+    const picture = screen.getByRole("img", { name: "Alpha Agent" });
+    const heading = screen.getByRole("heading", { name: "Alpha Agent" });
+    expect(picture).toHaveClass("absolute", "inset-0", "h-full", "w-full", "object-cover");
+    expect(picture.parentElement).toContainElement(heading);
   });
 
   it("keeps fitting tabs beside All and moves only the remainder into the ellipsis", async () => {

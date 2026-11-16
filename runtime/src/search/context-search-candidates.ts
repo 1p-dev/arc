@@ -3,12 +3,13 @@
  * candidates a ranker reads (private-repo/1p/plans/context-search-ranking/, "Candidate text
  * per kind").
  *
- * Built from `UnifiedResult` and its `rank` facts, never from the formatted
- * text raw mode prints. One builder per kind, then three passes: drop what the
+ * Built from the source seam's hits and their `rank` facts, never from the
+ * formatted text raw mode prints. One builder per kind, which drops what the
  * ranker cannot judge (a file with no matched text, a chat that matched only on
- * its title), merge duplicates (one skill found three ways, one file found by
- * Fold and by full-text search), and fill a fixed budget round-robin across
- * sources so no source crowds out the rest.
+ * its title). The merge of duplicates (one skill found three ways, one file
+ * found by Fold and by full-text search) and the budget that fills a fixed
+ * number of places round-robin across sources are the seam's
+ * (`sources/merge.ts`).
  *
  * Everything here is pure: the orchestrator resolves the Fold and workspace
  * roots (I/O) and hands them in.
@@ -24,6 +25,7 @@ import { chatFenceSender, fenceChatTextInline } from "../sessions/public-chat.js
 import { isA2aSessionKeyShape, isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { SYSTEM_EVENT_TEXT_PREFIX } from "../sessions/system-entry.js";
 import { FORGE_TEMPLATES_MIN_SCORE, firstSentence, type UnifiedResult } from "./context-search-shared.js";
+import type { SourceBucket, SourceHit } from "./sources/types.js";
 
 // ---------------------------------------------------------------------------
 // Shape
@@ -63,6 +65,9 @@ export type Candidate = {
   /** Which queue of the round-robin budget it waits in. Toolsets ride the
    *  tools strand but are their own source here, as they are in raw mode. */
   budgetSource: string;
+  /** The budget's bucket that queue waits in, as its source declared it
+   *  (`SearchSource.bucket`). None: it competes for spare places only. */
+  bucket?: SourceBucket;
   /** Identity for merging: a skill's name, an absolute file in Fold's path
    *  space, an agent's id. */
   skillName?: string;
@@ -81,9 +86,16 @@ export type Candidate = {
   contentKey?: string;
   /** Set by `prioritiseNameMatches` when the name carries every search word. */
   nameMatch?: boolean;
+  /** Found by a source the call named in `sources`: it takes the budget
+   *  before the rest (`fillBucketBudget`) and is shown before the rest of
+   *  the rows the ranker kept (`selectShown`). */
+  named?: true;
   /** Chats: its text is a visitor's, an external sender's or a public chat's,
    *  so its label and the ranker's text are fenced as untrusted. */
   untrusted?: boolean;
+  /** When untrusted: the label as it reads with no fence round it, for a list
+   *  that fences all its such rows once (`rankedRowLines`). */
+  bareLabel?: string;
   /** The caller named it (`hasExactName`, #868), or the search's `query` or
    *  `keywords` appears in it as a phrase (`hasExactPhrase`, #855): shown
    *  whatever the ranker scores it. */
@@ -256,43 +268,6 @@ function joinRoot(root: string | undefined, file: string): string | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Query buckets
-// ---------------------------------------------------------------------------
-
-function resultIdentity(result: UnifiedResult): string {
-  // A Fold file is one file whichever chunk each query angle matched best.
-  const where = result.filePath ?? result.path;
-  return `${result.provider}\u0000${result.type ?? ""}\u0000${where}`;
-}
-
-/**
- * The query buckets as one list: round-robin by rank across the angles, so
- * each keeps its native order, and the first sighting of a hit wins. Raw
- * mode's content merge is deliberately not used: two different jobs with the
- * same long title are two jobs.
- */
-export function mergeRankedBuckets(buckets: ReadonlyArray<readonly UnifiedResult[]>): UnifiedResult[] {
-  const out: UnifiedResult[] = [];
-  const seen = new Set<string>();
-  const longest = Math.max(0, ...buckets.map((bucket) => bucket.length));
-  for (let rank = 0; rank < longest; rank++) {
-    for (const bucket of buckets) {
-      const result = bucket[rank];
-      if (!result) {
-        continue;
-      }
-      const identity = resultIdentity(result);
-      if (seen.has(identity)) {
-        continue;
-      }
-      seen.add(identity);
-      out.push(result);
-    }
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
 // Builders, one per kind
 // ---------------------------------------------------------------------------
 
@@ -334,7 +309,10 @@ function namesFor(result: UnifiedResult, kind: CandidateKind, id: string): strin
   }
 }
 
-function candidate(result: UnifiedResult, fields: Omit<Candidate, "source" | "sources" | "budgetSource">): Candidate {
+function candidate(
+  result: SourceHit,
+  fields: Omit<Candidate, "source" | "sources" | "budgetSource" | "bucket">,
+): Candidate {
   const source = sourceOf(result);
   return {
     names: namesFor(result, fields.kind, fields.id),
@@ -343,6 +321,7 @@ function candidate(result: UnifiedResult, fields: Omit<Candidate, "source" | "so
     source,
     sources: sourcesOf(result),
     budgetSource: fields.kind === "toolset" ? "toolsets" : source,
+    ...(result.bucket ? { bucket: result.bucket } : {}),
   };
 }
 
@@ -775,7 +754,7 @@ function isSystemEntry(row: UnifiedResult): boolean {
  * fence, for the agent and for the ranker alike. The fence is put on last, so
  * no clipping cuts it and no cleaning strips it.
  */
-function buildChat(rows: UnifiedResult[]): Built {
+function buildChat(rows: SourceHit[]): Built {
   const first = rows[0];
   const sessionKey = first.session!.sessionKey;
   const chat = first.session!.speaker;
@@ -785,7 +764,8 @@ function buildChat(rows: UnifiedResult[]): Built {
     .filter(
       (row) =>
         (row.type === "session_message" || row.type === "compaction_report") &&
-        hasHighlight(row.rank?.matchedText) &&
+        // A summary meaning search found carries no highlight: it matched by meaning, not by its words.
+        (hasHighlight(row.rank?.matchedText) || (row.matchedBy === "meaning" && row.type === "compaction_report")) &&
         !isSystemEntry(row),
     )
     .map((row) => ({
@@ -793,11 +773,17 @@ function buildChat(rows: UnifiedResult[]): Built {
       text: cleanCandidateText(row.rank?.matchedText),
       entryId: row.session?.entryId,
       date: formatCandidateDate(row.rank?.createdAt, row.session?.entryTs),
+      byMeaning: row.matchedBy === "meaning",
     }))
     .filter((message) => message.text)
     .slice(0, 2);
-  if (messages.length === 0) {
+  // A chat whose title alone meaning search found: the title is what matched, said as such.
+  const titleByMeaning = rows.some((row) => row.type === "session" && row.matchedBy === "meaning");
+  if (messages.length === 0 && !titleByMeaning) {
     return { unjudgeable: { kind: "chat", id: toChatReference(sessionKey), source: sourceOf(first) } };
+  }
+  if (messages.length === 0) {
+    return { candidate: chatTitleByMeaning(first, sessionKey, title, rows) };
   }
   const date = messages[0].date || formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
   const head = `"${title}"${date ? ` (${date})` : ""}`;
@@ -821,7 +807,10 @@ function buildChat(rows: UnifiedResult[]): Built {
   const untrusted = titleUntrusted || messages.some((message) => message.speaker.untrusted);
   const label = candidateLabel(labelHead ? `${labelHead}: "${messages[0].text}"` : `"${messages[0].text}"`);
   const text = `${head}: ${messages
-    .map((message) => `${message.speaker.label}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`)
+    .map(
+      (message) =>
+        `${message.speaker.label}${message.byMeaning ? " (summary, matched by meaning)" : ""}: ${clip(message.text, CANDIDATE_TEXT_LIMITS.chatMessage, "message")}`,
+    )
     .join(" / ")}`;
   const from = chatFenceSender({
     ...chat,
@@ -837,10 +826,41 @@ function buildChat(rows: UnifiedResult[]): Built {
       source: sourceOf(first),
       sources,
       budgetSource: sourceOf(first),
+      ...(first.bucket ? { bucket: first.bucket } : {}),
       names: namesOf(title),
       contentKey: messages.map((message) => message.text.toLowerCase()).join("\n"),
-      ...(untrusted ? { untrusted: true } : {}),
+      ...(untrusted
+        ? { untrusted: true, bareLabel: `[${chatTag} · ${lead.kind === "agent" ? "the agent" : lead.label}] ${label}` }
+        : {}),
     },
+  };
+}
+
+/**
+ * A chat only its title tied to the question, by meaning. The title is the
+ * chat's own words, so it is fenced exactly when a keyword hit on it would be.
+ */
+function chatTitleByMeaning(first: SourceHit, sessionKey: string, title: string, rows: SourceHit[]): Candidate {
+  const chat = first.session!.speaker;
+  const date = formatCandidateDate(first.rank?.updatedAt ?? first.rank?.createdAt);
+  const chatTag = `agent ${chat.agentId}${chat.publicChat ? ` · public chat${chat.publicChatUnverified ? " (unverified)" : ""}` : ""}`;
+  const untrusted = chatRowSpeaker({ sessionKey, docType: "session", publicChat: chat.publicChat }).untrusted;
+  const head = `"${title}"${date ? ` (${date})` : ""}`;
+  const from = chatFenceSender({ ...chat, label: "the chat's title" });
+  const fence = (value: string) => (untrusted ? fenceChatTextInline(value, from) : value);
+  return {
+    kind: "chat",
+    id: toChatReference(sessionKey),
+    label: `[${chatTag} · title] ${fence(candidateLabel(head))}`,
+    text: `[${chatTag}] ${fence(`${head}: the chat's title, matched by meaning`)}`,
+    source: sourceOf(first),
+    sources: [...new Set(rows.flatMap(sourcesOf))],
+    budgetSource: sourceOf(first),
+    // The bucket of the source that found it, as every candidate carries: without it the row waits for leftovers.
+    ...(first.bucket ? { bucket: first.bucket } : {}),
+    names: namesOf(title),
+    contentKey: title.toLowerCase(),
+    ...(untrusted ? { untrusted: true, bareLabel: `[${chatTag} · title] ${candidateLabel(head)}` } : {}),
   };
 }
 
@@ -887,12 +907,12 @@ function buildOne(result: UnifiedResult, roots: CandidateRoots): Built {
  * rows of one chat become one candidate, placed where the chat's first row was.
  */
 export function buildCandidates(
-  results: readonly UnifiedResult[],
+  results: readonly SourceHit[],
   roots: CandidateRoots,
 ): { candidates: Candidate[]; unjudgeable: UnjudgeableHit[] } {
   const candidates: Candidate[] = [];
   const dropped: UnjudgeableHit[] = [];
-  const chats = new Map<string, UnifiedResult[]>();
+  const chats = new Map<string, SourceHit[]>();
   for (const result of results) {
     const sessionKey = result.session?.sessionKey;
     if (sessionKey && sourceOf(result) === "fts5") {
@@ -940,7 +960,7 @@ export function buildCandidates(
  * agents lives in their scorers, which both modes share, and ranked mode never
  * relaxes it.
  */
-export function applyCatalogueGates(results: readonly UnifiedResult[]): UnifiedResult[] {
+export function applyCatalogueGates<T extends UnifiedResult>(results: readonly T[]): T[] {
   return results.filter(
     (result) =>
       result.provider !== "forge_templates" || result.score == null || result.score >= FORGE_TEMPLATES_MIN_SCORE,
@@ -1085,220 +1105,4 @@ export function prioritiseNameMatches(candidates: readonly Candidate[], searchTe
     taken.set(candidate.budgetSource, index + 1);
     return queues.get(candidate.budgetSource)![index];
   });
-}
-
-// ---------------------------------------------------------------------------
-// Duplicates
-// ---------------------------------------------------------------------------
-
-/** Lower wins. The skills catalogue's row carries the whole description and
- *  the name skills_load takes; the full-text row and Fold's copy of the file
- *  are the same skill seen from further away. */
-function skillPriority(candidate: Candidate): number {
-  if (candidate.source === "skills") {
-    return 0;
-  }
-  return candidate.kind === "skill" ? 1 : 2;
-}
-
-/** Fold's row carries a summary and a line range; the full-text row only a path. */
-function filePriority(candidate: Candidate): number {
-  return candidate.source.startsWith("fold:") ? 0 : 1;
-}
-
-/** The agent registry's row carries the domain and strengths. */
-function agentPriority(candidate: Candidate): number {
-  return candidate.source === "agents" ? 0 : 1;
-}
-
-function mergeGroups(
-  candidates: Candidate[],
-  keyOf: (candidate: Candidate) => string | undefined,
-  priority: (candidate: Candidate) => number,
-  groupQualifies: (group: readonly Candidate[]) => boolean = () => true,
-): Candidate[] {
-  const groups = new Map<string, Candidate[]>();
-  for (const candidate of candidates) {
-    const key = keyOf(candidate);
-    if (!key) {
-      continue;
-    }
-    const group = groups.get(key);
-    if (group) {
-      group.push(candidate);
-    } else {
-      groups.set(key, [candidate]);
-    }
-  }
-  const losers = new Set<Candidate>();
-  const winners = new Map<Candidate, Candidate>();
-  for (const group of groups.values()) {
-    if (group.length < 2 || !groupQualifies(group)) {
-      continue;
-    }
-    const winner = group.toSorted((a, b) => priority(a) - priority(b))[0];
-    const sources = [...new Set(group.flatMap((candidate) => candidate.sources))];
-    winners.set(winner, { ...winner, sources });
-    for (const candidate of group) {
-      if (candidate !== winner) {
-        losers.add(candidate);
-      }
-    }
-  }
-  return candidates
-    .filter((candidate) => !losers.has(candidate))
-    .map((candidate) => winners.get(candidate) ?? candidate);
-}
-
-/**
- * One candidate per thing (decision 12). A skill found by the skills catalogue,
- * as a full-text `skill:` row and as its SKILL.md under Fold is one skill, and
- * the catalogue's row wins. A file found by Fold and by full-text search is one
- * file when both resolve to the same absolute path, and Fold's row wins. An
- * agent found by the registry and the full-text index is one agent. The winner
- * keeps its own place in its own source's order and carries every source.
- */
-export function mergeDuplicateCandidates(candidates: readonly Candidate[]): Candidate[] {
-  let merged = mergeGroups(
-    [...candidates],
-    (candidate) =>
-      candidate.kind === "skill" || candidate.kind === "file" || candidate.kind === "memory"
-        ? candidate.skillName
-        : undefined,
-    skillPriority,
-    // Two SKILL.md files that share a folder name are two files; they fold
-    // into a skill only when the skill itself was found.
-    (group) => group.some((candidate) => candidate.kind === "skill"),
-  );
-  merged = mergeGroups(
-    merged,
-    (candidate) => (candidate.kind === "file" || candidate.kind === "memory" ? candidate.fileKey : undefined),
-    filePriority,
-  );
-  merged = mergeGroups(
-    merged,
-    (candidate) => (candidate.kind === "agent" ? candidate.agentId : undefined),
-    agentPriority,
-  );
-  // One message copied to several chats (an a2a briefing sent to three
-  // agents) is one candidate: the first the index returned, its best match.
-  merged = mergeGroups(
-    merged,
-    (candidate) => (candidate.kind === "chat" ? candidate.contentKey : undefined),
-    () => 0,
-  );
-  return merged;
-}
-
-// ---------------------------------------------------------------------------
-// Budget
-// ---------------------------------------------------------------------------
-
-export type BudgetBucket = { name: string; share: number; sources: readonly string[] };
-
-export type BudgetPlan = {
-  buckets: readonly BudgetBucket[];
-  total: number;
-  /** A source's own cap, applied before bucketing. */
-  capOf: (budgetSource: string) => number;
-};
-
-/** `fold` in a bucket's sources stands for every `fold:<slug>` source. */
-function bucketIndexOf(buckets: readonly BudgetBucket[], budgetSource: string): number {
-  return buckets.findIndex(
-    (bucket) =>
-      bucket.sources.includes(budgetSource) || (budgetSource.startsWith("fold:") && bucket.sources.includes("fold")),
-  );
-}
-
-/** Take one item from each queue in turn until all are empty. */
-function alternate(queues: ReadonlyArray<readonly Candidate[]>): Candidate[] {
-  const out: Candidate[] = [];
-  const longest = Math.max(0, ...queues.map((queue) => queue.length));
-  for (let index = 0; index < longest; index++) {
-    for (const queue of queues) {
-      if (queue[index]) {
-        out.push(queue[index]);
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * The memory bucket's order: every Fold source's top two first (its first,
- * then its second, source by source, so a small source is never crowded out),
- * then everything else by best Fold score across sources. A name match stays
- * ahead of the rest, as it is at the front of its own source.
- */
-function memoryOrder(queues: ReadonlyArray<readonly Candidate[]>): Candidate[] {
-  const firsts = alternate(queues.map((queue) => queue.slice(0, 2)));
-  const rest = queues
-    .flatMap((queue) => queue.slice(2))
-    .toSorted(
-      (a, b) =>
-        Number(b.nameMatch === true) - Number(a.nameMatch === true) ||
-        (b.retrievalScore ?? -1) - (a.retrievalScore ?? -1),
-    );
-  return [...firsts, ...rest];
-}
-
-/**
- * The budget, in two levels (operator's steer, 2026-09-25). Each source is cut
- * to its own cap in its own order, which already has name matches first. Each
- * bucket then takes up to its share: the memory bucket in `memoryOrder`, a
- * bucket of two sources alternating between them, any other in its source's
- * order. What the shares leave of the total goes round the buckets that still
- * have candidates, one place each in turn, until the total is reached or
- * nothing is left. Whatever does not fit is returned, for the drop log.
- */
-export function fillBucketBudget(
-  candidates: readonly Candidate[],
-  plan: BudgetPlan,
-): { sent: Candidate[]; overBudget: Candidate[] } {
-  const overBudget: Candidate[] = [];
-  const bySource = new Map<string, Candidate[]>();
-  for (const candidate of candidates) {
-    const queue = bySource.get(candidate.budgetSource) ?? [];
-    if (queue.length >= plan.capOf(candidate.budgetSource)) {
-      overBudget.push(candidate);
-      continue;
-    }
-    queue.push(candidate);
-    bySource.set(candidate.budgetSource, queue);
-  }
-
-  // A source no bucket names still competes, for spare places only.
-  const buckets: BudgetBucket[] = [...plan.buckets, { name: "other", share: 0, sources: [] }];
-  const sourcesOf = buckets.map(() => [] as Candidate[][]);
-  for (const [source, queue] of bySource) {
-    const index = bucketIndexOf(plan.buckets, source);
-    sourcesOf[index === -1 ? buckets.length - 1 : index].push(queue);
-  }
-  const queues = buckets.map((bucket, index) =>
-    bucket.sources.includes("fold") ? memoryOrder(sourcesOf[index]) : alternate(sourcesOf[index]),
-  );
-
-  const taken = queues.map(() => 0);
-  let left = plan.total;
-  buckets.forEach((bucket, index) => {
-    const share = Math.min(bucket.share, queues[index].length, left);
-    taken[index] = share;
-    left -= share;
-  });
-  while (left > 0 && queues.some((queue, index) => taken[index] < queue.length)) {
-    for (let index = 0; index < queues.length && left > 0; index++) {
-      if (taken[index] < queues[index].length) {
-        taken[index]++;
-        left--;
-      }
-    }
-  }
-
-  const chosen = queues.map((queue, index) => queue.slice(0, taken[index]));
-  for (const [index, queue] of queues.entries()) {
-    overBudget.push(...queue.slice(taken[index]));
-  }
-  // Sent round the buckets, so the head of the list mixes kinds.
-  return { sent: alternate(chosen), overBudget };
 }

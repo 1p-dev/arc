@@ -94,8 +94,9 @@ describe("snippet dedup keeps two files as two results", () => {
   it("leaves the Fold row in its own interleave group, so a pinned source still gets its slot", () => {
     // The third consequence in #677: the merged row's base provider stayed
     // `fts5`, so the fold group lost its only member and the priority the
-    // #676 fix gives a pinned source had nothing to place.
-    const ordered = interleaveResults(deduplicateResults([fts5Row(), foldRow()]), new Set(["fold"]));
+    // #676 fix gives a pinned source had nothing to place. The priority is
+    // the named source's row tag.
+    const ordered = interleaveResults(deduplicateResults([fts5Row(), foldRow()]), new Set(["fold:player-one-docs"]));
 
     expect(ordered.map((r) => r.provider)).toEqual(["fold:player-one-docs", "fts5"]);
   });

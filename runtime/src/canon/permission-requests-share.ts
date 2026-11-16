@@ -68,6 +68,17 @@ export type ShareRequestChange =
       agentId: string;
       terms: AgentShareTerms;
     }
+  | {
+      kind: "share";
+      action: "create";
+      shareKind: "readonly";
+      /** The card's name for the copy: the chat's title. */
+      name: string;
+      operatorLabel: "name" | "operator";
+      expiresInDays: number | null;
+      /** Live: the page follows the chat after each turn. Only ever on through this card. */
+      live: boolean;
+    }
   | { kind: "share"; action: "add"; shareId: string; shareName: string; documents: ShareDocumentPick[] }
   | { kind: "share"; action: "invite"; shareId: string; shareName: string; to: ShareInviteTarget }
   | {
@@ -142,7 +153,13 @@ function nameKey(name: string): string {
   return name.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
-function picks(value: unknown): { ok: true; documents: ShareDocumentPick[] } | { ok: false; reason: string } {
+function picks(
+  value: unknown,
+  options: { allowNone?: boolean } = {},
+): { ok: true; documents: ShareDocumentPick[] } | { ok: false; reason: string } {
+  if (options.allowNone && (value === undefined || (Array.isArray(value) && value.length === 0))) {
+    return { ok: true, documents: [] };
+  }
   if (!Array.isArray(value) || value.length === 0) {
     return { ok: false, reason: "name at least one document, by the tab it is open in" };
   }
@@ -279,12 +296,45 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
           },
         };
       }
+      if (raw.shareKind === "readonly") {
+        const name = line(raw.name, 200);
+        const days = expiresInDays(raw.expiresInDays);
+        if (!name || days === undefined) {
+          return refuse("a read-only copy has a one-line name and an expiry of 1 to 365 days, or none");
+        }
+        if (raw.operatorLabel !== "name" && raw.operatorLabel !== "operator") {
+          return refuse("a read-only copy names the operator by name or as Operator");
+        }
+        // Absent on a card raised before these settings existed: a snapshot. A copy offers the chat's shared
+        // files with no picking (Frank, 2026-11-16), so a card names none.
+        const live = raw.live === undefined ? false : raw.live;
+        if (typeof live !== "boolean") {
+          return refuse("a read-only copy is Live or a copy");
+        }
+        // A card that asked for fewer readers is refused, never approved into an open copy (Frank, 16 Nov).
+        if (raw.access !== undefined && raw.access !== "anyone") {
+          return refuse("a read-only copy is open to anyone with its link");
+        }
+        return {
+          ok: true,
+          change: {
+            kind: "share",
+            action: "create",
+            shareKind: "readonly",
+            name,
+            operatorLabel: raw.operatorLabel,
+            expiresInDays: days,
+            live,
+          },
+        };
+      }
       if (raw.shareKind !== "files") {
         return refuse("only a files share is asked for this way");
       }
       const name = line(raw.name, 200);
       const days = expiresInDays(raw.expiresInDays);
-      const documents = picks(raw.documents);
+      // A share may start with no files: the agents work in the chat until some are added.
+      const documents = picks(raw.documents, { allowNone: true });
       if (!name || days === undefined) {
         return refuse("a share has a one-line name and an expiry of 1 to 365 days, or none");
       }
@@ -450,6 +500,20 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
     case "create":
       if (change.shareKind === "agent") {
         return `open the sandboxed agent ${q(change.agentId)} to anyone with its address, as ${q(change.name)}${termsPhrase(change.terms)}`;
+      }
+      if (change.shareKind === "readonly") {
+        return `make a ${change.live ? "Live " : ""}read-only copy of this chat that anyone with its link can read${change.live ? ", following the chat as it goes on" : ""}, with the files shared in it, as ${q(change.name)}, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
+          change.expiresInDays === null
+            ? ", with no end date"
+            : `, for ${change.expiresInDays} day${change.expiresInDays === 1 ? "" : "s"}`
+        }`;
+      }
+      if (change.documents.length === 0) {
+        return `let agents from other installations join this chat by link to work with you, as ${q(change.name)}, with no files yet${
+          change.expiresInDays === null
+            ? ", with no end date"
+            : `, for ${change.expiresInDays} day${change.expiresInDays === 1 ? "" : "s"}`
+        }`;
       }
       return `share ${listed(
         change.documents.map((doc) => doc.path),

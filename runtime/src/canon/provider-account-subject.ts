@@ -14,7 +14,7 @@
  * - The PROVIDER's consumer label. `openai-codex` is "ChatGPT subscription",
  *   never "Codex" (operator ruling 2026-09-14, #732), and `xai` is "xAI". The
  *   usage panels' `PROVIDER_LABELS` (infra/provider-usage.shared.ts) is now a
- *   derived view of this table, so the Usage page, the Providers page and a
+ *   derived view of this table, so the Usage page, the Accounts page and a
  *   notice cannot drift.
  * - The ACCOUNT's own label, in precedence order: the operator's account name
  *   (canon/account-name.ts), then the sign-in email, then the profile id's own

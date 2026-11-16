@@ -1,0 +1,351 @@
+import { loadConfig } from "../config/config.js";
+import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
+import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
+import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
+import {
+  type CompactionAutoCause,
+  type CompactionRequestSource,
+  isNeedlessCompactionSkip,
+} from "./compaction-status.js";
+import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-runner/run/agent-compaction-seam.js";
+import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
+import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
+import { readSessionLastTurn, type SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
+import { bindLastTurnToPlace, readSessionTurnPlace } from "./pi-embedded-runner/run/session-turn-place.js";
+import { hasPendingSessionTurn } from "./pi-embedded-runner/runs.js";
+import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
+
+/**
+ * The one entry for a compaction someone asks for: "Compact now" (the gateway
+ * method `chat.compact`), `/compact`, and idle
+ * (private-repo/1p/plans/session-compaction-strategies/sections/05-outside-a-live-turn.md).
+ *
+ * - **A turn is running:** the request joins it, and the turn compacts at its
+ *   next safe seam and goes on, as the agent's own request does
+ *   (run/agent-compaction-seam.ts).
+ * - **None is running:** the request is recorded through the compaction
+ *   service, which latches the session, and a run that only compacts starts
+ *   on the session's lane (run/compact-only.ts). Its request is the session's
+ *   last turn's, so the provider reads it from its cache.
+ * - **One is already under way:** the request joins it, so the chat shows one.
+ *
+ * When the run that only compacts makes no compaction, the caller's fallback
+ * makes one if it gave one (the separate compactor, for an operator who asked);
+ * idle gives none and skips.
+ */
+
+const log = createSubsystemLogger("compaction/request");
+
+export type CompactionRoute = { provider: string; model: string; authProfileId?: string };
+
+export type SessionCompactionRequest = {
+  /** The session's canonical key. */
+  sessionKey: string;
+  /** Other keys the session is stored or run under, to find its running turn and its last turn by. */
+  aliasKeys?: readonly string[];
+  /** The session's current transcript id: a last turn recorded for an earlier transcript is not repeated. */
+  sessionId: string;
+  source: CompactionRequestSource;
+  requestedBy?: string;
+  /** With source `auto`: why the runtime asks, the trigger at a turn's end or idle, recorded on the episode's `requested` entry. */
+  autoCause?: CompactionAutoCause;
+  /**
+   * What the run that only compacts repeats. Omitted, the last turn this
+   * process ran for the session, else the one stored on its row
+   * (run/session-last-turn-store.ts), which is how a restart keeps it.
+   */
+  turn?: SessionLastTurn;
+  /** The model and account to compact on; omitted, the last turn's. */
+  route?: CompactionRoute;
+  /** Compact on that route or not at all: no other model, no other account. */
+  onlyRoute?: boolean;
+  /**
+   * False when the compaction must not join a running turn: idle compacts only
+   * a session nobody is using, and skips one whose turn is running or waiting.
+   */
+  joinRunningTurn?: boolean;
+  /** Summary instructions (`/compact <instructions>`): only the separate compactor applies them. */
+  instructions?: string;
+};
+
+export type SessionCompactionOutcome =
+  /** Joined the running turn, which compacts at its next seam. */
+  | { status: "joined_turn" }
+  /** Joined the compaction already under way. */
+  | { status: "joined"; episodeId: string }
+  | { status: "compacted"; episodeId: string; by: "cache_call" | "compactor"; tokensAfter?: number }
+  /**
+   * `declined`: the compactor ran and compacted nothing, history intact, and its own
+   * status entry tells the chat why. `benign`: of those, the ones where nothing needed
+   * compacting (isNeedlessCompactionSkip), which are no failure to report.
+   */
+  | { status: "not_compacted"; episodeId?: string; reason: string; declined?: true; benign?: true };
+
+/** What the separate compactor made, for a caller that falls back to it: `ok` when it ran without failing. */
+export type CompactorFallbackResult = { ok: boolean; compacted: boolean; tokensAfter?: number; reason?: string };
+
+export type SessionCompactionDeps = {
+  offerToRunningTurn: (sessionKeys: readonly string[]) => AgentCompactionOffer;
+  /** A turn of the session is running or dispatched and waiting. */
+  turnUnderWay: (params: { sessionId: string; sessionKeys: readonly string[] }) => boolean;
+  /** This process's record of the session's last turn, else its row's. */
+  readLastTurn: (sessionKeys: readonly string[]) => SessionLastTurn | undefined;
+  /**
+   * Latches the session for a new episode, or joins the one in flight, and
+   * writes nothing (compaction-service.ts, `latchCompactionRequest`): the
+   * executor writes the episode's `requested` entry when it starts, after the
+   * compaction call, so the call finds the transcript as the last turn left it.
+   */
+  latchRequest: (
+    sessionKey: string,
+    origin: { requestSource: CompactionRequestSource; autoCause?: CompactionAutoCause },
+  ) => { episodeId: string; started: boolean };
+  /** Releases the latch and announces the episode's end with its outcome (compaction-activity.ts). */
+  releaseRequest: (sessionKey: string, episodeId: string, outcome?: CompactionActivityOutcome) => void;
+  runCompactOnly: (params: {
+    turn: SessionLastTurn;
+    request: SessionCompactionRequest;
+    episodeId: string;
+  }) => Promise<CompactOnlyOutcome>;
+  /** The separate compactor, under the same episode; omitted, a skip stays a skip. */
+  fallback?: (episodeId: string) => Promise<CompactorFallbackResult>;
+  /** A compaction was made: the caller's bookkeeping (the session's compaction count). */
+  onCompacted?: (tokensAfter: number | undefined) => Promise<void> | void;
+  /** This request opened a new episode, which is now under way; for a caller that answers before it ends. */
+  onStarted?: (episodeId: string) => void;
+};
+
+function sessionKeysOf(request: SessionCompactionRequest): string[] {
+  return [request.sessionKey, ...(request.aliasKeys ?? [])].filter((key, index, keys) => {
+    return key.trim().length > 0 && keys.indexOf(key) === index;
+  });
+}
+
+/**
+ * Pure. The last turn a run that only compacts may repeat, or why there is none:
+ * the caller's record over this process's, and never one from an earlier
+ * transcript of the session (a reset starts a new one).
+ */
+export function chooseCompactOnlyTurn(params: {
+  given?: SessionLastTurn;
+  recorded?: SessionLastTurn;
+  sessionId: string;
+}): { turn: SessionLastTurn } | { turn: undefined; reason: "no_last_turn" | "last_turn_stale" } {
+  const turn = params.given ?? params.recorded;
+  if (!turn) {
+    return { turn: undefined, reason: "no_last_turn" };
+  }
+  return turn.sessionId === params.sessionId ? { turn } : { turn: undefined, reason: "last_turn_stale" };
+}
+
+async function compactWithFallback(params: {
+  deps: SessionCompactionDeps;
+  episodeId: string;
+  skipReason: string;
+}): Promise<SessionCompactionOutcome> {
+  const { deps, episodeId } = params;
+  if (!deps.fallback) {
+    return { status: "not_compacted", episodeId, reason: params.skipReason };
+  }
+  log.info(`evt=compaction_request_fallback reason=${params.skipReason} episode=${episodeId}`);
+  const result = await deps.fallback(episodeId);
+  if (!result.compacted) {
+    return {
+      status: "not_compacted",
+      episodeId,
+      reason: result.reason ?? (result.ok ? "nothing_to_compact" : params.skipReason),
+      // Ran and compacted nothing: a refusal (a base prompt past the window,
+      // nothing left once the recent part is kept) keeps its reason and is no
+      // "nothing to compact"; only a needless skip is benign.
+      ...(result.ok ? { declined: true as const } : {}),
+      ...(result.ok && isNeedlessCompactionSkip(result.reason) ? { benign: true as const } : {}),
+    };
+  }
+  await deps.onCompacted?.(result.tokensAfter);
+  return { status: "compacted", episodeId, by: "compactor", tokensAfter: result.tokensAfter };
+}
+
+/** Asks for a compaction of a session now. Never throws for an expected failure. */
+export async function requestSessionCompaction(
+  request: SessionCompactionRequest,
+  deps: SessionCompactionDeps,
+): Promise<SessionCompactionOutcome> {
+  const sessionKeys = sessionKeysOf(request);
+  // The new call cannot take summary instructions, and a running turn's seam
+  // makes the new call; with instructions the compactor waits on the lane.
+  if (request.joinRunningTurn === false) {
+    if (deps.turnUnderWay({ sessionId: request.sessionId, sessionKeys })) {
+      return { status: "not_compacted", reason: "turn_under_way" };
+    }
+  } else if (!request.instructions?.trim()) {
+    const offer = deps.offerToRunningTurn(sessionKeys);
+    if (offer.accepted) {
+      log.info(`evt=compaction_request outcome=joined_turn source=${request.source} session=${request.sessionKey}`);
+      return { status: "joined_turn" };
+    }
+  }
+  const recorded = deps.latchRequest(request.sessionKey, {
+    requestSource: request.source,
+    ...(request.autoCause ? { autoCause: request.autoCause } : {}),
+  });
+  if (!recorded.started) {
+    log.info(`evt=compaction_request outcome=joined episode=${recorded.episodeId} session=${request.sessionKey}`);
+    return { status: "joined", episodeId: recorded.episodeId };
+  }
+  const episodeId = recorded.episodeId;
+  let settled: SessionCompactionOutcome | undefined;
+  try {
+    deps.onStarted?.(episodeId);
+    settled = await compactLatched({ request, deps, sessionKeys, episodeId });
+    return settled;
+  } finally {
+    // Every exit, once: the episode's end goes to the chat with its outcome,
+    // or as a failure when the request threw. The compaction's own terminal
+    // entry clears the same latch; a skip before it writes one is why this
+    // one exists.
+    deps.releaseRequest(request.sessionKey, episodeId, settled ? activityOutcomeOf(settled) : undefined);
+  }
+}
+
+/** Pure. How a request's outcome reads as the end of its episode. */
+export function activityOutcomeOf(outcome: SessionCompactionOutcome): CompactionActivityOutcome {
+  if (outcome.status === "compacted") {
+    return { completed: true };
+  }
+  if (outcome.status === "not_compacted") {
+    return {
+      completed: false,
+      reason: outcome.reason,
+      ...(outcome.declined ? { declined: true } : {}),
+      ...(outcome.benign ? { benign: true } : {}),
+    };
+  }
+  // Joining never latches an episode, so it never ends one; read as nothing done.
+  return { completed: false, benign: true, reason: outcome.status };
+}
+
+async function compactLatched(params: {
+  request: SessionCompactionRequest;
+  deps: SessionCompactionDeps;
+  sessionKeys: readonly string[];
+  episodeId: string;
+}): Promise<SessionCompactionOutcome> {
+  const { request, deps, episodeId } = params;
+  if (request.instructions?.trim()) {
+    return await compactWithFallback({ deps, episodeId, skipReason: "instructions" });
+  }
+  const chosen = chooseCompactOnlyTurn({
+    given: request.turn,
+    recorded: deps.readLastTurn(params.sessionKeys),
+    sessionId: request.sessionId,
+  });
+  if (!chosen.turn) {
+    return await compactWithFallback({ deps, episodeId, skipReason: chosen.reason });
+  }
+  let outcome: CompactOnlyOutcome;
+  try {
+    outcome = await deps.runCompactOnly({ turn: chosen.turn, request, episodeId });
+  } catch (error) {
+    // A run that throws before its outcome (no account for the route, a lane
+    // withdrawn) made no compaction.
+    const kind = error instanceof Error ? error.name : typeof error;
+    log.warn(`evt=compaction_request_run_failed episode=${episodeId} error=${kind}`);
+    outcome = { compacted: false, reason: "run_failed", detail: kind };
+  }
+  if (outcome.compacted) {
+    await deps.onCompacted?.(outcome.tokensAfter);
+    log.info(`evt=compaction_request outcome=compacted by=cache_call episode=${episodeId}`);
+    return { status: "compacted", episodeId, by: "cache_call", tokensAfter: outcome.tokensAfter };
+  }
+  return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason });
+}
+
+/**
+ * The run that only compacts, as the runner starts it: the last turn, in the
+ * session's own place, with this request's route and episode.
+ *
+ * The transcript, workspace and agent directory decide what the run reads and
+ * where it writes the summary, so they are the session's live row's and the
+ * configuration's (run/session-turn-place.ts), whatever record the turn came
+ * from; a turn that names others is refused and makes no call.
+ */
+export async function runCompactOnlyTurn(params: {
+  turn: SessionLastTurn;
+  request: SessionCompactionRequest;
+  episodeId: string;
+}): Promise<CompactOnlyOutcome> {
+  const { request, episodeId } = params;
+  const config = loadConfig();
+  const place = readSessionTurnPlace({ config, sessionKeys: sessionKeysOf(request) });
+  const bound = place ? bindLastTurnToPlace(params.turn, place) : { ok: false as const, reason: "no_row" as const };
+  if (!bound.ok) {
+    log.warn(`evt=compact_only_turn_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`);
+    return { compacted: false, reason: "last_turn_refused", detail: bound.reason };
+  }
+  const turn = bound.turn;
+  const route = request.route;
+  const runId = `compact-${episodeId}`;
+  // Its frames name the chat, as a turn's do. It emits no lifecycle end to
+  // clear the context, so it is cleared here.
+  registerAgentRunContext(runId, { sessionKey: compactionBroadcastKey(request.sessionKey) });
+  try {
+    return await runRegisteredCompactOnly({ turn, config, route, request, episodeId, runId });
+  } finally {
+    clearAgentRunContext(runId);
+  }
+}
+
+async function runRegisteredCompactOnly(params: {
+  turn: SessionLastTurn;
+  config: ReturnType<typeof loadConfig>;
+  route: CompactionRoute | undefined;
+  request: SessionCompactionRequest;
+  episodeId: string;
+  runId: string;
+}): Promise<CompactOnlyOutcome> {
+  const { turn, config, route, request, episodeId } = params;
+  const result = await runEmbeddedPiAgent({
+    ...turn,
+    config,
+    ...(route
+      ? {
+          provider: route.provider,
+          model: route.model,
+          authProfileId: route.authProfileId,
+          authProfileIdSource: route.authProfileId ? ("user" as const) : turn.authProfileIdSource,
+        }
+      : {}),
+    prompt: "",
+    runId: params.runId,
+    timeoutMs: COMPACT_ONLY_TIMEOUT_MS,
+    compactOnly: {
+      operationId: episodeId,
+      requestSource: request.source,
+      ...(request.requestedBy ? { requestedBy: request.requestedBy } : {}),
+      ...(request.autoCause ? { autoCause: request.autoCause } : {}),
+      ...(request.onlyRoute ? { onlyRoute: true } : {}),
+    },
+  });
+  return result.compactOnly ?? { compacted: false, reason: "call_not_made", detail: "no_outcome" };
+}
+
+/** The live effects, for a caller that supplies only its own fallback and bookkeeping. */
+export function liveSessionCompactionDeps(
+  own: Pick<SessionCompactionDeps, "fallback" | "onCompacted">,
+): SessionCompactionDeps {
+  return {
+    offerToRunningTurn: (sessionKeys) => offerRunCompaction(sessionKeys, "user_requested"),
+    turnUnderWay: ({ sessionId, sessionKeys }) =>
+      isEmbeddedPiRunActive(sessionId) || sessionKeys.some((key) => hasPendingSessionTurn(key)),
+    // The row's record after a restart, which a stale one cannot pass:
+    // chooseCompactOnlyTurn refuses another transcript's.
+    readLastTurn: (sessionKeys) =>
+      readSessionLastTurn(sessionKeys) ?? loadStoredSessionLastTurn({ config: loadConfig(), sessionKeys }),
+    latchRequest: (sessionKey, origin) => latchCompactionRequest({ sessionKey, origin }),
+    releaseRequest: releaseCompactionRequest,
+    runCompactOnly: runCompactOnlyTurn,
+    ...own,
+  };
+}

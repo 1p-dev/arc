@@ -96,7 +96,7 @@ describe("resolveAgentTools: which group an agent is resolved onto", () => {
   });
 
   it("ignores a stored operator override for a sandboxed agent", async () => {
-    await setAgentToolConfig("jailed", { group: "coder", alsoAllow: ["exec"] });
+    await setAgentToolConfig("jailed", { group: "worker", alsoAllow: ["exec"] });
     const resolved = resolveAgentTools("jailed", "worker", false, true);
     expect(resolved).toEqual(resolveAgentTools("never-stored", "worker", false, true));
     expect(resolved.profile).toBeUndefined();
@@ -110,8 +110,8 @@ describe("resolveAgentTools: which group an agent is resolved onto", () => {
 
   it("lets a stored group beat the role default", async () => {
     expect(resolveAgentTools("ada", "worker", false)).toEqual(resolveTools("worker"));
-    await setAgentToolConfig("ada", { group: "coder" });
-    expect(resolveAgentTools("ada", "worker", false)).toEqual(resolveTools("coder"));
+    await setAgentToolConfig("ada", { group: "coordinator" });
+    expect(resolveAgentTools("ada", "worker", false)).toEqual(resolveTools("coordinator"));
   });
 
   it("layers the stored alsoAllow/deny onto the stored group", async () => {

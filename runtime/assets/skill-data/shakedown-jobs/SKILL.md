@@ -60,7 +60,7 @@ These are the invariants that stop a job lying about its own state.
 | C.1 | `job_cancel` a job with two workers mid-flight | workers stop; the job is `cancelled`; nothing is deleted. Cancel returns before it has taken effect, so re-read `job_status`: a coordinator mid-turn may still create a task, and a second `job_cancel` contains it (#461) |
 | C.2 | `job_resume(jobId, reason)` | runs, tasks, workers, sessions and workspace all return, and the coordinator continues in the run it was already using |
 | C.3 | State of a revived task that had an approved plan | it comes back `pending`, so the plan is re-approved rather than silently resumed |
-| C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops cooperatively; the job survives and reassigns |
+| C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops at once (`termination: "aborted"`, its turn ends within seconds, not when its current call would have); the job survives and reassigns |
 | C.5 | `job_workspace_repair` after disturbing the job workspace | the workspace is restored and the job continues |
 | C.6 | A one-task job whose worker fails the task; let the coordinator `run_complete` the failed run, then fire `job.healthCheck` inside the same 30 s tick | exactly one `job-dirty-terminal` tray row and exactly one attention bubble in the caller chat; a second health check adds neither; `job.operatorInbox` holds one row per event |
 | C.7 | A one-task job whose worker calls `task_complete` first and then runs a command that outlives the turn (`sleep 150`, foreground) | the job does not close, park or bail while the worker session is live (`stale-active-worker-alive` in the log, no `needsOperatorAt`); it closes only after the worker's turn ends |
@@ -95,4 +95,4 @@ A `timer` callback is the smallest unattended turn there is, and the two ways it
 - **A job that reports done with an incomplete plan** is a gate fault (G.2), not a worker fault. Check `job_status` against `plan.md` before blaming the worker.
 - **A coordinator that never moves** is usually G.3 (no tasks to react to) or a provider wait (P.1). `worker_list` distinguishes them: no workers plus an active run is the first, workers in a wait state is the second.
 - **Work that happens twice** points at the claim-and-spawn atomicity in J.2. Check the activity trail for two claims on one task.
-- For a live fault rather than a test finding, `job-debugger` owns the diagnosis path.
+- For a live fault rather than a test finding, `job-debugger` owns the diagnosis path. No agent holds it: load it by name with `skills_load` when a probe needs it, and its tools with `tools_load({ toolsets: ["job-debug"] })`. A load lasts for that chat and leaves nothing behind. If a run needs an agent to hold it across chats, add it to that agent's force-loaded skills in its Prompt tab for the run and take it off when the run ends: it is about ten kilobytes on every call that agent makes.

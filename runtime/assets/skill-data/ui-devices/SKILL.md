@@ -14,27 +14,27 @@ disable-model-invocation: true
 
 Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
-In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
+In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload. From the top: the requests waiting (only while there are any), a **This device** card for the browser the operator is in, a **System device** card for the installation's own internal network, then **Other devices** with its count.
 
 Talk about "this computer" and "this browser", and about forgetting and revoking in the page's own words below; a device is a security matter and the two verbs mean different things.
 
 ## Pairing requests
 
-A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. **Reject** leaves it unpaired. A browser sign in from Sidekick pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
+A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. A pairing that is connected at that moment is never replaced, so two live computers set up from one image stay two rows. Any other request offers **Approve** and **Reject**; **Reject** (which asks first) leaves it unpaired. A browser sign in from Sidekick pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
 
 ## The list
 
-One row per device: its name (the operator's own label wins over the machine's name everywhere on the page), its platform, and the hardware phrase the computer reported. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected now** while it holds a live connection; otherwise it says when it was last seen, and a stale row says how long it has been away or that it never connected.
+One row per device: its name (the operator's own label wins over the machine's name everywhere on the page, and a device with neither is named by its platform), when it was added and when it was last used. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected** while it holds a live connection; a row not connected and not seen for fourteen days is marked stale, with how long it has been away or "never connected".
 
-Actions on a row:
+Each row has **Forget** beside it and a "..." menu (also on right-click) with **Rename**, **Forget** and **Revoke**:
 
 - **Rename** gives the device a label of the operator's own; Enter keeps it, Escape cancels, and a cleared name goes back to the machine's.
 - **Forget** drops the pairing. "This computer can pair again with the same identity; use this for housekeeping." That is the verb for a stale row, a duplicate after a reinstall, or a computer that is simply gone.
 - **Revoke** bans the device identity for good. "Use this if the computer is lost or not yours." It cannot pair again as the same device; a stolen laptop is the case.
 
-Both confirm first, and each confirm says which of the two it is. A reserved system device (the installation's own internal network) cannot be revoked.
+Both confirm first, and each confirm says which of the two it is. The System device (the installation's own internal network) is marked Reserved and cannot be revoked.
 
-Above the list: **Forget stale devices** forgets every row not seen for fourteen days in one go, saying how many; **Revoke all others** revokes every device except the browser the operator is using, which stays signed in; and **Sign out this browser** signs this one out and returns to the login screen.
+Above the list of other devices: **Forget stale devices** forgets every stale row in one go, saying how many; **Revoke all others** revokes every device except the browser the operator is using, which stays signed in. On the **This device** card, **Sign out** signs this browser out (after a confirm) and returns to the login screen.
 
 ## Your half
 

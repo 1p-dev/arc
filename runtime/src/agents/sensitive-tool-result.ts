@@ -27,7 +27,8 @@ export function createSensitiveToolResultDetails(details: Record<string, unknown
   return marked;
 }
 
-function hasSensitiveMarker(value: unknown): boolean {
+/** Did the tool mark this result as a value it hands over on purpose (an `oc_vault` read)? */
+export function hasSensitiveMarker(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }

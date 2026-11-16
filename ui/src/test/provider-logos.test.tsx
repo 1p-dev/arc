@@ -3,12 +3,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_FAMILIES, resolveProviderFamily } from "@/components/modelProviders";
-import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { MENU_LOGO_PLATES, PROVIDER_LOGOS, PROVIDERS_WITHOUT_LOGO } from "@/lib/providerLogos";
 import { parseJsonc } from "@/test/helpers/models";
+import { renderAddAccount } from "@/test/helpers/add-account";
 
 /**
  * Every provider the UI can show has its own logo, and every logo is square.
@@ -148,6 +148,7 @@ const DARK_MARKS = [
   "openai-codex",
   "opencode",
   "opencode-go",
+  "perplexity",
   "sglang",
   "synthetic",
   "venice",
@@ -234,26 +235,77 @@ afterEach(() => {
 function shownCards(): Array<[string, string | null]> {
   return [...document.querySelectorAll<HTMLElement>("[data-provider-card]")]
     .map((card) => [card.dataset.providerCard ?? "", card.querySelector("img")?.getAttribute("src") ?? null] as [string, string | null])
-    .filter(([id]) => id !== "__custom");
+    // The custom endpoint is no provider of its own: it draws a globe.
+    .filter(([id]) => id !== "custom");
 }
 
-describe("the setup screen's cards", () => {
-  it("draw a logo on every card, on both lists", async () => {
-    render(<ProviderSetupScreen embedded recheck={() => {}} />);
+describe("the Add an account dialog's cards", () => {
+  it("draw a logo on every card", async () => {
+    renderAddAccount();
     await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
-    const first = shownCards();
-    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
-    // The generic cards arrive with the connectable list, so the second list
-    // holds every card-bearing provider as well as the hand-written API cards.
+    // The generic cards arrive with the connectable list, beside the hand-written ones.
     await waitFor(() =>
       expect(shownCards().map(([id]) => id)).toEqual(expect.arrayContaining(cardRows.map((row) => row.id))),
     );
-    const more = shownCards();
+    const cards = shownCards();
 
-    expect(first.length).toBeGreaterThan(0);
-    for (const [id, src] of [...first, ...more]) {
+    expect(cards.length).toBeGreaterThan(cardRows.length);
+    for (const [id, src] of cards) {
       expect(src, `the ${id} card draws initials`).not.toBeNull();
       expect(existsSync(onDisk(src as string)), `the ${id} card's ${src} does not exist`).toBe(true);
+    }
+  });
+});
+
+/**
+ * The search-only providers web search runs on, connected from the generic
+ * card like any API-key provider. Their rows are written here as the gateway
+ * sends them (the UI image carries no runtime); each card draws its logo, and
+ * its name is the provider's own.
+ */
+const SEARCH_PROVIDERS = [
+  ["brave", "Brave Search"],
+  ["exa", "Exa"],
+  ["tavily", "Tavily"],
+  ["firecrawl", "Firecrawl"],
+] as const;
+
+describe("a search provider's connect card", () => {
+  it.each(SEARCH_PROVIDERS)("%s shows its logo and is named %s", (id, name) => {
+    expect(NO_LOGO[id], `${id} has a logo, so it is not listed in PROVIDERS_WITHOUT_LOGO`).toBeUndefined();
+    expect(PROVIDER_LOGOS[id]?.src).toBe(`/provider-logos/${id}.svg`);
+    expect(resolveProviderFamily(id).label).toBe(name);
+  });
+
+  it("gives DuckDuckGo, which needs no key and has no card, its logo too", () => {
+    expect(PROVIDER_LOGOS.duckduckgo?.src).toBe("/provider-logos/duckduckgo.svg");
+    expect(resolveProviderFamily("duckduckgo").logo).toBe("/provider-logos/duckduckgo.svg");
+  });
+
+  it("comes from the generic card, with its logo", async () => {
+    const rows = SEARCH_PROVIDERS.map(([id, name]) => ({
+      id,
+      label: name,
+      authKinds: ["api_key"],
+      card: {
+        auth: "api_key" as const,
+        description: "A fixture card",
+        keyPlaceholder: "key",
+        keyHelp: { url: "https://example.invalid", linkText: "Get a key" },
+      },
+    }));
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: rows } };
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    renderAddAccount();
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
+    await waitFor(() =>
+      expect(shownCards().map(([id]) => id)).toEqual(expect.arrayContaining(SEARCH_PROVIDERS.map(([id]) => id))),
+    );
+    const shown = new Map(shownCards());
+    for (const [id] of SEARCH_PROVIDERS) {
+      expect(shown.get(id), `the ${id} card draws its logo`).toBe(`/provider-logos/${id}.svg`);
     }
   });
 });

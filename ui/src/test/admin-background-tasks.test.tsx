@@ -540,22 +540,45 @@ describe("Background Tasks", () => {
     expect(within(row("Media cleanup")).getByText("It is already queued to run next.").hidden).toBe(true);
   });
 
-  // Below the width where the heading row shows, the Scheduler's bottom rule
-  // and the list's top rule had nothing between them and drew two hairlines
-  // 12px apart. The list draws its top rule only where the heading row stands
-  // between the two.
-  it("draws one rule between the scheduler and the tasks where the heading row is hidden", async () => {
+  // The page is two sections, each with its own heading (the house's section
+  // layout): the scheduler's counts and time, then the tasks on one surface,
+  // the column headings first and a hairline between rows, never a box per row.
+  it("puts the scheduler and the tasks under their own headings, the tasks on one surface", async () => {
     serve({ ok: true, payload: list() });
     const { container } = renderPage();
     await waitFor(() => row("Media cleanup"));
     const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
-    const scheduler = screen.getByRole("region", { name: "Scheduler" });
+    expect(screen.getByRole("heading", { level: 2, name: "Scheduler" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Tasks" })).toBeTruthy();
     const tasks = screen.getByRole("list", { name: "Background tasks" });
+    const surface = tasks.parentElement!;
+    expect(classes(surface)).toEqual(expect.arrayContaining(["bg-card", "shadow-surface", "divide-y"]));
+    expect(classes(tasks)).toContain("divide-y");
     const heading = container.querySelector("[data-controls-heading]")!.parentElement!;
-    expect(classes(scheduler)).toContain("border-b");
-    expect(classes(tasks)).not.toContain("border-t");
+    expect(heading.parentElement).toBe(surface);
     expect(classes(heading)).toEqual(expect.arrayContaining(["hidden", "[@container_bg-tasks_(min-width:52rem)]:grid"]));
-    expect(classes(tasks)).toContain("[@container_bg-tasks_(min-width:52rem)]:border-t");
+    // No row draws a box of its own.
+    for (const each of within(tasks).getAllByRole("listitem")) {
+      expect(classes(each).filter((name) => /^(border|shadow|rounded)/.test(name))).toEqual([]);
+    }
+  });
+
+  it("shows a skeleton, not words, once the first read has taken 300 ms", async () => {
+    state.gateway.request.mockImplementation(() => new Promise(() => {}));
+    const { container } = renderPage();
+    expect(container.querySelector("[data-bg-tasks-skeleton]")).toBeNull();
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    await waitFor(() => expect(container.querySelector("[data-bg-tasks-skeleton]")).not.toBeNull());
+  });
+
+  it("offers Try again after a failed first read, and reads again", async () => {
+    serve({ ok: false, error: { code: "INVALID_REQUEST", message: "missing scope: operator.read" } });
+    renderPage();
+    const again = await waitFor(() => within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+    serve({ ok: true, payload: list() });
+    fireEvent.click(again);
+    await waitFor(() => row("Media cleanup"));
+    expect(listReads()).toBe(2);
   });
 
   it("polls every five seconds while the runtime reports its tasks", async () => {
@@ -576,7 +599,7 @@ describe("Background Tasks", () => {
   it("stops polling while background tasks are not available, and asks again on a remount", async () => {
     serve(UNAVAILABLE);
     const first = renderPage();
-    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime")).toBeTruthy());
     expect(vi.mocked(useVisiblePolling).mock.calls[0]?.[1]).toBe(true);
     expect(lastPoll().slice(1)).toEqual([false, BACKGROUND_TASKS_POLL_MS]);
     expect(listReads()).toBe(1);
@@ -584,7 +607,7 @@ describe("Background Tasks", () => {
     first.unmount();
     renderPage();
     await waitFor(() => expect(listReads()).toBe(2));
-    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime")).toBeTruthy());
   });
 
   it("keeps the last rows while disconnected, says they are the last answer, and holds the controls", async () => {
@@ -611,17 +634,17 @@ describe("Background Tasks", () => {
     expect(lastPoll()[1]).toBe(true);
   });
 
-  it("adds the scheduler up in one row above the tasks", async () => {
+  it("adds the scheduler up in its own section above the tasks", async () => {
     serve({ ok: true, payload: list() });
     renderPage();
     const scheduler = await waitFor(() => screen.getByRole("region", { name: "Scheduler" }));
     // The fixture's one task in flight is running long: one task, counted once.
     expect(within(scheduler).getByText("4 tasks: 1 running long, 1 paused")).toBeTruthy();
-    expect(within(scheduler).getByText("This hour (the last 30m):")).toBeTruthy();
+    expect(within(scheduler).getByText("This hour (the last 30m)")).toBeTruthy();
     expect(
       within(scheduler).getByText("16 runs, 0 failed, 1.9s of maintenance, 160ms on the event loop (under 0.1% of that time)"),
     ).toBeTruthy();
-    expect(within(scheduler).getByText("Since start (2h ago):")).toBeTruthy();
+    expect(within(scheduler).getByText("Since start (2h ago)")).toBeTruthy();
   });
 
   // The page's assistant reads the summary, not the rows, so the summary must
@@ -700,7 +723,7 @@ describe("Background Tasks", () => {
   it("says plainly when the runtime has no background tasks to report", async () => {
     serve(UNAVAILABLE);
     renderPage();
-    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Background tasks aren't available on this runtime")).toBeTruthy());
     expect(screen.queryByRole("list", { name: "Background tasks" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });

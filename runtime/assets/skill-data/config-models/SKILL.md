@@ -44,7 +44,6 @@ The rest of this skill still matters for ONE case: a custom OpenAI-compatible pr
     "providers": {
       "<provider-id>": {       // string id, e.g. "openai", "anthropic", "my-vllm"
         "baseUrl": "https://api.openai.com/v1",      // required, non-empty
-        "apiKey": { "source": "vault", "provider": "player-one", "id": "vault-item-id" }, // legacy inline window only
         "auth": "api-key",     // optional: "api-key" | "aws-sdk" | "oauth" | "token"
         "api": "openai-completions",  // optional, enum -- see below
         "headers": { "X-Tenant": "..." },  // optional, values are SecretRef-compatible
@@ -100,7 +99,7 @@ ollama
 Both `ModelProviderSchema` and `ModelDefinitionSchema` are `.strict()`. **Unknown keys fail the load.**
 
 Provider object keys (everything else is rejected):
-`baseUrl`, `apiKey`, `auth`, `api`, `injectNumCtxForOpenAICompat`, `headers`, `authHeader`, `models`
+`baseUrl`, `auth`, `api`, `injectNumCtxForOpenAICompat`, `headers`, `authHeader`, `models`
 
 Model object keys (everything else is rejected):
 `id`, `name`, `api`, `reasoning`, `input`, `cost`, `contextWindow`, `maxTokens`, `headers`, `compat`
@@ -134,7 +133,9 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 
 ## `apiKey` -- not here anymore
 
-Provider credentials are not written into `models.providers.*.apiKey`. The `providers` tool or Settings -> Providers stores material in the encrypted vault and places its native reference in the auth profile. A raw `apiKey`, or even a SecretRef, in a provider block is a legacy conversion candidate. Existing installations retain that source until its consumers are inventoried, converted and tested; new installations write only the native vault reference.
+`models.providers.*.apiKey` is retired: the schema refuses it and the boot removes it from an older config, naming it in the re-add notice (`providers-readd`). A provider's key is its connection's: the `providers` tool or Admin → Accounts stores it in the encrypted vault and places its native reference in the auth profile, and chat and every other part read it from there and nowhere else. A key in an environment variable is not read either; the Accounts page imports one with one click.
+
+A key in a header is retired the same way: a provider's or a model's header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load. An Azure endpoint gets its connection's key in its `api-key` header on every call, so set nothing there.
 
 Non-secret custom-provider `headers` can still be set on the connection. The
 native `{source:"vault",provider:"player-one",id}` SecretRef governs other config

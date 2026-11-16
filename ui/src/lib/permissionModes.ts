@@ -92,7 +92,7 @@ export function permissionModeLabel(mode: PermissionModeChoice, customFrom?: Per
 
 /** Where every "Change what Nova can run" link goes. */
 export function permissionTabPath(agentId: string): string {
-  return `/agents/${agentId}/advanced/permissions`;
+  return `/agents/${agentId}/settings/permissions`;
 }
 
 /**

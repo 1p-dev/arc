@@ -5,15 +5,24 @@ import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
 import {
+  closeCompactionActivity,
+  type CompactionActivityOutcome,
+  compactionBroadcastKey,
+  compactionEdgeOutcome,
+  openCompactionActivity,
+  readAnnouncedCompactionEpisodeId,
+} from "./compaction-activity.js";
+import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
-  emitCompactionActivity,
-  isOpenCompactionStatusState,
-  readCompactionStatusEdgesFromTranscriptTail,
+  type CompactionAutoCause,
   type CompactionRequestFacts,
   type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusState,
+  emitCompactionActivity,
+  isOpenCompactionStatusState,
+  readCompactionStatusEdgesFromTranscriptTail,
 } from "./compaction-status.js";
 
 /**
@@ -21,7 +30,9 @@ import {
  *
  * Every way a compaction can start -- the composer's `/compact`, a Compact
  * button, the agent's own request, the automatic threshold -- becomes a thin
- * adapter over `requestCompaction`. An adapter translates its input into one
+ * adapter over the service. For a compaction someone asks for, the entry is
+ * `requestSessionCompaction` (compaction-request.ts), which records the
+ * request here. An adapter translates its input into one
  * call and does nothing else: it never invokes the compactor, never writes a
  * lifecycle entry and never emits a UI signal. That is the whole point. Four
  * paths that each wrote their own chips is what produced a chat showing a
@@ -70,17 +81,6 @@ export function decideCompactionRequest(params: {
   return { action: "start", episodeId: params.mintEpisodeId() };
 }
 
-export type CompactionRequestInput = {
-  sessionKey: string;
-  transcriptPath: string;
-  source: CompactionRequestSource;
-  /** Opaque requester id. Omitted for `auto`, which nobody in particular asked for. */
-  requestedBy?: string;
-  reason?: string;
-  trigger?: string;
-  now?: number;
-};
-
 export type CompactionRequestRecord = {
   episodeId: string;
   /** False when an episode was already running and this request joined it. */
@@ -88,46 +88,66 @@ export type CompactionRequestRecord = {
 };
 
 /**
- * Write the first durable fact of an episode and latch the session.
+ * Latch the session for a new episode, or join the one in flight, and write
+ * nothing: the executor writes the episode's `requested` entry with its
+ * `running` one (compact.ts).
  *
  * The latch is taken HERE, at request time, not when the compactor gets round
  * to starting. The window between the two is exactly where a second request
  * would otherwise slip through and start a rival compaction.
+ *
+ * For a request whose compaction call must find the transcript as the last
+ * turn left it. A compaction status entry is kept to the newest one in model
+ * history (`modelContextLimit: 1`), so a `requested` entry written before the
+ * call drops an earlier compaction's entry from the request, and the request
+ * no longer matches what the provider holds in its cache.
  */
-export function recordCompactionRequest(params: CompactionRequestInput): CompactionRequestRecord {
+export function latchCompactionRequest(params: {
+  sessionKey: string;
+  now?: number;
+  /** Who asked, and why the runtime did, for the episode's announced start. */
+  origin?: { requestSource: CompactionRequestSource; autoCause?: CompactionAutoCause };
+}): CompactionRequestRecord {
   const now = params.now ?? Date.now();
+  const inFlightEpisodeId = readCompactingEpisodeId(params.sessionKey, now);
   const decision = decideCompactionRequest({
     inFlight: isSessionCompacting(params.sessionKey, now),
-    ...(readCompactingEpisodeId(params.sessionKey, now) !== undefined
-      ? { inFlightEpisodeId: readCompactingEpisodeId(params.sessionKey, now) }
-      : {}),
+    ...(inFlightEpisodeId !== undefined ? { inFlightEpisodeId } : {}),
     mintEpisodeId: () => mintCompactionEpisodeId(now),
   });
-
   if (decision.action === "absorb") {
     return { episodeId: decision.episodeId ?? "", started: false };
   }
-
   markSessionCompacting(params.sessionKey, true, now, decision.episodeId);
-  appendCompactionStatusToTranscript({
-    transcriptPath: params.transcriptPath,
+  // The chat hears of it now, not when the call that may take minutes has
+  // stored its summary; the request that latched it announces its end.
+  openCompactionActivity({
     sessionKey: params.sessionKey,
-    operationId: decision.episodeId,
-    state: "requested",
-    ...(params.trigger ? { trigger: params.trigger } : {}),
-    ...(params.reason ? { reason: params.reason } : {}),
-    request: {
-      requestSource: params.source,
-      requestedAt: new Date(now).toISOString(),
-      ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
-    },
+    episodeId: decision.episodeId,
+    heldByRequest: true,
+    ...params.origin,
   });
   return { episodeId: decision.episodeId, started: true };
 }
 
-/** Release the latch. Always in a `finally`; see session-activity's contract. */
-export function releaseCompactionRequest(sessionKey: string): void {
-  markSessionCompacting(sessionKey, false);
+/**
+ * Release the request's latch and announce its episode's end with its
+ * outcome. Always in a `finally`; see session-activity's contract. Only the
+ * request's own episode: one that outlived its latch must not end the episode
+ * a later request started. Without an outcome the request ended by throwing.
+ */
+export function releaseCompactionRequest(
+  sessionKey: string,
+  episodeId: string,
+  outcome?: CompactionActivityOutcome,
+): void {
+  markSessionCompacting(sessionKey, false, Date.now(), episodeId);
+  closeCompactionActivity({
+    sessionKey,
+    episodeId,
+    outcome: outcome ?? { completed: false, reason: "failed" },
+    byRequest: true,
+  });
 }
 
 // --------------------------------------------------------------- edges ----
@@ -204,12 +224,31 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
             ...(params.writer.sessionKey ? { sessionKey: params.writer.sessionKey } : {}),
           });
   }
+  // The episode the chat's card is named by, read before a terminal edge
+  // closes it, for the live frame below.
+  const announcedBefore = readAnnouncedCompactionEpisodeId(params.sessionKey);
   // The request path latched at `requested`; `running` re-marks the same
   // episode (the clock and the id survive), and every terminal edge clears.
   if (params.state === "running") {
     markSessionCompacting(params.sessionKey, true, Date.now(), params.operationId);
   } else if (!isOpenCompactionStatusState(params.state)) {
-    markSessionCompacting(params.sessionKey, false);
+    markSessionCompacting(params.sessionKey, false, Date.now(), params.operationId);
+  }
+  // Announced to the chat after the durable entry, so a client that reads the
+  // transcript on the signal finds it: the first open edge starts an episode
+  // nothing has announced, and the first terminal edge ends one no request holds.
+  if (isOpenCompactionStatusState(params.state)) {
+    openCompactionActivity({
+      sessionKey: params.sessionKey,
+      episodeId: params.operationId,
+      ...(params.request ? { requestSource: params.request.requestSource } : {}),
+      ...(params.request?.autoCause ? { autoCause: params.request.autoCause } : {}),
+    });
+  } else {
+    closeCompactionActivity({
+      sessionKey: params.sessionKey,
+      outcome: compactionEdgeOutcome(params.state, params.reason),
+    });
   }
   // The window just lost the skill bodies and note spans a hydrated search
   // inlined, and the compaction count only moves when the run ends: clear the
@@ -220,11 +259,21 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     void forgetHydratedRecord(params.sessionKey);
   }
   if (params.signalRunId && params.state !== "requested") {
-    emitCompactionActivity(
-      params.state === "running"
-        ? { runId: params.signalRunId, phase: "start" }
-        : { runId: params.signalRunId, phase: "end", completed: params.state === "completed" },
-    );
+    // Named for the chat, so its tab hears the frame whatever run carries it.
+    const signalSessionKey = params.sessionKey?.trim() ? compactionBroadcastKey(params.sessionKey.trim()) : undefined;
+    // Named as the chat's start names it, so a tab that hears the frame first
+    // names the same card: the episode announced for the chat, else this edge's.
+    const episodeId =
+      (params.state === "running" ? readAnnouncedCompactionEpisodeId(params.sessionKey) : announcedBefore) ??
+      params.operationId;
+    emitCompactionActivity({
+      runId: params.signalRunId,
+      ...(params.state === "running"
+        ? { phase: "start" as const }
+        : { phase: "end" as const, completed: params.state === "completed" }),
+      ...(signalSessionKey ? { sessionKey: signalSessionKey } : {}),
+      episodeId,
+    });
   }
   return result;
 }

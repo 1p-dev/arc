@@ -1,0 +1,36 @@
+// Firecrawl: web search with scraping. It serves no chat models, so `models` is empty; its search lives in the search
+// block. The firecrawl web search provider, the firecrawl_search and firecrawl_scrape tools and web fetch's Firecrawl
+// step call /v2 on the Firecrawl connection (Accounts page). Firecrawl bills in credits: "Search | 2 credits / 10
+// results. Rounded up per 10 results" (https://docs.firecrawl.dev/billing, read 2026-11-12), and "Additional per-page
+// scrape costs apply to each result that is scraped" (1 credit a page). The provider scrapes nothing unless asked
+// (`scrapeResults`). The rate here is the entry paid plan's, Hobby, "$19/month" for "5,000" credits
+// (https://www.firecrawl.dev/pricing, read 2026-11-12): $0.0038 a credit, so $7.60 per 1,000 searches. Hobby's extra
+// credits, "1,000 extra credits per $5", make it $10; billed annually ($16/month) it is $6.40. Revision 213; price
+// corrected in 214 (the lane had $10.67).
+{
+  "provider": "firecrawl",
+  "links": {
+    "pricing": "https://www.firecrawl.dev/pricing",
+    "docs": "https://docs.firecrawl.dev/features/search",
+    "keys": "https://www.firecrawl.dev/app/api-keys",
+    "terms": "https://www.firecrawl.dev/terms-of-service",
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "search": {
+    "models": [
+      {
+        "id": "search",
+        "name": "Firecrawl Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 7.6 },
+        "tagline": "Search results with scraped page content",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

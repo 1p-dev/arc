@@ -51,6 +51,15 @@ describe("ModelSwitchDivider", () => {
     expect(unknown.textContent).toBe("Switched to model-a · Claude OAuth");
   });
 
+  it.each([
+    ["agent", "by the agent"],
+    ["auto", "chosen by Auto"],
+  ] as const)("names who chose the model when it was not the operator: %s", (initiatedBy, words) => {
+    const { container } = render(<ModelSwitchDivider modelId="model-a" thinkingLevel="high" initiatedBy={initiatedBy} />);
+    expect(container.textContent).toBe(`Switched to model-a · High · ${words}`);
+    expect(container.firstElementChild?.getAttribute("title")).toBe(`model-a · effort: High · ${words}`);
+  });
+
   it("only zoom-bounces squiggles when the entrance is marked as fresh", () => {
     const { container, rerender } = render(
       <ModelSwitchDivider modelId="model-a" />,

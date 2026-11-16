@@ -9,7 +9,7 @@ import {
   KILOCODE_DEFAULT_MODEL_NAME,
 } from "../plugins/provider-model-kilocode.js";
 
-export type { ModelApi, ModelProviderConfig } from "../config/types.models.js";
+export type { ModelApi, ModelProviderConfig, ModelsJsonProviderConfig } from "../config/types.models.js";
 export type { ModelDefinitionConfig } from "../config/types.models.js";
 export type { ProviderPlugin } from "../plugins/types.js";
 export type { KilocodeModelCatalogEntry } from "../plugins/provider-model-kilocode.js";

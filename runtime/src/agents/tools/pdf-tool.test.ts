@@ -1,13 +1,21 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads the canonical HOME store and its seeded profiles never resolve. The
+// decision is memoised per process, so this must run before the first path
+// resolution -- module scope, above the imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
+import { saveAuthProfileStore } from "../auth-profiles.js";
 import {
   coercePdfAssistantText,
-  coercePdfModelConfig,
   parsePageRange,
   providerSupportsNativePdf,
   resolvePdfToolMaxTokens,
@@ -38,6 +46,19 @@ async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promi
   } finally {
     await fs.rm(agentDir, { recursive: true, force: true });
   }
+}
+
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile in the agent dir. A
+// key in the environment is no connection.
+function connectWithApiKeys(agentDir: string, providers: string[]): void {
+  const profiles = Object.fromEntries(
+    providers.map((provider) => [
+      `${provider}:default`,
+      { type: "api_key" as const, provider, key: `fixture-${provider}-key` }, // secret-scan-ok: inert fixture
+    ]),
+  );
+  saveAuthProfileStore({ version: 1, profiles }, agentDir);
 }
 
 // Catalogue-derived refs — never pin model ids in tests; the curated catalogue
@@ -71,7 +92,7 @@ type PdfToolInstance = ReturnType<typeof requirePdfTool>;
 
 async function withAnthropicPdfTool(run: (tool: PdfToolInstance, agentDir: string) => Promise<void>) {
   await withTempAgentDir(async (agentDir) => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+    connectWithApiKeys(agentDir, ["anthropic"]);
     const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
     const tool = requirePdfTool(createPdfTool({ config: cfg, agentDir }));
     await run(tool, agentDir);
@@ -148,8 +169,11 @@ async function stubPdfToolInfra(
     input?: string[];
     modelFound?: boolean;
     model?: Record<string, unknown>;
+    /** The providers connected, so the Reading PDFs list leads with their row. Absent: the stubbed provider. */
+    connect?: string[];
   },
 ) {
+  connectWithApiKeys(agentDir, params?.connect ?? [params?.provider ?? "anthropic"]);
   const webMedia = await import("../../media/web-media.js");
   const loadSpy = vi.spyOn(webMedia, "loadWebMediaRaw").mockResolvedValue(FAKE_PDF_MEDIA as never);
 
@@ -282,24 +306,25 @@ describe("resolvePdfModelConfigForTool", () => {
     });
   });
 
-  it("prefers explicit pdfModel config", async () => {
+  it("reads agents.defaults.pdfModel first, as the upgrade seed put it at the head of the Reading PDFs list", async () => {
     await withTempAgentDir(async (agentDir) => {
+      connectWithApiKeys(agentDir, ["anthropic", "openai"]);
       const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "openai/gpt-5.4" },
-            pdfModel: { primary: "anthropic/claude-opus-4-6" },
+            pdfModel: { primary: OPENAI_PDF_MODEL },
           },
         },
       } as PlayerOneConfig;
-      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "anthropic/claude-opus-4-6",
-      });
+      await placeKindRowsFromConfig(cfg);
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })?.primary).toBe(OPENAI_PDF_MODEL);
     });
   });
 
-  it("falls back to imageModel config when no pdfModel set", async () => {
+  it("reads the image models the tool fell back to when no pdfModel was set, as the upgrade seed carried them", async () => {
     await withTempAgentDir(async (agentDir) => {
+      connectWithApiKeys(agentDir, ["openai"]);
       const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
@@ -308,16 +333,25 @@ describe("resolvePdfModelConfigForTool", () => {
           },
         },
       };
-      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "openai/gpt-5-mini",
-      });
+      await placeKindRowsFromConfig(cfg);
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })?.primary).toBe(
+        `openai/${curatedDispatchModelId("openai", "gpt-5-mini")}`,
+      );
+    });
+  });
+
+  it("returns null on provider env keys alone: a key in the environment is no connection", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("OPENAI_API_KEY", "openai-test"); // secret-scan-ok: inert fixture
+      const cfg = withDefaultModel("openai/gpt-5.4");
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toBeNull();
     });
   });
 
   it("prefers anthropic when available for native PDF support", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      connectWithApiKeys(agentDir, ["anthropic", "openai"]);
       const cfg = withDefaultModel("openai/gpt-5.4");
       const config = resolvePdfModelConfigForTool({ cfg, agentDir });
       expect(config).not.toBeNull();
@@ -328,7 +362,7 @@ describe("resolvePdfModelConfigForTool", () => {
 
   it("uses anthropic primary when provider is anthropic", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
       const config = resolvePdfModelConfigForTool({ cfg, agentDir });
       expect(config?.primary).toBe(ANTHROPIC_PDF_MODEL);
@@ -368,9 +402,9 @@ describe("createPdfTool", () => {
     });
   });
 
-  it("throws when agentDir missing but explicit config present", () => {
+  it("is not offered without an agent directory, whatever the config names", () => {
     const cfg = withPdfModel(ANTHROPIC_PDF_MODEL);
-    expect(() => createPdfTool({ config: cfg })).toThrow("requires agentDir");
+    expect(createPdfTool({ config: cfg })).toBeNull();
   });
 
   it("creates tool when auth is available", async () => {
@@ -399,7 +433,7 @@ describe("createPdfTool", () => {
 
   it("respects fsPolicy.workspaceOnly for non-sandbox pdf paths", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-out-"));
       try {
@@ -548,7 +582,7 @@ describe("createPdfTool", () => {
 
   it("says where this chat's attachments are when a guessed attachment path is missing", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       try {
         const tool = requirePdfTool(
@@ -606,6 +640,7 @@ describe("createPdfTool", () => {
       const bedrockRow = "global.anthropic.claude-opus-5-5";
       await stubPdfToolInfra(agentDir, {
         provider: "amazon-bedrock",
+        connect: ["anthropic"],
         input: ["text", "image"],
         model: {
           id: bedrockRow,
@@ -625,8 +660,13 @@ describe("createPdfTool", () => {
         content: [{ type: "text", text: "bedrock summary" }],
       } as never);
 
-      const tool = requirePdfTool(createPdfTool({ config: withPdfModel(`amazon-bedrock/${bedrockRow}`), agentDir }));
-      const result = await tool.execute("t1", { prompt: "summarize", pdf: "/tmp/doc.pdf" });
+      // The call names the model: it is the only one tried.
+      const tool = requirePdfTool(createPdfTool({ config: withDefaultModel(ANTHROPIC_PDF_MODEL), agentDir }));
+      const result = await tool.execute("t1", {
+        prompt: "summarize",
+        pdf: "/tmp/doc.pdf",
+        model: `amazon-bedrock/${bedrockRow}`,
+      });
 
       expect(result).toMatchObject({ content: [{ type: "text", text: "bedrock summary" }] });
       const [model, , options] = completeMock.mock.calls[0] ?? [];
@@ -948,23 +988,6 @@ describe("pdf-tool.helpers", () => {
     expect(resolvePdfToolMaxTokens(2048, 4096)).toBe(2048);
     expect(resolvePdfToolMaxTokens(8192, 4096)).toBe(4096);
     expect(resolvePdfToolMaxTokens(undefined, 4096)).toBe(4096);
-  });
-
-  it("coercePdfModelConfig reads primary and fallbacks", () => {
-    const cfg: PlayerOneConfig = {
-      agents: {
-        defaults: {
-          pdfModel: {
-            primary: "anthropic/claude-opus-4-6",
-            fallbacks: ["google/gemini-2.5-pro"],
-          },
-        },
-      },
-    };
-    expect(coercePdfModelConfig(cfg)).toEqual({
-      primary: "anthropic/claude-opus-4-6",
-      fallbacks: ["google/gemini-2.5-pro"],
-    });
   });
 
   it("coercePdfAssistantText returns trimmed text", () => {

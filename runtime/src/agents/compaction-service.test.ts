@@ -5,13 +5,14 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isSessionCompacting, resetCompactingSessionsForTest } from "../gateway/session-activity.js";
 import { onAgentEvent, resetAgentEventsForTest, type AgentEventPayload } from "../infra/agent-events.js";
+import { resetCompactionActivityForTest } from "./compaction-activity.js";
 import {
   applyCompactionReconciliation,
   COMPACTION_INTERRUPTED_BY_RESTART,
   decideCompactionRequest,
+  latchCompactionRequest,
   mintCompactionEpisodeId,
   recordCompactionEdge,
-  recordCompactionRequest,
   reconcileInterruptedCompactions,
   releaseCompactionRequest,
 } from "./compaction-service.js";
@@ -98,6 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetCompactingSessionsForTest();
+  resetCompactionActivityForTest();
   resetAgentEventsForTest();
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
@@ -274,65 +276,44 @@ describe("the request decision", () => {
   });
 });
 
-describe("recording a request", () => {
-  it("writes one durable requested entry carrying who asked and when", () => {
-    const before = Date.now();
-    const record = recordCompactionRequest({
-      sessionKey: SESSION_KEY,
-      transcriptPath,
-      source: "user",
-      requestedBy: "operator-1",
-      trigger: "manual",
-    });
-    expect(record.started).toBe(true);
-
-    const rows = readStatusRows(transcriptPath);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].state).toBe("requested");
-    expect(rows[0].operationId).toBe(record.episodeId);
-    expect(rows[0].requestSource).toBe("user");
-    expect(rows[0].requestedBy).toBe("operator-1");
-    expect(Date.parse(rows[0].requestedAt ?? "")).toBeGreaterThanOrEqual(before);
-  });
-
+describe("latching a request", () => {
   it("latches the session at REQUEST time, not when the compactor starts", () => {
     // The window between "somebody asked" and "the compactor got round to it"
     // is exactly where a second request would otherwise slip through.
     expect(isSessionCompacting(SESSION_KEY)).toBe(false);
-    recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "user" });
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY });
     expect(isSessionCompacting(SESSION_KEY)).toBe(true);
-    releaseCompactionRequest(SESSION_KEY);
+    releaseCompactionRequest(SESSION_KEY, record.episodeId);
     expect(isSessionCompacting(SESSION_KEY)).toBe(false);
   });
 
-  it("a second request writes nothing and reports the running episode", () => {
-    const first = recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "user" });
-    const second = recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "user" });
+  it("writes nothing, so a compaction call finds the transcript as the last turn left it", () => {
+    // A compaction status entry is kept to the newest one in model history, so
+    // a `requested` entry written before the call would drop an earlier one
+    // from the request and the provider's cache would not match
+    // (compaction-request.ts). The executor writes it with `running`.
+    const first = latchCompactionRequest({ sessionKey: SESSION_KEY });
+    expect(first.started).toBe(true);
+    expect(readStatusRows(transcriptPath)).toHaveLength(0);
 
-    expect(second.started).toBe(false);
-    expect(second.episodeId).toBe(first.episodeId);
-    expect(readStatusRows(transcriptPath)).toHaveLength(1);
-
-    // Control: the same fixture is still writable, so "nothing was written" is
-    // about the service refusing and not about the transcript being unwritable.
+    // Control: the same fixture is writable, so "nothing was written" is about
+    // the latch and not about the transcript being unwritable.
     appendCompactionStatusToTranscript({ transcriptPath, operationId: "control", state: "running" });
-    expect(readStatusRows(transcriptPath)).toHaveLength(2);
+    expect(readStatusRows(transcriptPath)).toHaveLength(1);
   });
 
-  it("records each source under its own label", () => {
-    for (const source of ["user", "agent", "auto"] as const) {
-      resetCompactingSessionsForTest();
-      const file = path.join(fixtureRoot, `${source}.jsonl`);
-      writeTranscript(file);
-      recordCompactionRequest({ sessionKey: `${SESSION_KEY}:${source}`, transcriptPath: file, source });
-      expect(readStatusRows(file)[0].requestSource).toBe(source);
-    }
+  it("a second request joins the episode in flight and reports it", () => {
+    const first = latchCompactionRequest({ sessionKey: SESSION_KEY });
+    const second = latchCompactionRequest({ sessionKey: SESSION_KEY });
+
+    expect(second).toEqual({ episodeId: first.episodeId, started: false });
   });
 
   it("keeps the whole episode on one join key, in order", () => {
-    const record = recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "user" });
-    appendCompactionStatusToTranscript({ transcriptPath, operationId: record.episodeId, state: "running" });
-    appendCompactionStatusToTranscript({ transcriptPath, operationId: record.episodeId, state: "completed" });
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY });
+    for (const state of ["requested", "running", "completed"] as const) {
+      appendCompactionStatusToTranscript({ transcriptPath, operationId: record.episodeId, state });
+    }
 
     const rows = readStatusRows(transcriptPath);
     expect(rows.map((row) => row.state)).toEqual(["requested", "running", "completed"]);
@@ -340,15 +321,17 @@ describe("recording a request", () => {
   });
 
   it("does not write the same edge twice for one episode", () => {
-    const record = recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "user" });
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY });
     // The idempotency key is the second line of defence behind the latch: a
     // repeated edge for the same episode is deduplicated by the writer itself.
-    appendCompactionStatusToTranscript({
-      transcriptPath,
-      operationId: record.episodeId,
-      state: "requested",
-      request: { requestSource: "user", requestedAt: new Date().toISOString() },
-    });
+    for (let index = 0; index < 2; index += 1) {
+      appendCompactionStatusToTranscript({
+        transcriptPath,
+        operationId: record.episodeId,
+        state: "requested",
+        request: { requestSource: "user", requestedAt: new Date().toISOString() },
+      });
+    }
     expect(readStatusRows(transcriptPath)).toHaveLength(1);
   });
 });
@@ -368,6 +351,82 @@ describe("the open/closed phase", () => {
       }
       expect(isOpenCompactionStatusState(state)).toBe(false);
     }
+  });
+});
+
+describe("a compaction's live frame names its chat", () => {
+  it("carries the chat's key on a run no context names, as a run that only compacts is", () => {
+    const keys: Array<string | undefined> = [];
+    const stop = onAgentEvent((event: AgentEventPayload) => {
+      if (event.stream === "compaction") {
+        keys.push(event.sessionKey);
+      }
+    });
+    try {
+      for (const state of ["running", "completed"] as const) {
+        recordCompactionEdge({
+          sessionKey: SESSION_KEY,
+          signalRunId: "compact-cmp-keyed",
+          operationId: "cmp-keyed",
+          state,
+        });
+      }
+    } finally {
+      stop();
+    }
+    // A chat's tab drops a frame whose key is not its own (ui useChatSync).
+    expect(keys).toEqual([SESSION_KEY, SESSION_KEY]);
+  });
+
+  /** The episode ids the live frames named, in order. */
+  function framedEpisodes(record: () => void): Array<{ phase: unknown; episodeId: unknown }> {
+    const seen: Array<{ phase: unknown; episodeId: unknown }> = [];
+    const stop = onAgentEvent((event: AgentEventPayload) => {
+      if (event.stream === "compaction") {
+        const data = event.data as { phase?: unknown; episodeId?: unknown };
+        seen.push({ phase: data.phase, episodeId: data.episodeId });
+      }
+    });
+    try {
+      record();
+    } finally {
+      stop();
+    }
+    return seen;
+  }
+
+  it("names the episode on its start and its end, so a tab that hears the frame first names the start's card", () => {
+    const seen = framedEpisodes(() => {
+      for (const state of ["running", "completed"] as const) {
+        recordCompactionEdge({ sessionKey: SESSION_KEY, signalRunId: "run-1", operationId: "cmp-framed", state });
+      }
+    });
+
+    expect(seen).toEqual([
+      { phase: "start", episodeId: "cmp-framed" },
+      { phase: "end", episodeId: "cmp-framed" },
+    ]);
+  });
+
+  it("names a request's episode as its start did, whatever id an edge under it carries", () => {
+    let episodeId = "";
+    const seen = framedEpisodes(() => {
+      const record = latchCompactionRequest({ sessionKey: SESSION_KEY, origin: { requestSource: "user" } });
+      episodeId = record.episodeId;
+      try {
+        for (const state of ["running", "completed"] as const) {
+          recordCompactionEdge({ sessionKey: SESSION_KEY, signalRunId: "run-2", operationId: "run-2:own", state });
+        }
+      } finally {
+        releaseCompactionRequest(SESSION_KEY, record.episodeId, { completed: true });
+      }
+    });
+
+    expect(episodeId).not.toBe("");
+    expect(seen).toEqual([
+      { phase: "start", episodeId },
+      { phase: "end", episodeId },
+    ]);
   });
 });
 
@@ -404,7 +463,8 @@ describe("boot reconciliation", () => {
   });
 
   it("writes the repair as a real terminal entry", () => {
-    const record = recordCompactionRequest({ sessionKey: SESSION_KEY, transcriptPath, source: "auto" });
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY });
+    appendCompactionStatusToTranscript({ transcriptPath, operationId: record.episodeId, state: "requested" });
     const rows = readStatusRows(transcriptPath);
     const repairs = reconcileInterruptedCompactions(
       rows.map((row) => ({ episodeId: row.operationId, state: row.state as "requested" })),

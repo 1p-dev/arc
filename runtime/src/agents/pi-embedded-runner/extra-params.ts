@@ -9,7 +9,6 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
@@ -38,8 +37,12 @@ import {
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
-import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
-import type { RunToolPlan } from "./run-tool-plan.js";
+import {
+  appliesAnthropicNativeCacheControl,
+  createAnthropicMessagesStableCachePlacementWrapper,
+  createAnthropicNativeCacheControlWrapper,
+} from "./proxy-stream-wrappers.js";
+import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
 
@@ -200,6 +203,8 @@ function createParallelToolCallsWrapper(baseStreamFn: StreamFn | undefined, enab
 /**
  * Apply extra params (like temperature) to an agent's streamFn.
  * Also applies verified provider-specific request wrappers, such as OpenRouter attribution.
+ * Returns the params the wrappers read, which is what each request asks for
+ * (its cache retention among them, for prompt-cache-lifetime.ts).
  *
  * @internal Exported for testing
  */
@@ -213,7 +218,8 @@ export function applyExtraParamsToAgent(
   agentId?: string,
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
-): void {
+  onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
+): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
     provider,
@@ -289,12 +295,26 @@ export function applyExtraParamsToAgent(
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
-  if (provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId)) {
-    // Catalogue params stay provider-native. Anthropic owns cache_control;
-    // absent native params leave pi-ai's default prompt caching enabled. Either
-    // way the final message breakpoint is moved off ephemeral content.
-    agent.streamFn = createAnthropicNativeCacheControlWrapper(agent.streamFn, effectiveExtraParams, toolPlan);
+  if (appliesAnthropicNativeCacheControl(provider, modelId)) {
+    // Catalogue params stay provider-native. Anthropic owns cache_control, on
+    // its own API and on Vertex; absent native params leave pi-ai's default
+    // prompt caching enabled. Either way the final message breakpoint is moved
+    // off ephemeral content. The run's tool plan shapes the tools array on
+    // Anthropic's own API only: on Vertex its deferred tools are unproven, so
+    // pi-ai's own tool placement stays.
+    agent.streamFn = createAnthropicNativeCacheControlWrapper(
+      agent.streamFn,
+      effectiveExtraParams,
+      provider === "anthropic-vertex" ? undefined : toolPlan,
+      onToolPlanDrift,
+    );
   }
+  // Every other route that sends Anthropic's message format (Kimi, MiniMax, the
+  // gateways' Claude rows) keeps pi-ai's own marks, and nothing above
+  // translates a row's cache_control for them. The placement rule still holds
+  // there: the final message mark stays off a one-off message. After the
+  // wrapper above it changes nothing.
+  agent.streamFn = createAnthropicMessagesStableCachePlacementWrapper(agent.streamFn);
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {
     // Preserve the legacy Moonshot compatibility path when no plugin wrapper
@@ -384,4 +404,5 @@ export function applyExtraParamsToAgent(
   // runs after theirs: one prompt cache key per agent and model, not per chat,
   // so a new chat reuses the cache its agent's other chats wrote (#849).
   agent.streamFn = createAgentPromptCacheKeyWrapper(agent.streamFn, agentId);
+  return effectiveExtraParams;
 }

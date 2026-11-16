@@ -1,5 +1,5 @@
 import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-profiles.js";
-import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
+import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   buildAllowedModelSet,
@@ -54,17 +54,13 @@ const loadResolvedModelPickerRuntime = createLazyRuntimeSurface(
   ({ modelPickerRuntime }) => modelPickerRuntime,
 );
 
+/**
+ * A connection (an auth profile), or the keyless sources chat's dispatch also
+ * uses (a local server, the host's cloud identity): an environment or inline
+ * config key is never one (plan one-provider-connection, phase 7).
+ */
 function hasAuthForProvider(provider: string, cfg: PlayerOneConfig, store: ReturnType<typeof ensureAuthProfileStore>) {
-  if (listProfilesForProvider(store, provider).length > 0) {
-    return true;
-  }
-  if (resolveEnvApiKey(provider)) {
-    return true;
-  }
-  if (hasUsableCustomProviderApiKey(cfg, provider)) {
-    return true;
-  }
-  return false;
+  return listProfilesForProvider(store, provider).length > 0 || hasStaticProviderAuth({ provider, cfg });
 }
 
 function createProviderAuthChecker(params: { cfg: PlayerOneConfig; agentDir?: string }): (provider: string) => boolean {

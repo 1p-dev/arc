@@ -1,18 +1,40 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
   FileKey2,
   KeyRound,
   Loader2,
+  Plug,
   Plus,
+  RefreshCw,
+  ShieldOff,
   Trash2,
   Users,
   X,
+  type LucideIcon,
+  type LucideProps,
 } from "lucide-react";
+import EmptyState from "@/components/EmptyState";
+import PageHeader from "@/components/PageHeader";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
+import { Skeleton } from "@/components/ui/skeleton";
+import { vaultChips } from "@/components/settings/vault/vault-chips";
+import { VaultItemBadges } from "@/components/settings/vault/VaultItemRow";
+import {
+  VAULT_BUTTON_CLASS,
+  VAULT_DANGER_BUTTON_CLASS,
+  VAULT_KIND_LABELS,
+  VAULT_ROW_CLASS,
+  VaultBadge,
+  VaultChipButton,
+  VaultSectionSkeleton,
+} from "@/components/settings/vault/vault-ui";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { toast } from "sonner";
 import { AgentPicker, AGENT_PICKER_ALL_TRUSTED } from "@/components/AgentPicker";
 import { ProjectPicker } from "@/components/ProjectPicker";
@@ -27,7 +49,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -35,15 +56,18 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
   AccessRequestsPanel,
   GrantHistoryPanel,
-  PendingBadge,
   SettledRequestNotice,
   VaultPrincipalIdentity,
   resolveVaultPrincipal,
   useAccessRequests,
   useTabNavigate,
-  vaultActionList,
-  type VaultPrincipalDirectory,
 } from "@/components/settings/VaultAccessPanels";
+import { VAULT_RECORD_LIST_CLASS } from "@/components/settings/vault/VaultRecordRow";
+import { VaultGrantRow } from "@/components/settings/vault/VaultGrantRow";
+import { useVaultDirectory, useVaultNames } from "@/components/settings/vault/useVaultNames";
+import { vaultParty } from "@/components/settings/vault/vault-names";
+import { vaultActionList, vaultGrantExpired } from "@/components/settings/vault/vault-rights";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway } from "@/gateway/hooks";
@@ -148,28 +172,29 @@ function policySummary(policy: VaultUsePolicy): string {
   return `${policy.methods.join(", ")} · ${policy.scheme}://${policy.host}:${policy.port}${policy.pathPrefixes.join(", ")}`;
 }
 
-function Section({
-  title,
-  hint,
-  action,
-  className,
-  children,
-}: {
-  title: ReactNode;
-  hint?: string;
-  action?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
+/** The item's mark in its header: the golden key when it lives only in the vault, the muted file key beside an older copy. */
+const NativeKeyIcon = forwardRef<SVGSVGElement, LucideProps>(({ className, ...props }, ref) => (
+  <KeyRound
+    ref={ref}
+    {...props}
+    className={cn(className, "text-yellow-500 dark:text-yellow-400")}
+    aria-label="Stored natively in the vault"
+    role="img"
+  />
+));
+NativeKeyIcon.displayName = "NativeKeyIcon";
+
+const LegacyKeyIcon = forwardRef<SVGSVGElement, LucideProps>(({ className, ...props }, ref) => (
+  <FileKey2 ref={ref} {...props} className={cn(className, "text-muted-foreground")} aria-hidden="true" />
+));
+LegacyKeyIcon.displayName = "LegacyKeyIcon";
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className={cn("border-t border-border/50 pt-4", className)}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {action}
-      </div>
-      {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
-      <div className="mt-2">{children}</div>
-    </section>
+    <div className="min-w-0 space-y-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="break-words text-sm text-foreground">{children}</dd>
+    </div>
   );
 }
 
@@ -230,16 +255,19 @@ export function VaultItemDetails({
   itemId,
   tab,
   onPendingCount,
+  onTitle,
 }: {
   itemId: string;
   tab: "overview" | "requests" | "activity";
   /** Reports the pending-request count so the page can badge its Requests tab. */
   onPendingCount?: (count: number) => void;
+  /** Reports the item's name, which labels the page's first tab (ui-design, a detail page). */
+  onTitle?: (itemId: string, title: string) => void;
 }) {
   useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
   const gateway = useGateway();
-  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
+  const { projects, selectedProjectId } = useProject();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
@@ -255,7 +283,7 @@ export function VaultItemDetails({
   const [busy, setBusy] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<GrantRevokeTarget | null>(null);
   const currentAccessRef = useRef<HTMLDivElement>(null);
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const { data: agentsData } = useAgentsMonitor();
   const grantableAgents = useMemo(
     () => (agentsData?.agents ?? []).filter((agent) => !agent.sandbox),
     [agentsData],
@@ -263,15 +291,8 @@ export function VaultItemDetails({
   const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
   const highlightGrantId = searchParams.get("grant");
-  const principalDirectory = useMemo<VaultPrincipalDirectory>(
-    () => ({
-      agents: agentsData?.agents ?? [],
-      projects,
-      agentsReady: agentsData !== null && !agentsLoading,
-      projectsReady: !projectsLoading,
-    }),
-    [agentsData, agentsLoading, projects, projectsLoading],
-  );
+  const principalDirectory = useVaultDirectory();
+  const now = useMinuteNow();
   const setTab = useTabNavigate(`/admin/vault/${itemId}`, "overview");
   const access = useAccessRequests({ ref, highlightId: highlightRequestId });
   // The page draws the tab strip, so it needs this count for the Requests badge.
@@ -302,10 +323,16 @@ export function VaultItemDetails({
     retry: 1,
   });
 
+  const namedItems = useMemo(() => (details.data ? [details.data.item] : []), [details.data]);
+  const names = useVaultNames({ projectId: selectedProjectId, items: namedItems });
+
   const itemTitle = details.data?.item.metadata.title;
   useEffect(() => {
-    if (itemTitle) setPageSubtitle(itemTitle);
-  }, [itemTitle, setPageSubtitle]);
+    if (!itemTitle) return;
+    setPageSubtitle(itemTitle);
+    onTitle?.(itemId, itemTitle);
+  }, [itemId, itemTitle, onTitle, setPageSubtitle]);
+  const showSkeleton = useDelayedTrue(details.isPending, LOADER_DELAY_MS);
 
   useEffect(() => {
     if (!highlightGrantId || !details.data) return;
@@ -394,34 +421,38 @@ export function VaultItemDetails({
   }
 
   if (details.isPending) {
-    return (
-      <div className="flex min-h-48 items-center justify-center text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading vault item" />
+    return showSkeleton ? (
+      <div className="space-y-10" aria-busy="true" aria-label="Loading vault item">
+        <div className="flex items-start gap-3">
+          <Skeleton className="h-[50px] w-[50px] shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-7 w-64 max-w-full rounded-md" />
+            <Skeleton className="h-4 w-96 max-w-full rounded-md" />
+          </div>
+        </div>
+        <VaultSectionSkeleton rows={3} label="Loading the item's access" />
       </div>
-    );
+    ) : null;
   }
 
   if (details.error || !details.data) {
     return (
-      <div className="space-y-3">
-        <p className="text-sm font-semibold">Vault item unavailable</p>
-        <p className="text-xs text-muted-foreground">
-          {details.error ? errorMessage(details.error) : "The item could not be loaded."}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 px-3 text-xs sm:h-8"
-            onClick={() => navigate("/admin/vault/items")}
-          >
-            <ArrowLeft /> Back to vault
-          </Button>
-          <Button size="sm" className="h-9 px-3 text-xs sm:h-8" onClick={() => void details.refetch()}>
-            Try again
-          </Button>
-        </div>
-      </div>
+      <EmptyState
+        size="lg"
+        icon={AlertCircle}
+        title="Couldn't open this item"
+        description={details.error ? errorMessage(details.error) : "The item could not be loaded."}
+        action={(
+          <>
+            <Button variant="outline" size="sm" className={VAULT_BUTTON_CLASS} onClick={() => navigate("/admin/vault/items")}>
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to Vault
+            </Button>
+            <Button size="sm" className={VAULT_BUTTON_CLASS} disabled={details.isFetching} onClick={() => void details.refetch()}>
+              <RefreshCw className={cn("h-3.5 w-3.5", details.isFetching && "animate-spin")} aria-hidden="true" /> Try again
+            </Button>
+          </>
+        )}
+      />
     );
   }
 
@@ -452,7 +483,7 @@ export function VaultItemDetails({
   const agentChips = chips.filter((chip) => chip.type === "agent");
   const hasTrustedChip = chips.some((chip) => chip.type === "trusted-agents");
   // Scope for newly added agents: defaults to the item's home project, but an
-  // operator can share an agent into any project — or every project ("all").
+  // operator can share an agent into any project, or every project ("all").
   const scopeProjectId = agentScope === "all" ? "all" : (agentScope ?? item.projectId ?? selectedProjectId);
   // Agent chips are grouped by their scope project (home project first, then
   // alphabetical) instead of repeating "agent in project" on every chip.
@@ -516,118 +547,100 @@ export function VaultItemDetails({
     );
   }
 
+  const sharingStatus = (
+    <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Sharing…
+    </span>
+  );
+  const tagChips = vaultChips(item.metadata);
+  const groupLabelClass = "flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0";
+  const activeGrants = grants.filter((grantRecord) => !vaultGrantExpired(grantRecord, now)).length;
+  const activeBindings = bindings.filter(
+    (binding) => binding.revokedAt === undefined && (binding.expiresAt === undefined || binding.expiresAt > Date.now()),
+  ).length;
+
   return (
     <div
-      className="space-y-5"
+      className="space-y-10"
+      data-vault-page
       data-assist-surface={`Vault item > ${{ overview: "Overview", requests: "Requests", activity: "Activity" }[tab]}`}
     >
-      <div>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-9 px-2.5 text-xs sm:h-8"
-          onClick={() => navigate("/admin/vault/items")}
-        >
-          <ArrowLeft /> Back to vault
-        </Button>
-      </div>
-
-      <section>
-        <div className="flex flex-wrap items-center gap-2">
-          {item.metadata.exposure === "legacy-exposed" ? (
-            <FileKey2 className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          ) : (
-            <KeyRound
-              className="h-5 w-5 shrink-0 text-yellow-500 dark:text-yellow-400"
-              aria-label="Stored natively in the vault"
-              role="img"
-            />
-          )}
-          <h1 className="break-words text-lg font-semibold">{item.metadata.title}</h1>
-          {item.status !== "active" && <Badge variant="idle">{item.status}</Badge>}
-          {item.metadata.exposure === "legacy-exposed" && (
-            <Badge variant="warn">Legacy (agent-readable)</Badge>
-          )}
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {item.metadata.description ?? "No description supplied."}
-        </p>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-          <div>
-            <dt className="text-xs text-muted-foreground">Project</dt>
-            <dd className="mt-0.5 break-words text-xs font-medium text-foreground">{ownerProject}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Created</dt>
-            <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.createdAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Updated</dt>
-            <dd className="mt-0.5 text-xs font-medium text-foreground">{formatDate(item.updatedAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Reference</dt>
-            <dd className="mt-0.5 font-mono text-xs text-foreground" title={item.ref.id}>{item.ref.id.slice(0, 8)}</dd>
-          </div>
-        </dl>
-        {(item.metadata.tags.length > 0 || item.metadata.aliases.length > 0) && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {item.metadata.tags.map((tag) => (
-              <button
-                key={`tag:${tag}`}
-                type="button"
-                title={`Search for ${tag}`}
-                onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(tag)}`)}
-                className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
-              >
-                <Badge variant="secondary">{tag}</Badge>
-              </button>
-            ))}
-            {item.metadata.aliases.map((alias) => (
-              <button
-                key={`alias:${alias}`}
-                type="button"
-                title={`Search for ${alias}`}
-                onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(alias)}`)}
-                className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
-              >
-                <Badge variant="outline">{alias}</Badge>
-              </button>
-            ))}
-          </div>
-        )}
-        {item.metadata.exposure === "legacy-exposed" && (
-          <p className="mt-3 flex gap-2 text-xs text-amber-700 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>This item is stored in the vault, but an older copy (an environment variable or file) is still readable by older apps. Move and test those apps before removing the old copy.</span>
-          </p>
-        )}
-      </section>
-
       <Tabs value={tab}>
 
-        <TabsContent value="overview" className="space-y-5">
-          <Section
-            title="Share"
-            hint="Projects and agents shared here can find and use this item. Secure notes can optionally also be read."
-            className="border-t-0 pt-0"
-            action={
-              <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <Switch
-                  checked={item.accessMode === "operator-managed"}
-                  disabled={busy === "access-mode"}
-                  onCheckedChange={(checked) => void changeAccessMode(checked)}
-                  aria-label="Only operators can share this item"
-                />
-                Only operators can share
-              </label>
-            }
-          >
-            <div className="mt-3 space-y-4 border-t border-border/40 pt-4">
-              <div>
-                <p className="text-xs font-medium text-foreground">Projects</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <TabsContent value="overview" className="mt-0 space-y-10">
+          <PageHeader
+            sectionBackLink={false}
+            icon={(item.metadata.exposure === "legacy-exposed" ? LegacyKeyIcon : NativeKeyIcon) as LucideIcon}
+            title={item.metadata.title}
+            titleAction={<div className="flex flex-wrap items-center gap-1.5"><VaultItemBadges item={item} /></div>}
+            description={item.metadata.description ?? "No description yet. Edit details from the item's menu on the Vault page to add one; agents use it to choose the right item."}
+          />
+
+          <section aria-labelledby="vault-item-details-heading" className="space-y-4">
+            <SectionHeader
+              headingId="vault-item-details-heading"
+              testId="vault-item-details-header"
+              title="Details"
+              description="What the vault knows about this item. The stored value is never shown."
+            />
+            <div className="space-y-4 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+                <Fact label="Type">{VAULT_KIND_LABELS[item.metadata.kind]}</Fact>
+                <Fact label="Project">{ownerProject}</Fact>
+                <Fact label="Version">{item.currentVersion}</Fact>
+                <Fact label="Created">{formatDate(item.createdAt)}</Fact>
+                <Fact label="Updated">{formatDate(item.updatedAt)}</Fact>
+                <Fact label="Reference">
+                  <code className="font-mono text-xs" title={item.ref.id} translate="no">{item.ref.id.slice(0, 8)}</code>
+                </Fact>
+              </dl>
+              {tagChips.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
+                  <span className="mr-1 text-xs text-muted-foreground">Tags and aliases</span>
+                  {tagChips.map((chip) => (
+                    <VaultChipButton
+                      key={chip.key}
+                      chip={chip}
+                      onSearch={(value) => navigate(`/admin/vault/items?query=${encodeURIComponent(value)}`)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            {item.metadata.exposure === "legacy-exposed" && (
+              <Notice tone="warning" accent>
+                <AlertTriangle aria-hidden="true" />
+                <NoticeText>
+                  This item is in the vault, but an older copy (an environment variable or a file) can still be read by older apps. Move those apps over and test them before removing the old copy.
+                </NoticeText>
+              </Notice>
+            )}
+          </section>
+
+          <section aria-labelledby="vault-item-share-heading" className="space-y-4">
+            <SectionHeader
+              headingId="vault-item-share-heading"
+              testId="vault-item-share-header"
+              title="Share"
+              description={canReadValue
+                ? "Projects and agents shared here can find and use this item, and you can let them read this secure note too."
+                : "Projects and agents shared here can find and use this item."}
+              actions={(
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground sm:min-h-8">
+                  <Switch
+                    checked={item.accessMode === "operator-managed"}
+                    disabled={busy === "access-mode"}
+                    onCheckedChange={(checked) => void changeAccessMode(checked)}
+                    aria-label="Only operators can share this item"
+                  />
+                  Only operators can share
+                </label>
+              )}
+            />
+            <div className={SECTION_LIST_CLASS}>
+              <div className={cn("space-y-2", VAULT_ROW_CLASS)}>
+                <SubsectionHeader title="Projects" />
+                <div className="flex flex-wrap items-center gap-1.5">
                   {projectChips.map((chip) => {
                     const project = projects.find((candidate) => candidate.id === chip.id);
                     const name = project?.name ?? chip.id ?? "";
@@ -645,11 +658,7 @@ export function VaultItemDetails({
                       </AccessChip>
                     );
                   })}
-                  {busy?.startsWith("grant:project:") ? (
-                    <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
-                    </span>
-                  ) : null}
+                  {busy?.startsWith("grant:project:") ? sharingStatus : null}
                   <ProjectPicker
                     projects={projects}
                     onChange={(id) => void grant("project", id, projectRead)}
@@ -659,21 +668,21 @@ export function VaultItemDetails({
                   />
                 </div>
                 {canReadValue && (
-                  <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
+                  <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground sm:min-h-8">
                     <Checkbox
                       checked={projectRead}
                       onCheckedChange={(checked) => setProjectRead(checked === true)}
                     />
-                    New projects can also read this secure note.
+                    Projects added now can also read this secure note.
                   </label>
                 )}
               </div>
-              <div>
-                <p className="text-xs font-medium text-foreground">Agents</p>
-                <div className="mt-1.5 space-y-2">
+              <div className={cn("space-y-2", VAULT_ROW_CLASS)}>
+                <SubsectionHeader title="Agents" />
+                <div className="space-y-2">
                   {hasTrustedChip || unscopedAgentChips.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0">
+                      <span className={groupLabelClass}>
                         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                           <Users className="h-3 w-3" aria-hidden="true" />
                         </span>
@@ -698,7 +707,7 @@ export function VaultItemDetails({
                     const name = project?.name ?? group.projectId;
                     return (
                       <div key={group.projectId} className="flex flex-wrap items-center gap-1.5">
-                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground sm:w-32 sm:shrink-0">
+                        <span className={groupLabelClass}>
                           <ProjectAvatar
                             project={project ?? { id: group.projectId, name, avatar: { kind: "default" } }}
                             size="md"
@@ -710,11 +719,7 @@ export function VaultItemDetails({
                     );
                   })}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? (
-                      <span className="inline-flex h-9 items-center gap-1.5 text-xs text-muted-foreground" role="status">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sharing…
-                      </span>
-                    ) : null}
+                    {busy?.startsWith("grant:agent:") || busy?.startsWith("grant:trusted-agents:") ? sharingStatus : null}
                     <AgentPicker
                       agents={grantableAgents}
                       onChange={(value) =>
@@ -753,7 +758,7 @@ export function VaultItemDetails({
                         <button
                           type="button"
                           aria-label="Project scope for newly added agents"
-                          className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors hover:text-foreground sm:min-h-9"
                         >
                           in <span className="font-medium text-foreground">{agentScope === "all" ? "all projects" : (projectNames.get(scopeProjectId) ?? scopeProjectId)}</span>
                           <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -763,140 +768,111 @@ export function VaultItemDetails({
                   </div>
                 </div>
                 {canReadValue && (
-                  <label className="mt-2 flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
+                  <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground sm:min-h-8">
                     <Checkbox
                       checked={principalRead}
                       onCheckedChange={(checked) => setPrincipalRead(checked === true)}
                     />
-                    New agents can also read this secure note.
+                    Agents added now can also read this secure note.
                   </label>
                 )}
               </div>
             </div>
-          </Section>
+          </section>
 
           <div ref={currentAccessRef} tabIndex={-1} className="outline-none">
-            <Section
-              title="Current access"
-              hint="Every active grant, with its exact principal, scope and rights. Remove access here."
-              className="min-w-0"
-            >
+            <section aria-labelledby="vault-item-access-heading" className="min-w-0 space-y-4">
+              <SectionHeader
+                headingId="vault-item-access-heading"
+                testId="vault-item-access-header"
+                title="Current access"
+                count={grants.length > 0 ? <SectionCount value={activeGrants} label={activeGrants === 1 ? "active grant" : "active grants"} /> : undefined}
+                description="Every grant on this item: who holds it and where, its rights, and who gave it. Open a row for its exact IDs. A block wins over a broader share."
+              />
               {highlightGrantId && !grants.some((grantRecord) => grantRecord.id === highlightGrantId) ? (
-                <Notice className="mb-2" role="status">
+                <Notice role="status">
                   <NoticeText>
                     Grant <code className="break-all font-mono" translate="no">{highlightGrantId}</code> is no longer
-                    active. Its removal remains in Activity.
+                    active. Its removal is still in Activity.
                   </NoticeText>
                 </Notice>
               ) : null}
               {grants.length === 0 ? (
-                <p className="py-1 text-sm text-muted-foreground">No current grants.</p>
+                <EmptyState icon={ShieldOff} title="Nobody has access" description="Share the item with a project or an agent above, and the grant shows here." />
               ) : (
-                <div className="divide-y divide-border/40">
+                <ul className={VAULT_RECORD_LIST_CLASS}>
                   {grants.map((grantRecord) => {
-                    const principal = resolveVaultPrincipal(
+                    const label = vaultParty(
                       {
                         principalType: grantRecord.principalType,
                         principalId: grantRecord.principalId,
                         projectId: grantRecord.projectId,
                       },
                       principalDirectory,
-                    );
-                    const creator = resolveVaultPrincipal(grantRecord.createdBy, principalDirectory);
-                    const expired = grantRecord.expiresAt !== undefined && grantRecord.expiresAt <= Date.now();
-                    const highlighted = grantRecord.id === highlightGrantId;
+                      names,
+                    ).name;
+                    const block = grantRecord.effect === "deny";
                     return (
-                      <div
-                        id={`vault-grant-${grantRecord.id}`}
+                      <VaultGrantRow
                         key={grantRecord.id}
-                        tabIndex={highlighted ? -1 : undefined}
-                        aria-current={highlighted ? "true" : undefined}
-                        data-highlighted={highlighted ? "true" : undefined}
-                        className={cn(
-                          "flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between",
-                          highlighted && "rounded-md bg-amber-500/10 px-3",
-                        )}
-                      >
-                        <div className="min-w-0 space-y-2">
-                          <div className="flex flex-wrap items-start gap-2">
-                            <VaultPrincipalIdentity resolution={principal} />
-                            <Badge variant={expired ? "idle" : grantRecord.effect === "deny" ? "warn" : "done"}>
-                              {expired ? "Expired" : grantRecord.effect === "deny" ? "Blocked" : "Active"}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">
-                              {grantRecord.effect === "deny" ? "Blocked rights:" : "Rights:"}
-                            </span>{" "}
-                            {vaultActionList(grantRecord.actions)}
-                          </p>
-                          <div className="text-xs text-muted-foreground">
-                            <span className="font-medium text-foreground">Granted by:</span>{" "}
-                            {creator.displayName}{" "}
-                            <code className="break-all font-mono" translate="no">{creator.exactId}</code>
-                            <span> · {formatDate(grantRecord.createdAt)}</span>
-                            {grantRecord.expiresAt ? <span> · expires {formatDate(grantRecord.expiresAt)}</span> : null}
-                          </div>
-                          <code className="block break-all font-mono text-xs text-muted-foreground" translate="no">
-                            grant:{grantRecord.id}
-                          </code>
-                        </div>
-                        {!expired ? (
+                        grant={grantRecord}
+                        directory={principalDirectory}
+                        names={names}
+                        now={now}
+                        highlighted={grantRecord.id === highlightGrantId}
+                        action={vaultGrantExpired(grantRecord, now) ? undefined : (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
+                            className={VAULT_DANGER_BUTTON_CLASS}
                             disabled={busy !== null}
-                            onClick={() =>
-                              setRevokeTarget({
-                                grants: [grantRecord],
-                                label: principal.displayName,
-                                kind: grantRecord.effect === "deny" ? "block" : "access",
-                              })
-                            }
+                            onClick={() => setRevokeTarget({ grants: [grantRecord], label, kind: block ? "block" : "access" })}
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            {grantRecord.effect === "deny" ? "Remove block" : "Remove access"}
+                            {block ? "Remove block" : "Remove access"}
                           </Button>
-                        ) : null}
-                      </div>
+                        )}
+                      />
                     );
                   })}
-                </div>
+                </ul>
               )}
-            </Section>
+            </section>
           </div>
 
-          <Section
-            title="Connected uses"
-            hint="Automatic ways this item is being used. Disconnecting one does not remove its underlying grant."
-            className="min-w-0"
-          >
+          <section aria-labelledby="vault-item-uses-heading" className="min-w-0 space-y-4">
+            <SectionHeader
+              headingId="vault-item-uses-heading"
+              testId="vault-item-uses-header"
+              title="Connected uses"
+              count={bindings.length > 0 ? <SectionCount value={activeBindings} label="active" /> : undefined}
+              description="Automatic ways this item is being used, made from its grants. Disconnecting one leaves the grant in place."
+            />
             {bindings.length === 0 ? (
-              <p className="py-1 text-sm text-muted-foreground">No connected uses.</p>
+              <EmptyState icon={Plug} title="No connected uses" description="When an agent's tool or a provider is set up to use this item, it shows here." />
             ) : (
-              <div className="divide-y divide-border/40">
+              <div className={SECTION_LIST_CLASS}>
                 {bindings.map((binding) => {
                   const inactive =
                     binding.revokedAt !== undefined ||
                     (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
                   return (
-                    <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0">
+                    <div key={binding.id} className={cn("flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", VAULT_ROW_CLASS)}>
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <code className="break-all font-mono text-sm font-medium" translate="no">
                             {binding.principalType}:{binding.principalId ?? binding.principalType}
                           </code>
-                          <Badge variant={inactive ? "idle" : "done"}>
+                          <VaultBadge tone={inactive ? "neutral" : "success"}>
                             {inactive ? "Inactive" : "Active"}
-                          </Badge>
+                          </VaultBadge>
                         </div>
-                        <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
-                        <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                        <p className="break-words text-xs text-muted-foreground">{binding.purpose}</p>
+                        <div className="break-all font-mono text-xs text-muted-foreground">
                           {policySummary(binding.policy)}
                         </div>
-                        <div className="mt-0.5 text-xs text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           via {binding.consumer} ·{" "}
                           {binding.projectId
                             ? (projectNames.get(binding.projectId) ?? binding.projectId)
@@ -909,7 +885,7 @@ export function VaultItemDetails({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
+                          className={cn(VAULT_DANGER_BUTTON_CLASS, "shrink-0 self-start")}
                           disabled={busy !== null}
                           onClick={() => void revokeBinding(binding.id)}
                         >
@@ -926,13 +902,20 @@ export function VaultItemDetails({
                 })}
               </div>
             )}
-          </Section>
+          </section>
 
           {sessions.length > 0 && (
-            <Section title="Active sessions">
-              <div className="divide-y divide-border/40">
+            <section aria-labelledby="vault-item-sessions-heading" className="space-y-4">
+              <SectionHeader
+                headingId="vault-item-sessions-heading"
+                testId="vault-item-sessions-header"
+                title="Active sessions"
+                count={<SectionCount value={sessions.length} label={sessions.length === 1 ? "session" : "sessions"} />}
+                description="Processes using this item right now. Ending one stops its use at once."
+              />
+              <div className={SECTION_LIST_CLASS}>
                 {sessions.map((session) => (
-                  <div key={session.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div key={session.id} className={cn("flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", VAULT_ROW_CLASS)}>
                     <div className="min-w-0">
                       <div className="break-words text-sm font-medium">
                         {session.agentId ?? session.principalId} · {session.consumer}
@@ -945,7 +928,7 @@ export function VaultItemDetails({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
+                      className={cn(VAULT_DANGER_BUTTON_CLASS, "shrink-0 self-start sm:self-center")}
                       disabled={busy !== null}
                       onClick={() => void revokeSession(session.id)}
                     >
@@ -959,31 +942,44 @@ export function VaultItemDetails({
                   </div>
                 ))}
               </div>
-            </Section>
+            </section>
           )}
         </TabsContent>
 
-        <TabsContent value="requests" className="space-y-3">
-          <p className="text-xs text-muted-foreground">Sharing changes for this item waiting for an operator's decision.</p>
-          {highlightRequestId &&
-          access.isSuccess &&
-          !access.requests.some((request) => request.id === highlightRequestId) ? (
-            <SettledRequestNotice
-              requestId={highlightRequestId}
-              activityPath={`/admin/vault/${encodeURIComponent(itemId)}/activity`}
+        <TabsContent value="requests" className="mt-0 space-y-4">
+          <section aria-labelledby="vault-item-requests-heading" className="space-y-4">
+            <SectionHeader
+              headingId="vault-item-requests-heading"
+              testId="vault-item-requests-header"
+              title="Requests"
+              count={access.isPending ? undefined : <SectionCount value={access.requests.length} label="waiting" />}
+              description={`Sharing changes for ${item.metadata.title} waiting for your decision.`}
             />
-          ) : null}
-          <AccessRequestsPanel
-            requests={access.requests}
-            isPending={access.isPending}
-            busyId={access.busyId}
-            onDecide={(requestId, decision) => access.decide(requestId, decision)}
-            highlightId={highlightRequestId}
-          />
+            {highlightRequestId &&
+            access.isSuccess &&
+            !access.requests.some((request) => request.id === highlightRequestId) ? (
+              <SettledRequestNotice
+                requestId={highlightRequestId}
+                activityPath={`/admin/vault/${encodeURIComponent(itemId)}/activity`}
+              />
+            ) : null}
+            <AccessRequestsPanel
+              requests={access.requests}
+              isPending={access.isPending}
+              busyId={access.busyId}
+              onDecide={(requestId, decision) => access.decide(requestId, decision)}
+              highlightId={highlightRequestId}
+            />
+          </section>
         </TabsContent>
 
-        <TabsContent value="activity">
-          <GrantHistoryPanel ref={ref} limit={100} />
+        <TabsContent value="activity" className="mt-0">
+          <GrantHistoryPanel
+            itemRef={ref}
+            limit={100}
+            names={names}
+            description={`Every share, block and decision on ${item.metadata.title}, newest first. A record stays after its access is removed.`}
+          />
         </TabsContent>
       </Tabs>
 
@@ -1017,7 +1013,7 @@ export function VaultItemDetails({
                   principalDirectory,
                 );
                 return (
-                  <div key={grantRecord.id} className="rounded-md border border-border p-3">
+                  <div key={grantRecord.id} className="rounded-xl bg-card p-3 shadow-surface">
                     <VaultPrincipalIdentity resolution={principal} />
                     <p className="mt-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">Rights:</span>{" "}

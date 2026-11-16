@@ -21,6 +21,8 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useUsageData } from "@/gateway/jobsApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { invalidateUiPrefsCache, loadUiPrefs, patchCachedUiPrefs } from "@/gateway/uiPrefsCache";
 import {
   DEFAULT_ITEMS,
@@ -183,4 +185,26 @@ export function useShellCorner(): ShellCornerModel {
   const reset = useCallback(() => persist(defaultShellCornerItems()), [persist]);
 
   return { items, enabled, toggle, reset, ready };
+}
+
+/** The token figure is a day total from indexed rollups; a minute is plenty. */
+const TOKENS_POLL_MS = 60_000;
+
+/** YYYY-MM-DD in the operator's own clock, the form usage.summary takes. */
+function localDateKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Today's instance token total, the token widget's figure: usage.summary for today only, in the operator's own date,
+ * through useUsageData (the hook Admin > Usage reads), fetched and polled only while `enabled`. Null until it answers.
+ * The desktop corner and the phone's bell sheet read it alike.
+ */
+export function useTokensToday(enabled: boolean): number | null {
+  const today = localDateKey(new Date());
+  const { data, refetch } = useUsageData(today, today, enabled);
+  useVisiblePolling(refetch, enabled, TOKENS_POLL_MS);
+  return data?.totals.totalTokens ?? null;
 }

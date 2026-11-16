@@ -57,9 +57,7 @@ export type TalkProviderConfig = {
   modelId?: string;
   /** Default provider output format (for example pcm_44100). */
   outputFormat?: string;
-  /** Provider API key (optional; provider-specific env fallback may apply). */
-  apiKey?: SecretInput;
-  /** Provider-specific extensions. */
+  /** Provider-specific extensions. Talk speaks on the provider's connection: no key or endpoint is read here. */
   [key: string]: unknown;
 };
 
@@ -88,7 +86,6 @@ export type TalkConfig = {
   voiceAliases?: Record<string, string>;
   modelId?: string;
   outputFormat?: string;
-  apiKey?: SecretInput;
 };
 
 export type TalkConfigResponse = TalkConfig & {
@@ -405,6 +402,21 @@ export type GatewayToolsConfig = {
   allow?: string[];
 };
 
+/**
+ * API keys made by Player One itself rather than by the operator on the API
+ * keys page.
+ */
+export type GatewayApiKeysConfig = {
+  /**
+   * Whether an agent may have a key made for a seat it holds on a machine, so
+   * a coding harness there takes its inference from this installation's LLM
+   * endpoint (`seat-keys/`). The operator's switch, on Admin > API keys: off
+   * when absent, and only the operator changes it. While off no seat key is
+   * made and every one already made stops working.
+   */
+  seatKeys?: boolean;
+};
+
 export type GatewayConfig = {
   /** Single multiplexed port for Runtime WS + HTTP (default: 18789). */
   port?: number;
@@ -438,6 +450,7 @@ export type GatewayConfig = {
   reload?: GatewayReloadConfig;
   tls?: GatewayTlsConfig;
   http?: GatewayHttpConfig;
+  apiKeys?: GatewayApiKeysConfig;
   push?: GatewayPushConfig;
   nodes?: GatewayNodesConfig;
   /**

@@ -2,6 +2,9 @@ import { expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ProviderPlugin, WebSearchProviderPlugin } from "../types.js";
 
+// A search provider names the connection it runs on by a provider id (lowercase).
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]*$/;
+
 export function installProviderPluginContractSuite(params: { provider: ProviderPlugin }) {
   it("satisfies the base provider plugin contract", () => {
     const { provider } = params;
@@ -81,40 +84,23 @@ export function installProviderPluginContractSuite(params: { provider: ProviderP
   });
 }
 
-export function installWebSearchProviderContractSuite(params: {
-  provider: WebSearchProviderPlugin;
-  credentialValue: unknown;
-}) {
+export function installWebSearchProviderContractSuite(params: { provider: WebSearchProviderPlugin }) {
   it("satisfies the base web search provider contract", () => {
     const { provider } = params;
 
-    expect(provider.id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+    expect(provider.id).toMatch(PROVIDER_ID);
     expect(provider.label.trim()).not.toBe("");
     expect(provider.hint.trim()).not.toBe("");
-    expect(provider.placeholder.trim()).not.toBe("");
-    expect(provider.signupUrl.startsWith("https://")).toBe(true);
+    if (provider.connection !== undefined) {
+      expect(provider.connection).toMatch(PROVIDER_ID);
+    }
     if (provider.docsUrl) {
       expect(provider.docsUrl.startsWith("http")).toBe(true);
     }
 
-    expect(provider.envVars).toEqual([...new Set(provider.envVars)]);
-    expect(provider.envVars.every((entry) => entry.trim().length > 0)).toBe(true);
-
-    const searchConfigTarget: Record<string, unknown> = {};
-    provider.setCredentialValue(searchConfigTarget, params.credentialValue);
-    expect(provider.getCredentialValue(searchConfigTarget)).toEqual(params.credentialValue);
-
-    const config = {
-      tools: {
-        web: {
-          search: {
-            provider: provider.id,
-            ...searchConfigTarget,
-          },
-        },
-      },
-    } as PlayerOneConfig;
-    const tool = provider.createTool({ config, searchConfig: searchConfigTarget });
+    const searchConfig = { provider: provider.id };
+    const config = { tools: { web: { search: searchConfig } } } as PlayerOneConfig;
+    const tool = provider.createTool({ config, searchConfig });
 
     expect(tool).not.toBeNull();
     expect(tool?.description.trim()).not.toBe("");

@@ -52,21 +52,42 @@ export function isSyntheticRuntimeText(text: string): boolean {
  * and synthetic-record rules as the chat catalog.
  */
 export function isExternalUserConversationalMessage(message: unknown): boolean {
-  const record = asRecord(message);
-  if (!record || record.role !== "user") {
+  const record = readExternalUserRecord(message);
+  if (!record) {
     return false;
   }
+  const text = readMessageTextContent(record.content);
+  return Boolean(text.trim()) && !isSyntheticRuntimeText(text);
+}
+
+/**
+ * The same rules, but an image the user sent with no words counts too: what a
+ * compaction keeps word for word is the user's input, written or not.
+ */
+export function isExternalUserInputMessage(message: unknown): boolean {
+  if (isExternalUserConversationalMessage(message)) {
+    return true;
+  }
+  const content = readExternalUserRecord(message)?.content;
+  return Array.isArray(content) && content.some((part) => asRecord(part)?.type === "image");
+}
+
+/** A user-role record the user sent: not a system entry, internal input or a tool result. */
+function readExternalUserRecord(message: unknown): Record<string, unknown> | undefined {
+  const record = asRecord(message);
+  if (!record || record.role !== "user") {
+    return undefined;
+  }
   if (normalizeInputProvenance(record.provenance)?.kind === "internal_system") {
-    return false;
+    return undefined;
   }
   if (
     asRecord(record.playerOneSystem ?? record[LEGACY_TRANSCRIPT_KEYS.system]) ||
     hasToolResultContent(record.content)
   ) {
-    return false;
+    return undefined;
   }
-  const text = readMessageTextContent(record.content);
-  return Boolean(text.trim()) && !isSyntheticRuntimeText(text);
+  return record;
 }
 
 /** Classify a displayed Pi mid-turn custom record as conversational input. */

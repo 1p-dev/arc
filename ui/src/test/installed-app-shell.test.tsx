@@ -1,34 +1,55 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { StatusBarFill } from "@/components/mobile/StatusBarFill";
-import { INSTALLED_APP_CLASS, isInstalledApp, markInstalledApp } from "@/lib/installed-app";
+import {
+  INSTALLED_APP_CLASS,
+  isInstalledApp,
+  markInstalledApp,
+  markStatusBar,
+  statusBarFloorPx,
+} from "@/lib/installed-app";
 
 /**
  * #873: in the installed iPhone app a faded band sat under the status bar.
  * html's top padding made the document taller than the screen by the inset,
  * so the root could scroll by that much and iOS 26 drew its scroll-edge blur
  * there. A fixed, full-screen #root holding that padding cleared it on the
- * operator's phone (the diagnostic's `shell` mode). It applies in the
- * installed app only; a browser tab is unchanged.
+ * operator's phone, and still does for the pages outside the phone's frame
+ * (the sign-in page, the gates, the desktop's shell in an app window). On a
+ * phone the frame holds the room itself, #root only clips, and the document
+ * is the screen (private-repo/1p/plans/mobile-shell/, sections 01 to 03).
  */
 
-function fakeWindow(opts: { standalone?: boolean; displayModeStandalone?: boolean; matchMediaThrows?: boolean }): Window {
+function fakeWindow(opts: {
+  standalone?: boolean;
+  displayModeStandalone?: boolean;
+  matchMediaThrows?: boolean;
+  inner?: [number, number];
+  screen?: [number, number];
+}): Window {
+  const [innerWidth, innerHeight] = opts.inner ?? [430, 932];
+  const [width, height] = opts.screen ?? [430, 932];
   return {
     navigator: { standalone: opts.standalone },
     matchMedia: (query: string) => {
       if (opts.matchMediaThrows) throw new Error("no matchMedia");
       return { matches: query === "(display-mode: standalone)" && Boolean(opts.displayModeStandalone) };
     },
+    innerWidth,
+    innerHeight,
+    screen: { width, height },
+    addEventListener: () => {},
+    removeEventListener: () => {},
   } as unknown as Window;
 }
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
 afterEach(() => {
-  document.documentElement.classList.remove(INSTALLED_APP_CLASS);
-  document.documentElement.style.removeProperty("--status-bar-colour");
+  const html = document.documentElement;
+  html.classList.remove(INSTALLED_APP_CLASS);
+  html.removeAttribute("data-status-bar-floor");
+  html.style.removeProperty("--status-bar-floor");
 });
 
 describe("installed-app scoping", () => {
@@ -56,6 +77,8 @@ describe("installed-app scoping", () => {
     const main = read("src/main.tsx");
     expect(main.indexOf("markInstalledApp();")).toBeGreaterThan(0);
     expect(main.indexOf("markInstalledApp();")).toBeLessThan(main.indexOf("createRoot(rootEl)"));
+    expect(main.indexOf("markStatusBar();")).toBeGreaterThan(0);
+    expect(main.indexOf("markStatusBar();")).toBeLessThan(main.indexOf("createRoot(rootEl)"));
   });
 });
 
@@ -69,7 +92,7 @@ describe("the installed app's shell", () => {
   it("moves html's padding onto a fixed, full-screen #root, so the document is never taller than the screen", () => {
     const html = rule("html.installed-app");
     expect(html).toContain("padding: 0;");
-    expect(html).toContain("--app-shell-top: env(safe-area-inset-top, 0px);");
+    expect(html).toContain("--app-shell-top: var(--safe-top);");
 
     const root = rule("html.installed-app #root");
     expect(root).toContain("position: fixed;");
@@ -78,15 +101,13 @@ describe("the installed app's shell", () => {
     // Across it is auto, so a sideways swipe goes on to html's none and is not taken for the back swipe; down it
     // stays none (page-overscroll.test.ts).
     expect(root).toContain("overscroll-behavior: auto none;");
-    expect(root).toContain("padding-top: env(safe-area-inset-top, 0px);");
-    expect(root).toContain("padding-left: env(safe-area-inset-left, 0px);");
-    expect(root).toContain("padding-right: env(safe-area-inset-right, 0px);");
+    expect(root).toContain("padding-top: var(--safe-top);");
+    expect(root).toContain("padding-left: var(--safe-left);");
+    expect(root).toContain("padding-right: var(--safe-right);");
   });
 
-  it("paints #root behind the status bar with the shell's colour, the page background when no page gives one", () => {
-    expect(rule("html.installed-app #root")).toContain(
-      "background-color: var(--status-bar-colour, hsl(var(--background)));",
-    );
+  it("paints #root behind the status bar in the page background", () => {
+    expect(rule("html.installed-app #root")).toContain("background-color: hsl(var(--background));");
   });
 
   it("shortens pages sized to the viewport by the inset, so they fit without scrolling", () => {
@@ -106,41 +127,86 @@ describe("the installed app's shell", () => {
   });
 });
 
-describe("StatusBarFill hands its colour to the shell", () => {
-  it("publishes --status-bar-colour while mounted, and takes it back", () => {
-    const { unmount } = render(<StatusBarFill background="none" color="#fdf6e3" />);
-    expect(document.documentElement.style.getPropertyValue("--status-bar-colour")).toBe("rgb(253, 246, 227)");
-    unmount();
-    expect(document.documentElement.style.getPropertyValue("--status-bar-colour")).toBe("");
+describe("the phone's frame holds the phone's room", () => {
+  const frame = read("src/mobile/phone-shell.css");
+  const block = (selector: string) => {
+    const at = frame.indexOf(`${selector} {`);
+    return at < 0 ? "" : frame.slice(at, frame.indexOf("}", at));
+  };
+
+  it("takes the screen's height from one source, anchored at the top, and never from html", () => {
+    expect(block(":root")).toContain("--phone-frame-height: 100dvh;");
+    const box = block(".phone-frame");
+    expect(box).toContain("position: fixed;");
+    expect(box).toContain("height: calc(var(--phone-frame-height) - var(--debug-panel-h, 0px));");
+    expect(box).not.toMatch(/bottom:/);
+    expect(box).not.toMatch(/100%/);
+  });
+
+  it("clips and never scrolls, and neither do #root and the document while it is up", () => {
+    expect(block(".phone-frame")).toContain("overflow: clip;");
+    expect(block("html[data-phone-shell] #root")).toContain("overflow: clip;");
+    expect(block("html[data-phone-shell] #root")).toContain("position: static;");
+    expect(block("html[data-phone-shell]")).toContain("padding: 0;");
+  });
+
+  it("wears one wash from the screen's top, a page's own stepping aside inside it, so no seam shows", () => {
+    expect(block(".phone-frame.page-backdrop .page-backdrop")).toContain("background-color: transparent;");
+    expect(block(".phone-frame.page-backdrop .page-backdrop")).toContain("background-image: none;");
+  });
+
+  // Frank, 2026-11-16: on a page with tabs the strip's white runs edge to edge, under the top row's icons too.
+  it("makes the top row and a page's strip of tabs one edge-to-edge band in the strip's card", () => {
+    // The band's card is the top edge's colour, which theme-color follows too (lib/theme-colour.ts).
+    expect(block("html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header])")).toContain("--top-edge: var(--card);");
+    expect(block(".phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row]")).toContain(
+      "background-color: hsl(var(--top-edge));",
+    );
+    expect(block(".phone-frame [data-page-shell-sticky-gutter]")).toContain("padding-inline: 0;");
+    expect(read("src/components/PageShell.tsx")).toContain("<div data-page-shell-sticky-gutter className=");
+  });
+
+  it("zeroes the home indicator's room for the whole frame while the keyboard is open", () => {
+    expect(block('.phone-frame[data-keyboard="open"]')).toContain("--safe-bottom: 0px;");
+  });
+
+  // Under the default status-bar style iOS picks a clock that reads on the page, so nothing paints a strip for it.
+  it("paints nothing of its own in the clock's room, in any theme, the frame's ground showing", () => {
+    expect(block(".phone-frame__strip")).toContain("height: var(--safe-top);");
+    expect(block(".phone-frame")).toContain("background-color: hsl(var(--background));");
+    // No rule that names the strip, under any theme or marker on <html>, gives it a colour.
+    const stripRules = [...frame.matchAll(/([^{}]*\.phone-frame__strip[^{}]*)\{([^}]*)\}/g)];
+    expect(stripRules.length).toBeGreaterThan(0);
+    for (const [, , body] of stripRules) expect(body).not.toMatch(/background/);
   });
 });
 
-describe("the status bar without a top bar (private-repo/1p/plans/ui-shell/, Phase 3b)", () => {
-  const layout = read("src/components/Layout.tsx");
-
-  it("continues the page background into the strip on every tenant: Branding has no Topbar colour any more (B66)", () => {
-    expect(layout).toContain('const statusBarColour = "hsl(var(--background))";');
-    expect(layout).not.toContain("topbarColor");
-    expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
-    // The bar and everything that coloured it are gone.
-    expect(layout).not.toMatch(/<header\b/);
-    expect(layout).not.toContain("topbarBg");
-    expect(layout).not.toContain("topbarIsDark");
-    expect(layout).not.toContain("--topbar-icon-color");
-    expect(layout).not.toContain("backgroundImage");
+describe("the iPhone's status bar", () => {
+  // WebKit bug 301994: from iOS 26.1 an installed app's top inset could read 0 with the status bar still drawn.
+  it("keeps a floor for the clock where a Home Screen app's page is the whole screen", () => {
+    const facts = { standalone: true, innerWidth: 430, innerHeight: 932, screenWidth: 430, screenHeight: 932 };
+    expect(statusBarFloorPx(facts)).toBe(50);
+    // A Home button iPhone needs the classic 20.
+    expect(statusBarFloorPx({ ...facts, innerWidth: 375, innerHeight: 667, screenWidth: 375, screenHeight: 667 })).toBe(20);
   });
 
-  it("follows the page background in the theme the page is in, not the one it mounted in", async () => {
-    const { unmount } = render(<StatusBarFill background="none" color="#fdf6e3" />);
-    document.documentElement.style.setProperty("--status-bar-colour", "stale");
-    document.documentElement.classList.add("dark");
-    try {
-      await waitFor(() =>
-        expect(document.documentElement.style.getPropertyValue("--status-bar-colour")).toBe("rgb(253, 246, 227)"),
-      );
-    } finally {
-      document.documentElement.classList.remove("dark");
-      unmount();
-    }
+  it("keeps none where the page starts below a band iOS draws, in a tab, or held sideways", () => {
+    const facts = { standalone: true, innerWidth: 402, innerHeight: 812, screenWidth: 402, screenHeight: 874 };
+    // The bug's other form: the page is 62px short of the screen, below the band, so none of it is under the clock.
+    expect(statusBarFloorPx(facts)).toBe(0);
+    expect(statusBarFloorPx({ ...facts, innerHeight: 874, standalone: false })).toBe(0);
+    expect(statusBarFloorPx({ ...facts, innerWidth: 874, innerHeight: 402 })).toBe(0);
+  });
+
+  it("folds the floor into the top token, the larger one winning, so a phone that reports its inset is untouched", () => {
+    const css = read("src/index.css");
+    expect(css).toMatch(
+      /html\[data-status-bar-floor\] \{\s*--safe-top: max\(env\(safe-area-inset-top, 0px\), var\(--status-bar-floor, 0px\)\);/,
+    );
+    markStatusBar(document, fakeWindow({ standalone: true }));
+    expect(document.documentElement.hasAttribute("data-status-bar-floor")).toBe(true);
+    expect(document.documentElement.style.getPropertyValue("--status-bar-floor")).toBe("50px");
+    markStatusBar(document, fakeWindow({ standalone: true, inner: [430, 873] }));
+    expect(document.documentElement.hasAttribute("data-status-bar-floor")).toBe(false);
   });
 });

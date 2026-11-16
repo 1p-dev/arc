@@ -16,10 +16,21 @@
 export const API_KEY_SERVICE_SCOPES = ["completions", "history.read", "phone-line"] as const;
 
 /**
- * `mcp.owner` opens no tool of its own: it lets the harness's chat turns carry
- * owner authority, and requires `mcp.chat`.
+ * `mcp.model` and `mcp.owner` open no tool of their own, and each requires
+ * `mcp.chat`. `mcp.owner` lets the harness's chat turns carry owner authority.
+ * `mcp.model` lets a message that is only `/model <provider/model>` pin the
+ * model of a chat the harness started, and nothing else in a message is read
+ * as a command. Both are off unless the operator turns them on.
  */
-export const MCP_SCOPES = ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.owner"] as const;
+export const MCP_SCOPES = [
+  "mcp.read",
+  "mcp.chat",
+  "mcp.decide",
+  "mcp.notify",
+  "mcp.memory",
+  "mcp.model",
+  "mcp.owner",
+] as const;
 
 export type ApiKeyServiceScope = (typeof API_KEY_SERVICE_SCOPES)[number];
 export type McpScope = (typeof MCP_SCOPES)[number];

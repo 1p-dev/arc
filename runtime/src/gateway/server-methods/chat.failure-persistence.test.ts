@@ -320,6 +320,9 @@ describe("chat.send server failure persistence", () => {
       clientMessageId: "chat-async-failure",
       provenance: { kind: "external_user", sourceChannel: "webchat" },
       rawError: "asynchronous dispatch failed",
+      // The failure itself rides along: a refusal the model walk raised is
+      // recorded as its own card, and the drain rule reads it.
+      failure: expect.objectContaining({ message: "asynchronous dispatch failed" }),
     });
     expect(order).toEqual(["respond:accepted", "persist:start"]);
     expect(context.broadcast).not.toHaveBeenCalled();

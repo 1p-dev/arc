@@ -264,6 +264,78 @@ describe("vault service", () => {
     expect(first.items.some((item) => second.items.some((next) => next.id === item.id))).toBe(false);
   });
 
+  // The providers re-add chat (mai, 2026-11-13): "elevenlabs brave xai grok api
+  // key" needed every word on one item, found nothing, and the agent paged
+  // through all 165 items instead.
+  it("finds several providers in one query with match any, narrows by a name pattern, and never matches a stored value", async () => {
+    const main = mainContext();
+    const brave = await service.createItem(main, {
+      metadata: metadata("Brave Search API key", { provenance: { sourceType: "user-prompt", provider: "brave" } }),
+      material: Buffer.from("qqzzvv-brave"),
+      initialAccess: "project",
+    });
+    const eleven = await service.createItem(main, {
+      metadata: metadata("ElevenLabs voice credential", {
+        description: "The old voice key store's key",
+        provenance: { sourceType: "voice-credential", provider: "elevenlabs" },
+      }),
+      material: Buffer.from("qqzzvv-eleven"),
+      initialAccess: "project",
+    });
+    const xai = await service.createItem(main, {
+      metadata: metadata("Imported environment key", { aliases: ["XAI_API_KEY"] }),
+      material: Buffer.from("qqzzvv-xai"),
+      initialAccess: "project",
+    });
+    await service.createItem(main, {
+      metadata: metadata("Stripe billing", { description: "brave-adjacent wording only in a description" }),
+      material: Buffer.from("qqzzvv-stripe"),
+      initialAccess: "project",
+    });
+    const ids = (page: { items: { id: string }[] }) => new Set(page.items.map((item) => item.id));
+
+    const query = "elevenlabs brave xai grok";
+    expect((await service.searchPage(workerContext(), { query })).total).toBe(0);
+    const any = await service.searchPage(workerContext(), { query, match: "any" });
+    expect(ids(any)).toContain(brave.id);
+    expect(ids(any)).toContain(eleven.id);
+    expect(ids(any)).toContain(xai.id);
+
+    // An item matching more of the words ranks first.
+    const both = await service.searchPage(workerContext(), { query: "brave search", match: "any" });
+    expect(both.items[0]?.id).toBe(brave.id);
+
+    // Paging keeps the mode: a cursor from one mode is refused by the other.
+    const firstPage = await service.searchPage(workerContext(), { query, match: "any", limit: 1 });
+    expect(firstPage.nextCursor).toEqual(expect.any(String));
+    const secondPage = await service.searchPage(workerContext(), {
+      query,
+      match: "any",
+      limit: 1,
+      cursor: firstPage.nextCursor,
+    });
+    expect(secondPage.items[0]?.id).not.toBe(firstPage.items[0]?.id);
+    await expect(
+      service.searchPage(workerContext(), { query, match: "all", limit: 1, cursor: firstPage.nextCursor }),
+    ).rejects.toThrow("Invalid vault search cursor");
+
+    // A pattern is a glob over names: title, aliases, tags and the provenance's provider.
+    expect(ids(await service.searchPage(workerContext(), { pattern: "*ELEVEN*" }))).toEqual(new Set([eleven.id]));
+    expect(ids(await service.searchPage(workerContext(), { pattern: "xai_*" }))).toEqual(new Set([xai.id]));
+    expect(ids(await service.searchPage(workerContext(), { pattern: "brave" }))).toEqual(new Set([brave.id]));
+    expect(ids(await service.searchPage(workerContext(), { pattern: "*brave-adjacent*" })).size).toBe(0);
+    // Stored values are never matched, by a pattern or by a query.
+    expect((await service.searchPage(workerContext(), { pattern: "*qqzzvv*" })).total).toBe(0);
+    expect((await service.searchPage(workerContext(), { query: "qqzzvv", match: "any" })).total).toBe(0);
+    // Pattern and query together: the pattern filters, the query ranks.
+    expect(ids(await service.searchPage(workerContext(), { pattern: "*key*", query, match: "any" }))).toEqual(
+      new Set([brave.id, xai.id]),
+    );
+    await expect(service.searchPage(workerContext(), { pattern: "*".repeat(201) })).rejects.toThrow(
+      "Invalid vault search pattern",
+    );
+  });
+
   it("paginates and searches operator metadata without returning material", async () => {
     const main = mainContext();
     await Promise.all([
@@ -312,6 +384,11 @@ describe("vault service", () => {
         metadata: expect.objectContaining({ title: "Database signing key" }),
       }),
     ]);
+
+    const named = await service.listItemsPage(operator, { ids: [created[3].id, created[0].id, "no-such-item"] });
+    expect(named.total).toBe(2);
+    expect(new Set(named.items.map((item) => item.id))).toEqual(new Set([created[0].id, created[3].id]));
+    expect((await service.listItemsPage(operator, { ids: [] })).items).toEqual([]);
   });
 
   it("keeps disabled item metadata and grants available to management", async () => {

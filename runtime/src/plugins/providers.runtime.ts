@@ -103,7 +103,7 @@ export type AvailableProviderEntry = {
 /**
  * Every connectable provider, answered from the plugin manifests where they
  * can (#824). Loading every provider plugin to read its label and auth kinds
- * cost the first Providers page open about 0.7 s on one core, and seconds on
+ * cost the first Accounts page open about 0.7 s on one core, and seconds on
  * a 1-CPU tenant. A bundled plugin's manifest carries both
  * (`providerLabels`, and each auth choice's `kind`), and
  * `provider-manifest-parity.contract.test.ts` holds them to the plugin's own

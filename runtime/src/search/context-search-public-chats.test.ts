@@ -12,7 +12,9 @@
  *  - the fence survives ranked mode's cleaning, which strips the inbound
  *    untrusted-metadata block;
  *  - a public agent's own search of its own chats still works, fenced, and
- *    it never reaches another public agent's chats.
+ *    it never reaches another public agent's chats;
+ *  - in a project, the ranked Searched line names the project whose chats
+ *    full text read, since the chats of every other project were not searched.
  *
  * The index client, the catalogues and the ranker are stubbed at their seams,
  * so the providers' own filtering and rendering run for real.
@@ -75,6 +77,7 @@ vi.mock("../agents/prompt-config/config.js", async (importOriginal) => ({
 vi.mock("../projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/store.js")>()),
   getSessionProjectId: () => (stubs.projectSessions ? "project-1" : undefined),
+  getProject: (id: string) => (id === "project-1" ? { id, name: "Generation One" } : null),
 }));
 vi.mock("../projects/skills-store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/skills-store.js")>()),
@@ -252,7 +255,11 @@ describe("publicChats: true returns them fenced", () => {
       .split("\n")
       .find((line) => line.includes(PUBLIC_CHAT.replaceAll(":", "/").replace("agent/", "chat:")));
     expect(row).toBeDefined();
-    expect(row).toContain("[agent support · public chat · visitor via telegram 4477] <<<EXTERNAL_UNTRUSTED_CONTENT");
+    expect(row).toContain("[agent support · public chat · visitor via telegram 4477]");
+    // One fence round all the stranger rows, with no boilerplate of its own on each.
+    expect(out.match(/<<<EXTERNAL_UNTRUSTED_CONTENT/g)).toHaveLength(1);
+    expect(out.match(/Source: A chat/g)).toBeNull();
+    expect(outsideFences(out)).not.toContain("[agent support");
     expect(outsideFences(out)).not.toContain(INJECTION);
     expect(out).not.toContain("untrusted metadata");
     expect(out).toContain("Fenced chat text is a visitor's");
@@ -283,7 +290,7 @@ describe("every chat row says whose chat it is and who said it", () => {
       /chat:main\/aa\/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@m-1\s+\[agent main · operator\] "Refund policy"/,
     );
     expect(out).toMatch(
-      /chat:main\/telegram\/default\/direct\/999@t-1\s+\[agent main · external sender via telegram 999\] <<<EXTERNAL/,
+      /chat:main\/telegram\/default\/direct\/999@t-1\s+\[agent main · external sender via telegram 999\]/,
     );
   });
 });
@@ -299,5 +306,21 @@ describe("a public agent's own chats", () => {
       expect(out).not.toContain("can we issue a refund");
       expect(out).not.toContain("please refund me now");
     }
+  });
+});
+
+describe("the ranked Searched line says whose chats full text read", () => {
+  const searchedLine = (out: string) => out.split("\n").find((line) => line.startsWith("Searched:"));
+
+  it("in a project, names that project: no other project's chats were searched", async () => {
+    stubs.projectSessions = new Set([MAIN_CHAT]);
+    const out = await search("main", RANKED);
+    expect(out).toContain("can we issue a refund");
+    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d* \(chats: Generation One only\), catalogues 0\.$/);
+  });
+
+  it("with no project, is unchanged", async () => {
+    const out = await search("main", RANKED);
+    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d*, catalogues 0\.$/);
   });
 });

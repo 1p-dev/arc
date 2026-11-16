@@ -119,6 +119,16 @@ export function getOpenVaultStoreForMaintenance(): VaultStore | undefined {
   return state.runtime?.store;
 }
 
+/**
+ * The service this process already has initialized, for the tool-result mask
+ * (`agents/tool-result-mask/secrets.ts`), or undefined when nothing has yet.
+ * Never opens, creates or unlocks the vault: masking a tool result must not
+ * be what brings a vault into being.
+ */
+export function getOpenVaultServiceForMasking(): VaultService | undefined {
+  return state.runtime?.service;
+}
+
 export async function getVaultRuntimeStatus(): Promise<VaultStoreStatus> {
   return await getRuntime().store.getStatus();
 }

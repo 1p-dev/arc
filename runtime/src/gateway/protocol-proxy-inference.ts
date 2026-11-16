@@ -23,8 +23,10 @@ import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
+import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 
@@ -51,28 +53,18 @@ function hasImmutableTransport(model: Model<Api>): boolean {
 }
 
 /**
- * Whether a credential kind other than a plain API key can be carried to this
- * model's upstream.
- *
- * Only `anthropic-messages`, and not as a preference. pi-ai's own Anthropic client is the one built-in adapter that can send a sign-in. Every other adapter would put an OAuth token in
- * `x-api-key` and earn a 401, so for those the credential must still be a key.
- *
- * Any connected Anthropic account serves Anthropic models. This is where "any type" lives, once,
- * for every endpoint -- the strict path, the translating path and the OpenAI
- * one all read this one list.
- */
-function carriesNonApiKeyCredential(model: Model<Api>): boolean {
-  return model.api === "anthropic-messages";
-}
-
-/**
  * The credential this instance would use for the model, if any is forwardable.
+ * Which kinds may be carried at all is `carriesNonApiKeyCredential`'s answer
+ * (protocol-proxy-carried-credentials.ts).
  *
  * The CHOICE is not made here and there is no second ordering: `getApiKeyForModel`
  * is the runtime's own auth path, so the operator's configured account order,
  * cooldown benching and round-robin apply exactly as they do to a chat turn,
  * and an expired OAuth access token is refreshed under the global lock on the
- * way through.
+ * way through. The pick names its kind, chat (canon/account-routability.ts):
+ * the caller names the model on purpose, but not the account, so an account
+ * the rule lets serve chat by itself is taken before one kept out, and a
+ * provider whose every account is kept out still serves the model named.
  */
 async function resolveForwardableAuth(params: {
   model: Model<Api>;
@@ -87,11 +79,15 @@ async function resolveForwardableAuth(params: {
     return undefined;
   }
   try {
+    // With keys only, the account order is narrowed to keys before the kept-out
+    // ones leave it (model-auth.ts), so a provider whose automatic account is a
+    // sign-in this wire cannot carry still answers with its key.
     const auth = await getApiKeyForModel({
       model: params.model,
       cfg: params.cfg,
       agentDir: params.agentDir,
       allowProviderPlugins: false,
+      routableFor: "chat",
       ...(anyKind ? {} : { apiKeyOnly: true }),
     });
     const apiKey = auth.apiKey?.trim();
@@ -102,9 +98,26 @@ async function resolveForwardableAuth(params: {
     // can go on a request.
     const forwardable = auth.mode === "api-key" || (anyKind && (auth.mode === "oauth" || auth.mode === "token"));
     return forwardable ? { ...auth, apiKey } : undefined;
-  } catch {
+  } catch (error) {
+    // A sign-in the endpoint may carry that cannot be turned into a credential
+    // (a refresh the provider refused, a token revoked) leaves its rows out of
+    // the listing and answers 404, which looks like a model that does not
+    // exist. Say why, with the provider and the failure's class only: never the
+    // token, the account or the error's message, which can quote either.
+    if (anyKind && (knownMode === "oauth" || knownMode === "token" || knownMode === "mixed")) {
+      const failure = errorClass(error);
+      logProxyEventOnce(PROXY_LOG_EVENTS.signInUnusable, `${params.model.provider}|${knownMode}|${failure}`, {
+        provider: params.model.provider,
+        mode: knownMode,
+        error: failure,
+      });
+    }
     return undefined;
   }
+}
+
+function errorClass(error: unknown): string {
+  return error instanceof Error && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name) ? error.name : "unknown";
 }
 
 async function resolveEligibleModel(params: {
@@ -145,13 +158,18 @@ export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<Pr
     unique.set(`${model.provider}/${model.id}`, model);
   }
 
-  const authByProvider = new Map<string, Promise<ResolvedProviderAuth | undefined>>();
+  // One resolution per provider AND per answer to "may a sign-in be carried
+  // here": a provider whose rows sit on two wires gets two decisions, so a
+  // sign-in its subscription row may carry is never listed against a row
+  // where it would land on the wrong upstream.
+  const authByWire = new Map<string, Promise<ResolvedProviderAuth | undefined>>();
   const eligible: ProtocolProxyModel[] = [];
   for (const [id, model] of unique) {
-    let pendingAuth = authByProvider.get(model.provider);
+    const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model) ? "any" : "key"}`;
+    let pendingAuth = authByWire.get(wireKey);
     if (!pendingAuth) {
       pendingAuth = resolveForwardableAuth({ model, cfg, agentDir });
-      authByProvider.set(model.provider, pendingAuth);
+      authByWire.set(wireKey, pendingAuth);
     }
     const auth = await pendingAuth;
     const provider = getBuiltInApiProvider(model.api);
@@ -227,6 +245,20 @@ export function refuseTrailingAssistantPrefill(model: Pick<Model<Api>, "api">, c
  * the registry seam that applies it elsewhere). A request to an
  * `anthropic-messages` row that ends on an assistant turn is refused before
  * anything is sent (refuseTrailingAssistantPrefill).
+ *
+ * A call on the Codex wire (`openai-codex-responses`) is sent over SSE, with
+ * none of the caller's headers, on every row that speaks the wire and not only
+ * on the ChatGPT subscription's. pi-ai's Codex client keeps one process-wide
+ * WebSocket cache keyed by the session id alone, shared by every Codex row and
+ * by the runtime's own agent runs; a cached socket stays signed in as the
+ * account that opened it and remembers the last request for continuation. The
+ * handlers do pass a session id (the caller's `prompt_cache_key`, scoped to the
+ * calling API key), so without this a call could ride another account's
+ * socket. `transport: "sse"` never touches that cache, and still sends the
+ * cache key in the body and as the `session-id` header, so the caller keeps
+ * its cache affinity. It also removes the client's fallback from a failed
+ * socket to a second request over SSE, which would run one call twice
+ * against the endpoint's rule of no upstream retries.
  */
 export function runProtocolProxyModel(params: {
   resolved: ProtocolProxyModel;
@@ -238,6 +270,10 @@ export function runProtocolProxyModel(params: {
     ...params.options,
     apiKey: params.resolved.apiKey,
   };
+  if (usesCodexWire(params.resolved.model)) {
+    options.transport = "sse";
+    delete options.headers;
+  }
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
     params.resolved.stream(model, context, withReasoningEffortContract(model, streamOptions));
   const effort = options.thinkingEnabled === true ? options.effort : undefined;

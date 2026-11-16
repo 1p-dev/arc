@@ -62,8 +62,9 @@ const CATEGORY_DESCRIPTION: Record<SkillCategory, string> = {
 function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry) => void }) {
   const gw = useContext(GatewayContext);
   const ready = isReady(skill);
+  const missingProviders = skill.missing.providers ?? [];
   const hasMissing =
-    skill.missing.bins.length > 0 || skill.missing.env.length > 0;
+    skill.missing.bins.length > 0 || skill.missing.env.length > 0 || missingProviders.length > 0;
   const [installBusy, setInstallBusy] = useState<string | null>(null);
 
   const handleInstall = (spec: { id: string; label: string }, e: React.MouseEvent) => {
@@ -113,7 +114,11 @@ function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry
         {hasMissing && (
           <p className="text-xs text-muted-foreground mt-1">
             Missing:{" "}
-            {[...skill.missing.bins, ...skill.missing.env].map((m) => (
+            {[
+              ...skill.missing.bins,
+              ...skill.missing.env,
+              ...missingProviders.map((provider) => `${provider} (connect on Accounts)`),
+            ].map((m) => (
               <code
                 key={m}
                 className="text-xs bg-warning/10 text-warning px-1 py-0.5 rounded mr-1"
@@ -285,7 +290,7 @@ export default function Skills() {
         )}
 
         {filtered.length > 0 && (
-          <div className="bg-card rounded-lg border border-border divide-y divide-border shadow-sm overflow-hidden">
+          <div className="bg-card rounded-lg divide-y divide-border shadow-surface overflow-hidden">
             {pageItems.map((skill) => (
               <SkillRow key={skill.skillKey} skill={skill} onOpen={setPreview} />
             ))}

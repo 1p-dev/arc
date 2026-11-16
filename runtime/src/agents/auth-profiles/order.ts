@@ -1,7 +1,10 @@
+import type { RoutableKind } from "../../canon/account-routability.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
+import { type AccountUse, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
 
@@ -53,12 +56,93 @@ export function resolveAuthProfileEligibility(params: {
   };
 }
 
-export function resolveAuthProfileOrder(params: {
+export type AuthProfileOrderParams = {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   preferredProfile?: string;
-}): string[] {
+  /**
+   * The kind of use that is choosing by itself. When set, an account that is
+   * not routable for it (canon/account-routability.ts) leaves the order, unless
+   * `named` names it: an account named on purpose always serves. A call that
+   * leaves it unset (the usage meters, the account labels, every kind but chat
+   * until its phase) reads every account, as before.
+   */
+  routableFor?: RoutableKind;
+  /** Accounts chosen on purpose for this call: a pin, `provider/model@profile`. */
+  named?: readonly string[];
+  /**
+   * Only API keys: the call cannot carry a sign-in (`resolveApiKeyForProvider`'s
+   * `apiKeyOnly`). Applied before the kind's partition, so its answer when
+   * every account is kept out is among the keys: a provider whose routable
+   * account is a sign-in still hands a call that may use a kept-out key its
+   * key, rather than a sign-in the call then skips.
+   */
+  apiKeyOnly?: boolean;
+  /**
+   * Who chose the provider, with `routableFor` (`partitionRoutableProfiles`):
+   * an `automatic` use whose order holds no routable account, and whose
+   * provider has none outside it, gets no account. Unset: the order is
+   * returned whole then, as before.
+   */
+  use?: AccountUse;
+};
+
+export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
+  return resolveAuthProfileOrderForUse(params).order;
+}
+
+/**
+ * The account order, and whether an automatic use was refused because every account it could take is kept out of
+ * the kind (`refused`), which the key pick words as the provider access seam's `kept-out`.
+ */
+export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): { order: string[]; refused?: true } {
+  const full = resolveFullAuthProfileOrder(params);
+  const isKey = (id: string) => params.store.profiles[id]?.type === "api_key";
+  const order = params.apiKeyOnly ? full.filter(isKey) : full;
+  if (!params.routableFor || order.length === 0) {
+    return { order };
+  }
+  const partition = partitionRoutableProfiles({
+    store: params.store,
+    provider: params.provider,
+    kind: params.routableFor,
+    order,
+    named: params.named,
+    outside: usableAccountsOutside(params, full),
+    ...(params.use ? { use: params.use } : {}),
+    ...(params.apiKeyOnly ? { only: isKey } : {}),
+  });
+  return { order: partition.routable, ...(partition.refused ? { refused: true as const } : {}) };
+}
+
+/**
+ * The provider's accounts a stored order leaves out that could serve now, as the order would have held them: eligible
+ * by the same check (the credential, the config's provider and mode), never one the operator switched off, and those
+ * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
+ */
+function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
+  const now = Date.now();
+  const listed = new Set(full);
+  const usable = listProfilesForProvider(params.store, params.provider).filter(
+    (profileId) =>
+      !listed.has(profileId) &&
+      !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
+      resolveAuthProfileEligibility({
+        cfg: params.cfg,
+        store: params.store,
+        provider: normalizeProviderIdForAuth(params.provider),
+        profileId,
+        now,
+      }).eligible,
+  );
+  return [
+    ...usable.filter((profileId) => !isProfileInCooldown(params.store, profileId)),
+    ...usable.filter((profileId) => isProfileInCooldown(params.store, profileId)),
+  ];
+}
+
+function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   const { cfg, store, provider, preferredProfile } = params;
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);

@@ -52,6 +52,8 @@ import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
+import { getTrashItem, isChatGenerationTrashed } from "../trash/store.js";
+import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
 import {
@@ -992,6 +994,21 @@ export interface SessionGroupMember {
    * it. Shown under the name on every team surface; absent when nobody
    * described the chat. */
   description?: string;
+  /** The chat's own line about what it is doing now (arc); absent until it sets one. */
+  statusLine?: string;
+  /** A manager's stop halted this chat (arc): when, and who; absent otherwise. */
+  haltedAt?: number;
+  haltedBy?: string;
+  /**
+   * Arc's team id and the teams it leads (`sessions/arc-team.ts`), and the
+   * chat's own role, free text (`SessionEntry.role`, `sessions/session-role.ts`),
+   * named apart from `role` above, which is its place in this group; absent when none.
+   */
+  arcTeam?: string;
+  sessionRole?: string;
+  arcTeamsLed?: string[];
+  /** The operator's go-ahead for the arc this chat leads (`sessions/arc-approval.ts`); absent when none. */
+  arcApprovedAt?: number;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -1031,6 +1048,17 @@ const DEFAULT_SESSION_GROUP_TIMEOUT_MS = 10_000;
 export type SessionGroupTraversalProgress = {
   phase: "initial" | "ancestor" | "descendant";
   members: number;
+};
+
+export type SessionGroupOptions = {
+  /**
+   * Keep the chats in the Trash as well. Off by default: a chat in the Trash
+   * has left its parent's live tree, so the tree the sidebar, the strip and a
+   * move to the Trash read is the live one. Only a check that something still
+   * EXISTS under a chat (permanent deletion, the purge's linked-child check, the
+   * ghost-row proof, the UI's forced purge) asks for them.
+   */
+  includeTrashed?: boolean;
 };
 
 function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>): string | undefined {
@@ -1212,6 +1240,12 @@ export function buildSessionGroupMember(params: {
     label: entry?.label ?? run?.label,
     displayName: entry?.displayName,
     description: entry?.description,
+    ...(entry?.statusLine ? { statusLine: entry.statusLine } : {}),
+    ...(typeof entry?.haltedAt === "number" ? { haltedAt: entry.haltedAt, haltedBy: entry.haltedBy } : {}),
+    ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
+    ...(entry?.role ? { sessionRole: entry.role } : {}),
+    ...(entry?.arcTeamsLed?.length ? { arcTeamsLed: entry.arcTeamsLed } : {}),
+    ...(typeof entry?.arcApprovedAt === "number" ? { arcApprovedAt: entry.arcApprovedAt } : {}),
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
@@ -1244,9 +1278,17 @@ export function buildSessionGroupMember(params: {
  * subagent registry as backstop). Returns every node in the group with its
  * parent/child links so the UI can render the tree relative to `activeKey`.
  * Reads stored links only -- never scans transcripts.
+ *
+ * A chat in the Trash (its current generation captured there) is left out with
+ * everything under it, unless `includeTrashed`: trashed on its own, a child
+ * stays linked to its parent in the store, and the tree that kept it made every
+ * later move of the parent name it (roll 53). The asked-for chat and the chain
+ * above it always stay, so a trashed chat still answers its own group.
+ * Restored, it is back, since the store link never went.
  */
 function* traverseSessionGroup(
   sessionKey: string,
+  options: SessionGroupOptions = {},
 ): Generator<SessionGroupTraversalProgress, SessionGroupResult | null, void> {
   const cfg = loadConfig();
   const activeKey = resolveSessionStoreKey({ cfg, sessionKey });
@@ -1312,6 +1354,27 @@ function* traverseSessionGroup(
     yield { phase: "ancestor", members: 0 };
   }
 
+  // The asked-for chat and its chain stay, under either spelling of a stored
+  // parent link. A chat that never had a generation is in the Trash when its
+  // record captured none, as the catalogue's live-row rule reads it. A probe
+  // that fails proves nothing, so the chat stays in the tree.
+  const activePath = new Set(
+    [...ancestorSeen].flatMap((key) => [key, resolveSessionStoreKey({ cfg, sessionKey: key })]),
+  );
+  const isInTrash = (key: string): boolean => {
+    if (options.includeTrashed || activePath.has(key)) {
+      return false;
+    }
+    try {
+      const sessionId = getEntry(key)?.sessionId?.trim();
+      return sessionId
+        ? isChatGenerationTrashed(key, sessionId)
+        : getTrashItem(CHAT_TRASH_TYPE, key)?.snapshot.currentSessionId.trim() === "";
+    } catch {
+      return false;
+    }
+  };
+
   // Walk down from the root, collecting the full descendant tree.
   const members: SessionGroupMember[] = [];
   const visited = new Set<string>();
@@ -1323,7 +1386,7 @@ function* traverseSessionGroup(
       continue;
     }
     visited.add(node.key);
-    const childKeys = getChildKeys(node.key);
+    const childKeys = getChildKeys(node.key).filter((childKey) => !isInTrash(childKey));
     members.push(
       buildSessionGroupMember({
         key: node.key,
@@ -1349,8 +1412,8 @@ function* traverseSessionGroup(
   return { rootKey, activeKey, members };
 }
 
-export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
-  const traversal = traverseSessionGroup(sessionKey);
+export function loadSessionGroup(sessionKey: string, options: SessionGroupOptions = {}): SessionGroupResult | null {
+  const traversal = traverseSessionGroup(sessionKey, options);
   let step = traversal.next();
   while (!step.done) {
     step = traversal.next();
@@ -1365,14 +1428,14 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
  */
 export async function loadSessionGroupCooperatively(
   sessionKey: string,
-  options: {
+  options: SessionGroupOptions & {
     timeoutMs?: number;
     onProgress?: (progress: SessionGroupTraversalProgress) => void;
   } = {},
 ): Promise<SessionGroupResult | null> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_SESSION_GROUP_TIMEOUT_MS;
   const startedAt = Date.now();
-  const traversal = traverseSessionGroup(sessionKey);
+  const traversal = traverseSessionGroup(sessionKey, { includeTrashed: options.includeTrashed });
   let step = traversal.next();
   while (!step.done) {
     options.onProgress?.(step.value);

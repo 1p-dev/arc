@@ -7,9 +7,8 @@ describe("detectAwsCredentialSource", () => {
     vi.restoreAllMocks();
   });
 
-  it("looks for a Bedrock API key, a key pair, a profile, container and web identity credentials, in that order", () => {
-    const all = {
-      AWS_BEARER_TOKEN_BEDROCK: "fixture-bedrock-key", // secret-scan-ok: fake fixture
+  it("looks for a key pair, a profile, container and web identity credentials, in that order", () => {
+    const keyPair = {
       AWS_ACCESS_KEY_ID: "AKIDFIXTURE",
       AWS_SECRET_ACCESS_KEY: "fixture-secret", // secret-scan-ok: fake fixture
       AWS_PROFILE: "fixture",
@@ -17,8 +16,6 @@ describe("detectAwsCredentialSource", () => {
       AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/fixture-token",
       AWS_ROLE_ARN: "arn:aws:iam::000000000000:role/fixture",
     };
-    expect(detectAwsCredentialSource(all)?.kind).toBe("bearer-token");
-    const { AWS_BEARER_TOKEN_BEDROCK: _bearer, ...keyPair } = all;
     expect(detectAwsCredentialSource(keyPair)).toEqual({
       kind: "access-key",
       envVars: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
@@ -49,6 +46,26 @@ describe("detectAwsCredentialSource", () => {
     expect(detectAwsCredentialSource({ HOME: "/home/fixture", AWS_REGION: "us-east-1" })).toBeUndefined();
     expect(readFile).not.toHaveBeenCalled();
     expect(exists).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Bedrock API key in the environment", () => {
+  // Operator, 2026-11-13: AWS_BEARER_TOKEN_BEDROCK does not work through the
+  // AWS chain. A provider key in the environment is only imported.
+  const token = { AWS_BEARER_TOKEN_BEDROCK: "fixture-bedrock-key" }; // secret-scan-ok: fake fixture
+
+  it("is no host credential: alone it lists no Bedrock and counts as no Bedrock auth", () => {
+    expect(detectAwsCredentialSource(token)).toBeUndefined();
+    expect(bedrockHostCredentialsEnabled(undefined, token)).toBe(false);
+  });
+
+  it("leaves the host's other credentials to serve Bedrock as before", () => {
+    const withKeyPair = { ...token, AWS_ACCESS_KEY_ID: "AKIDFIXTURE", AWS_SECRET_ACCESS_KEY: "fixture-secret" }; // secret-scan-ok: fake fixture
+    expect(detectAwsCredentialSource(withKeyPair)?.kind).toBe("access-key");
+    expect(bedrockHostCredentialsEnabled(undefined, withKeyPair)).toBe(true);
+    // The opt-in still trusts the AWS SDK's chain (an instance role); the
+    // token itself is kept out of the request by the pi-ai patch.
+    expect(bedrockHostCredentialsEnabled({ models: { bedrockDiscovery: { enabled: true } } }, token)).toBe(true);
   });
 });
 

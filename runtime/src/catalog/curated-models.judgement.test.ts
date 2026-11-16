@@ -1,13 +1,21 @@
-import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { getKnownProvider, knownProvidersWithoutPlugin } from "../agents/providers/known-providers.js";
 import { isKnownRole, type ModelRole as RoutingRole } from "../agents/routing/roles.js";
+import { JUDGEMENT_API_MIN_RUNTIME, readProviderFile } from "./catalogue-format.js";
+import { catalogueSourceDir, currentCatalogue, readCatalogueSources, replaceCatalogue } from "./catalogue-holder.js";
 import {
   CURATED,
   curatedJudgementChain,
+  curatedJudgementFallbackChain,
   curatedJudgementModelIdsForProvider,
   curatedJudgementOfferedModelIdsForProvider,
+  curatedJudgementLimits,
   curatedJudgementOptInRefs,
+  curatedJudgementWire,
   type ModelRole as CatalogueRole,
 } from "./curated-models.js";
 
@@ -128,6 +136,144 @@ describe("judgment models in the curated catalogue", () => {
     );
   });
 
+  it("offers OpenRouter's decision models only as ranked opt-ins, behind the fallbacks that came before", () => {
+    const rows = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.provider === "openrouter" && row.capabilities?.judgement === "limited");
+    expect(rows.map((row) => row.id)).toEqual([
+      "typesafe/jev-1.13",
+      "microsoft/microsoft-decision-1",
+      "perplexity/pplx-decider-v1.2",
+      "openai/gpt-6-luna-decisions",
+      "google/gemini-decision-1",
+    ]);
+    for (const row of rows) {
+      // Display-only specialists: no chat api, never the lead, and ranked so a key moves no existing judge.
+      expect(row.api, row.id).toBeUndefined();
+      expect(row.judgementFallbackRank, row.id).toBe(1);
+      expect(row.recommended, row.id).not.toBe(true);
+    }
+    expect(curatedJudgementChain().some((ref) => ref.startsWith("openrouter/"))).toBe(false);
+    expect(curatedJudgementModelIdsForProvider("openrouter")).toEqual([]);
+    // It joins the fallbacks through its first row (Jev), after every unranked provider and before Google's rank.
+    const fallbacks = curatedJudgementFallbackChain();
+    expect(fallbacks.at(-2)).toBe("openrouter/typesafe/jev-1.13");
+    expect(fallbacks.filter((ref) => ref.startsWith("openrouter/"))).toHaveLength(1);
+    // Jev is the version TypeSafe's own row pins.
+    expect(curatedJudgementModelIdsForProvider("typesafe")[0]?.startsWith("jev-1.13")).toBe(true);
+  });
+
+  it("holds OpenRouter's decision models to the release that has the adapter that calls them", () => {
+    // An older runtime has no openrouter adapter, so it would list models the judge cannot call.
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("openrouter"), { provider: "openrouter", runtimeVersion });
+      expect(read.ok, runtimeVersion).toBe(true);
+      return read.ok
+        ? read.value.models.filter((row) => row.capabilities?.judgement === "limited").map((row) => row.id)
+        : [];
+    };
+    expect(idsAt("4.0.24")).toEqual([]);
+    expect(idsAt("4.0.25")).toHaveLength(5);
+    expect(idsAt("0.0.0")).toHaveLength(5);
+  });
+
+  it("offers Google's Gemini Decision only as an opt-in behind every other fallback, and only to the release with its adapter", () => {
+    const rows = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.provider === "google" && row.capabilities?.judgement === "limited");
+    expect(rows.map((row) => row.id)).toEqual(["gemini-decision-1"]);
+    const [row] = rows;
+    // A display-only decision model: no chat api, never the lead, and ranked past OpenRouter's so a Google key moves
+    // no existing judge, whatever place the index gives Google.
+    expect(row.api).toBeUndefined();
+    expect(row.recommended).not.toBe(true);
+    expect(row.capabilities?.chat).toBe("unsupported");
+    expect(row.judgementFallbackRank).toBe(2);
+    expect(curatedJudgementChain().some((ref) => ref.startsWith("google/"))).toBe(false);
+    expect(curatedJudgementModelIdsForProvider("google")).toEqual([]);
+    expect(curatedJudgementOfferedModelIdsForProvider("google")).toEqual(["gemini-decision-1"]);
+    expect(curatedJudgementFallbackChain().at(-1)).toBe("google/gemini-decision-1");
+    // Google's own prices and limits, as its pricing and model pages state them.
+    expect(row.cost).toMatchObject({ input: 0.1, output: 0 });
+    expect(row.contextWindow).toBe(262144);
+    // The judge's Google adapter ships in 4.0.25, so an older runtime must not list the row.
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("google"), { provider: "google", runtimeVersion });
+      expect(read.ok, runtimeVersion).toBe(true);
+      return read.ok
+        ? read.value.models.filter((model) => model.capabilities?.judgement === "limited").map((model) => model.id)
+        : [];
+    };
+    expect(idsAt("4.0.24")).toEqual([]);
+    expect(idsAt("4.0.25")).toEqual(["gemini-decision-1"]);
+  });
+
+  it("offers Gemini Decision through Vercel AI Gateway after Jev, for the release that has Vercel's adapter", () => {
+    const vercel = curatedJudgementOfferedModelIdsForProvider("vercel-ai-gateway");
+    expect(vercel.at(-1)).toBe("google/gemini-decision-1");
+    // Jev stays Vercel's fallback model: the new row is behind it in the file.
+    expect(curatedJudgementFallbackChain()).toContain("vercel-ai-gateway/typesafe-ai/jev-1.13.0");
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("vercel-ai-gateway"), { provider: "vercel-ai-gateway", runtimeVersion });
+      return read.ok ? read.value.models.map((model) => model.id) : [];
+    };
+    expect(idsAt("4.0.23")).not.toContain("google/gemini-decision-1");
+    expect(idsAt("4.0.24")).toContain("google/gemini-decision-1");
+  });
+
+  it("names, for every provider with decision rows, the wire they speak", () => {
+    const decisionProviders = [
+      ...new Set(
+        Object.values(CURATED)
+          .flat()
+          .filter((row) => row.capabilities?.judgement === "native" || row.capabilities?.judgement === "limited")
+          .map((row) => row.provider),
+      ),
+    ];
+    expect(decisionProviders.toSorted()).toEqual(["google", "openai", "openrouter", "typesafe", "vercel-ai-gateway"]);
+    const wires = Object.fromEntries(decisionProviders.map((provider) => [provider, curatedJudgementWire(provider)]));
+    expect(wires).toEqual({
+      typesafe: { api: "typesafe-decisions" },
+      openai: { api: "openai-decisions" },
+      "vercel-ai-gateway": { api: "openai-decisions", path: "/v1/decisions" },
+      openrouter: { api: "typesafe-decisions", path: "/api/alpha/decisions" },
+      google: { api: "google-decisions" },
+    });
+    // A provider with no decision rows names no wire.
+    expect(curatedJudgementWire("anthropic")).toBeUndefined();
+  });
+
+  it("gates every decision provider that only judgementApi makes callable to the first release that reads it", () => {
+    // A runtime just before JUDGEMENT_API_MIN_RUNTIME calls only the providers its own code had adapters for, so only
+    // their decision rows may reach it: a new provider's rows carry minRuntimeVersion (catalogue-format.ts).
+    const [major, minor, patch] = JUDGEMENT_API_MIN_RUNTIME.split(".").map(Number);
+    const before = `${major}.${minor}.${patch - 1}`;
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
+    const listedBefore = index.providers.filter((provider) => {
+      const read = readProviderFile(files.get(provider), { provider, runtimeVersion: before });
+      expect(read.ok, provider).toBe(true);
+      return (
+        read.ok &&
+        read.value.models.some(
+          (row) => row.capabilities?.judgement === "native" || row.capabilities?.judgement === "limited",
+        )
+      );
+    });
+    expect(listedBefore.toSorted()).toEqual(["openai", "typesafe", "vercel-ai-gateway"]);
+  });
+
+  it("states Jev's limits on TypeSafe's row, and none on a row that leaves the judge its default", () => {
+    expect(curatedJudgementLimits("typesafe", "jev-1.13.0")).toEqual({
+      maxQuestionInputTokens: 32_000,
+      maxRequestInputTokens: 64_000,
+    });
+    expect(curatedJudgementLimits("openai", "gpt-6-luna")).toBeUndefined();
+    expect(curatedJudgementLimits("acme-decide", "decider-1")).toBeUndefined();
+  });
+
   it("connects every judgment provider as a curated built-in with discovery off", () => {
     // TypeSafe's GET /v1/models lists the moving aliases only, so a live scan
     // would replace the pinned row with exactly the ids we refuse to curate.
@@ -136,5 +282,95 @@ describe("judgment models in the curated catalogue", () => {
       expect(known, `${provider} needs a KNOWN_PROVIDERS entry to be connectable`).toBeDefined();
       expect(known?.curated).toBe(true);
     }
+  });
+});
+
+describe("the judge's fallback order", () => {
+  let restore: (() => void) | undefined;
+  let dir: string | undefined;
+  afterEach(() => {
+    restore?.();
+    restore = undefined;
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  const decider = (id: string, capabilities: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: `Fixture ${id}`,
+    reasoning: false,
+    input: ["text"],
+    contextWindow: 32_000,
+    cost: { input: 0.04, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tokenizerFamily: "fixture-decider",
+    capabilities: {
+      agentic: "limited",
+      vision: "unsupported",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+      ...capabilities,
+    },
+    effort: { levels: ["off"], native: "off", default: "off" },
+    ...extra,
+  });
+
+  /** Installs a catalogue of display-only decision providers, in the order given, and returns their ids. */
+  function install(providers: Record<string, unknown[]>): void {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "judgement-rank-"));
+    const ids = Object.keys(providers);
+    fs.writeFileSync(
+      path.join(dir, "index.jsonc"),
+      JSON.stringify({ schemaVersion: 1, revision: 1, news: null, providers: ids }),
+    );
+    for (const [id, models] of Object.entries(providers)) {
+      fs.writeFileSync(
+        path.join(dir, `${id}.jsonc`),
+        JSON.stringify({
+          provider: id,
+          judgementApi: "openai-decisions",
+          models,
+          superseded: {},
+          removed: [],
+          disabled: [],
+        }),
+      );
+    }
+    restore = (
+      (previous) => () =>
+        replaceCatalogue(previous)
+    )(currentCatalogue());
+    replaceCatalogue(loadFixtureCatalogue(dir));
+  }
+
+  const limited = { judgement: "limited" };
+
+  it("takes the fallback providers in catalogue order, then those with a rank, lowest rank first", () => {
+    install({
+      "fixture-a": [decider("a1", limited, { judgementFallbackRank: 2 })],
+      "fixture-b": [decider("b1", limited)],
+      "fixture-c": [decider("c1", limited, { judgementFallbackRank: 1 })],
+      "fixture-d": [decider("d1", limited)],
+      "fixture-e": [decider("e1", limited, { judgementFallbackRank: 1 })],
+    });
+    // Unranked providers keep the index's order and lead; ranked ones follow by rank, then by the index's order.
+    expect(curatedJudgementFallbackChain()).toEqual([
+      "fixture-b/b1",
+      "fixture-d/d1",
+      "fixture-c/c1",
+      "fixture-e/e1",
+      "fixture-a/a1",
+    ]);
+  });
+
+  it("reads a provider's rank from its first limited row, and leaves a native provider to the lead chain", () => {
+    install({
+      "fixture-a": [decider("a1", limited), decider("a2", limited, { judgementFallbackRank: 1 })],
+      "fixture-b": [decider("b0", { judgement: "native" }), decider("b1", limited, { judgementFallbackRank: 1 })],
+      "fixture-c": [decider("c1", limited, { judgementFallbackRank: 1 })],
+    });
+    expect(curatedJudgementChain()).toEqual(["fixture-b/b0"]);
+    expect(curatedJudgementFallbackChain()).toEqual(["fixture-a/a1", "fixture-c/c1"]);
   });
 });

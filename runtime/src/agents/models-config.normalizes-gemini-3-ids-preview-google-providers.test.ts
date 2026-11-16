@@ -12,7 +12,6 @@ function createGoogleModelsConfig(models: ModelDefinitionConfig[]): PlayerOneCon
       providers: {
         google: {
           baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-          apiKey: "GEMINI_KEY", // pragma: allowlist secret
           api: "google-generative-ai",
           models,
         },

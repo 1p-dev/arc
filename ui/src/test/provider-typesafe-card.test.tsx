@@ -47,7 +47,7 @@ const keyField = async () => {
 
 describe("the TypeSafe provider card", () => {
   it("says TypeSafe is new and open to anyone before a key is asked for", async () => {
-    render(<ProviderSetupScreen embedded initialProviderId="typesafe" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="typesafe" recheck={() => {}} />);
     await keyField();
     // A customer without an invitation cannot get a key at all. Saying so here
     // is what stops "I pasted a key and nothing works" reaching support.
@@ -60,13 +60,13 @@ describe("the TypeSafe provider card", () => {
   });
 
   it("holds Save back until the customer confirms TypeSafe's own data terms, by name", async () => {
-    render(<ProviderSetupScreen embedded initialProviderId="typesafe" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="typesafe" recheck={() => {}} />);
     fireEvent.change(await keyField(), { target: { value: "apikey_test" } });
 
     const save = screen.getByRole("button", { name: "Save provider" });
     const consent = screen.getByRole("checkbox") as HTMLInputElement;
     // Judged text leaves the customer's Player One for TypeSafe, under TypeSafe's terms.
-    expect(consent).toHaveAccessibleName(/TypeSafe \(decision models\) handles my data under its own terms, not Player One's/);
+    expect(consent).toHaveAccessibleName(/TypeSafe handles my data under its own terms, not Player One's/);
     expect(consent.checked).toBe(false);
     expect(save).toBeDisabled();
 
@@ -77,7 +77,7 @@ describe("the TypeSafe provider card", () => {
   });
 
   it("says before connecting that TypeSafe is also sent the browser pages agents work on (operator, 2026-11-02)", async () => {
-    render(<ProviderSetupScreen embedded initialProviderId="typesafe" recheck={() => {}} />);
+    render(<ProviderSetupScreen initialProviderId="typesafe" recheck={() => {}} />);
     await keyField();
     const consent = screen.getByRole("checkbox");
     expect(consent).toHaveAccessibleDescription(/also sent the web pages your agents work on in the browser/);

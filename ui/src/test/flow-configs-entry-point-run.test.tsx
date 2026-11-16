@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -140,5 +140,19 @@ describe("FlowConfigsTable Run and Entry Point inputs (#591)", () => {
     await waitFor(() => expect(gateway.started).toHaveLength(1));
     expect(screen.queryByText(/Run Alpha flow/i)).not.toBeInTheDocument();
     expect(gateway.started[0]).toMatchObject({ flowName: "Alpha flow", input: {} });
+  });
+});
+
+describe("FlowConfigsTable's config editor", () => {
+  it("draws its footer's four buttons in one size", async () => {
+    // Format and Copy path were the Button's "sm" beside Close and Save at its default: one row, two heights
+    // (operator, 2026-11-12: "do you check for uneven buttons?").
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/ }));
+    // The footer: Format and Copy path at its left, Close and Save at its right.
+    const footer = (await screen.findByRole("button", { name: "Format" })).parentElement!.parentElement!;
+    const buttons = within(footer).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(["Format", "Copy path", "Close", "Save"]);
+    for (const button of buttons) expect(button).toHaveClass("h-10", "px-5");
   });
 });

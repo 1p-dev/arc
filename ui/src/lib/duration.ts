@@ -168,3 +168,69 @@ export function describeInstant(
     title: formatLocalInstant(instant),
   };
 }
+
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** The words a relative time chooses, at the start of a line or in the middle of a sentence. */
+const RELATIVE_WORDS = {
+  start: { justNow: "Just now", yesterday: "Yesterday", tomorrow: "Tomorrow", in: "In" },
+  middle: { justNow: "just now", yesterday: "yesterday", tomorrow: "tomorrow", in: "in" },
+} as const;
+
+function count(value: number, unit: string): string {
+  return `${value} ${unit}${value === 1 ? "" : "s"}`;
+}
+
+/** Whole calendar days from `at` to `now` in the viewer's zone: 1 is yesterday, -1 tomorrow. */
+function calendarDaysBefore(at: Date, now: Date): number {
+  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  // Rounded, because a day across a clock change is 23 or 25 hours long.
+  return Math.round((day(now) - day(at)) / (24 * HOUR_MS));
+}
+
+/**
+ * When something happened, or will, as a person says it: "Just now", "5 minutes
+ * ago", "3 hours ago" (earlier today), "Yesterday at 19:08", "Tuesday at 19:08"
+ * (in the last week), "3 Nov at 19:08" (this year), "3 Nov 2025". A later
+ * instant reads the same way forwards: "In 5 minutes", "Tomorrow at 10:00". The
+ * viewer's own zone and clock (24-hour or not, by their locale).
+ *
+ * Operator, 2026-11-15, on the Vault's Activity: "human readable time". The
+ * exact instant goes beside it, in a tooltip (`formatExactInstant`), because
+ * "Yesterday at 19:08" answers "when, roughly" and an audit sometimes needs
+ * the second. `midSentence` lowercases the words this function chose ("expires
+ * tomorrow at 10:00"), never a day or a month name.
+ */
+export function formatRelativeInstant(instant: number, now: number, { midSentence = false } = {}): string {
+  const words = RELATIVE_WORDS[midSentence ? "middle" : "start"];
+  const diff = now - instant;
+  if (Math.abs(diff) < MINUTE_MS) return words.justNow;
+  if (Math.abs(diff) < HOUR_MS) {
+    const minutes = Math.floor(Math.abs(diff) / MINUTE_MS);
+    return diff > 0 ? `${count(minutes, "minute")} ago` : `${words.in} ${count(minutes, "minute")}`;
+  }
+  const at = new Date(instant);
+  const today = new Date(now);
+  const days = calendarDaysBefore(at, today);
+  if (days === 0) {
+    const hours = Math.floor(Math.abs(diff) / HOUR_MS);
+    return diff > 0 ? `${count(hours, "hour")} ago` : `${words.in} ${count(hours, "hour")}`;
+  }
+  const clock = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return `${words.yesterday} at ${clock}`;
+  if (days === -1) return `${words.tomorrow} at ${clock}`;
+  if (Math.abs(days) < 7) return `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${clock}`;
+  if (at.getFullYear() === today.getFullYear()) {
+    return `${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${clock}`;
+  }
+  return at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/**
+ * The exact instant, to the second and with its zone, for the tooltip beside a
+ * relative time and for a record's full details: "Sunday 15 November 2026 at
+ * 19:08:08 CET". The viewer's locale and zone.
+ */
+export function formatExactInstant(instant: number): string {
+  return new Date(instant).toLocaleString(undefined, { dateStyle: "full", timeStyle: "long" });
+}

@@ -1,13 +1,9 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
-import { recordCompactionRequest, releaseCompactionRequest } from "../../agents/compaction-service.js";
+import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
+import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
-import {
-  abortEmbeddedPiRun,
-  compactEmbeddedPiSession,
-  isEmbeddedPiRunActive,
-  waitForEmbeddedPiRunEnd,
-} from "../../agents/pi-embedded.js";
+import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
@@ -18,14 +14,11 @@ import { incrementCompactionCount } from "./session-updates.js";
 /**
  * Compaction outcomes that are harmless no-ops rather than real failures: a
  * duplicate request blocked by the recency guard, an already-small session, or
- * nothing left to compact. These should read as "skipped", not "failed".
+ * nothing left to compact. These read as "skipped", not "failed", by the one
+ * rule the chat and the settings modal read too (isNeedlessCompactionSkip).
  */
-function isBenignCompactionSkip(reason?: string): boolean {
-  const text = (reason ?? "").trim().toLowerCase();
-  if (!text) {
-    return false;
-  }
-  return text.includes("already compacted") || text.includes("nothing to compact") || text.includes("below threshold");
+function isBenignCompactionSkip(reason: string): boolean {
+  return reason.trim().length > 0 && isNeedlessCompactionSkip(reason);
 }
 
 function extractCompactInstructions(params: {
@@ -70,20 +63,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     };
   }
   const sessionId = params.sessionEntry.sessionId;
-  if (isEmbeddedPiRunActive(sessionId)) {
-    abortEmbeddedPiRun(sessionId);
-    await waitForEmbeddedPiRunEnd(sessionId, 15_000);
-  }
-  const authProfileId = await resolveSessionAuthProfileOverride({
-    cfg: params.cfg,
-    provider: params.provider,
-    agentDir: params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
-    sessionEntry: params.sessionEntry,
-    sessionStore: params.sessionStore,
-    sessionKey: params.sessionKey,
-    storePath: params.storePath,
-    isNewSession: false,
-  });
+  const sessionEntry = params.sessionEntry;
   const customInstructions = extractCompactInstructions({
     rawBody: params.ctx.CommandBody ?? params.ctx.RawBody ?? params.ctx.Body,
     ctx: params.ctx,
@@ -93,24 +73,91 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   });
   const sessionFile = resolveSessionFilePath(
     sessionId,
-    params.sessionEntry,
+    sessionEntry,
     resolveSessionFilePathOptions({
       agentId: params.agentId,
       storePath: params.storePath,
     }),
   );
   // The adapter's whole job: translate a typed command into ONE call on the
-  // compaction service. It does not mint an id, does not decide idempotency and
-  // does not write a lifecycle entry -- the service owns all three, so every
-  // other request source gets the same sequence for free.
-  const request = recordCompactionRequest({
-    sessionKey: params.sessionKey,
-    transcriptPath: sessionFile,
-    source: "user",
-    ...(params.command.senderId ? { requestedBy: params.command.senderId } : {}),
-    trigger: "manual",
-  });
-  if (!request.started) {
+  // compaction service (agents/compaction-request.ts). With a turn running the
+  // request joins it at its next seam, so the turn is no longer stopped; with
+  // none, a run that only compacts makes the cache-reusing call. The separate
+  // compactor is the fallback when that run makes no compaction, and the one
+  // compactor that applies summary instructions.
+  const outcome = await requestSessionCompaction(
+    {
+      sessionKey: params.sessionKey,
+      sessionId,
+      source: "user",
+      ...(params.command.senderId ? { requestedBy: params.command.senderId } : {}),
+      ...(customInstructions ? { instructions: customInstructions } : {}),
+    },
+    liveSessionCompactionDeps({
+      fallback: async (episodeId) => {
+        const authProfileId = await resolveSessionAuthProfileOverride({
+          cfg: params.cfg,
+          provider: params.provider,
+          agentDir: params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
+          sessionEntry,
+          sessionStore: params.sessionStore,
+          sessionKey: params.sessionKey,
+          storePath: params.storePath,
+          isNewSession: false,
+        });
+        const result = await compactEmbeddedPiSession({
+          sessionId,
+          sessionKey: params.sessionKey,
+          allowGatewaySubagentBinding: true,
+          messageChannel: params.command.channel,
+          groupId: sessionEntry.groupId,
+          groupChannel: sessionEntry.groupChannel,
+          groupSpace: sessionEntry.space,
+          spawnedBy: sessionEntry.spawnedBy,
+          sessionFile,
+          workspaceDir: params.workspaceDir,
+          agentDir: params.agentDir,
+          config: params.cfg,
+          skillsSnapshot: sessionEntry.skillsSnapshot,
+          provider: params.provider,
+          model: params.model,
+          authProfileId,
+          thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
+          bashElevated: {
+            enabled: false,
+            allowed: false,
+            defaultLevel: "off",
+          },
+          customInstructions,
+          trigger: "manual",
+          senderIsOwner: params.command.senderIsOwner,
+          ownerNumbers: params.command.ownerList.length > 0 ? params.command.ownerList : undefined,
+          operationId: episodeId,
+          // The executor writes the episode's `requested` entry when it starts.
+          requestSource: "user",
+          ...(params.command.senderId ? { requestedBy: params.command.senderId } : {}),
+        });
+        return {
+          ok: result.ok,
+          compacted: result.ok && result.compacted,
+          ...(result.result?.tokensAfter !== undefined ? { tokensAfter: result.result.tokensAfter } : {}),
+          ...(result.reason ? { reason: result.reason } : {}),
+        };
+      },
+      onCompacted: async (tokensAfter) => {
+        await incrementCompactionCount({
+          sessionEntry,
+          sessionStore: params.sessionStore,
+          sessionKey: params.sessionKey,
+          storePath: params.storePath,
+          // Update token counts after compaction
+          tokensAfter,
+        });
+      },
+    }),
+  );
+
+  if (outcome.status === "joined") {
     // A second /compact while one is running joins that episode rather than
     // stacking a rival compaction. The person is told which one they joined,
     // not that nothing happened.
@@ -119,71 +166,30 @@ export const handleCompactCommand: CommandHandler = async (params) => {
       reply: { text: "⚙️ Compaction already running." },
     };
   }
-  let result: Awaited<ReturnType<typeof compactEmbeddedPiSession>>;
-  try {
-    result = await compactEmbeddedPiSession({
-      sessionId,
-      sessionKey: params.sessionKey,
-      allowGatewaySubagentBinding: true,
-      messageChannel: params.command.channel,
-      groupId: params.sessionEntry.groupId,
-      groupChannel: params.sessionEntry.groupChannel,
-      groupSpace: params.sessionEntry.space,
-      spawnedBy: params.sessionEntry.spawnedBy,
-      sessionFile,
-      workspaceDir: params.workspaceDir,
-      agentDir: params.agentDir,
-      config: params.cfg,
-      skillsSnapshot: params.sessionEntry.skillsSnapshot,
-      provider: params.provider,
-      model: params.model,
-      authProfileId,
-      thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
-      bashElevated: {
-        enabled: false,
-        allowed: false,
-        defaultLevel: "off",
-      },
-      customInstructions,
-      trigger: "manual",
-      senderIsOwner: params.command.senderIsOwner,
-      ownerNumbers: params.command.ownerList.length > 0 ? params.command.ownerList : undefined,
-      operationId: request.episodeId,
-      requestRecorded: true,
-    });
-  } finally {
-    // Always, on every exit. The executor clears the same latch on its own
-    // terminal edge; a throw before it ever gets there is why this one exists.
-    releaseCompactionRequest(params.sessionKey);
-  }
-
-  if (result.ok && result.compacted) {
-    await incrementCompactionCount({
-      sessionEntry: params.sessionEntry,
-      sessionStore: params.sessionStore,
-      sessionKey: params.sessionKey,
-      storePath: params.storePath,
-      // Update token counts after compaction
-      tokensAfter: result.result?.tokensAfter,
-    });
-  }
-  // A compaction that ran, or was skipped for a benign reason (a duplicate
-  // request the recency guard rejected, a session already small, nothing left
-  // to compact), answers nothing visible. The durable lifecycle entries are
-  // the record: the episode in the thread shows the outcome, and the completed
-  // entry carries the model's instruction to continue. The "Compacted (a -> b)
-  // • Context ..." line this used to inject, and the copy of it prefixed to
-  // the next prompt as a system event, were a second notice nobody needed --
-  // and its context limit came from a different resolver than the run's, so it
-  // read 200k on a 1M-window session. Operator ruling 2026-09-16. Only a real
-  // failure gets a sentence, because nothing else tells the person it did not
-  // happen; the failure's raw provider error (a 429 JSON blob, say) is
-  // humanised so the person sees prose rather than leaked JSON.
-  const benignSkip = !result.ok && isBenignCompactionSkip(result.reason);
-  if (result.ok || benignSkip) {
+  // A compaction that ran, joined the running turn, or was skipped for a
+  // benign reason (a duplicate request the recency guard rejected, a session
+  // already small, nothing left to compact), answers nothing visible. The
+  // durable lifecycle entries are the record: the episode in the thread shows
+  // the outcome, and the completed entry carries the model's instruction to
+  // continue. The "Compacted (a -> b) • Context ..." line this used to inject,
+  // and the copy of it prefixed to the next prompt as a system event, were a
+  // second notice nobody needed -- and its context limit came from a different
+  // resolver than the run's, so it read 200k on a 1M-window session. Operator
+  // ruling 2026-09-16. Only a real failure gets a sentence, because nothing
+  // else tells the person it did not happen; the failure's raw provider error
+  // (a 429 JSON blob, say) is humanised so the person sees prose rather than
+  // leaked JSON.
+  // A compactor that ran and declined (a base prompt past the window, say)
+  // wrote its own skipped entry, which words it in the thread: no second notice.
+  if (
+    outcome.status !== "not_compacted" ||
+    outcome.benign ||
+    outcome.declined ||
+    isBenignCompactionSkip(outcome.reason)
+  ) {
     return { shouldContinue: false };
   }
-  const rawReason = result.reason?.trim();
+  const rawReason = outcome.reason.trim();
   const reason = rawReason ? formatCompactionFailureReason(rawReason) : undefined;
   return {
     shouldContinue: false,

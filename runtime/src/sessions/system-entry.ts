@@ -80,11 +80,27 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
   "model-refused", // requested model switch was rejected by the context-fit guard
+  // The one line a coding harness's `/model` message gets in its chat: the pin
+  // it set, the pin it read, or why not (`gateway/server-methods/chat-send-harness-model.ts`).
+  // Passive: it never starts a turn.
+  "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
+  // The context first passed 60%, 80% or 90% of where compaction starts in this
+  // generation (`agents/context-notices.ts`): the figures and the steps for that
+  // mark. Never starts a turn: steered into a turn that goes on anyway, else
+  // recorded for the next run (`session-input/passive-entry.ts`), so it needs
+  // no tool classification. Never shown in chat; runtime-written only.
+  "context-notice",
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
   "mode-change", // a conversation mode was enabled or disabled
+  // What the caller asked for on a Fast voice call, passed on by the voice
+  // model with its `ask_agent` tool (`voice/fast-voice-tools.ts`): the turn it
+  // starts is the agent doing that work, with the chat's tools, and its reply
+  // is read back into the live call. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "voice-request",
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
   // The trailing model context (surfaces, conversation mode, job counters, the
@@ -97,6 +113,35 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // `agents/pi-embedded-runner/trailing-model-context.ts`. Cannot start a turn,
   // so it needs no `engram/runtime-policy.ts` tool classification.
   "agent-turn-context",
+  // The full text of the files and texts pinned to a session (`sessions/session-pins.ts`),
+  // each saying who pinned it, written before the session's first model call
+  // and again after each compaction, read fresh each time. Treated like the
+  // trailing context: hidden, never merged with the operator's message, not a
+  // turn for history limits, left out of the summariser's input. See
+  // `agents/pi-embedded-runner/run/attach-pinned-files.ts`. Cannot start a
+  // turn, so it needs no tool classification.
+  "pinned-files",
+  // A manager stopped this session and the branch below it (arc): who, when,
+  // and to do nothing more on the stopped work until the manager resumes it.
+  // Queued behind the stopped run, so it is read at the session's next model
+  // call. Reaches the model as its manager's words, like the pinned files:
+  // no "[System message]" label and never the system role. Cannot start a
+  // turn. See `agents/session-branch-halt.ts`.
+  "manager-stop",
+  // `worker_cancel` stopped this job worker: who cancelled it, why, and that
+  // the task tools now refuse it (`agents/tools/jobs/worker-cancel-stop.ts`).
+  // The runtime's own notice, so it keeps the "[System message]" label. Never
+  // starts a turn: recorded behind the stopped run, or steered into a turn the
+  // stop did not reach (`session-input/passive-entry.ts`), so it needs no tool
+  // classification. Hidden from the chat; runtime-written only.
+  "worker-cancelled",
+  // A job resume revived this worker (`jobs/lifecycle/worker-resume-notice.ts`):
+  // who resumed the job, that the stop before it is over, and that the task
+  // tools take its calls again. Without it the transcript ended on the stop,
+  // and a revived worker refused its coordinator (the dev host, 2026-11-11).
+  // The runtime's own notice, like `worker-cancelled`, and written the same
+  // way: it never starts a turn. Hidden from the chat; runtime-written only.
+  "worker-resumed",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -122,6 +167,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // as an instruction to stop, never as a lock -- see dev-skills/system-entry-turns.
   "job-cancelled-stop",
   "timer-callback", // a scheduled callback injected into its originating chat
+  // A lock this chat claimed came to it from the queue, timed out, was broken
+  // by the operator, or the wait for it ran out (`locks/notice.ts`). A turn
+  // with the chat's tools, delivered the way a timer callback is, so the agent
+  // carries on, stops, or claims again; listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES. The chat draws nothing for it yet;
+  // its data carries a short `uiMessage`, as a timer callback's does.
+  "lock",
   // A scheduled task failed, timed out, lost its delivery path, or recovered
   // after a run of failures. Delivered as a turn into the owner's own chat so
   // the agent says it in their language; absent from
@@ -259,9 +311,64 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // A share's lifecycle in this chat (created, joined, a member left, ended,
   // a link rotated): the one visible strip a person reads. Passive.
   "share-notice",
+  // The first entry of a chat brought in from another assistant (ChatGPT,
+  // Claude, ...) by `import_conversations`: which product it came from, and
+  // that the replies before it were that product's, not this agent's. Passive,
+  // runtime-written: a forged one would disown a chat's real history. Owned by
+  // `backup/conversations/conversation-transcript.ts`.
+  "chat-import",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
+
+/**
+ * Entries only the runtime writes, from state it holds, and that speak for a
+ * session's manager: never accepted from a caller as an inbound system entry
+ * (the agent RPC's `inputSystemEntry`, a queued session input). Accepted, a
+ * caller could forge a manager's directive or its stop (arc lane F review,
+ * finding 5).
+ */
+export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
+  "pinned-files",
+  "manager-stop",
+  // The branch scan counts the marks a session was given from these entries,
+  // so a forged one would silence the real ones (re-check R7).
+  "context-notice",
+  "chat-import",
+  // Says a worker was cancelled and its task tools refuse it; only the cancel writes it.
+  "worker-cancelled",
+  // Says that stop is over and the task tools work again; only the job resume writes it.
+  "worker-resumed",
+] as const satisfies readonly SystemEntryType[];
+
+/** The types a caller may send in. */
+export const INBOUND_SYSTEM_ENTRY_TYPE_VALUES: readonly SystemEntryType[] = SYSTEM_ENTRY_TYPE_VALUES.filter(
+  (type) => !(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type),
+);
+
+/**
+ * The entries that say a run was refused or ended in failure: a provider or
+ * limit error, the card a turn with no model to run on writes, and a switch the
+ * context-fit guard refused. They are the only reason a turn that never
+ * answered left a trace, so a reader of the conversation as text (`chat_read`,
+ * the harness inbox) shows them beside the messages, where every other typed
+ * entry stays out of it. The UI draws the same set as its error card
+ * (`SYSTEM_ERROR_TYPES` in `ui/src/components/assistant-ui/thread/cards.tsx`).
+ */
+export const RUN_REFUSAL_SYSTEM_ENTRY_TYPES = [
+  "api-error",
+  "rate-limit",
+  "usage-limit",
+  "overloaded",
+  "billing",
+  "auth",
+  "timeout",
+  "context-overflow",
+  "transport",
+  "run-incomplete",
+  "model-refused",
+  "inline-user-turn-rejected",
+] as const satisfies readonly SystemEntryType[];
 
 export const SYSTEM_SEVERITY_VALUES = ["info", "warn", "error"] as const;
 export type SystemSeverity = (typeof SYSTEM_SEVERITY_VALUES)[number];
@@ -470,11 +577,13 @@ export type SystemEntryMemoryPolicy = "keep" | "omit";
 export const SYSTEM_ENTRY_MEMORY_POLICY = {
   // Durable facts.
   "mode-change": "keep", // which conversation mode is on
+  "voice-request": "keep", // what the operator asked for on a Fast voice call
   "sidekick-mode-changed": "keep", // the access a Sidekick computer grants
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
   "timer-callback": "keep", // what a scheduled callback asked for
+  lock: "omit", // a lock changed hands; the locks table is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to
   "a2a-pair-approved": "keep", // which peer may use which agent
   "a2a-pair-revoked": "keep",
@@ -486,6 +595,10 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "prepared-agent-result": "keep", // a worker's result
   // Model-only context, rewritten as it changes.
   "agent-turn-context": "omit",
+  "pinned-files": "omit", // the files are the record; a copy is written again after every compaction
+  "manager-stop": "omit", // about this session's work, not the world; the stop's record is the session row
+  "worker-cancelled": "omit", // the stop order; the record is the worker ledger's row
+  "worker-resumed": "omit", // the end of that stop; the record is the same row
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn
@@ -504,10 +617,12 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "run-incomplete": "omit",
   "model-fallback": "omit",
   "model-refused": "omit",
+  "harness-model": "omit",
   abort: "omit",
   "gateway-restart": "omit",
   compaction: "omit",
   "compaction-warning": "omit",
+  "context-notice": "omit",
   "tool-guard": "omit",
   "tool-call-recovery": "omit",
   "cli-watchdog": "omit",
@@ -542,6 +657,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "share-wake": "omit",
   "share-request": "omit", // the request row is the record
   "share-notice": "omit", // the share rows are the record
+  "chat-import": "keep", // where the chat came from, and whose the earlier replies were
 } as const satisfies Record<SystemEntryType, SystemEntryMemoryPolicy>;
 
 /**

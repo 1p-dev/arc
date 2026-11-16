@@ -22,6 +22,19 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
+import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
+import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
+import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
+import { setUsedForPlace } from "@/gateway/accountUsedFor";
+import {
+  MODEL_LIST_CONTAINER,
+  MODEL_ROW_DIVIDER,
+  MODEL_ROW_DRAGGING_FILL,
+  MODEL_ROW_DRAG_OVER_FILL,
+  MODEL_ROW_HOVER_FILL,
+} from "@/components/model-row-surface";
+import { cn } from "@/lib/utils";
 import {
   MODELS_SUB_TABS,
   modelsSubTabDescription,
@@ -40,9 +53,13 @@ import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   catalogueRouteLabel,
+  isAutoPick,
   listRefModels,
   RoutingSetError,
   useRoutingApi,
+  withAutoPick,
+  withAutoNote,
+  withDefaultAutoPick,
   withDefaultChain,
   type DefaultRoutingRule,
   type ResolvedRoute,
@@ -55,7 +72,7 @@ import {
   type RoutingTestContext,
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
-import { useAgentList, useConnectedModels } from "@/monitors/hooks";
+import { refreshConnectedModels, useAgentList, useConnectedModels } from "@/monitors/hooks";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
@@ -69,7 +86,7 @@ import {
 } from "./routing-scenarios";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
-// Settings -> Models: the Model Router. "Default" holds the catch-all chain
+// Admin → Agent Models: the Model Router. "Default" holds the catch-all chain
 // (the familiar primary + fallbacks editor); "Advanced Routing" holds the
 // ordered first-match rules (predicates AND together), named lists, and the
 // simulator. Data lives in the runtime's routing store -- applying changes
@@ -95,12 +112,20 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   operator_ignored: "Ignored",
   provider_not_connected: "Provider not connected",
   provider_disabled: "Switched off by you",
+  account_not_routable: "Accounts used only when you pick them",
+  model_not_routable: "Switched off for chat by you",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime
 // supports them but nothing creates them yet, so an empty management panel
 // only confuses. Flip to re-enable.
 const SHOW_NAMED_LISTS = false;
+
+const NO_SWITCHES: ChatSwitches = { allowed: new Set(), blocked: new Set() };
+
+function switchesFrom(blocked: readonly string[], allowed: readonly string[]): ChatSwitches {
+  return { allowed: new Set(allowed), blocked: new Set(blocked) };
+}
 
 function predicateValueText(value: string | string[]): string {
   return Array.isArray(value) ? value.join(", ") : value;
@@ -181,7 +206,7 @@ export function DefaultRulesList({
           rule for the same job always wins.
         </p>
       </div>
-      <div className="space-y-1.5">
+      <div className={MODEL_LIST_CONTAINER}>
         {defaultRules.map((rule) => {
           const condition =
             rule.surface !== undefined
@@ -191,7 +216,7 @@ export function DefaultRulesList({
             <div
               key={rule.id}
               data-testid={`default-rule-${rule.id}`}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-dashed border-border bg-muted/20"
+              className={cn("flex items-center gap-3 px-3 py-2.5", MODEL_ROW_DIVIDER)}
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -342,6 +367,9 @@ function RuleEditModal(props: {
   agents: { id: string }[];
   /** routing_unavailable flags -- rows the router skips get an "Ignored" pill. */
   unavailableModels?: RoutingUnavailableModel[];
+  /** The chat switches the page holds, and the write of one ("Use it automatically" on a refused fallback). */
+  switches?: ChatSwitches;
+  onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
@@ -550,17 +578,31 @@ function RuleEditModal(props: {
               to edit the models here.
             </p>
           ) : (
+            <>
+            <AutoPickToggle
+              on={isAutoPick(draft.use)}
+              onChange={(on) => setDraft({ ...draft, use: withAutoPick(chain, on) })}
+            />
             <ModelRoutingEditor
               compact
               label="Models"
-              subtitle="Primary first, then fallbacks in order."
+              subtitle={
+                isAutoPick(draft.use)
+                  ? "Optional: Auto chooses among these, and they serve until it picks."
+                  : "Primary first, then fallbacks in order."
+              }
               modelList={chain}
-              onChange={(models) => setDraft({ ...draft, use: { models } })}
+              onChange={(models) => setDraft({ ...draft, use: withAutoPick(models, isAutoPick(draft.use)) })}
               connectedModels={connectedModels}
               connectedProviders={connectedProviders}
               role={draft.role}
               unavailableModels={props.unavailableModels}
+              // An Auto pick chooses among its models, so every one is an automatic pick.
+              chainKind={isAutoPick(draft.use) ? "default" : "rule"}
+              switches={props.switches}
+              onSetSwitch={props.onSetSwitch}
             />
+            </>
           )}
         </div>
 
@@ -588,9 +630,26 @@ function RuleEditModal(props: {
   );
 }
 
+/**
+ * What the page says of the default route. A route with no model (no provider
+ * is connected) has no `primary`: it names none and says why, never reads one.
+ */
+export function describeDefaultRoute(route: ResolvedRoute | null): {
+  implicitDefault: string | null;
+  noProviderConnected: boolean;
+  effectiveDefaultChainLength: number | null;
+} {
+  const primary = route?.primary;
+  return {
+    implicitDefault: primary ? `${primary.provider}/${primary.model}` : null,
+    noProviderConnected: route !== null && !primary,
+    effectiveDefaultChainLength: route && primary ? route.fallbacks.length + 1 : null,
+  };
+}
+
 // ── Simulate box ────────────────────────────────────────────────────────────
 
-function SimulateBox(props: {
+export function SimulateBox(props: {
   agents: { id: string }[];
   /** The kind of account behind a chain entry's provider, for the label beside it. */
   accountKindOf: (raw: string) => AccountKind | undefined;
@@ -730,7 +789,7 @@ function SimulateBox(props: {
 
       <p className="text-xs text-muted-foreground">
         With nothing configured, the answer is the built-in default: your first
-        provider's first model (drag the order under Settings → Providers).
+        provider's first model (drag the order under Admin → Accounts).
       </p>
 
       <button
@@ -744,15 +803,23 @@ function SimulateBox(props: {
 
       {error && <p className="text-sm text-destructive">{error}</p>}
       {result && (
-        <div className="rounded-xl border border-brand-icon/25 bg-brand-icon/5 px-4 py-3.5 space-y-2">
+        <div className="rounded-xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 space-y-2 shadow-surface">
           <div className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
             <span className="text-sm font-semibold text-foreground font-mono">
-              {result.primary.provider}/{result.primary.model}
-              <AccountKindLabel
-                kind={props.accountKindOf(`${result.primary.provider}/${result.primary.model}`)}
-                className="ml-1.5 font-sans align-middle"
-              />
+              {result.primary ? (
+                <>
+                  {result.primary.provider}/{result.primary.model}
+                  <AccountKindLabel
+                    kind={props.accountKindOf(`${result.primary.provider}/${result.primary.model}`)}
+                    className="ml-1.5 font-sans align-middle"
+                  />
+                </>
+              ) : (
+                <span className="font-sans font-normal text-muted-foreground">
+                  None: no provider is connected (Admin → Accounts)
+                </span>
+              )}
             </span>
           </div>
           {result.fallbacks.length > 0 && (
@@ -801,7 +868,7 @@ function SimulateBox(props: {
                   rule <span className="font-mono">{result.matchedRuleId}</span>
                 </>
               ) : result.source === "default" ? (
-                "the default chain"
+                "the default order"
               ) : result.source === "platform" ? (
                 "the built-in default: first provider, first model"
               ) : result.source === "need" ? (
@@ -812,6 +879,25 @@ function SimulateBox(props: {
               {result.role ? ` · role: ${result.role}` : ""}
             </span>
           </div>
+          {result.autoPick && (
+            <div className="flex items-baseline gap-2" data-simulate-auto-pick>
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Auto pick</span>
+              <span className="text-sm text-foreground">
+                {result.autoPick.ruleId ? (
+                  <>
+                    rule <span className="font-mono">{result.autoPick.ruleId}</span>:{" "}
+                  </>
+                ) : (
+                  "the default: "
+                )}
+                a new chat here asks your decision model for its model and effort
+                {result.autoPick.models.length > 0
+                  ? `, among ${result.autoPick.models.join(", ")}`
+                  : ", among every eligible model"}
+                . Until it picks, and whenever it keeps routing's answer, it runs on the models above.
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -848,10 +934,10 @@ const MODELS_ASSIST_DEFS = [
     title: "Default model chain",
     coverage: {
       level: "full",
-      notes: "Provider sign-in and auth ordering live on the Providers tab.",
+      notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
+      "Admin → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
       "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
       "capability badges plus state pills: \"Ignored\" when the operator ignored the model and " +
       "\"Off\"/\"Provider off\" when they turned its accounts or provider off — both in the " +
@@ -879,7 +965,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Per-chat effort is controlled from the chat composer and outranks these defaults.",
     },
     summary:
-      "Settings → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
+      "Admin → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
       "Per-chat effort wins, followed by a per-model override, the global default, an agent-specific " +
       "default, and the model catalogue default. Changes apply immediately through hashed atomic config patches.",
     skills: ["ui-models"],
@@ -906,10 +992,10 @@ const MODELS_ASSIST_DEFS = [
     title: "Advanced routing rules",
     coverage: {
       level: "full",
-      notes: "Provider sign-in and auth ordering live on the Providers tab.",
+      notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
+      "Admin → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
       "its conditions (agent, surface, task, job, flow, channel) and routes to its own model chain; " +
       "rules are edited in a modal and scenario names compile to raw predicates. Changes auto-save.",
     skills: ["ui-models"],
@@ -930,10 +1016,10 @@ const MODELS_ASSIST_DEFS = [
     title: "Routing simulator",
     coverage: {
       level: "full",
-      notes: "Provider sign-in and auth ordering live on the Providers tab.",
+      notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Settings → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
+      "Admin → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
       "task, job, flow, channel) would get, mirroring the routing tool's simulate action. Use it to " +
       "verify rules after changes.",
     skills: ["ui-models"],
@@ -1000,6 +1086,12 @@ export function RoutingSection() {
   // routing_unavailable flags: models the compiler skips wherever a chain
   // names them. Drives the per-row "Ignored" pills.
   const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
+  // Each chat model's own switch (the models blocked and those allowed one by
+  // one). Display state like the flags above, not part of the draft: it is
+  // written by its own call and never by the table's autosave.
+  const [switches, setSwitches] = useState<ChatSwitches>(NO_SWITCHES);
+  // "Agents can ask to use models outside routing", as the runtime has it; undefined until read.
+  const [agentsMayAsk, setAgentsMayAskState] = useState<boolean | undefined>(undefined);
   // The built-in default rules (runtime routing/needs.ts), from routing.get.
   const [defaultRules, setDefaultRules] = useState<DefaultRoutingRule[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
@@ -1029,8 +1121,20 @@ export function RoutingSection() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }, info] =
-        await Promise.all([routing.getRouting(), routing.providers()]);
+      const [
+        {
+          table,
+          unavailable: flags,
+          diagnostics: findings,
+          defaultRules: defaults,
+          notRoutableModels: blocked,
+          allowedModels: allowed,
+          agentsMayAskOutsideRouting,
+        },
+        info,
+      ] = await Promise.all([routing.getRouting(), routing.providers()]);
+      setSwitches(switchesFrom(blocked, allowed));
+      setAgentsMayAskState(agentsMayAskOutsideRouting);
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
@@ -1112,10 +1216,23 @@ export function RoutingSection() {
       }
       if (type !== "route.table_updated") return;
       const guard = externalRefetchGuard.current;
-      if (guard.dirty || guard.saving || guard.modalOpen) return;
+      if (guard.dirty || guard.saving || guard.modalOpen) {
+        // The switches are display state with their own write: follow them
+        // even while an edit of the table is in flight.
+        routing
+          .getRouting()
+          .then(({ notRoutableModels: blocked, allowedModels: allowed, agentsMayAskOutsideRouting }) => {
+            setSwitches(switchesFrom(blocked, allowed));
+            setAgentsMayAskState(agentsMayAskOutsideRouting);
+          })
+          .catch(() => {});
+        return;
+      }
       routing
         .getRouting()
-        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }) => {
+        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed, agentsMayAskOutsideRouting }) => {
+          setSwitches(switchesFrom(blocked, allowed));
+          setAgentsMayAskState(agentsMayAskOutsideRouting);
           setUnavailable(flags);
           setDiagnostics(findings);
           setDefaultRules(defaults);
@@ -1130,6 +1247,43 @@ export function RoutingSection() {
     });
     return () => unsub();
   }, [status, gw, routing]);
+
+  // Write one chat model's switch. True when it was written; the failure is
+  // told here, once, and the switches stay as they were.
+  const setModelSwitch = useCallback(
+    async (modelKey: string, value: ChatModelSwitch): Promise<boolean> => {
+      try {
+        await routing.setModelSwitch(modelKey, value);
+        setSwitches((prev) => withSwitch(prev, modelKey, value));
+        return true;
+      } catch (err) {
+        toast.error(`Couldn't change the model's switch: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+    },
+    [routing],
+  );
+
+  // Write a provider's accounts' place for chat: each stored account used automatically, or only when picked.
+  // Switching the last one off also takes away the models allowed from it, which the answer names.
+  const setAccountChat = useCallback(
+    async (provider: string, on: boolean): Promise<boolean> => {
+      try {
+        const cleared: string[] = [];
+        for (const profileId of providerProfileIds(provider, connectedProviders)) {
+          const answer = await setUsedForPlace(gw, { profileId, kind: "chat", place: on ? "routable" : "not_routable" });
+          cleared.push(...answer.clearedAllowed);
+        }
+        if (cleared.length > 0) setSwitches((prev) => cleared.reduce((next, key) => withSwitch(next, key, null), prev));
+        refreshConnectedModels(gw);
+        return true;
+      } catch (err) {
+        toast.error(`Couldn't change the account's place for chat: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+    },
+    [gw, connectedProviders],
+  );
 
   const updateRule = useCallback((index: number, next: RoutingRule) => {
     setDraft((prev) => {
@@ -1191,10 +1345,7 @@ export function RoutingSection() {
       unsub();
     };
   }, [status, routing, gw]);
-  const implicitDefault = defaultRoute
-    ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`
-    : null;
-  const effectiveDefaultChainLength = defaultRoute ? defaultRoute.fallbacks.length + 1 : null;
+  const { implicitDefault, noProviderConnected, effectiveDefaultChainLength } = describeDefaultRoute(defaultRoute);
   // What the operator can SEE on the rows below, counted through the same
   // derivation those rows render from. The old banner counted only the route
   // resolution's compile drops, so a chain with two ignored models and two
@@ -1227,7 +1378,7 @@ export function RoutingSection() {
 
   if (loading) {
     return (
-      <div className="bg-card border border-border rounded-xl p-6">
+      <div className="bg-card shadow-surface rounded-xl p-6">
         <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
       </div>
     );
@@ -1288,8 +1439,8 @@ export function RoutingSection() {
               )}
               <NoticeText className="text-muted-foreground">
                 {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."
-                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."}
+                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."
+                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."}
               </NoticeText>
             </Notice>
           )}
@@ -1314,28 +1465,37 @@ export function RoutingSection() {
             <Notice tone="info" accent>
               <Info aria-hidden="true" />
               <NoticeText>
-                Nothing selected — your first provider's first model is used:
+                Nothing is in the default order, so your first provider's first model is used:
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
+                ) : noProviderConnected ? (
+                  " none yet, because no provider is connected. Connect one under Admin → Accounts."
                 ) : (
                   " resolving…"
                 )}
               </NoticeText>
               <NoticeText className="text-muted-foreground">
-                This follows the provider order (drag it under Settings → Providers). Add a
+                This follows the provider order (drag it under Admin → Accounts). Add a
                 model below if you want an explicit default instead.
               </NoticeText>
             </Notice>
           )}
-          <ModelRoutingEditor
-            label=""
-            subtitle=""
-            modelList={defaultChain}
-            onChange={(models) => setDraft((prev) => withDefaultChain(prev, models))}
+          <AgentModelsDefault
+            autoPick={isAutoPick(draft.default)}
+            onAutoPick={(on) => setDraft((prev) => withDefaultAutoPick(prev, on))}
+            autoNote={draft.autoNote ?? ""}
+            onAutoNote={(note) => setDraft((prev) => withAutoNote(prev, note))}
+            chain={defaultChain}
+            onChainChange={(models) => setDraft((prev) => withDefaultChain(prev, models))}
             connectedModels={connectedModels}
             connectedProviders={connectedProviders}
             saving={saving}
             unavailableModels={unavailable}
+            switches={switches}
+            onSetSwitch={setModelSwitch}
+            onSetAccountChat={setAccountChat}
+            agentsMayAsk={agentsMayAsk}
+            onAgentsMayAsk={async (on) => setAgentsMayAskState(await routing.setAgentsMayAsk(on))}
           />
         </div>
       )}
@@ -1349,15 +1509,18 @@ export function RoutingSection() {
       {subTab === "advanced" && (
         <>
           <div className="space-y-4">
+            <ListScopeNote scope="advanced-routing">
+              A chat's own pick comes before every rule, and the first rule that matches a run serves it.
+            </ListScopeNote>
             <RoutingDiagnostics diagnostics={globalDiagnostics} />
             {rules.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
                 <p className="text-sm text-muted-foreground">
-                  No rules — everything uses the default chain.
+                  No rules. Everything uses the default order.
                 </p>
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className={MODEL_LIST_CONTAINER}>
                 {rules.map((rule, i) => {
                   const chain = listRefModels(draft, rule.use);
                   // A pick by need or a role names no model but still routes.
@@ -1390,15 +1553,17 @@ export function RoutingSection() {
                         setDragging(null);
                         setOverIdx(null);
                       }}
-                      className={`flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-lg border transition-all ${
+                      className={cn(
+                        "flex flex-wrap items-center gap-2 px-3 py-2.5 transition-colors",
+                        MODEL_ROW_DIVIDER,
                         isDraggingThis
-                          ? "opacity-40 border-border bg-muted/30"
+                          ? MODEL_ROW_DRAGGING_FILL
                           : isOver
-                            ? "border-primary/40 bg-primary/5"
-                            : "border-border bg-muted/30"
-                      } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""} ${
-                        enabled ? "" : "opacity-60"
-                      }`}
+                            ? MODEL_ROW_DRAG_OVER_FILL
+                            : MODEL_ROW_HOVER_FILL,
+                        !isDraggingThis && "cursor-grab active:cursor-grabbing",
+                        !enabled && "opacity-60",
+                      )}
                     >
                       <div className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
                         <GripVertical className="w-4 h-4" />
@@ -1544,7 +1709,7 @@ export function RoutingSection() {
           {SHOW_NAMED_LISTS && Object.keys(draft.lists ?? {}).filter(
             (id) => !(draft.default && "list" in draft.default && draft.default.list === id),
           ).length > 0 && (
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+            <div className="bg-card shadow-surface rounded-xl p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Named Lists</h2>
                 <p className="text-xs text-muted-foreground">
@@ -1636,6 +1801,8 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
+          switches={switches}
+          onSetSwitch={setModelSwitch}
           onSave={(next) => updateRule(editingRuleIdx, next)}
           onClose={() => setEditingRuleIdx(null)}
         />
@@ -1649,6 +1816,8 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
+          switches={switches}
+          onSetSwitch={setModelSwitch}
           title="Add Rule"
           // Commit only on Done; closing (Cancel or X) discards the rule.
           onSave={(next) =>
@@ -1670,7 +1839,7 @@ export function RoutingSection() {
               <div className="space-y-1.5">
                 <h3 className="text-[15px] font-bold text-foreground">Delete this rule?</h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Runs that matched it will fall through to the next rule or the default chain.
+                  Runs that matched it will fall through to the next rule or the default order.
                   This takes effect when you Apply.
                 </p>
               </div>

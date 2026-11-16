@@ -5,6 +5,14 @@ export type SpeechProviderId = string;
 
 export type SpeechSynthesisTarget = "audio-file" | "voice-note";
 
+/**
+ * The key and endpoint a speech provider speaks with: the connection
+ * (Admin → Accounts) of the provider it names in `connection`, handed over
+ * by the provider access seam just before the call. Never a key from the
+ * environment or the speech settings (plan one-provider-connection, phase 6).
+ */
+export type SpeechConnection = { apiKey: string; baseUrl?: string };
+
 export type SpeechProviderConfiguredContext = {
   cfg?: PlayerOneConfig;
   config: ResolvedTtsConfig;
@@ -16,6 +24,8 @@ export type SpeechSynthesisRequest = {
   config: ResolvedTtsConfig;
   target: SpeechSynthesisTarget;
   overrides?: TtsDirectiveOverrides;
+  /** The connection, for a provider that names one; absent for one that needs none. */
+  connection?: SpeechConnection;
 };
 
 export type SpeechSynthesisResult = {
@@ -29,6 +39,8 @@ export type SpeechTelephonySynthesisRequest = {
   text: string;
   cfg: PlayerOneConfig;
   config: ResolvedTtsConfig;
+  /** The connection, for a provider that names one; absent for one that needs none. */
+  connection?: SpeechConnection;
 };
 
 export type SpeechTelephonySynthesisResult = {
@@ -50,6 +62,6 @@ export type SpeechVoiceOption = {
 export type SpeechListVoicesRequest = {
   cfg?: PlayerOneConfig;
   config?: ResolvedTtsConfig;
-  apiKey?: string;
-  baseUrl?: string;
+  /** The connection, for a provider that names one; absent for one that needs none. */
+  connection?: SpeechConnection;
 };

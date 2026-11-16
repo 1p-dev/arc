@@ -269,7 +269,7 @@ describe("handleMigrateProviderFromEnv stores in the vault and connects by refer
       log: makeLog(),
     });
     expect(result.ok).toBe(false);
-    expect((result as { error: string }).error).toMatch(/stays in the environment, where it keeps working/);
+    expect((result as { error: string }).error).toMatch(/stays in the environment, where nothing uses it/);
     expect((result as { error: string }).error).toContain("gateway unavailable");
     expect((result as { error: string }).error).not.toContain("sk-live-not-a-real-key");
     expect(await migratedItem("openai")).toBeUndefined();

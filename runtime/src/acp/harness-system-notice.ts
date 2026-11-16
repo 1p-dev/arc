@@ -1,0 +1,59 @@
+/**
+ * A typed system entry as a coding harness's prompt: a lock granted or timed
+ * out, a timer set for its session, a restart that cut its turn, any notice
+ * the runtime delivers to a session through `deliverSystemSessionInput`. An
+ * embedded agent reads such an entry as `[System message]` in its own
+ * history; a harness keeps its own context and reads only the prompt it is
+ * sent, so the notice is sent as plain text under a tag that says whose it
+ * is: Player One's, never the operator's and never its manager's.
+ *
+ * Only an entry whose turn exists to carry work on is taken: one an embedded
+ * agent would run with its tools (`resolveSystemEntryToolDisable`). A harness
+ * runs with all its own tools and cannot be given a tool-free turn, so a
+ * passive notice, which an embedded agent reads with no tools, is refused.
+ * Live voice is refused as before: a harness has no voice.
+ */
+
+import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
+
+type EntryShape = Pick<InputSystemEntry, "type" | "data">;
+
+/** A live voice entry: the call-start prime (`mode-change`) or anything on the voice surface. */
+function isVoiceSystemEntry(entry: EntryShape): boolean {
+  return entry.type === "mode-change" || entry.data?.surface === "voice";
+}
+
+/** True when an ordinary agent would run this entry's turn with its tools, so a harness may take it. */
+function harnessTakesSystemEntry(entry: EntryShape): boolean {
+  return (
+    resolveSystemEntryToolDisable({
+      agentId: undefined,
+      lane: undefined,
+      inputType: entry.type,
+      inputDataKind: entry.data?.kind,
+      admission: undefined,
+    }) !== true
+  );
+}
+
+/** Why a harness's turn refuses these entries, or undefined when it takes them all. */
+export function harnessSystemEntryRefusal(entries: readonly EntryShape[]): string | undefined {
+  if (entries.some(isVoiceSystemEntry)) {
+    return "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.";
+  }
+  const passive = entries.find((entry) => !harnessTakesSystemEntry(entry));
+  return passive
+    ? `A coding harness takes no "${passive.type}" entry: it runs every turn with all its own tools, so it takes only an entry that carries work on, such as a lock or a timer.`
+    : undefined;
+}
+
+/** The tag a notice reaches a harness under, naming the entry's type. */
+export function buildHarnessSystemNoticeMarker(type: string): string {
+  return `[System notice from Player One (${type}). Not the operator, and not your manager.]`;
+}
+
+/** The harness's prompt for one or more typed entries, in order: each under its tag. */
+export function buildHarnessSystemNoticeText(entries: ReadonlyArray<Pick<InputSystemEntry, "type" | "text">>): string {
+  return entries.map((entry) => `${buildHarnessSystemNoticeMarker(entry.type)}\n\n${entry.text.trim()}`).join("\n\n");
+}

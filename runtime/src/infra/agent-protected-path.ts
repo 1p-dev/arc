@@ -14,6 +14,7 @@ import {
   resolveDefaultConfigCandidates,
   resolveStateDir,
 } from "../config/paths.js";
+import { resolveJournalDbFilePath } from "../player-one-db/journal-store-path.js";
 import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
@@ -110,7 +111,11 @@ type ResolvedCapability = {
 
 const SQLITE_COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
 const DEFAULT_BROKER_RUNTIME_DIR = "/run/player-one-vault";
-const registeredProtectedPaths = new Map<symbol, AgentProtectedPathSpec>();
+/** On globalThis, as the kept policy below is, so the plugin loader's second copy of this module sees the same paths. */
+const REGISTERED_PATHS_SLOT = Symbol.for("player-one.agent-protected-path.registered");
+const registeredProtectedPaths: Map<symbol, AgentProtectedPathSpec> = ((
+  globalThis as unknown as Record<symbol, Map<symbol, AgentProtectedPathSpec> | undefined>
+)[REGISTERED_PATHS_SLOT] ??= new Map());
 
 export class AgentProtectedPathError extends Error {
   readonly code = "AGENT_PROTECTED_PATH";
@@ -400,10 +405,18 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
     ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
     ...sqlitePathSpecs(path.join(stateDir, "sessions.db"), "session store"),
+    // The scheduler's store (`cron/store.ts`): a job's `writtenBy`, `payload.origin`
+    // and `createdBy` are the gateway's to stamp, and an agent changes a job through
+    // the cron tool only. The folder holds the store's backup and temp files, the
+    // run logs and the watch state. A `cron.store` moved elsewhere is registered by
+    // `cron/protect-store.ts`.
+    treePathSpec(path.join(stateDir, "cron"), "scheduled jobs store"),
     ...sqlitePathSpecs(path.join(stateDir, "1p.db"), "gateway data store"),
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
+    // The arc journal: who wrote an entry is the gateway's to say, never a file tool's.
+    ...sqlitePathSpecs(resolveJournalDbFilePath({ stateDir }), "arc journal store"),
     ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
     // The approvals file (it follows the config home), and the per-agent tool

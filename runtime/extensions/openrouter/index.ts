@@ -9,6 +9,7 @@ import {
 } from "player-one/plugin-sdk/provider-stream";
 import { applyOpenrouterConfig, openrouterDefaultModelRef } from "./onboard.js";
 import { buildOpenrouterProvider, OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
+import { createOpenRouterWebSearchProvider } from "./src/openrouter-web-search-provider.js";
 
 /**
  * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
@@ -25,7 +26,6 @@ type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelComp
 //   - Cache-TTL eligible: the vendors whose OpenRouter endpoints honour cache
 //     markers.
 //   - `x-ai/`: xAI's wire compat, and no reasoning injection.
-const OPENROUTER_CACHE_TTL_VENDOR_PREFIXES = ["anthropic/", "moonshot/", "moonshotai/", "zai/"] as const;
 const OPENROUTER_XAI_VENDOR_PREFIX = "x-ai/";
 
 function injectOpenRouterRouting(
@@ -49,10 +49,6 @@ function injectOpenRouterRouting(
       context,
       options,
     );
-}
-
-function isOpenRouterCacheTtlModel(modelId: string): boolean {
-  return OPENROUTER_CACHE_TTL_VENDOR_PREFIXES.some((prefix) => modelId.startsWith(prefix));
 }
 
 function isXaiOpenRouterModel(modelId: string): boolean {
@@ -129,7 +125,7 @@ export default definePluginEntry({
         streamFn = createOpenRouterSystemCacheWrapper(streamFn);
         return streamFn;
       },
-      isCacheTtlEligible: (ctx) => isOpenRouterCacheTtlModel(ctx.modelId),
     });
+    api.registerWebSearchProvider(createOpenRouterWebSearchProvider());
   },
 });

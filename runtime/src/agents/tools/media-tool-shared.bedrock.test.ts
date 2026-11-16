@@ -35,6 +35,7 @@ describe("resolveModelRuntimeApiKey", () => {
     const setRuntimeApiKey = vi.fn();
     await expect(
       resolveModelRuntimeApiKey({
+        kind: "pdf-reading",
         model: bedrock,
         cfg: undefined,
         agentDir: "/nonexistent",
@@ -49,6 +50,7 @@ describe("resolveModelRuntimeApiKey", () => {
     const setRuntimeApiKey = vi.fn();
     await expect(
       resolveModelRuntimeApiKey({
+        kind: "pdf-reading",
         model: bedrock,
         cfg: undefined,
         agentDir: "/nonexistent",
@@ -62,6 +64,7 @@ describe("resolveModelRuntimeApiKey", () => {
     getApiKeyForModel.mockResolvedValue({ source: "none", mode: "api-key" });
     await expect(
       resolveModelRuntimeApiKey({
+        kind: "pdf-reading",
         model: { ...bedrock, provider: "openai", api: "openai-responses" } as Model<Api>,
         cfg: undefined,
         agentDir: "/nonexistent",

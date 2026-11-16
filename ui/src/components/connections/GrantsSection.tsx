@@ -1,8 +1,15 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Globe, Pencil, Server, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount } from "@/components/SectionHeader";
+import {
+  ConnectionsEmpty,
+  ConnectionsList,
+  ConnectionsSection,
+  SharingStateBadge,
+} from "@/components/connections/ConnectionsSection";
+import { refocusSection } from "@/components/connections/refocus-section";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { Input } from "@/components/ui/input";
@@ -31,6 +38,15 @@ import { shareCardAvatarSubject } from "@/lib/share-card-face";
 import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";
 
+import {
+  SHARING_HINT_CLASS,
+  SHARING_INPUT_CLASS,
+  SHARING_LABEL_CLASS,
+  SHARING_ROW_ACTIONS_CLASS,
+  SHARING_ROW_CLASS,
+  SHARING_ROW_FACE_CLASS,
+} from "./sharing-page-classes";
+
 const NO_IMPORTS: A2aImportedAgentRow[] = [];
 
 /** The words for each direction: one owner, so the heading, its line and the empty state agree. */
@@ -42,7 +58,7 @@ const WORDS: Record<
     title: "Who has access",
     description: "Every installation you have approved for one of your agents. Ending one leaves any access they have given you alone.",
     empty: "Nobody has access to your agents yet",
-    next: "Send somebody a link from above. Once they ask and you approve them, they are listed here.",
+    next: "Send somebody a pairing link from above. Once they ask and you approve them, they are listed here.",
   },
   import: {
     title: "Access you have been given",
@@ -96,7 +112,7 @@ export function GrantsSection({
 }) {
   const gateway = useGateway();
   const roster = useAgentList();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
   // The one row whose connection name is being edited. Keyed on the grant
@@ -158,7 +174,7 @@ export function GrantsSection({
       toast.success("Access ended.");
       await onChanged();
       // The row stays, marked Ended, but its control is gone.
-      heading.current?.focus();
+      refocusSection(headingId);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -182,87 +198,96 @@ export function GrantsSection({
     }
   };
 
+  const liveCount = rows.filter((row) => row.state !== "revoked").length;
   return (
-    <ConnectionsSection title={WORDS[direction].title} description={WORDS[direction].description} headingRef={heading}>
+    <ConnectionsSection
+      headingId={headingId}
+      title={WORDS[direction].title}
+      count={rows.length > 0 ? <SectionCount value={liveCount} label={liveCount === 1 ? "approval" : "approvals"} /> : undefined}
+      description={WORDS[direction].description}
+    >
       {rows.length === 0 ? (
         <ConnectionsEmpty icon={ShieldCheck} title={WORDS[direction].empty}>
           {WORDS[direction].next}
         </ConnectionsEmpty>
       ) : (
-        <ul className="space-y-2">
+        <ConnectionsList label={WORDS[direction].title}>
           {rows.map((row) => {
             const { peer, name } = otherSide(row);
             const agent = agentOf(row);
             const HolderIcon = row.granteeKind === "open" ? Globe : Server;
             const ended = row.state === "revoked";
             return (
-              <li
-                key={row.grantId}
-                className={cn(
-                  "flex flex-wrap items-start gap-2 rounded-lg border border-border p-3",
-                  ended ? "bg-muted/30" : "bg-card",
-                )}
-                data-a2a-grant={row.grantId}
-              >
-                <img
-                  src={getAgentAvatarUrl(agent.face)}
-                  onError={handleAvatarError(agent.face)}
-                  alt=""
-                  aria-hidden="true"
-                  className={cn("h-9 w-9 shrink-0 rounded-full object-cover", ended && "opacity-60")}
-                  data-a2a-grant-face="agent"
-                  draggable={false}
-                />
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={cn("truncate text-sm font-medium", ended ? "text-muted-foreground" : "text-foreground")}
-                    data-a2a-grant-agent="true"
-                  >
-                    {agent.name}
-                  </p>
-                  {/* WHO HAS IT: an installation or a public link, with an
-                      icon rather than a face, because neither is an agent or a
-                      person. */}
-                  <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-                    <HolderIcon
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                      data-a2a-grant-face={row.granteeKind === "open" ? "public-link" : "installation"}
-                    />
-                    <span className="truncate" data-a2a-grant-holder="true">
-                      {name}
-                    </span>
-                  </p>
-                  {/* The state only. Which way it runs is the heading's to say,
-                      now that a block holds one direction. */}
-                  <p className="text-[11px] text-muted-foreground" data-a2a-grant-state={row.state}>
-                    {grantStateWords(row.state)}
-                  </p>
+              <li key={row.grantId} className={SHARING_ROW_CLASS} data-a2a-grant={row.grantId}>
+                <div className="flex min-w-0 items-start gap-3">
+                  <img
+                    src={getAgentAvatarUrl(agent.face)}
+                    onError={handleAvatarError(agent.face)}
+                    alt=""
+                    aria-hidden="true"
+                    className={cn(SHARING_ROW_FACE_CLASS, ended && "grayscale")}
+                    data-a2a-grant-face="agent"
+                    draggable={false}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p
+                        className={cn(
+                          "min-w-0 break-words text-sm font-semibold",
+                          ended ? "text-muted-foreground" : "text-foreground",
+                        )}
+                        data-a2a-grant-agent="true"
+                      >
+                        {agent.name}
+                      </p>
+                      {/* The state only. Which way it runs is the heading's to
+                          say, now that a block holds one direction. */}
+                      <SharingStateBadge tone={ended ? "neutral" : "success"} data-a2a-grant-state={row.state}>
+                        {grantStateWords(row.state)}
+                      </SharingStateBadge>
+                    </div>
+                    {/* WHO HAS IT: an installation or a public link, with an
+                        icon rather than a face, because neither is an agent
+                        or a person. */}
+                    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <HolderIcon
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                        data-a2a-grant-face={row.granteeKind === "open" ? "public-link" : "installation"}
+                      />
+                      <span className="truncate" data-a2a-grant-holder="true">
+                        {name}
+                      </span>
+                    </p>
+                  </div>
                 </div>
-                {/* Only for a real connection: an open link's grantee is not a peer
-                    and has no name to give. Offered on ended rows too, because the
-                    name is the installation's and outlives any one approval. */}
-                {peer && !peer.isSelf ? (
-                  <RowAction
-                    icon={Pencil}
-                    disabled={busyId === row.grantId}
-                    onClick={() => setRenamingId((open) => (open === row.grantId ? null : row.grantId))}
-                    aria-expanded={renamingId === row.grantId}
-                  >
-                    Rename
-                  </RowAction>
-                ) : null}
-                {ended ? null : (
-                  <RowAction
-                    destructive
-                    icon={ShieldOff}
-                    busy={busyId === row.grantId}
-                    disabled={busyId === row.grantId}
-                    onClick={() => void revoke(row)}
-                  >
-                    End access
-                  </RowAction>
-                )}
+                <div className={SHARING_ROW_ACTIONS_CLASS}>
+                  {/* Only for a real connection: an open link's grantee is not a
+                      peer and has no name to give. Offered on ended rows too,
+                      because the name is the installation's and outlives any
+                      one approval. */}
+                  {peer && !peer.isSelf ? (
+                    <RowAction
+                      icon={Pencil}
+                      disabled={busyId === row.grantId}
+                      onClick={() => setRenamingId((open) => (open === row.grantId ? null : row.grantId))}
+                      aria-expanded={renamingId === row.grantId}
+                    >
+                      Rename
+                    </RowAction>
+                  ) : null}
+                  {ended ? null : (
+                    <RowAction
+                      destructive
+                      icon={ShieldOff}
+                      busy={busyId === row.grantId}
+                      disabled={busyId === row.grantId}
+                      onClick={() => void revoke(row)}
+                    >
+                      End access
+                    </RowAction>
+                  )}
+                </div>
                 {peer && renamingId === row.grantId ? (
                   <RenameConnection
                     current={peer.label}
@@ -275,7 +300,7 @@ export function GrantsSection({
               </li>
             );
           })}
-        </ul>
+        </ConnectionsList>
       )}
       {dialog}
     </ConnectionsSection>
@@ -310,9 +335,9 @@ function RenameConnection({
   const save = () => onSave(value.trim() ? value.trim() : null);
 
   return (
-    <div className="basis-full space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-      <div className="space-y-1">
-        <Label htmlFor={inputId} className="text-xs font-medium text-foreground">
+    <div className="min-w-0 space-y-3 border-t border-border pt-4 lg:col-span-2">
+      <div className="space-y-1.5 sm:max-w-md">
+        <Label htmlFor={inputId} className={SHARING_LABEL_CLASS}>
           Your name for them
         </Label>
         <Input
@@ -334,13 +359,13 @@ function RenameConnection({
           aria-describedby={hintId}
           disabled={busy}
           autoFocus
-          className="h-11 w-full text-xs sm:h-8"
+          className={SHARING_INPUT_CLASS}
         />
-        <p id={hintId} className="text-[11px] text-muted-foreground">
+        <p id={hintId} className={SHARING_HINT_CLASS}>
           Only you see this name. They are not told.
         </p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <div className="grid grid-cols-2 gap-2 sm:flex">
         <RowAction disabled={busy} onClick={onCancel}>
           Cancel
         </RowAction>

@@ -12,15 +12,6 @@ import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
 import { tryRouteCli } from "./route.js";
 import { normalizeWindowsArgv } from "./windows-argv.js";
 
-async function closeCliMemoryManagers(): Promise<void> {
-  try {
-    const { closeAllMemorySearchManagers } = await import("../memory/search-manager.js");
-    await closeAllMemorySearchManagers();
-  } catch {
-    // Best-effort teardown for short-lived CLI processes.
-  }
-}
-
 export function rewriteUpdateFlagArgv(argv: string[]): string[] {
   const index = argv.indexOf("--update");
   if (index === -1) {
@@ -94,78 +85,74 @@ export async function runCli(argv: string[] = process.argv) {
   // Enforce the minimum supported runtime before doing any work.
   assertSupportedRuntime();
 
-  try {
-    if (shouldUseRootHelpFastPath(normalizedArgv)) {
-      const { outputRootHelp } = await import("./program/root-help.js");
-      outputRootHelp();
-      return;
-    }
-
-    if (await tryRouteCli(normalizedArgv)) {
-      return;
-    }
-
-    // The marks below split the pre-main window (`cli-loaded` to `cli-entry`,
-    // 14.5 s on tenant-1a2b3c4e at 0.3.251 with nothing logged inside it) into
-    // the steps it is made of: the program build, the core CLI, the primary
-    // sub-CLI's module graph (for `gateway`, the whole server), plugin command
-    // registration when it runs, and the parse that lands in the command.
-    coreBootMark("cli-preamble");
-    // Capture all console output into structured logs while keeping stdout/stderr behavior.
-    enableConsoleCapture();
-
-    const { buildProgram } = await import("./program.js");
-    const program = buildProgram();
-    coreBootMark("cli-program");
-    const { installUnhandledRejectionHandler, installUncaughtExceptionHandler } =
-      await import("../infra/unhandled-rejections.js");
-
-    // Global error handlers to prevent silent crashes from unhandled rejections/exceptions.
-    // These log the error and exit gracefully instead of crashing without trace. Transient
-    // network errors (e.g. a socket ECONNRESET emitted as an unhandled 'error' event) are
-    // logged and tolerated rather than crashing the runtime.
-    installUnhandledRejectionHandler();
-    installUncaughtExceptionHandler();
-
-    const parseArgv = rewriteUpdateFlagArgv(normalizedArgv);
-    // Register the primary command (builtin or subcli) so help and command parsing
-    // are correct even with lazy command registration.
-    const primary = getPrimaryCommand(parseArgv);
-    if (primary) {
-      const { getProgramContext } = await import("./program/program-context.js");
-      const ctx = getProgramContext(program);
-      if (ctx) {
-        const { registerCoreCliByName } = await import("./program/command-registry.js");
-        await registerCoreCliByName(program, ctx, primary, parseArgv);
-        coreBootMark(`cli-core(${primary})`);
-      }
-      const { registerSubCliByName } = await import("./program/register.subclis.js");
-      await registerSubCliByName(program, primary);
-      coreBootMark(`cli-subcli(${primary})`);
-    }
-
-    const hasBuiltinPrimary = primary !== null && program.commands.some((command) => command.name() === primary);
-    const shouldSkipPluginRegistration = shouldSkipPluginCommandRegistration({
-      argv: parseArgv,
-      primary,
-      hasBuiltinPrimary,
-    });
-    if (!shouldSkipPluginRegistration) {
-      // Register plugin CLI commands before parsing
-      const { registerPluginCliCommands } = await import("../plugins/cli.js");
-      const { loadValidatedConfigForPluginRegistration } = await import("./program/register.subclis.js");
-      const config = await loadValidatedConfigForPluginRegistration();
-      if (config) {
-        registerPluginCliCommands(program, config);
-      }
-      coreBootMark("cli-plugin-commands");
-    }
-
-    coreBootMark("cli-parse");
-    await program.parseAsync(parseArgv);
-  } finally {
-    await closeCliMemoryManagers();
+  if (shouldUseRootHelpFastPath(normalizedArgv)) {
+    const { outputRootHelp } = await import("./program/root-help.js");
+    outputRootHelp();
+    return;
   }
+
+  if (await tryRouteCli(normalizedArgv)) {
+    return;
+  }
+
+  // The marks below split the pre-main window (`cli-loaded` to `cli-entry`,
+  // 14.5 s on tenant-1a2b3c4e at 0.3.251 with nothing logged inside it) into
+  // the steps it is made of: the program build, the core CLI, the primary
+  // sub-CLI's module graph (for `gateway`, the whole server), plugin command
+  // registration when it runs, and the parse that lands in the command.
+  coreBootMark("cli-preamble");
+  // Capture all console output into structured logs while keeping stdout/stderr behavior.
+  enableConsoleCapture();
+
+  const { buildProgram } = await import("./program.js");
+  const program = buildProgram();
+  coreBootMark("cli-program");
+  const { installUnhandledRejectionHandler, installUncaughtExceptionHandler } =
+    await import("../infra/unhandled-rejections.js");
+
+  // Global error handlers to prevent silent crashes from unhandled rejections/exceptions.
+  // These log the error and exit gracefully instead of crashing without trace. Transient
+  // network errors (e.g. a socket ECONNRESET emitted as an unhandled 'error' event) are
+  // logged and tolerated rather than crashing the runtime.
+  installUnhandledRejectionHandler();
+  installUncaughtExceptionHandler();
+
+  const parseArgv = rewriteUpdateFlagArgv(normalizedArgv);
+  // Register the primary command (builtin or subcli) so help and command parsing
+  // are correct even with lazy command registration.
+  const primary = getPrimaryCommand(parseArgv);
+  if (primary) {
+    const { getProgramContext } = await import("./program/program-context.js");
+    const ctx = getProgramContext(program);
+    if (ctx) {
+      const { registerCoreCliByName } = await import("./program/command-registry.js");
+      await registerCoreCliByName(program, ctx, primary, parseArgv);
+      coreBootMark(`cli-core(${primary})`);
+    }
+    const { registerSubCliByName } = await import("./program/register.subclis.js");
+    await registerSubCliByName(program, primary);
+    coreBootMark(`cli-subcli(${primary})`);
+  }
+
+  const hasBuiltinPrimary = primary !== null && program.commands.some((command) => command.name() === primary);
+  const shouldSkipPluginRegistration = shouldSkipPluginCommandRegistration({
+    argv: parseArgv,
+    primary,
+    hasBuiltinPrimary,
+  });
+  if (!shouldSkipPluginRegistration) {
+    // Register plugin CLI commands before parsing
+    const { registerPluginCliCommands } = await import("../plugins/cli.js");
+    const { loadValidatedConfigForPluginRegistration } = await import("./program/register.subclis.js");
+    const config = await loadValidatedConfigForPluginRegistration();
+    if (config) {
+      registerPluginCliCommands(program, config);
+    }
+    coreBootMark("cli-plugin-commands");
+  }
+
+  coreBootMark("cli-parse");
+  await program.parseAsync(parseArgv);
 }
 
 export function isCliMainModule(): boolean {

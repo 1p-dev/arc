@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { ModelSwitch } from "@/gateway/kindLists";
 import type { AccountKind } from "@/lib/accountKind";
+import type { BillingPhrase } from "@/lib/billingPhrase";
 
 /**
  * `models.purposes`, the admin model pages' one read. For each job a model
@@ -13,7 +15,9 @@ import type { AccountKind } from "@/lib/accountKind";
  */
 
 export type ModelPurpose =
+  | "image-generation"
   | "image-description"
+  | "video-description"
   | "web-search"
   | "audio-description"
   | "transcription"
@@ -43,9 +47,9 @@ export type PurposeRow = {
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /**
-   * Spoken replies: false when a live call cannot speak with it (its
-   * provider's live-call socket does not serve it), so calls speak with the
-   * provider's default instead.
+   * Spoken replies: false when a live call cannot speak with it (no socket the
+   * connected voice-bot speaks for its provider serves it), so calls speak with
+   * the provider's default instead.
    */
   liveCalls?: false;
   /** Embedding: what it embeds. */
@@ -63,7 +67,7 @@ export type PurposeVoiceDetail = {
   useCases?: string[];
 };
 
-export type PurposeUnusableReason = "not-connected" | "no-key" | "switched-off" | "unavailable";
+export type PurposeUnusableReason = "not-connected" | "switched-off" | "unavailable" | "needs-api-key";
 
 export type PurposeCurrent = {
   saved: string;
@@ -89,19 +93,104 @@ export type PurposeProvider = {
   accountKind?: AccountKind;
 };
 
+/**
+ * One row of a kind's list (decision models, web search, image generation and description, video description, transcription): a model on a
+ * provider, or a search provider. Mirrors the runtime's PurposeListRow
+ * (gateway/server-methods/model-purpose-lists.ts).
+ */
+export type PurposeListRow = {
+  /** The row's key in the lists: `provider/model`, or a search provider's id. */
+  key: string;
+  /** The catalogue provider the row runs on. */
+  provider: string;
+  /** The model id, for a model kind. */
+  id?: string;
+  settingId?: string;
+  /** The model's name, or the search provider's. */
+  name: string;
+  /** A display name for a provider the catalogue has no file for. */
+  label?: string;
+  accountKind?: AccountKind;
+  /** The provider can serve it now, and its model is neither ignored nor turned off for the kind. A row that cannot is still in its list, marked. */
+  usable: boolean;
+  reason?: PurposeUnusableReason;
+  /** The operator ignored the model: off, whichever list it is in. */
+  ignored?: true;
+  /** The operator placed this row, rather than the catalogue's order leaving it there. */
+  placed: boolean;
+  /** How the row bills, in one of the five phrases (the canon's ids, `billing-phrase.ts`): read through `billingPhraseFromWire`, which drops one this build does not know. */
+  billing?: BillingPhrase;
+  /** The level that decided which list the row is in: off, allowed, the account, blocked, or nothing above. */
+  decidedBy?: DecidingLevel;
+  /**
+   * The row's own switch for the kind, absent when it has none and follows its account. Not `decidedBy`, which names
+   * the level that won (an allowed row whose provider cannot serve is decided "off"): Undo puts this back.
+   */
+  switch?: Exclude<ModelSwitch, null>;
+  /** A row turned off: the switch it had before, which Turn back on puts back. Absent: none, it follows its account again. */
+  offFrom?: Exclude<ModelSwitch, null | "off">;
+  /**
+   * A voice list's row (Speech, Transcription, Live calls): what it can be used for, the runtime's ids
+   * (`voice/voice-list-uses.ts`), read through `voiceUseLabels`, which drops one this build does not know.
+   */
+  uses?: string[];
+  /**
+   * The operator allowed the row, but its account bills and was never allowed for the kind, so nothing uses it by
+   * itself: drawn as "Needs your OK", with Allow for `needsOkAccount` (the runtime's canon `needsOk`).
+   */
+  needsOk?: true;
+  /** The account (an account id) the row's Allow asks to use for the kind. */
+  needsOkAccount?: string;
+};
+
+/** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */
+export type DecidingLevel = "off" | "allowed" | "account" | "blocked" | "nothing";
+
+/**
+ * A kind's two lists: the routable one in the order a call picks in, and the one never picked by itself; and the rows
+ * the operator turned off for the kind, in neither.
+ */
+export type PurposeLists = {
+  routable: PurposeListRow[];
+  notRoutable: PurposeListRow[];
+  /** The rows turned off for the kind: they serve nothing here, picked or not, until turned back on. */
+  off?: PurposeListRow[];
+  /** The operator placed at least one row. False is the default order, with nothing to reset. */
+  customised: boolean;
+};
+
 export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something a list cannot show as one pick. */
   custom?: true;
-  /** Web search: the search provider the config names, when it names one listed. */
+  /** Web search: the first search provider the operator placed in the routable list. */
   configured?: string;
-  /** Web search: the search provider in effect, configured or auto-detected. */
+  /** Web search: the search provider that answers first: the first in the routable list that can serve. */
   active?: string;
+  /** Decision models, web search, images, video description, file transcription, spoken replies and embeddings: the kind's two lists, which the page draws. */
+  lists?: PurposeLists;
 };
 
 export type ModelPurposes = {
   revision: number;
   purposes: Record<ModelPurpose, PurposeAnswer>;
+  /**
+   * Live voice's lists (routable model lists plan, phase 7): the providers a live call for an agent with no voice of its
+   * own can start on, in order. Not a purpose: a provider's models are chosen on the purposes above.
+   */
+  liveVoice?: { lists: PurposeLists };
+  /**
+   * Reading PDFs' lists (the routing experience, lane 3): the chat models the `pdf` tool reads a document with, in order,
+   * for the PDFs list on the Vision tab. Not a purpose: the rows are chat models, on chat's own dispatch. A gateway from
+   * before 4.0.29 leaves it out, and Vision then draws no PDFs list.
+   */
+  pdfReading?: { lists: PurposeLists };
+  /**
+   * Auto (runtime agents/auto-model/available.ts): `routable` says whether the rule lets Auto choose any chat model by
+   * itself. While it is false Auto does not start, so the chat picker and the Auto pick switch do not offer it. Left
+   * out by a gateway from before 4.0.29, or when its stores could not be read: then Auto is offered as before.
+   */
+  auto?: { routable: boolean };
 };
 
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };

@@ -1,3 +1,5 @@
+import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+
 export type MediaUnderstandingKind = "audio.transcription" | "video.description" | "image.description";
 
 export type MediaUnderstandingCapability = "image" | "audio" | "video";
@@ -87,6 +89,13 @@ export type ImageDescriptionRequest = {
   timeoutMs: number;
   profile?: string;
   preferredProfile?: string;
+  /**
+   * The call named the model: an account kept out of describing images may serve it. Absent: Player One chose the
+   * model by itself, and a provider with no account used automatically refuses.
+   */
+  onPurpose?: boolean;
+  /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
   model: string;
@@ -108,6 +117,10 @@ export type ImagesDescriptionRequest = {
   timeoutMs: number;
   profile?: string;
   preferredProfile?: string;
+  /** As `ImageDescriptionRequest.onPurpose`. */
+  onPurpose?: boolean;
+  /** As `ImageDescriptionRequest.allowed`. */
+  allowed?: boolean;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
 };
@@ -126,14 +139,13 @@ export type MediaUnderstandingProvider = {
   id: string;
   capabilities?: MediaUnderstandingCapability[];
   transcribeAudio?: (req: AudioTranscriptionRequest) => Promise<AudioTranscriptionResult>;
-  /**
-   * Its voice key (the voice credential store, Admin > Voice) transcribes when
-   * the provider has no account of its own, sent with the base URL stored
-   * beside the key, which `transcribeAudio` must take in that form
-   * (voice/transcription-key.ts).
-   */
-  transcribesOnVoiceKey?: true;
   describeVideo?: (req: VideoDescriptionRequest) => Promise<VideoDescriptionResult>;
   describeImage?: (req: ImageDescriptionRequest) => Promise<ImageDescriptionResult>;
   describeImages?: (req: ImagesDescriptionRequest) => Promise<ImagesDescriptionResult>;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };

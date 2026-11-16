@@ -978,95 +978,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   type: "string",
                   minLength: 1,
                 },
-                imageBaseUrl: {
-                  type: "string",
-                },
-                apiKey: {
-                  anyOf: [
-                    {
-                      type: "string",
-                    },
-                    {
-                      oneOf: [
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "env",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                              pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "file",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "exec",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "vault",
-                            },
-                            provider: {
-                              type: "string",
-                              const: "player-one",
-                            },
-                            id: {
-                              type: "string",
-                              minLength: 1,
-                              maxLength: 128,
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                      ],
-                    },
-                  ],
-                },
                 auth: {
                   anyOf: [
                     {
@@ -1602,32 +1513,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
-              judgementModel: {
-                type: "string",
-                pattern: "^[^/\\s]+\\/\\S+$",
-              },
-              pdfModel: {
-                anyOf: [
-                  {
-                    type: "string",
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      primary: {
-                        type: "string",
-                      },
-                      fallbacks: {
-                        type: "array",
-                        items: {
-                          type: "string",
-                        },
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                ],
-              },
               modelPicks: {
                 type: "object",
                 properties: {
@@ -2010,548 +1895,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   additionalProperties: false,
                 },
               },
-              memorySearch: {
-                type: "object",
-                properties: {
-                  enabled: {
-                    type: "boolean",
-                  },
-                  sources: {
-                    type: "array",
-                    items: {
-                      anyOf: [
-                        {
-                          type: "string",
-                          const: "memory",
-                        },
-                        {
-                          type: "string",
-                          const: "sessions",
-                        },
-                      ],
-                    },
-                  },
-                  extraPaths: {
-                    type: "array",
-                    items: {
-                      type: "string",
-                    },
-                  },
-                  multimodal: {
-                    type: "object",
-                    properties: {
-                      enabled: {
-                        type: "boolean",
-                      },
-                      modalities: {
-                        type: "array",
-                        items: {
-                          anyOf: [
-                            {
-                              type: "string",
-                              const: "image",
-                            },
-                            {
-                              type: "string",
-                              const: "audio",
-                            },
-                            {
-                              type: "string",
-                              const: "all",
-                            },
-                          ],
-                        },
-                      },
-                      maxFileBytes: {
-                        type: "integer",
-                        exclusiveMinimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  experimental: {
-                    type: "object",
-                    properties: {
-                      sessionMemory: {
-                        type: "boolean",
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  provider: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "openai",
-                      },
-                      {
-                        type: "string",
-                        const: "local",
-                      },
-                      {
-                        type: "string",
-                        const: "gemini",
-                      },
-                      {
-                        type: "string",
-                        const: "voyage",
-                      },
-                      {
-                        type: "string",
-                        const: "mistral",
-                      },
-                      {
-                        type: "string",
-                        const: "ollama",
-                      },
-                    ],
-                  },
-                  remote: {
-                    type: "object",
-                    properties: {
-                      baseUrl: {
-                        type: "string",
-                      },
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      headers: {
-                        type: "object",
-                        propertyNames: {
-                          type: "string",
-                        },
-                        additionalProperties: {
-                          type: "string",
-                        },
-                      },
-                      batch: {
-                        type: "object",
-                        properties: {
-                          enabled: {
-                            type: "boolean",
-                          },
-                          wait: {
-                            type: "boolean",
-                          },
-                          concurrency: {
-                            type: "integer",
-                            exclusiveMinimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          pollIntervalMs: {
-                            type: "integer",
-                            minimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          timeoutMinutes: {
-                            type: "integer",
-                            exclusiveMinimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                        },
-                        additionalProperties: false,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  fallback: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "openai",
-                      },
-                      {
-                        type: "string",
-                        const: "gemini",
-                      },
-                      {
-                        type: "string",
-                        const: "local",
-                      },
-                      {
-                        type: "string",
-                        const: "voyage",
-                      },
-                      {
-                        type: "string",
-                        const: "mistral",
-                      },
-                      {
-                        type: "string",
-                        const: "ollama",
-                      },
-                      {
-                        type: "string",
-                        const: "none",
-                      },
-                    ],
-                  },
-                  model: {
-                    type: "string",
-                  },
-                  outputDimensionality: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  local: {
-                    type: "object",
-                    properties: {
-                      modelPath: {
-                        type: "string",
-                      },
-                      modelCacheDir: {
-                        type: "string",
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  store: {
-                    type: "object",
-                    properties: {
-                      driver: {
-                        type: "string",
-                        const: "sqlite",
-                      },
-                      path: {
-                        type: "string",
-                      },
-                      vector: {
-                        type: "object",
-                        properties: {
-                          enabled: {
-                            type: "boolean",
-                          },
-                          extensionPath: {
-                            type: "string",
-                          },
-                        },
-                        additionalProperties: false,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  chunking: {
-                    type: "object",
-                    properties: {
-                      tokens: {
-                        type: "integer",
-                        exclusiveMinimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      overlap: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  sync: {
-                    type: "object",
-                    properties: {
-                      onSessionStart: {
-                        type: "boolean",
-                      },
-                      onSearch: {
-                        type: "boolean",
-                      },
-                      watch: {
-                        type: "boolean",
-                      },
-                      watchDebounceMs: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      intervalMinutes: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      sessions: {
-                        type: "object",
-                        properties: {
-                          deltaBytes: {
-                            type: "integer",
-                            minimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          deltaMessages: {
-                            type: "integer",
-                            minimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          postCompactionForce: {
-                            type: "boolean",
-                          },
-                        },
-                        additionalProperties: false,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  query: {
-                    type: "object",
-                    properties: {
-                      maxResults: {
-                        type: "integer",
-                        exclusiveMinimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      minScore: {
-                        type: "number",
-                        minimum: 0,
-                        maximum: 1,
-                      },
-                      hybrid: {
-                        type: "object",
-                        properties: {
-                          enabled: {
-                            type: "boolean",
-                          },
-                          vectorWeight: {
-                            type: "number",
-                            minimum: 0,
-                            maximum: 1,
-                          },
-                          textWeight: {
-                            type: "number",
-                            minimum: 0,
-                            maximum: 1,
-                          },
-                          candidateMultiplier: {
-                            type: "integer",
-                            exclusiveMinimum: 0,
-                            maximum: 9007199254740991,
-                          },
-                          mmr: {
-                            type: "object",
-                            properties: {
-                              enabled: {
-                                type: "boolean",
-                              },
-                              lambda: {
-                                type: "number",
-                                minimum: 0,
-                                maximum: 1,
-                              },
-                            },
-                            additionalProperties: false,
-                          },
-                          temporalDecay: {
-                            type: "object",
-                            properties: {
-                              enabled: {
-                                type: "boolean",
-                              },
-                              halfLifeDays: {
-                                type: "integer",
-                                exclusiveMinimum: 0,
-                                maximum: 9007199254740991,
-                              },
-                            },
-                            additionalProperties: false,
-                          },
-                        },
-                        additionalProperties: false,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  cache: {
-                    type: "object",
-                    properties: {
-                      enabled: {
-                        type: "boolean",
-                      },
-                      maxEntries: {
-                        type: "integer",
-                        exclusiveMinimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                },
-                additionalProperties: false,
-              },
-              contextPruning: {
-                type: "object",
-                properties: {
-                  mode: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "off",
-                      },
-                      {
-                        type: "string",
-                        const: "cache-ttl",
-                      },
-                    ],
-                  },
-                  ttl: {
-                    type: "string",
-                  },
-                  keepLastAssistants: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  softTrimRatio: {
-                    type: "number",
-                    minimum: 0,
-                    maximum: 1,
-                  },
-                  hardClearRatio: {
-                    type: "number",
-                    minimum: 0,
-                    maximum: 1,
-                  },
-                  minPrunableToolChars: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  tools: {
-                    type: "object",
-                    properties: {
-                      allow: {
-                        type: "array",
-                        items: {
-                          type: "string",
-                        },
-                      },
-                      deny: {
-                        type: "array",
-                        items: {
-                          type: "string",
-                        },
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  softTrim: {
-                    type: "object",
-                    properties: {
-                      maxChars: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      headChars: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                      tailChars: {
-                        type: "integer",
-                        minimum: 0,
-                        maximum: 9007199254740991,
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                  hardClear: {
-                    type: "object",
-                    properties: {
-                      enabled: {
-                        type: "boolean",
-                      },
-                      placeholder: {
-                        type: "string",
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                },
-                additionalProperties: false,
-              },
               compaction: {
                 type: "object",
                 properties: {
@@ -2577,15 +1920,67 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
                   },
-                  triggerTokens: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
+                  trigger: {
+                    anyOf: [
+                      {
+                        type: "string",
+                        const: "full",
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          percent: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 100,
+                          },
+                        },
+                        required: ["percent"],
+                        additionalProperties: false,
+                      },
+                    ],
                   },
-                  checkpointOutputAllowanceTokens: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
+                  summary: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          tokens: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 1000000,
+                          },
+                        },
+                        required: ["tokens"],
+                        additionalProperties: false,
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          percent: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 50,
+                          },
+                        },
+                        required: ["percent"],
+                        additionalProperties: false,
+                      },
+                    ],
+                  },
+                  idle: {
+                    type: "object",
+                    properties: {
+                      enabled: {
+                        type: "boolean",
+                      },
+                      percent: {
+                        type: "integer",
+                        minimum: 1,
+                        maximum: 100,
+                      },
+                    },
+                    additionalProperties: false,
                   },
                   reportOutputAllowanceTokens: {
                     type: "integer",
@@ -2649,10 +2044,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       },
                     },
                     additionalProperties: false,
-                  },
-                  postIndexSync: {
-                    type: "string",
-                    enum: ["off", "async", "await"],
                   },
                   postCompactionSections: {
                     type: "array",
@@ -3797,456 +3188,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   items: {
                     type: "string",
                   },
-                },
-                memorySearch: {
-                  type: "object",
-                  properties: {
-                    enabled: {
-                      type: "boolean",
-                    },
-                    sources: {
-                      type: "array",
-                      items: {
-                        anyOf: [
-                          {
-                            type: "string",
-                            const: "memory",
-                          },
-                          {
-                            type: "string",
-                            const: "sessions",
-                          },
-                        ],
-                      },
-                    },
-                    extraPaths: {
-                      type: "array",
-                      items: {
-                        type: "string",
-                      },
-                    },
-                    multimodal: {
-                      type: "object",
-                      properties: {
-                        enabled: {
-                          type: "boolean",
-                        },
-                        modalities: {
-                          type: "array",
-                          items: {
-                            anyOf: [
-                              {
-                                type: "string",
-                                const: "image",
-                              },
-                              {
-                                type: "string",
-                                const: "audio",
-                              },
-                              {
-                                type: "string",
-                                const: "all",
-                              },
-                            ],
-                          },
-                        },
-                        maxFileBytes: {
-                          type: "integer",
-                          exclusiveMinimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    experimental: {
-                      type: "object",
-                      properties: {
-                        sessionMemory: {
-                          type: "boolean",
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    provider: {
-                      anyOf: [
-                        {
-                          type: "string",
-                          const: "openai",
-                        },
-                        {
-                          type: "string",
-                          const: "local",
-                        },
-                        {
-                          type: "string",
-                          const: "gemini",
-                        },
-                        {
-                          type: "string",
-                          const: "voyage",
-                        },
-                        {
-                          type: "string",
-                          const: "mistral",
-                        },
-                        {
-                          type: "string",
-                          const: "ollama",
-                        },
-                      ],
-                    },
-                    remote: {
-                      type: "object",
-                      properties: {
-                        baseUrl: {
-                          type: "string",
-                        },
-                        apiKey: {
-                          anyOf: [
-                            {
-                              type: "string",
-                            },
-                            {
-                              oneOf: [
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "env",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                      pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "file",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "exec",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "vault",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      const: "player-one",
-                                    },
-                                    id: {
-                                      type: "string",
-                                      minLength: 1,
-                                      maxLength: 128,
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                              ],
-                            },
-                          ],
-                        },
-                        headers: {
-                          type: "object",
-                          propertyNames: {
-                            type: "string",
-                          },
-                          additionalProperties: {
-                            type: "string",
-                          },
-                        },
-                        batch: {
-                          type: "object",
-                          properties: {
-                            enabled: {
-                              type: "boolean",
-                            },
-                            wait: {
-                              type: "boolean",
-                            },
-                            concurrency: {
-                              type: "integer",
-                              exclusiveMinimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                            pollIntervalMs: {
-                              type: "integer",
-                              minimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                            timeoutMinutes: {
-                              type: "integer",
-                              exclusiveMinimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                          },
-                          additionalProperties: false,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    fallback: {
-                      anyOf: [
-                        {
-                          type: "string",
-                          const: "openai",
-                        },
-                        {
-                          type: "string",
-                          const: "gemini",
-                        },
-                        {
-                          type: "string",
-                          const: "local",
-                        },
-                        {
-                          type: "string",
-                          const: "voyage",
-                        },
-                        {
-                          type: "string",
-                          const: "mistral",
-                        },
-                        {
-                          type: "string",
-                          const: "ollama",
-                        },
-                        {
-                          type: "string",
-                          const: "none",
-                        },
-                      ],
-                    },
-                    model: {
-                      type: "string",
-                    },
-                    outputDimensionality: {
-                      type: "integer",
-                      exclusiveMinimum: 0,
-                      maximum: 9007199254740991,
-                    },
-                    local: {
-                      type: "object",
-                      properties: {
-                        modelPath: {
-                          type: "string",
-                        },
-                        modelCacheDir: {
-                          type: "string",
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    store: {
-                      type: "object",
-                      properties: {
-                        driver: {
-                          type: "string",
-                          const: "sqlite",
-                        },
-                        path: {
-                          type: "string",
-                        },
-                        vector: {
-                          type: "object",
-                          properties: {
-                            enabled: {
-                              type: "boolean",
-                            },
-                            extensionPath: {
-                              type: "string",
-                            },
-                          },
-                          additionalProperties: false,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    chunking: {
-                      type: "object",
-                      properties: {
-                        tokens: {
-                          type: "integer",
-                          exclusiveMinimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                        overlap: {
-                          type: "integer",
-                          minimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    sync: {
-                      type: "object",
-                      properties: {
-                        onSessionStart: {
-                          type: "boolean",
-                        },
-                        onSearch: {
-                          type: "boolean",
-                        },
-                        watch: {
-                          type: "boolean",
-                        },
-                        watchDebounceMs: {
-                          type: "integer",
-                          minimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                        intervalMinutes: {
-                          type: "integer",
-                          minimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                        sessions: {
-                          type: "object",
-                          properties: {
-                            deltaBytes: {
-                              type: "integer",
-                              minimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                            deltaMessages: {
-                              type: "integer",
-                              minimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                            postCompactionForce: {
-                              type: "boolean",
-                            },
-                          },
-                          additionalProperties: false,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    query: {
-                      type: "object",
-                      properties: {
-                        maxResults: {
-                          type: "integer",
-                          exclusiveMinimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                        minScore: {
-                          type: "number",
-                          minimum: 0,
-                          maximum: 1,
-                        },
-                        hybrid: {
-                          type: "object",
-                          properties: {
-                            enabled: {
-                              type: "boolean",
-                            },
-                            vectorWeight: {
-                              type: "number",
-                              minimum: 0,
-                              maximum: 1,
-                            },
-                            textWeight: {
-                              type: "number",
-                              minimum: 0,
-                              maximum: 1,
-                            },
-                            candidateMultiplier: {
-                              type: "integer",
-                              exclusiveMinimum: 0,
-                              maximum: 9007199254740991,
-                            },
-                            mmr: {
-                              type: "object",
-                              properties: {
-                                enabled: {
-                                  type: "boolean",
-                                },
-                                lambda: {
-                                  type: "number",
-                                  minimum: 0,
-                                  maximum: 1,
-                                },
-                              },
-                              additionalProperties: false,
-                            },
-                            temporalDecay: {
-                              type: "object",
-                              properties: {
-                                enabled: {
-                                  type: "boolean",
-                                },
-                                halfLifeDays: {
-                                  type: "integer",
-                                  exclusiveMinimum: 0,
-                                  maximum: 9007199254740991,
-                                },
-                              },
-                              additionalProperties: false,
-                            },
-                          },
-                          additionalProperties: false,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                    cache: {
-                      type: "object",
-                      properties: {
-                        enabled: {
-                          type: "boolean",
-                        },
-                        maxEntries: {
-                          type: "integer",
-                          exclusiveMinimum: 0,
-                          maximum: 9007199254740991,
-                        },
-                      },
-                      additionalProperties: false,
-                    },
-                  },
-                  additionalProperties: false,
                 },
                 humanDelay: {
                   type: "object",
@@ -5628,184 +4569,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     type: "number",
                     minimum: 0,
                   },
-                  apiKey: {
-                    anyOf: [
-                      {
-                        type: "string",
-                      },
-                      {
-                        oneOf: [
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "env",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "file",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "exec",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "vault",
-                              },
-                              provider: {
-                                type: "string",
-                                const: "player-one",
-                              },
-                              id: {
-                                type: "string",
-                                minLength: 1,
-                                maxLength: 128,
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                        ],
-                      },
-                    ],
-                  },
                   brave: {
                     type: "object",
                     properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
                       model: {
                         type: "string",
                       },
@@ -5818,95 +4584,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   firecrawl: {
                     type: "object",
                     properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
                       model: {
                         type: "string",
                       },
@@ -5916,95 +4593,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   gemini: {
                     type: "object",
                     properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
                       model: {
                         type: "string",
                       },
@@ -6014,95 +4602,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   grok: {
                     type: "object",
                     properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
                       model: {
                         type: "string",
                       },
@@ -6115,95 +4614,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   kimi: {
                     type: "object",
                     properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
                       mode: {
                         type: "string",
                         enum: ["pro", "basic"],
@@ -6217,100 +4627,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                   perplexity: {
                     type: "object",
-                    properties: {
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
-                      },
-                      model: {
-                        type: "string",
-                      },
-                    },
+                    properties: {},
                     additionalProperties: false,
                   },
                 },
@@ -6357,95 +4674,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     properties: {
                       enabled: {
                         type: "boolean",
-                      },
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      baseUrl: {
-                        type: "string",
                       },
                       onlyMainContent: {
                         type: "boolean",
@@ -6583,18 +4811,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         },
                       },
                       additionalProperties: false,
-                    },
-                    baseUrl: {
-                      type: "string",
-                    },
-                    headers: {
-                      type: "object",
-                      propertyNames: {
-                        type: "string",
-                      },
-                      additionalProperties: {
-                        type: "string",
-                      },
                     },
                     profile: {
                       type: "string",
@@ -6753,18 +4969,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     additionalProperties: false,
                   },
-                  baseUrl: {
-                    type: "string",
-                  },
-                  headers: {
-                    type: "object",
-                    propertyNames: {
-                      type: "string",
-                    },
-                    additionalProperties: {
-                      type: "string",
-                    },
-                  },
                   attachments: {
                     type: "object",
                     properties: {
@@ -6919,18 +5123,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                           },
                           additionalProperties: false,
-                        },
-                        baseUrl: {
-                          type: "string",
-                        },
-                        headers: {
-                          type: "object",
-                          propertyNames: {
-                            type: "string",
-                          },
-                          additionalProperties: {
-                            type: "string",
-                          },
                         },
                         profile: {
                           type: "string",
@@ -7093,18 +5285,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     additionalProperties: false,
                   },
-                  baseUrl: {
-                    type: "string",
-                  },
-                  headers: {
-                    type: "object",
-                    propertyNames: {
-                      type: "string",
-                    },
-                    additionalProperties: {
-                      type: "string",
-                    },
-                  },
                   attachments: {
                     type: "object",
                     properties: {
@@ -7259,18 +5439,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                           },
                           additionalProperties: false,
-                        },
-                        baseUrl: {
-                          type: "string",
-                        },
-                        headers: {
-                          type: "object",
-                          propertyNames: {
-                            type: "string",
-                          },
-                          additionalProperties: {
-                            type: "string",
-                          },
                         },
                         profile: {
                           type: "string",
@@ -7433,18 +5601,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     additionalProperties: false,
                   },
-                  baseUrl: {
-                    type: "string",
-                  },
-                  headers: {
-                    type: "object",
-                    propertyNames: {
-                      type: "string",
-                    },
-                    additionalProperties: {
-                      type: "string",
-                    },
-                  },
                   attachments: {
                     type: "object",
                     properties: {
@@ -7599,18 +5755,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                           },
                           additionalProperties: false,
-                        },
-                        baseUrl: {
-                          type: "string",
-                        },
-                        headers: {
-                          type: "object",
-                          propertyNames: {
-                            type: "string",
-                          },
-                          additionalProperties: {
-                            type: "string",
-                          },
                         },
                         profile: {
                           type: "string",
@@ -8999,95 +7143,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               elevenlabs: {
                 type: "object",
                 properties: {
-                  apiKey: {
-                    anyOf: [
-                      {
-                        type: "string",
-                      },
-                      {
-                        oneOf: [
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "env",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "file",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "exec",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "vault",
-                              },
-                              provider: {
-                                type: "string",
-                                const: "player-one",
-                              },
-                              id: {
-                                type: "string",
-                                minLength: 1,
-                                maxLength: 128,
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                  baseUrl: {
-                    type: "string",
-                  },
                   voiceId: {
                     type: "string",
                   },
@@ -9141,95 +7196,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               openai: {
                 type: "object",
                 properties: {
-                  apiKey: {
-                    anyOf: [
-                      {
-                        type: "string",
-                      },
-                      {
-                        oneOf: [
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "env",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "file",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "exec",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "vault",
-                              },
-                              provider: {
-                                type: "string",
-                                const: "player-one",
-                              },
-                              id: {
-                                type: "string",
-                                minLength: 1,
-                                maxLength: 128,
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                  baseUrl: {
-                    type: "string",
-                  },
                   model: {
                     type: "string",
                   },
@@ -11070,92 +9036,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 outputFormat: {
                   type: "string",
                 },
-                apiKey: {
-                  anyOf: [
-                    {
-                      type: "string",
-                    },
-                    {
-                      oneOf: [
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "env",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                              pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "file",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "exec",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "vault",
-                            },
-                            provider: {
-                              type: "string",
-                              const: "player-one",
-                            },
-                            id: {
-                              type: "string",
-                              minLength: 1,
-                              maxLength: 128,
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                      ],
-                    },
-                  ],
-                },
               },
               additionalProperties: {},
             },
@@ -11177,92 +9057,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           },
           outputFormat: {
             type: "string",
-          },
-          apiKey: {
-            anyOf: [
-              {
-                type: "string",
-              },
-              {
-                oneOf: [
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "env",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                        pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "file",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "exec",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "vault",
-                      },
-                      provider: {
-                        type: "string",
-                        const: "player-one",
-                      },
-                      id: {
-                        type: "string",
-                        minLength: 1,
-                        maxLength: 128,
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                ],
-              },
-            ],
           },
           interruptOnSpeech: {
             type: "boolean",
@@ -12129,6 +9923,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          apiKeys: {
+            type: "object",
+            properties: {
+              seatKeys: {
+                type: "boolean",
+              },
+            },
+            additionalProperties: false,
+          },
           push: {
             type: "object",
             properties: {
@@ -12204,18 +10007,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       memory: {
         type: "object",
         properties: {
-          backend: {
-            anyOf: [
-              {
-                type: "string",
-                const: "builtin",
-              },
-              {
-                type: "string",
-                const: "qmd",
-              },
-            ],
-          },
           citations: {
             anyOf: [
               {
@@ -12231,224 +10022,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 const: "off",
               },
             ],
-          },
-          qmd: {
-            type: "object",
-            properties: {
-              command: {
-                type: "string",
-              },
-              mcporter: {
-                type: "object",
-                properties: {
-                  enabled: {
-                    type: "boolean",
-                  },
-                  serverName: {
-                    type: "string",
-                  },
-                  startDaemon: {
-                    type: "boolean",
-                  },
-                },
-                additionalProperties: false,
-              },
-              searchMode: {
-                anyOf: [
-                  {
-                    type: "string",
-                    const: "query",
-                  },
-                  {
-                    type: "string",
-                    const: "search",
-                  },
-                  {
-                    type: "string",
-                    const: "vsearch",
-                  },
-                ],
-              },
-              includeDefaultMemory: {
-                type: "boolean",
-              },
-              paths: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    path: {
-                      type: "string",
-                    },
-                    name: {
-                      type: "string",
-                    },
-                    pattern: {
-                      type: "string",
-                    },
-                  },
-                  required: ["path"],
-                  additionalProperties: false,
-                },
-              },
-              sessions: {
-                type: "object",
-                properties: {
-                  enabled: {
-                    type: "boolean",
-                  },
-                  exportDir: {
-                    type: "string",
-                  },
-                  retentionDays: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                },
-                additionalProperties: false,
-              },
-              update: {
-                type: "object",
-                properties: {
-                  interval: {
-                    type: "string",
-                  },
-                  debounceMs: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  onBoot: {
-                    type: "boolean",
-                  },
-                  waitForBootSync: {
-                    type: "boolean",
-                  },
-                  embedInterval: {
-                    type: "string",
-                  },
-                  commandTimeoutMs: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  updateTimeoutMs: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  embedTimeoutMs: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                },
-                additionalProperties: false,
-              },
-              limits: {
-                type: "object",
-                properties: {
-                  maxResults: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  maxSnippetChars: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  maxInjectedChars: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                  timeoutMs: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
-                  },
-                },
-                additionalProperties: false,
-              },
-              scope: {
-                type: "object",
-                properties: {
-                  default: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "allow",
-                      },
-                      {
-                        type: "string",
-                        const: "deny",
-                      },
-                    ],
-                  },
-                  rules: {
-                    type: "array",
-                    items: {
-                      type: "object",
-                      properties: {
-                        action: {
-                          anyOf: [
-                            {
-                              type: "string",
-                              const: "allow",
-                            },
-                            {
-                              type: "string",
-                              const: "deny",
-                            },
-                          ],
-                        },
-                        match: {
-                          type: "object",
-                          properties: {
-                            channel: {
-                              type: "string",
-                            },
-                            chatType: {
-                              anyOf: [
-                                {
-                                  type: "string",
-                                  const: "direct",
-                                },
-                                {
-                                  type: "string",
-                                  const: "group",
-                                },
-                                {
-                                  type: "string",
-                                  const: "channel",
-                                },
-                                {
-                                  type: "string",
-                                  const: "dm",
-                                },
-                              ],
-                            },
-                            keyPrefix: {
-                              type: "string",
-                            },
-                            rawKeyPrefix: {
-                              type: "string",
-                            },
-                          },
-                          additionalProperties: false,
-                        },
-                      },
-                      required: ["action"],
-                      additionalProperties: false,
-                    },
-                  },
-                },
-                additionalProperties: false,
-              },
-            },
-            additionalProperties: false,
           },
         },
         additionalProperties: false,
@@ -13722,6 +11295,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Gateway HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. Keep only required endpoints enabled to reduce attack surface.",
       tags: ["network"],
     },
+    "gateway.apiKeys": {
+      label: "Gateway API Keys",
+      help: "API keys Player One makes itself rather than the operator on the API keys page.",
+      tags: ["security", "auth", "network"],
+    },
+    "gateway.apiKeys.seatKeys": {
+      label: "Agents May Make Seat Keys",
+      help: "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
+      tags: ["security", "auth", "network"],
+    },
     "gateway.http.endpoints": {
       label: "Gateway HTTP Endpoints",
       help: "HTTP endpoint feature toggles under the gateway API surface for compatibility routes and optional integrations. Enable endpoints intentionally and monitor access patterns after rollout.",
@@ -13911,7 +11494,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web": {
       label: "Web Tools",
-      help: "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. Keep enabled settings aligned with API key availability and outbound networking policy.",
+      help: "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Accounts page); keep enabled settings aligned with outbound networking policy.",
       tags: ["tools"],
     },
     "tools.exec": {
@@ -14391,12 +11974,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web.search.enabled": {
       label: "Enable Web Search Tool",
-      help: "Enable the web_search tool (requires a provider API key).",
+      help: "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Accounts page); a keyless one needs none.",
       tags: ["tools"],
     },
     "tools.web.search.provider": {
       label: "Web Search Provider",
-      help: "Search provider id. Auto-detected from available API keys if omitted.",
+      help: "Search provider id. Unset picks the first search provider with a connection (Accounts page), else a keyless one.",
       tags: ["tools"],
     },
     "tools.web.search.maxResults": {
@@ -14466,18 +12049,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web.fetch.firecrawl.enabled": {
       label: "Enable Firecrawl Fallback",
-      help: "Enable Firecrawl fallback for web_fetch (if configured).",
-      tags: ["tools"],
-    },
-    "tools.web.fetch.firecrawl.apiKey": {
-      label: "Firecrawl API Key",
-      help: "Firecrawl API key (fallback: FIRECRAWL_API_KEY env var).",
-      tags: ["security", "auth", "tools"],
-      sensitive: true,
-    },
-    "tools.web.fetch.firecrawl.baseUrl": {
-      label: "Firecrawl Base URL",
-      help: "Firecrawl base URL (e.g. https://api.firecrawl.dev or custom endpoint).",
+      help: "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Accounts page), with no key or endpoint of its own.",
       tags: ["tools"],
     },
     "tools.web.fetch.firecrawl.onlyMainContent": {
@@ -14834,385 +12406,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: 'Include elapsed time in message envelopes ("on" or "off").',
       tags: ["advanced"],
     },
-    "agents.defaults.memorySearch": {
-      label: "Memory Search",
-      help: "Vector search over MEMORY.md and memory/*.md (per-agent overrides supported).",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.enabled": {
-      label: "Enable Memory Search",
-      help: "Master toggle for memory search indexing and retrieval behavior on this agent profile. Keep enabled for semantic recall, and disable when you want fully stateless responses.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.sources": {
-      label: "Memory Search Sources",
-      help: 'Chooses which sources are indexed: "memory" reads MEMORY.md + memory files, and "sessions" includes transcript history. Keep ["memory"] unless you need recall from prior chat transcripts.',
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.extraPaths": {
-      label: "Extra Memory Paths",
-      help: "Adds extra directories or .md files to the memory index beyond default memory files. Use this when key reference docs live elsewhere in your repo; when multimodal memory is enabled, matching image/audio files under these paths are also eligible for indexing.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.multimodal": {
-      label: "Memory Search Multimodal",
-      help: 'Optional multimodal memory settings for indexing image and audio files from configured extra paths. Keep this off unless your embedding model explicitly supports cross-modal embeddings, and set `memorySearch.fallback` to "none" while it is enabled. Matching files are uploaded to the configured remote embedding provider during indexing.',
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.multimodal.enabled": {
-      label: "Enable Memory Search Multimodal",
-      help: "Enables image/audio memory indexing from extraPaths. This requires the gemini provider with an embedding model that embeds the chosen media (the model catalogue's Gemini multimodal embedding model), keeps the default memory roots Markdown-only, disables memory-search fallback providers, and uploads matching binary content to the configured remote embedding provider.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.multimodal.modalities": {
-      label: "Memory Search Multimodal Modalities",
-      help: 'Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". Keep this narrow to avoid indexing large binary corpora unintentionally.',
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.multimodal.maxFileBytes": {
-      label: "Memory Search Multimodal Max File Bytes",
-      help: "Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. Use this to cap upload cost and indexing latency, or raise it for short high-quality audio clips.",
-      tags: ["performance", "storage"],
-    },
-    "agents.defaults.memorySearch.experimental.sessionMemory": {
-      label: "Memory Search Session Index (Experimental)",
-      help: "Indexes session transcripts into memory search so responses can reference prior chat turns. Keep this off unless transcript recall is needed, because indexing cost and storage usage both increase.",
-      tags: ["security", "storage", "advanced"],
-    },
-    "agents.defaults.memorySearch.provider": {
-      label: "Memory Search Provider",
-      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "ollama", or "local". Keep your most reliable provider here and configure fallback for resilience.',
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.baseUrl": {
-      label: "Remote Embedding Base URL",
-      help: "Overrides the embedding API endpoint, such as an OpenAI-compatible proxy or custom Gemini base URL. Use this only when routing through your own gateway or vendor endpoint; keep provider defaults otherwise.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.apiKey": {
-      label: "Remote Embedding API Key",
-      help: "Supplies a dedicated API key for remote embedding calls used by memory indexing and query-time embeddings. Use this when memory embeddings should use different credentials than global defaults or environment variables.",
-      tags: ["security", "auth"],
-      sensitive: true,
-    },
-    "agents.defaults.memorySearch.remote.headers": {
-      label: "Remote Embedding Headers",
-      help: "Adds custom HTTP headers to remote embedding requests, merged with provider defaults. Use this for proxy auth and tenant routing headers, and keep values minimal to avoid leaking sensitive metadata.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.batch.enabled": {
-      label: "Remote Batch Embedding Enabled",
-      help: "Enables provider batch APIs for embedding jobs when supported (OpenAI/Gemini), improving throughput on larger index runs. Keep this enabled unless debugging provider batch failures or running very small workloads.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.batch.wait": {
-      label: "Remote Batch Wait for Completion",
-      help: "Waits for batch embedding jobs to fully finish before the indexing operation completes. Keep this enabled for deterministic indexing state; disable only if you accept delayed consistency.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.batch.concurrency": {
-      label: "Remote Batch Concurrency",
-      help: "Limits how many embedding batch jobs run at the same time during indexing (default: 2). Increase carefully for faster bulk indexing, but watch provider rate limits and queue errors.",
-      tags: ["performance"],
-    },
-    "agents.defaults.memorySearch.remote.batch.pollIntervalMs": {
-      label: "Remote Batch Poll Interval (ms)",
-      help: "Controls how often the system polls provider APIs for batch job status in milliseconds (default: 2000). Use longer intervals to reduce API chatter, or shorter intervals for faster completion detection.",
-      tags: ["performance"],
-    },
-    "agents.defaults.memorySearch.remote.batch.timeoutMinutes": {
-      label: "Remote Batch Timeout (min)",
-      help: "Sets the maximum wait time for a full embedding batch operation in minutes (default: 60). Increase for very large corpora or slower providers, and lower it to fail fast in automation-heavy flows.",
-      tags: ["performance"],
-    },
-    "agents.defaults.memorySearch.model": {
-      label: "Memory Search Model",
-      help: "Embedding model override used by the selected memory provider when a non-default model is required. Set this only when you need explicit recall quality/cost tuning beyond provider defaults.",
-      tags: ["models"],
-    },
-    "agents.defaults.memorySearch.outputDimensionality": {
-      label: "Memory Search Output Dimensionality",
-      help: "Gemini only: chooses the output vector size for memory embeddings, one of the lengths the model's catalogue row lists (768, 1536 or 3072 today; unset keeps the model's default length). Expect a full reindex when you change it because stored vector dimensions must stay consistent.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.fallback": {
-      label: "Memory Search Fallback",
-      help: 'Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "ollama", "local", or "none". Set a real fallback for production reliability; use "none" only if you prefer explicit failures.',
-      tags: ["reliability"],
-    },
-    "agents.defaults.memorySearch.local.modelPath": {
-      label: "Local Embedding Model Path",
-      help: "Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. Use this only when provider is `local`, and verify model compatibility before large index rebuilds.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.store.path": {
-      label: "Memory Search Index Path",
-      help: "Sets where the SQLite memory index is stored on disk for each agent. Keep the default `~/.1p/memory/{agentId}.sqlite` unless you need custom storage placement or backup policy alignment.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.store.vector.enabled": {
-      label: "Memory Search Vector Index",
-      help: "Enables the sqlite-vec extension used for vector similarity queries in memory search (default: true). Keep this enabled for normal semantic recall; disable only for debugging or fallback-only operation.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.store.vector.extensionPath": {
-      label: "Memory Search Vector Extension Path",
-      help: "Overrides the auto-discovered sqlite-vec extension library path (`.dylib`, `.so`, or `.dll`). Use this when your runtime cannot find sqlite-vec automatically or you pin a known-good build.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.chunking.tokens": {
-      label: "Memory Chunk Tokens",
-      help: "Chunk size in tokens used when splitting memory sources before embedding/indexing. Increase for broader context per chunk, or lower to improve precision on pinpoint lookups.",
-      tags: ["security", "auth"],
-    },
-    "agents.defaults.memorySearch.chunking.overlap": {
-      label: "Memory Chunk Overlap Tokens",
-      help: "Token overlap between adjacent memory chunks to preserve context continuity near split boundaries. Use modest overlap to reduce boundary misses without inflating index size too aggressively.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.sync.onSessionStart": {
-      label: "Index on Session Start",
-      help: "Triggers a memory index sync when a session starts so early turns see fresh memory content. Keep enabled when startup freshness matters more than initial turn latency.",
-      tags: ["storage", "automation"],
-    },
-    "agents.defaults.memorySearch.sync.onSearch": {
-      label: "Index on Search (Lazy)",
-      help: "Uses lazy sync by scheduling reindex on search after content changes are detected. Keep enabled for lower idle overhead, or disable if you require pre-synced indexes before any query.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.sync.watch": {
-      label: "Watch Memory Files",
-      help: "Watches memory files and schedules index updates from file-change events (chokidar). Enable for near-real-time freshness; disable on very large workspaces if watch churn is too noisy.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.sync.watchDebounceMs": {
-      label: "Memory Watch Debounce (ms)",
-      help: "Debounce window in milliseconds for coalescing rapid file-watch events before reindex runs. Increase to reduce churn on frequently-written files, or lower for faster freshness.",
-      tags: ["performance", "automation"],
-    },
-    "agents.defaults.memorySearch.sync.sessions.deltaBytes": {
-      label: "Session Delta Bytes",
-      help: "Requires at least this many newly appended bytes before session transcript changes trigger reindex (default: 100000). Increase to reduce frequent small reindexes, or lower for faster transcript freshness.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.sync.sessions.deltaMessages": {
-      label: "Session Delta Messages",
-      help: "Requires at least this many appended transcript messages before reindex is triggered (default: 50). Lower this for near-real-time transcript recall, or raise it to reduce indexing churn.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.sync.sessions.postCompactionForce": {
-      label: "Force Reindex After Compaction",
-      help: "Forces a session memory-search reindex after compaction-triggered transcript updates (default: true). Keep enabled when compacted summaries must be immediately searchable, or disable to reduce write-time indexing pressure.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.query.maxResults": {
-      label: "Memory Search Max Results",
-      help: "Maximum number of memory hits returned from search before downstream reranking and prompt injection. Raise for broader recall, or lower for tighter prompts and faster responses.",
-      tags: ["performance"],
-    },
-    "agents.defaults.memorySearch.query.minScore": {
-      label: "Memory Search Min Score",
-      help: "Minimum relevance score threshold for including memory results in final recall output. Increase to reduce weak/noisy matches, or lower when you need more permissive retrieval.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.enabled": {
-      label: "Memory Search Hybrid",
-      help: "Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. Keep enabled unless you are isolating ranking behavior for troubleshooting.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.vectorWeight": {
-      label: "Memory Search Vector Weight",
-      help: "Controls how strongly semantic similarity influences hybrid ranking (0-1). Increase when paraphrase matching matters more than exact terms; decrease for stricter keyword emphasis.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.textWeight": {
-      label: "Memory Search Text Weight",
-      help: "Controls how strongly BM25 keyword relevance influences hybrid ranking (0-1). Increase for exact-term matching; decrease when semantic matches should rank higher.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.candidateMultiplier": {
-      label: "Memory Search Hybrid Candidate Multiplier",
-      help: "Expands the candidate pool before reranking (default: 4). Raise this for better recall on noisy corpora, but expect more compute and slightly slower searches.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.mmr.enabled": {
-      label: "Memory Search MMR Re-ranking",
-      help: "Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. Enable when recall looks repetitive; keep off for strict score ordering.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.mmr.lambda": {
-      label: "Memory Search MMR Lambda",
-      help: "Sets MMR relevance-vs-diversity balance (0 = most diverse, 1 = most relevant, default: 0.7). Lower values reduce repetition; higher values keep tightly relevant but may duplicate.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled": {
-      label: "Memory Search Temporal Decay",
-      help: "Applies recency decay so newer memory can outrank older memory when scores are close. Enable when timeliness matters; keep off for timeless reference knowledge.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.query.hybrid.temporalDecay.halfLifeDays": {
-      label: "Memory Search Temporal Decay Half-life (Days)",
-      help: "Controls how fast older memory loses rank when temporal decay is enabled (half-life in days, default: 30). Lower values prioritize recent context more aggressively.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.cache.enabled": {
-      label: "Memory Search Embedding Cache",
-      help: "Caches computed chunk embeddings in SQLite so reindexing and incremental updates run faster (default: true). Keep this enabled unless investigating cache correctness or minimizing disk usage.",
-      tags: ["storage"],
-    },
-    "agents.defaults.memorySearch.cache.maxEntries": {
-      label: "Memory Search Embedding Cache Max Entries",
-      help: "Sets a best-effort upper bound on cached embeddings kept in SQLite for memory search. Use this when controlling disk growth matters more than peak reindex speed.",
-      tags: ["performance", "storage"],
-    },
     memory: {
       label: "Memory",
-      help: "Memory backend configuration (global).",
+      help: "The memory plugin's settings (global).",
       tags: ["advanced"],
-    },
-    "memory.backend": {
-      label: "Memory Backend",
-      help: 'Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. Keep "builtin" unless you intentionally operate QMD.',
-      tags: ["storage"],
     },
     "memory.citations": {
       label: "Memory Citations Mode",
       help: 'Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. Keep "auto" for a balanced signal-to-noise default.',
-      tags: ["storage"],
-    },
-    "memory.qmd.command": {
-      label: "QMD Binary",
-      help: "Sets the executable path for the `qmd` binary used by the QMD backend (default: resolved from PATH). Use an explicit absolute path when multiple qmd installs exist or PATH differs across environments.",
-      tags: ["storage"],
-    },
-    "memory.qmd.mcporter": {
-      label: "QMD MCPorter",
-      help: "Routes QMD work through mcporter (MCP runtime) instead of spawning `qmd` for each call. Use this when cold starts are expensive on large models; keep direct process mode for simpler local setups.",
-      tags: ["storage"],
-    },
-    "memory.qmd.mcporter.enabled": {
-      label: "QMD MCPorter Enabled",
-      help: "Routes QMD through an mcporter daemon instead of spawning qmd per request, reducing cold-start overhead for larger models. Keep disabled unless mcporter is installed and configured.",
-      tags: ["storage"],
-    },
-    "memory.qmd.mcporter.serverName": {
-      label: "QMD MCPorter Server Name",
-      help: "Names the mcporter server target used for QMD calls (default: qmd). Change only when your mcporter setup uses a custom server name for qmd mcp keep-alive.",
-      tags: ["storage"],
-    },
-    "memory.qmd.mcporter.startDaemon": {
-      label: "QMD MCPorter Start Daemon",
-      help: "Automatically starts the mcporter daemon when mcporter-backed QMD mode is enabled (default: true). Keep enabled unless process lifecycle is managed externally by your service supervisor.",
-      tags: ["storage"],
-    },
-    "memory.qmd.searchMode": {
-      label: "QMD Search Mode",
-      help: 'Selects the QMD retrieval path: "query" uses standard query flow, "search" uses search-oriented retrieval, and "vsearch" emphasizes vector retrieval. Keep default unless tuning relevance quality.',
-      tags: ["storage"],
-    },
-    "memory.qmd.includeDefaultMemory": {
-      label: "QMD Include Default Memory",
-      help: "Automatically indexes default memory files (MEMORY.md and memory/**/*.md) into QMD collections. Keep enabled unless you want indexing controlled only through explicit custom paths.",
-      tags: ["storage"],
-    },
-    "memory.qmd.paths": {
-      label: "QMD Extra Paths",
-      help: "Adds custom directories or files to include in QMD indexing, each with an optional name and glob pattern. Use this for project-specific knowledge locations that are outside default memory paths.",
-      tags: ["storage"],
-    },
-    "memory.qmd.paths.path": {
-      label: "QMD Path",
-      help: "Defines the root location QMD should scan, using an absolute path or `~`-relative path. Use stable directories so collection identity does not drift across environments.",
-      tags: ["storage"],
-    },
-    "memory.qmd.paths.pattern": {
-      label: "QMD Path Pattern",
-      help: "Filters files under each indexed root using a glob pattern, with default `**/*.md`. Use narrower patterns to reduce noise and indexing cost when directories contain mixed file types.",
-      tags: ["storage"],
-    },
-    "memory.qmd.paths.name": {
-      label: "QMD Path Name",
-      help: "Sets a stable collection name for an indexed path instead of deriving it from filesystem location. Use this when paths vary across machines but you want consistent collection identity.",
-      tags: ["storage"],
-    },
-    "memory.qmd.sessions.enabled": {
-      label: "QMD Session Indexing",
-      help: "Indexes session transcripts into QMD so recall can include prior conversation content (experimental, default: false). Enable only when transcript memory is required and you accept larger index churn.",
-      tags: ["storage"],
-    },
-    "memory.qmd.sessions.exportDir": {
-      label: "QMD Session Export Directory",
-      help: "Overrides where sanitized session exports are written before QMD indexing. Use this when default state storage is constrained or when exports must land on a managed volume.",
-      tags: ["storage"],
-    },
-    "memory.qmd.sessions.retentionDays": {
-      label: "QMD Session Retention (days)",
-      help: "Defines how long exported session files are kept before automatic pruning, in days (default: unlimited). Set a finite value for storage hygiene or compliance retention policies.",
-      tags: ["storage"],
-    },
-    "memory.qmd.update.interval": {
-      label: "QMD Update Interval",
-      help: "Sets how often QMD refreshes indexes from source content (duration string, default: 5m). Shorter intervals improve freshness but increase background CPU and I/O.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.update.debounceMs": {
-      label: "QMD Update Debounce (ms)",
-      help: "Sets the minimum delay between consecutive QMD refresh attempts in milliseconds (default: 15000). Increase this if frequent file changes cause update thrash or unnecessary background load.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.update.onBoot": {
-      label: "QMD Update on Startup",
-      help: "Runs an initial QMD update once during gateway startup (default: true). Keep enabled so recall starts from a fresh baseline; disable only when startup speed is more important than immediate freshness.",
-      tags: ["storage"],
-    },
-    "memory.qmd.update.waitForBootSync": {
-      label: "QMD Wait for Boot Sync",
-      help: "Blocks startup completion until the initial boot-time QMD sync finishes (default: false). Enable when you need fully up-to-date recall before serving traffic, and keep off for faster boot.",
-      tags: ["storage"],
-    },
-    "memory.qmd.update.embedInterval": {
-      label: "QMD Embed Interval",
-      help: "Sets how often QMD recomputes embeddings (duration string, default: 60m; set 0 to disable periodic embeds). Lower intervals improve freshness but increase embedding workload and cost.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.update.commandTimeoutMs": {
-      label: "QMD Command Timeout (ms)",
-      help: "Sets timeout for QMD maintenance commands such as collection list/add in milliseconds (default: 30000). Increase when running on slower disks or remote filesystems that delay command completion.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.update.updateTimeoutMs": {
-      label: "QMD Update Timeout (ms)",
-      help: "Sets maximum runtime for each `qmd update` cycle in milliseconds (default: 120000). Raise this for larger collections; lower it when you want quicker failure detection in automation.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.update.embedTimeoutMs": {
-      label: "QMD Embed Timeout (ms)",
-      help: "Sets maximum runtime for each `qmd embed` cycle in milliseconds (default: 120000). Increase for heavier embedding workloads or slower hardware, and lower to fail fast under tight SLAs.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.limits.maxResults": {
-      label: "QMD Max Results",
-      help: "Limits how many QMD hits are returned into the agent loop for each recall request (default: 6). Increase for broader recall context, or lower to keep prompts tighter and faster.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.limits.maxSnippetChars": {
-      label: "QMD Max Snippet Chars",
-      help: "Caps per-result snippet length extracted from QMD hits in characters (default: 700). Lower this when prompts bloat quickly, and raise only if answers consistently miss key details.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.limits.maxInjectedChars": {
-      label: "QMD Max Injected Chars",
-      help: "Caps how much QMD text can be injected into one turn across all hits. Use lower values to control prompt bloat and latency; raise only when context is consistently truncated.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.limits.timeoutMs": {
-      label: "QMD Search Timeout (ms)",
-      help: "Sets per-query QMD search timeout in milliseconds (default: 4000). Increase for larger indexes or slower environments, and lower to keep request latency bounded.",
-      tags: ["performance", "storage"],
-    },
-    "memory.qmd.scope": {
-      label: "QMD Surface Scope",
-      help: "Defines which sessions/channels are eligible for QMD recall using session.sendPolicy-style rules. Keep default direct-only scope unless you intentionally want cross-chat memory sharing.",
       tags: ["storage"],
     },
     auth: {
@@ -15340,17 +12541,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Base URL for the provider endpoint used to serve model requests for that provider entry. Use HTTPS endpoints and keep URLs environment-specific through config templating where needed.",
       tags: ["models"],
     },
-    "models.providers.*.imageBaseUrl": {
-      label: "Model Provider Image Base URL",
-      help: "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
-      tags: ["models", "media"],
-    },
-    "models.providers.*.apiKey": {
-      label: "Model Provider API Key",
-      help: "Provider credential used for API-key based authentication when the provider requires direct key auth. Use secret/env substitution and avoid storing real keys in committed config files.",
-      tags: ["security", "auth", "models"],
-      sensitive: true,
-    },
     "models.providers.*.auth": {
       label: "Model Provider Auth Mode",
       help: 'Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. Match this to your provider requirements.',
@@ -15368,7 +12558,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.providers.*.headers": {
       label: "Model Provider Headers",
-      help: "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
+      help: "Static HTTP headers merged into provider requests for tenant routing or custom gateway requirements. A header named for a credential (api-key, Authorization, x-api-key) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in api-key on every call.",
       tags: ["models"],
     },
     "models.providers.*.authHeader": {
@@ -15393,12 +12583,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.bedrockDiscovery.enabled": {
       label: "Amazon Bedrock Enabled",
-      help: "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off, AWS_BEARER_TOKEN_BEDROCK included; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a Bedrock API key, a key pair, AWS_PROFILE, or container or web-identity credentials).",
+      help: "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a key pair, AWS_PROFILE, or container or web-identity credentials). A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is not one: no Bedrock request reads it, and Providers imports it as a connection.",
       tags: ["models"],
     },
     "models.bedrockDiscovery.region": {
       label: "Amazon Bedrock Region",
-      help: "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to, whether AWS_BEARER_TOKEN_BEDROCK or SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
+      help: "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to on SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
       tags: ["models"],
     },
     "models.bedrockDiscovery.providerFilter": {
@@ -15501,21 +12691,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
       tags: ["advanced"],
     },
-    "agents.defaults.judgementModel": {
-      label: "Decision Model",
-      help: "The installation's decision model (provider/model), used by the decide tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.pdfModel.primary": {
-      label: "PDF Model",
-      help: "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.pdfModel.fallbacks": {
-      label: "PDF Model Fallbacks",
-      help: "Ordered fallback PDF models (provider/model).",
-      tags: ["reliability"],
-    },
     "agents.defaults.pdfMaxBytesMb": {
       label: "PDF Max Size (MB)",
       help: "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
@@ -15586,15 +12761,30 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
       tags: ["security", "auth"],
     },
-    "agents.defaults.compaction.triggerTokens": {
-      label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
-      tags: ["security", "auth"],
+    "agents.defaults.compaction.trigger": {
+      label: "Compaction Trigger",
+      help: 'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+      tags: ["advanced"],
     },
-    "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
-      label: "Compaction Checkpoint Output Target",
-      help: "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
-      tags: ["security", "auth", "access"],
+    "agents.defaults.compaction.summary": {
+      label: "Compaction Summary Size",
+      help: "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit, and it is capped so the model is never asked for more than it can write in one reply.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle": {
+      label: "Idle Compaction",
+      help: "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle.enabled": {
+      label: "Idle Compaction Enabled",
+      help: "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle.percent": {
+      label: "Idle Compaction Threshold (%)",
+      help: "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
+      tags: ["advanced"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
       label: "Compaction History Output Target",
@@ -15650,11 +12840,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Compaction Quality Guard Max Retries",
       help: "Maximum number of regeneration retries after a failed safeguard summary quality audit. Use small values to bound extra latency and token cost.",
       tags: ["performance"],
-    },
-    "agents.defaults.compaction.postIndexSync": {
-      label: "Compaction Post-Index Sync",
-      help: 'Controls post-compaction session memory reindex mode: "off", "async", or "await" (default: "async"). Use "await" for strongest freshness, "async" for lower compaction latency, and "off" only when session-memory sync is handled elsewhere.',
-      tags: ["advanced"],
     },
     "agents.defaults.compaction.postCompactionSections": {
       label: "Post-Compaction Context Sections",
@@ -16781,18 +13966,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Provider default output format for Talk mode.",
       tags: ["media"],
     },
-    "talk.providers.*.apiKey": {
-      label: "Talk Provider API Key",
-      help: "Provider API key for Talk mode.",
-      tags: ["security", "auth", "media"],
-      sensitive: true,
-    },
-    "talk.apiKey": {
-      label: "Talk API Key",
-      help: "Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. Prefer talk.providers.elevenlabs.apiKey (fallback: ELEVENLABS_API_KEY).",
-      tags: ["security", "auth", "media"],
-      sensitive: true,
-    },
     "channels.defaults": {
       label: "Channel Defaults",
       help: "Default channel behavior applied across providers when provider-specific settings are not set. Use this to enforce consistent baseline policy before per-provider tuning.",
@@ -17863,10 +15036,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       sensitive: true,
       tags: ["security", "storage"],
     },
-    "agents.list[].memorySearch.remote.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth"],
-    },
     "agents.list[].sandbox.ssh.identityData": {
       sensitive: true,
       tags: ["security", "storage"],
@@ -17878,42 +15047,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.list[].sandbox.ssh.knownHostsData": {
       sensitive: true,
       tags: ["security", "storage"],
-    },
-    "tools.web.search.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.brave.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.firecrawl.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.gemini.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.grok.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.kimi.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "tools.web.search.perplexity.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "tools"],
-    },
-    "messages.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "media"],
-    },
-    "messages.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "media"],
     },
     "channels.telegram.webhookSecret": {
       sensitive: true,
@@ -17927,25 +15060,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       sensitive: true,
       tags: ["security", "auth", "network", "channels"],
     },
-    "channels.discord.voice.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
-    "channels.discord.voice.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
     "channels.discord.accounts.*.token": {
       sensitive: true,
       tags: ["security", "auth", "network", "channels"],
-    },
-    "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
-    "channels.discord.accounts.*.voice.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
     },
     "channels.discord.accounts.*.pluralkit.token": {
       sensitive: true,

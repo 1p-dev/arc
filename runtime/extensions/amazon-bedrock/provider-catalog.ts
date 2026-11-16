@@ -1,5 +1,5 @@
 import { curatedBedrockRegions } from "player-one/plugin-sdk/curated-models";
-import type { ModelDefinitionConfig, ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
+import type { ModelDefinitionConfig, ModelsJsonProviderConfig } from "player-one/plugin-sdk/provider-models";
 import {
   AWS_SDK_CREDENTIALS_MARKER,
   bedrockRuntimeBaseUrl,
@@ -36,10 +36,10 @@ export function amazonBedrockModelsForRegion(region: string): ModelDefinitionCon
  * overlay; the region pin at dispatch follows whichever endpoint wins.
  *
  * `apiKey` is a non-secret marker: pi's ModelRegistry needs one on a
- * provider that defines models, and the real credential (a vault key, the
- * environment's Bedrock API key, or the AWS SDK chain) is resolved per call.
+ * provider that defines models, and the real credential (the connection's
+ * Bedrock API key, or the host's AWS SDK chain) is resolved per call.
  */
-export function buildAmazonBedrockProvider(params: { region: string }): ModelProviderConfig {
+export function buildAmazonBedrockProvider(params: { region: string }): ModelsJsonProviderConfig {
   return {
     baseUrl: bedrockRuntimeBaseUrl(params.region),
     api: "bedrock-converse-stream",

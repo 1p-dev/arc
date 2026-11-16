@@ -14,6 +14,7 @@ function filesWord(count: number): string {
 
 function Title({ change }: { change: Created }) {
   if (change.shareKind === "chat") return <>The invite link to this chat is ready</>;
+  if (change.shareKind === "readonly") return <>The read-only copy of this chat is ready</>;
   const name = change.name.trim();
   if (change.shareKind === "agent") {
     return name ? (
@@ -35,6 +36,9 @@ function Title({ change }: { change: Created }) {
 
 function detailOf(change: Created): string {
   if (change.shareKind === "files") return `${filesWord(change.documents.length)}. ${expiryWords(change.expiresInDays)}.`;
+  if (change.shareKind === "readonly") {
+    return `${change.live ? "Live: follows the chat" : "A snapshot of the chat"}. ${expiryWords(change.expiresInDays)}.`;
+  }
   if (change.shareKind === "chat") {
     return `${expiryWords(change.expiresInDays)}. ${change.maxUses === null ? "No limit on uses" : `Up to ${change.maxUses} uses`}.`;
   }
@@ -46,6 +50,9 @@ function helpOf(change: Created): string {
     return "Send this link to the people you want to share with. Their Player One asks to join, and you approve each request.";
   }
   if (change.shareKind === "chat") return "Send this link to the person you are inviting.";
+  if (change.shareKind === "readonly") {
+    return "Anyone with this link can read the copy. End it from the Share dialog or the Sharing page.";
+  }
   return "Anyone with this link can talk to the agent.";
 }
 

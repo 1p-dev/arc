@@ -22,7 +22,7 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/models/effort")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/vault")).toBe("admin-security");
     expect(openGroupForPath(ADMIN_NAV, "/admin/fold")).toBe("admin-memory");
-    // Embedding Models is under Models only: it is not about memory.
+    // Embedding Models is under AI Providers only: it is not about memory.
     expect(activeNavRoute(ADMIN_NAV, "/admin/embedding-models")).toBe("/admin/embedding-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/embedding-models")).toBe("admin-models");
     // Voice's Health and agents tab is Voice's own route.
@@ -32,6 +32,34 @@ describe("active nav route", () => {
     expect(activeNavRoute(ADMIN_NAV, "/admin/images/vision")).toBe("/admin/images");
     expect(openGroupForPath(ADMIN_NAV, "/admin/images/vision")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/decision-models")).toBe("admin-models");
+  });
+
+  it("puts each section's hub page in its section, so the menu and the rail mark it there", () => {
+    expect(activeNavRoute(ADMIN_NAV, "/admin/communications")).toBe("/admin/communications");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/communications")).toBe("admin-connections");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/installation")).toBe("admin-instance");
+    // The hub's path is no page's prefix: /admin/memory does not claim /admin/memory-models.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/memory-models")).toBeNull();
+  });
+
+  it("never shows Overview as the page on an Admin path the tree does not show", () => {
+    const shown = ADMIN_NAV.filter((node) => node.key !== "admin-developer");
+    expect(activeNavRoute(shown, "/admin/developer")).toBeNull();
+    expect(activeNavRoute(shown, "/admin")).toBe("/admin");
+  });
+
+  it("lists Decision Models straight after Agent Models in the AI Providers group", () => {
+    // Operator, 2026-11-12: the model pages the operator reaches for most come first.
+    const group = ADMIN_NAV.find((node) => node.key === "admin-models");
+    const keys = (group?.children ?? []).map((node) => node.key);
+    expect(keys[0]).toBe("admin-providers");
+    // Operator, 2026-11-14: the group is AI Providers and its first page Accounts.
+    // The keys stay (a stored closed group and the Often used list read them).
+    expect(group?.label).toBe("AI Providers");
+    expect(group?.children?.[0]?.label).toBe("Accounts");
+    expect(group?.children?.[0]?.to).toBe("/admin/accounts");
+    expect(keys.indexOf("admin-decision-models")).toBe(keys.indexOf("admin-agent-models") + 1);
+    expect(keys.indexOf("admin-agent-models")).toBeGreaterThan(-1);
   });
 
   it("applies the same rule to the main menu", () => {

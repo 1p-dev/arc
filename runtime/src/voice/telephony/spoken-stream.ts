@@ -3,7 +3,19 @@
  *
  * The rule is channel-voice's, the same one the browser call's voice-bot
  * enforces (services/voice-bot, SayFilterProcessor): only text inside
- * `[[e:say]] ... [[/e:say]]` is spoken. Everything outside a say block is
+ * `[[e:say]] ... [[/e:say]]` is spoken. The single-bracket spelling
+ * (`[e:say]` ... `[/e:say]`) opens and closes a block too, in any pairing: a
+ * model sometimes writes it, and the double one stays what skills teach. The
+ * UI (parsing.ts) and the voice-bot read the same two spellings, and the same
+ * code rule: a tag inside inline code or a fenced block is text about the tag.
+ * Outside a say block, a run of N backticks opens a code span that the next run
+ * of exactly N closes (an inline span, N < 3, also ends at the line end), and a
+ * run of three or more tildes opens a fence that the next run of exactly as many
+ * tildes closes (a shorter run of tildes is plain text); the span's text is
+ * chat-only, `[hangup]` and `[speed:X]` in it included. Inside a say block
+ * backticks and tildes are plain speech. A tag cut off at the very end of the
+ * reply (`Hi [[/e:say]`, `[e:sa`) is dropped, neither spoken nor shown, as the
+ * voice-bot and the chat drop it. Everything outside a say block is
  * chat-only: it stays in the transcript (the runner stores the whole reply)
  * and never reaches the provider. A reply with no say block speaks nothing.
  * An unclosed block closes at the end of the reply. `[hangup]` anywhere ends
@@ -29,6 +41,10 @@
 
 export const SAY_OPEN = "[[e:say]]";
 export const SAY_CLOSE = "[[/e:say]]";
+const SAY_OPEN_SINGLE = "[e:say]";
+const SAY_CLOSE_SINGLE = "[/e:say]";
+const SAY_OPENS = [SAY_OPEN, SAY_OPEN_SINGLE] as const;
+const SAY_CLOSES = [SAY_CLOSE, SAY_CLOSE_SINGLE] as const;
 const HANGUP_TAG = "[hangup]";
 const SPEED_TAG_RE = /^\[speed:\s*([0-9]+(?:\.[0-9]+)?)\s*\]/;
 
@@ -63,6 +79,41 @@ export type SpokenStreamFilter = {
   readonly state: SpokenStreamState;
 };
 
+/** The end of the run of the character `text[from]` that starts at `from`. */
+function runEnd(text: string, from: number): number {
+  let end = from;
+  while (text[end] === text[from]) {
+    end++;
+  }
+  return end;
+}
+
+/**
+ * The next `[` at or after `from`, or outside a say block also the next code
+ * fence run; -1 when there is none. A backtick run of any length is a stop; a
+ * tilde run is one from three (`~~` is plain text), or when it touches the end
+ * of the text, where the next chunk may grow it.
+ */
+function nextStop(text: string, from: number, inside: boolean): number {
+  let i = from;
+  while (i < text.length) {
+    const char = text[i];
+    if (char === "[") {
+      return i;
+    }
+    if (!inside && (char === "`" || char === "~")) {
+      const end = runEnd(text, i);
+      if (char === "`" || end - i >= 3 || end === text.length) {
+        return i;
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
 /** Could this text still grow into one of the markers or tags we act on? */
 function isMarkerPrefix(text: string, markers: readonly string[]): boolean {
   if (text.length === 0) {
@@ -87,6 +138,35 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
   let pending = "";
   /** Whether the open block has spoken anything yet; a block that spoke nothing gets no flush token. */
   let blockSpoke = false;
+  /** The run of backticks or tildes that opened the code span we are in outside a say block, else "". */
+  let codeRun = "";
+
+  /** Where the code span ends: the index to resume at, and whether to hold the rest (a fence run touching the buffer's end may still grow). */
+  const scanCode = (buffer: string, from: number, flush: boolean): { next: number; hold: boolean } => {
+    const char = codeRun[0];
+    const inline = char === "`" && codeRun.length < 3;
+    let i = from;
+    while (i < buffer.length) {
+      if (buffer[i] === "\n" && inline) {
+        codeRun = "";
+        return { next: i + 1, hold: false };
+      }
+      if (buffer[i] === char) {
+        const end = runEnd(buffer, i);
+        if (end === buffer.length && !flush) {
+          return { next: i, hold: true };
+        }
+        if (end - i === codeRun.length) {
+          codeRun = "";
+          return { next: end, hold: false };
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    return { next: i, hold: false };
+  };
 
   /** Strip a control tag at the head of `text`, recording it. Returns its length, or 0. */
   const consumeTag = (text: string): number => {
@@ -118,7 +198,16 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
       blockSpoke = true;
     };
     while (cursor < buffer.length) {
-      const open = buffer.indexOf("[", cursor);
+      if (!inside && codeRun) {
+        const code = scanCode(buffer, cursor, flush);
+        state.chatOnlyChars += code.next - cursor;
+        cursor = code.next;
+        if (code.hold) {
+          return { wire, spoken, rest: buffer.slice(cursor) };
+        }
+        continue;
+      }
+      const open = nextStop(buffer, cursor, inside);
       const plain = open === -1 ? buffer.slice(cursor) : buffer.slice(cursor, open);
       if (inside) {
         speak(plain);
@@ -129,14 +218,29 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = buffer.length;
         break;
       }
+      if (buffer[open] !== "[") {
+        const end = runEnd(buffer, open);
+        if (end === buffer.length && !flush) {
+          // The run may still grow: hold it.
+          return { wire, spoken, rest: buffer.slice(open) };
+        }
+        // A run of one or two tildes is plain text; anything else opens a code span.
+        if (buffer[open] === "`" || end - open >= 3) {
+          codeRun = buffer.slice(open, end);
+        }
+        state.chatOnlyChars += end - open;
+        cursor = end;
+        continue;
+      }
       const candidate = buffer.slice(open);
       const tagLength = consumeTag(candidate);
       if (tagLength > 0) {
         cursor = open + tagLength;
         continue;
       }
-      const marker = inside ? SAY_CLOSE : SAY_OPEN;
-      if (candidate.startsWith(marker)) {
+      const markers = inside ? SAY_CLOSES : SAY_OPENS;
+      const marker = markers.find((m) => candidate.startsWith(m));
+      if (marker) {
         inside = !inside;
         if (inside) {
           state.sawSayBlock = true;
@@ -149,9 +253,14 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = open + marker.length;
         continue;
       }
-      if (!flush && isMarkerPrefix(candidate, [marker, HANGUP_TAG])) {
+      if (!flush && isMarkerPrefix(candidate, [...markers, HANGUP_TAG])) {
         // Might be a marker or tag cut by the chunk boundary: hold it.
         return { wire, spoken, rest: candidate };
+      }
+      if (flush && markers.some((m) => m.length > candidate.length && m.startsWith(candidate))) {
+        // A say tag cut off at the very end of the reply: dropped, neither spoken nor kept.
+        cursor = buffer.length;
+        break;
       }
       // An ordinary bracket: it belongs to whichever side we are on.
       if (inside) {

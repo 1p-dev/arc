@@ -104,15 +104,16 @@ describe("the band", () => {
     const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
     render(<PanelHost panels={panels} />);
     const tabs = [...document.querySelectorAll<HTMLElement>("[data-tab-header-tabs] [data-panels-tab]")];
-    expect(tabs.map((t) => t.querySelector("button")?.textContent)).toEqual(["Report", "Site"]);
+    // Newest first: "Site" opened after "Report", so it stands at the left (operator, 2026-11-09).
+    expect(tabs.map((t) => t.querySelector("button")?.textContent)).toEqual(["Site", "Report"]);
     // The shared ResponsiveTab's underline; the current tab is said by its title button, which takes the focus.
-    expect(tabs[1].getAttribute("aria-current")).toBeNull();
-    expect(tabs[1].querySelector("button")?.getAttribute("aria-current")).toBe("true");
+    expect(tabs[0].getAttribute("aria-current")).toBeNull();
+    expect(tabs[0].querySelector("button")?.getAttribute("aria-current")).toBe("true");
     expect(document.querySelector("[data-panels-band]")?.getAttribute("role")).toBe("group");
-    expect(tabs[1].className).toContain("border-primary");
-    fireEvent.click(tabs[0].querySelector("button")!);
+    expect(tabs[0].className).toContain("border-primary");
+    fireEvent.click(tabs[1].querySelector("button")!);
     expect(panels.focus).toHaveBeenCalledWith("t1");
-    fireEvent(tabs[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    fireEvent(tabs[1], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     expect(panels.close).toHaveBeenCalledWith("t1");
     // Each tab has its own close: shown on the visible tab, on hover for the others.
     const closeSite = screen.getByRole("button", { name: "Close Site" });

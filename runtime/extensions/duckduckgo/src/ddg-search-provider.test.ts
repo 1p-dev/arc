@@ -26,8 +26,7 @@ describe("duckduckgo web search provider", () => {
 
     expect(provider.id).toBe("duckduckgo");
     expect(provider.label).toBe("DuckDuckGo Search (experimental)");
-    expect(provider.requiresCredential).toBe(false);
-    expect(provider.credentialPath).toBe("");
+    expect(provider.connection).toBeUndefined();
     expect(applied.plugins?.entries?.duckduckgo?.enabled).toBe(true);
   });
 

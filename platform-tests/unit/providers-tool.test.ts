@@ -22,6 +22,18 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
         if (method === "providers.discover")
           return { result: { reachable: true, status: 200, models: ["glm-4.5", "glm-5"] } };
         if (method === "providers.list") return { providers: [{ id: "anthropic" }] };
+        if (method === "providers.testAccount")
+          return {
+            result: {
+              ok: true,
+              provider: params.provider,
+              account: params.account ?? "brave:default",
+              via: "own",
+              method: "Ran a 1-result Brave search",
+              detail: "1 result",
+              latencyMs: 412,
+            },
+          };
         if (method === "onboard.status")
           return {
             providers: [
@@ -198,6 +210,28 @@ describe("providers tool", () => {
     expect(requests).toHaveLength(0);
   });
 
+  // The gateway lets a fresh form-card capture go to a custom endpoint only
+  // for the agent that asked for it (vault/provider-credential-destination.ts),
+  // so each link names the asking agent, from the tool's context, never a param.
+  it("names the asking agent on every link, from its context and not from params", async () => {
+    const asMain = (input: Record<string, unknown>) =>
+      (createProvidersTool({ agentId: "main" }).execute as (id: string, p: Record<string, unknown>) => Promise<Result>)(
+        "call_test",
+        input,
+      );
+    await asMain({ action: "connect", provider: "fal", credentialRef: capturedRef, requestedBy: "someone-else" });
+    await asMain({ action: "connect", name: "My proxy", baseUrl: "https://llm.internal", credentialRef: capturedRef });
+    await asMain({ action: "discover", name: "My proxy", baseUrl: "https://llm.internal", credentialRef: capturedRef });
+    const linked = requests.filter((r) => r.method === "providers.connect" || r.method === "providers.discover");
+    expect(linked).toHaveLength(3);
+    for (const request of linked) {
+      expect(request.params.requestedBy).toBe("main");
+    }
+    requests.length = 0;
+    await run({ action: "connect", provider: "fal", credentialRef: capturedRef });
+    expect(requests.find((r) => r.method === "providers.connect")?.params).not.toHaveProperty("requestedBy");
+  });
+
   it("links an image-provider credential without exposing plaintext", async () => {
     const res = await run({ action: "connect", provider: "fal", credentialRef: capturedRef });
     expect(res.status).toBe("ok");
@@ -251,7 +285,7 @@ describe("providers tool", () => {
       (createProvidersTool() as unknown as { description: string }).description,
     );
     expect(description).toMatch(/CANNOT change it/);
-    expect(description).toContain("Settings -> Providers");
+    expect(description).toContain("Admin → Accounts");
     const actions = (
       createProvidersTool() as unknown as {
         parameters: { properties: { action: { enum: string[] } } };
@@ -290,6 +324,27 @@ describe("providers tool", () => {
     const clear = requests.find((r) => r.method === "cooldowns.clear");
     expect(clear?.params.provider).toBe("openai-codex");
     expect(String(res.note ?? "")).toContain("EVERY account");
+  });
+
+  // The Accounts page's Test, for an agent: the same call, so the heal and shakedown skills read the same answer.
+  it("test runs the provider's own test of one account through providers.testAccount", async () => {
+    const res = await run({ action: "test", profileId: "brave:default" });
+    expect(res.status).toBe("ok");
+    const call = requests.find((r) => r.method === "providers.testAccount");
+    expect(call?.params).toEqual({ provider: "brave", account: "brave:default" });
+    expect(res.result).toMatchObject({ ok: true, method: "Ran a 1-result Brave search", detail: "1 result" });
+  });
+
+  it("test with only a provider tests the account that would serve it", async () => {
+    const res = await run({ action: "test", provider: "brave" });
+    expect(res.status).toBe("ok");
+    expect(requests.find((r) => r.method === "providers.testAccount")?.params).toEqual({ provider: "brave" });
+  });
+
+  it("test needs an account or a provider", async () => {
+    const res = await run({ action: "test" });
+    expect(res.status).toBe("error");
+    expect(requests.find((r) => r.method === "providers.testAccount")).toBeUndefined();
   });
 
   it("disconnect removes a connected provider via providers.delete (not by editing files)", async () => {

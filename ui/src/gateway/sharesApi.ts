@@ -91,9 +91,14 @@ function linkOf(answer: Record<string, unknown>): string | null {
 export async function listShares(
   gateway: SharesGateway,
   params: { sessionKey?: string } = {},
-): Promise<{ shares: ShareView[]; wake: ShareChatWakeState }> {
+): Promise<{ shares: ShareView[]; wake: ShareChatWakeState; readonlyCopies: ShareView[] }> {
   const answer = await call(gateway, M.list, params);
-  return { shares: readRows(answer.shares, readShareView), wake: readWakeState(answer.wake) };
+  return {
+    shares: readRows(answer.shares, readShareView),
+    wake: readWakeState(answer.wake),
+    // A chat's read-only copies ride beside its shares (the runtime's `shares.list { sessionKey }`).
+    readonlyCopies: readRows(answer.readonlyCopies, readShareView).filter((share) => share.kind === "readonly"),
+  };
 }
 
 export async function getShare(
@@ -123,7 +128,8 @@ export async function createShare(
   params:
     | { sessionKey: string; kind: "files"; name?: string; documents: Array<{ tabId: string }>; expiresInDays: number | null }
     | { sessionKey: string; kind: "chat"; expiresInDays: number | null; maxUses: number | null }
-    | { kind: "agent"; publicationId?: string; agentId?: string; terms?: AgentShareTerms },
+    | { kind: "agent"; publicationId?: string; agentId?: string; terms?: AgentShareTerms }
+    | ({ sessionKey: string; kind: "readonly"; expiresInDays: number | null } & ReadonlyCopySettings),
 ): Promise<{ share: ShareView | null; link: string | null }> {
   const answer = await call(gateway, M.create, params);
   return { share: readShareFrom(answer), link: linkOf(answer) };
@@ -141,6 +147,31 @@ export type ShareUpdatePatch = {
 
 export async function updateShare(gateway: SharesGateway, shareId: string, patch: ShareUpdatePatch): Promise<ShareView> {
   return shareOrThrow(await call(gateway, M.update, { shareId, ...patch }));
+}
+
+/** How a read-only copy is taken: what it shows and whether it follows the chat. */
+export type ReadonlyCopySettings = {
+  operatorLabel: "name" | "operator";
+  live: boolean;
+};
+
+/** A change to an existing copy: its settings, or the ids of its files the operator does not share. */
+export type ReadonlyCopyChange = Partial<ReadonlyCopySettings> & { excluded?: string[] };
+
+/** For a copy open only to people signed in here: the path, with a one-time code, this browser goes to. */
+export async function readonlySigninPath(gateway: SharesGateway, token: string): Promise<string | null> {
+  const answer = await call(gateway, M.readonlySignin, { token });
+  const path = answer.path;
+  return typeof path === "string" && path.startsWith("/__a2a__/read/") ? path : null;
+}
+
+/** Update copy: a new snapshot of the chat as it is now, with these settings when given. A person's alone. */
+export async function updateReadonlyCopy(
+  gateway: SharesGateway,
+  shareId: string,
+  settings: ReadonlyCopyChange = {},
+): Promise<ShareView> {
+  return shareOrThrow(await call(gateway, M.update, { shareId, readonly: settings }));
 }
 
 /** The chat arm of `shares.update` (Q16): the chat's daily wake limit, a whole number or none. */

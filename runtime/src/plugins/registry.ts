@@ -7,12 +7,12 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/s
 import { registerInternalHook } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
 import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
-import { registerMemoryPromptSection } from "../memory/prompt-section.js";
 import { resolveUserPath } from "../utils.js";
 import { registerPluginCommand, validatePluginCommandDefinition } from "./command-registration.js";
 import { normalizePluginHttpPath } from "./http-path.js";
 import { findOverlappingPluginHttpRoute } from "./http-route-overlap.js";
 import { registerPluginInteractiveHandler } from "./interactive.js";
+import { registerMemoryPromptSection } from "./memory-prompt-section.js";
 import { recordOperatorTool } from "./operator-extensions/tools.js";
 import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
 import { normalizeRegisteredProvider } from "./provider-validation.js";

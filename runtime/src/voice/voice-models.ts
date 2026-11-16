@@ -1,4 +1,5 @@
-import { speaksOnLiveCalls } from "../canon/voice-speech-models.js";
+import { liveCallSocketFor, NO_VOICE_BOT_CAPABILITIES, type VoiceBotSupports } from "../canon/voice-speech-models.js";
+import type { SpeechSocket } from "../catalog/catalogue-format.js";
 import {
   curatedDefaultFor,
   curatedKindDispatchId,
@@ -74,20 +75,24 @@ export function defaultVoiceModelFor(
  * The speech model a live call on `provider` speaks with. `named` is the one
  * the request or the agent names; without one, the installation's pick, else
  * the catalogue's `speech` default. It is sent as the catalogue's current id,
- * when a live call can speak with that row (`speaksOnLiveCalls`: the call's
- * socket serves it). A row the socket does not serve (one served only on a
- * socket the voice-bot does not speak) falls to the first that it does serve
- * of: the installation's pick, the catalogue's `speech` default, then the
- * provider's other speech rows in file order; `unfit` names the row it
- * replaced. An id the catalogue does not know is sent as written, as before.
- * `model` is undefined when nothing is named and there is no default, or when
- * no speech row of the provider can speak on a live call.
+ * when a live call can speak with that row: one of the provider's live sockets
+ * the connected voice-bot speaks serves it (`liveCallSocketFor`, with what the
+ * voice-bot announced in `supports`). A row no such socket serves (one served
+ * only on Text to Dialogue, to a voice-bot without that capability) falls to
+ * the first that one does serve of: the installation's pick, the catalogue's
+ * `speech` default, then the provider's other speech rows in file order;
+ * `unfit` names the row it replaced. `socket` is the socket the call streams
+ * the model over, which the voice-bot opens for it; absent for a provider no
+ * socket bounds and for an id the catalogue does not know, which is sent as
+ * written, as before. `model` is undefined when nothing is named and there is
+ * no default, or when no speech row of the provider can speak on a live call.
  */
 export function liveCallSpeechModel(
   cfg: PlayerOneConfig | undefined,
   provider: string,
   named: string | undefined,
-): { model?: string; unfit?: string } {
+  supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
+): { model?: string; unfit?: string; socket?: SpeechSocket } {
   const candidate = named?.trim() || defaultVoiceModelFor(cfg, "speech", provider);
   if (!candidate) {
     return {};
@@ -97,8 +102,9 @@ export function liveCallSpeechModel(
   if (!row) {
     return { model: id };
   }
-  if (speaksOnLiveCalls(provider, row)) {
-    return { model: row.id };
+  const socket = liveCallSocketFor(provider, row, supports);
+  if (socket !== null) {
+    return { model: row.id, ...(socket ? { socket } : {}) };
   }
   const fallbacks = [
     defaultVoiceModelFor(cfg, "speech", provider),
@@ -107,11 +113,35 @@ export function liveCallSpeechModel(
   ];
   for (const fallback of fallbacks) {
     const fit = fallback ? curatedKindModel("speech", provider, fallback) : undefined;
-    if (fit && speaksOnLiveCalls(provider, fit)) {
-      return { model: fit.id, unfit: row.id };
+    const fitSocket = fit ? liveCallSocketFor(provider, fit, supports) : null;
+    if (fit && fitSocket !== null) {
+      return { model: fit.id, unfit: row.id, ...(fitSocket ? { socket: fitSocket } : {}) };
     }
   }
   return { unfit: row.id };
+}
+
+/**
+ * The speech model and socket to send the voice-bot connected now for a call
+ * prepared for a socket it does not speak, which happens when the voice-bot
+ * changed after voice.session.start chose them (a roll or a rollback): the
+ * model `liveCallSpeechModel` gives that voice-bot instead, so a model is never
+ * sent to a voice-bot that cannot speak it. Undefined when the call goes as
+ * prepared.
+ */
+export function liveCallSpeechForVoiceBot(
+  cfg: PlayerOneConfig | undefined,
+  call: { ttsProvider?: string; ttsModel?: string; ttsSocket?: SpeechSocket },
+  supports: VoiceBotSupports,
+): { ttsModel: string; ttsSocket?: SpeechSocket } | undefined {
+  if (!call.ttsProvider || !call.ttsModel || !call.ttsSocket) {
+    return undefined;
+  }
+  const live = liveCallSpeechModel(cfg, call.ttsProvider, call.ttsModel, supports);
+  if (!live.model || live.socket === call.ttsSocket) {
+    return undefined;
+  }
+  return { ttsModel: live.model, ...(live.socket ? { ttsSocket: live.socket } : {}) };
 }
 
 /**

@@ -48,7 +48,9 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { workspacesKind } from "@/components/projects/add-existing-kinds";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
@@ -423,7 +425,7 @@ export default function WorkspaceSelector() {
   const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const projectActionGuard = useProjectActionGuard();
   const createProjectGuard = useProjectActionGuard("create");
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("workspace");
   const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
@@ -554,6 +556,13 @@ export default function WorkspaceSelector() {
         : workspaces,
     [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, workspaces],
   );
+  const existingWorkspaces = useMemo(() => workspacesKind(workspaces), [workspaces]);
+  const headerNewWorkspaceRef = useRef<HTMLButtonElement>(null);
+  const addExisting = useAddExisting(existingWorkspaces, {
+    makeWith: "New workspace",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewWorkspaceRef.current,
+  });
 
   const projectScopedFoldProjects = useMemo(() => {
     const foldProjectIds = new Set(
@@ -720,6 +729,12 @@ export default function WorkspaceSelector() {
     );
   }
 
+  // A project with none of the workspaces: the empty state's row has a New workspace of its own, so the strip's goes
+  // while it shows, in the strip and in its collapsed menu, and the page is not shown two. In All projects the row
+  // asks for a project instead, and the strip's New stays.
+  const projectEmpty = resourceScopeReady && filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled;
+  const emptyHasNew = projectEmpty && !allProjects;
+
   const inlineWorkspaceActions = (
     <>
       <ConnectStorageButton
@@ -727,18 +742,21 @@ export default function WorkspaceSelector() {
         onConnected={() => void load()}
         className="gap-1.5 px-3 py-1 text-xs font-medium shadow-none [&>svg]:h-3 [&>svg]:w-3"
       />
-      <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          disabled={createProjectGuard.disabled}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label="New workspace"
-        >
-          <Plus className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
-          <span>New workspace</span>
-        </button>
-      </ProjectActionGuardTooltip>
+      {emptyHasNew ? null : (
+        <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+          <button
+            ref={headerNewWorkspaceRef}
+            type="button"
+            onClick={() => setShowCreate(true)}
+            disabled={createProjectGuard.disabled}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="New workspace"
+          >
+            <Plus className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
+            <span>New workspace</span>
+          </button>
+        </ProjectActionGuardTooltip>
+      )}
     </>
   );
 
@@ -763,20 +781,22 @@ export default function WorkspaceSelector() {
             Connect storage
           </button>
         </ProjectActionGuardTooltip>
-        <ProjectActionGuardTooltip reason={createProjectGuard.reason} className="w-full">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileActionsOpen(false);
-              setShowCreate(true);
-            }}
-            disabled={createProjectGuard.disabled}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            New workspace
-          </button>
-        </ProjectActionGuardTooltip>
+        {emptyHasNew ? null : (
+          <ProjectActionGuardTooltip reason={createProjectGuard.reason} className="w-full">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileActionsOpen(false);
+                setShowCreate(true);
+              }}
+              disabled={createProjectGuard.disabled}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              New workspace
+            </button>
+          </ProjectActionGuardTooltip>
+        )}
       </div>
     </TabHeaderOverflow>
   );
@@ -985,8 +1005,23 @@ export default function WorkspaceSelector() {
           </div>
         )}
 
-        {resourceScopeReady && filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled && (
-          <ProjectScopedEmptyState icon={FolderOpen} noun="workspaces" />
+        {projectEmpty && (
+          <ProjectScopedEmptyState
+            icon={FolderOpen}
+            noun="workspaces"
+            makes
+            actions={(
+              <>
+                <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+                  <Button type="button" size={EMPTY_STATE_BUTTON_SIZE} onClick={() => setShowCreate(true)} disabled={createProjectGuard.disabled}>
+                    <Plus aria-hidden="true" className="h-4 w-4" />
+                    New workspace
+                  </Button>
+                </ProjectActionGuardTooltip>
+                {addExisting.button}
+              </>
+            )}
+          />
         )}
 
         {resourceScopeReady && !loading && filteredWorkspaces.length > 0 && (
@@ -1030,6 +1065,7 @@ export default function WorkspaceSelector() {
         onCreated={handleCreated}
         existingNames={workspaces.map((ws) => ws.name)}
       />
+      {addExisting.sheet}
     </PageShell>
   );
 }

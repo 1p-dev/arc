@@ -29,15 +29,12 @@ describe("bundled provider auth env vars", () => {
   });
 
   it("reads bundled provider auth env vars from plugin manifests", () => {
-    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.brave).toEqual(["BRAVE_API_KEY"]);
-    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.firecrawl).toEqual(["FIRECRAWL_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES["github-copilot"]).toEqual([
       "COPILOT_GITHUB_TOKEN",
       "GH_TOKEN",
       "GITHUB_TOKEN",
     ]);
-    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).toEqual(["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]);
-    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.tavily).toEqual(["TAVILY_API_KEY"]);
+    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).toEqual(["PERPLEXITY_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES["minimax-portal"]).toEqual([
       "MINIMAX_OAUTH_TOKEN",
       "MINIMAX_CODE_PLAN_KEY",
@@ -45,6 +42,15 @@ describe("bundled provider auth env vars", () => {
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.openai).toEqual(["OPENAI_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.fal).toEqual(["FAL_KEY"]);
     expect("openai-codex" in BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES).toBe(false);
+  });
+
+  it("declares no environment key for a search provider, whose search runs on its connection", () => {
+    // One provider connection, phase 4: a search key in the environment is never read, so the search
+    // plugins declare none, and an OpenRouter key is never Perplexity's.
+    for (const pluginId of ["brave", "exa", "tavily", "firecrawl"]) {
+      expect(pluginId in BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES).toBe(false);
+    }
+    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).not.toContain("OPENROUTER_API_KEY");
   });
 
   it("supports check mode for stale generated artifacts", () => {

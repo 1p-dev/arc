@@ -18,14 +18,15 @@ function readAuthProfiles(): Record<string, AuthProfileCredential> | null {
 
 /** Resolve provider auth without reading secret material.
  *
- * A readable store is authoritative. Any eligible named profile counts,
+ * A provider is connected only through the credential store: a key in the
+ * environment never calls a provider, so it never counts here (plan
+ * one-provider-connection, phase 7). A readable store is authoritative. Any eligible named profile counts,
  * including keyRef, tokenRef and oauthRef entries produced by the vault
  * migration. An unreadable store remains unknown so catalogue pruning fails
  * open rather than blanking a picker during a transient file error.
  */
 export function providerAuthState(
   providerIds: readonly string[],
-  envVars: readonly string[] = [],
   /**
    * How a provider id is compared, applied to the accepted ids and to each
    * stored credential's provider alike. Left out, ids compare lowercased. The
@@ -34,10 +35,6 @@ export function providerAuthState(
    */
   normalizeId: (id: string) => string = (id) => id,
 ): AuthState {
-  for (const envVar of envVars) {
-    if ((process.env[envVar] ?? "").trim().length > 0) return "present";
-  }
-
   const profiles = readAuthProfiles();
   if (profiles === null) return "unknown";
   const normalize = (id: string) => normalizeId(id.trim().toLowerCase());

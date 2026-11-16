@@ -97,6 +97,35 @@ describe("the hydrated search's tool attach", () => {
     expect(result.refused.map((tool) => tool.name)).toEqual(toolset.tools.slice(1));
   });
 
+  // The arc toolset names teammate and teammate_send, so that one load equips
+  // an agent whichever of the two it holds (a coding agent holds the second in
+  // place of the first). This is the path a `teammate` start's `tools: ["arc"]`
+  // takes, where a refused member is reported to the manager as left out.
+  it("attaches the one of the teammate pair the agent holds from a toolset, and refuses nothing for the other", async () => {
+    const rest = getToolset("arc")!.tools.filter((name) => name !== "teammate" && name !== "teammate_send");
+    mockedAllowlist.mockResolvedValue(new Set([...rest, "teammate_send"]));
+    const coder = await attachTools({ ...OWNER, agentId: "coder", sessionKey: "agent:coder:aa:attach" }, ["arc"]);
+    expect(coder.attached.map((tool) => tool.name)).toEqual(getToolset("arc")!.tools.filter((n) => n !== "teammate"));
+    expect(coder.refused).toEqual([]);
+
+    mockedAllowlist.mockResolvedValue(new Set([...rest, "teammate"]));
+    const lead = await attachTools({ ...OWNER, agentId: "lead", sessionKey: "agent:lead:aa:attach" }, ["arc"]);
+    expect(lead.attached.map((tool) => tool.name)).toEqual(
+      getToolset("arc")!.tools.filter((n) => n !== "teammate_send"),
+    );
+    expect(lead.refused).toEqual([]);
+  });
+
+  it("refuses teammate asked for by name by naming teammate_send, which the agent holds in its place", async () => {
+    mockedAllowlist.mockResolvedValue(new Set(["web_search", "teammate_send"]));
+    const result = await attachTools(OWNER, ["teammate"]);
+    expect(result.attached).toEqual([]);
+    expect(result.refused).toEqual([
+      { name: "teammate", reason: expect.stringContaining("use teammate_send, which this agent holds in its place") },
+    ]);
+    expect(result.refused[0].reason).not.toContain("ask the operator");
+  });
+
   it("refuses a tool the store would not take for want of a session entry rather than reporting it attached", async () => {
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: [] });
     const result = await attachTools(OWNER, ["web_search"]);

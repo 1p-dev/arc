@@ -48,6 +48,7 @@ describe("Project Manage routes", () => {
       "/project/automations/scheduled-tasks",
     );
     expect(projectEntityManageRoute("contact_list")).toBe("/project/manage");
+    expect(projectEntityManageRoute("team")).toBe("/project/manage/team");
   });
 });
 
@@ -79,6 +80,8 @@ describe("project switch navigation", () => {
     "/cron/scheduled-task-1/123456",
     "/manage/flows/run-1",
     "/manage/memories/customer-support",
+    "/manage/teams/team-1",
+    "/manage/teams/team-1/members",
   ])("treats %s as a project-bound item", (pathname) => {
     expect(shouldOpenProjectDashboardAfterSwitch(pathname)).toBe(true);
   });
@@ -109,6 +112,7 @@ describe("project switch navigation", () => {
     "/manage/flows/providers",
     "/manage/flows/configs",
     "/manage/memories",
+    "/manage/teams",
     "/project",
     "/project/agents",
     "/project/automations",

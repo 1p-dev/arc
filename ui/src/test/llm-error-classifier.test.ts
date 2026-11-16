@@ -64,8 +64,8 @@ describe("parseTerminalModelFailure", () => {
         reason: "auth",
         provider: "anthropic",
         title: "Anthropic connection expired",
-        message: "Reconnect Anthropic under Settings → Providers.",
-        action: { label: "Reconnect provider", path: "/admin/providers" },
+        message: "Reconnect Anthropic under Admin → Accounts.",
+        action: { label: "Reconnect provider", path: "/admin/accounts" },
         attempts: [
           {
             provider: "anthropic",
@@ -78,7 +78,7 @@ describe("parseTerminalModelFailure", () => {
       }),
     ).toMatchObject({
       reason: "auth",
-      action: { path: "/admin/providers" },
+      action: { path: "/admin/accounts" },
       attempts: [{ provider: "anthropic", reason: "auth" }],
     });
   });

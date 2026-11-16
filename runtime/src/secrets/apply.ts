@@ -7,13 +7,11 @@ import { loadAuthProfileStoreForSecretsRuntime } from "../agents/auth-profiles.j
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { resolveAuthProfileStoreIdentity, withAuthProfileStoreLock } from "../agents/auth-profiles/store.js";
-import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/io.js";
 import type { SecretProviderConfig } from "../config/types.secrets.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { resolveConfigDir, resolveUserPath } from "../utils.js";
-import { iterateAuthProfileCredentials } from "./auth-profiles-scan.js";
 import { createSecretsConfigIO } from "./config-io.js";
 import { getSkippedExecRefStaticError } from "./exec-resolution-policy.js";
 import { deletePathStrict, getPath, setPathCreateStrict } from "./path-utils.js";
@@ -28,12 +26,7 @@ import { resolveSecretRefValue } from "./resolve.js";
 import { prepareSecretsRuntimeSnapshot } from "./runtime.js";
 import { assertExpectedResolvedSecretValue } from "./secret-value.js";
 import { isNonEmptyString, isRecord, writeTextFileAtomic } from "./shared.js";
-import {
-  listAuthProfileStorePaths,
-  listLegacyAuthJsonPaths,
-  parseEnvAssignmentValue,
-  readJsonObjectIfExists,
-} from "./storage-scan.js";
+import { listLegacyAuthJsonPaths, parseEnvAssignmentValue, readJsonObjectIfExists } from "./storage-scan.js";
 import { createVaultResolverForSecretPath } from "./vault-resolution.js";
 
 type FileSnapshot = {
@@ -72,7 +65,6 @@ type ResolvedPlanTargetEntry = {
 type ConfigTargetMutationResult = {
   resolvedTargets: ResolvedPlanTargetEntry[];
   scrubbedValues: Set<string>;
-  providerTargets: Set<string>;
   configChanged: boolean;
   authStoreByPath: Map<string, Record<string, unknown>>;
 };
@@ -335,17 +327,7 @@ async function projectPlanState(params: {
       })
     : undefined;
 
-  const authStoreByPath = scrubAuthStoresForProviderTargets({
-    nextConfig,
-    stateDir,
-    providerTargets: targetMutations.providerTargets,
-    scrubbedValues: targetMutations.scrubbedValues,
-    authStoreByPath: targetMutations.authStoreByPath,
-    authStoreLockPaths,
-    changedFiles,
-    warnings,
-    enabled: options.scrubAuthProfilesForProviderTargets,
-  });
+  const authStoreByPath = targetMutations.authStoreByPath;
 
   const authJsonByPath = scrubLegacyAuthJsonStores({
     stateDir,
@@ -410,7 +392,6 @@ function applyConfigTargetMutations(params: {
     resolved: resolveTarget(target),
   }));
   const scrubbedValues = new Set<string>();
-  const providerTargets = new Set<string>();
   let configChanged = false;
 
   for (const { target, resolved } of resolvedTargets) {
@@ -466,83 +447,14 @@ function applyConfigTargetMutations(params: {
     if (wroteRef) {
       configChanged = true;
     }
-    if (resolved.entry.trackProviderShadowing && resolved.providerId) {
-      providerTargets.add(normalizeProviderId(resolved.providerId));
-    }
   }
 
   return {
     resolvedTargets,
     scrubbedValues,
-    providerTargets,
     configChanged,
     authStoreByPath: params.authStoreByPath,
   };
-}
-
-function scrubAuthStoresForProviderTargets(params: {
-  nextConfig: PlayerOneConfig;
-  stateDir: string;
-  providerTargets: Set<string>;
-  scrubbedValues: Set<string>;
-  authStoreByPath: Map<string, Record<string, unknown>>;
-  authStoreLockPaths: Set<string>;
-  changedFiles: Set<string>;
-  warnings: string[];
-  enabled: boolean;
-}): Map<string, Record<string, unknown>> {
-  if (!params.enabled || params.providerTargets.size === 0) {
-    return params.authStoreByPath;
-  }
-
-  const authStorePaths = new Set(
-    listAuthProfileStorePaths(params.nextConfig, params.stateDir).map((candidate) =>
-      resolveUserPath(resolveAuthStorePath(path.dirname(resolveUserPath(candidate)))),
-    ),
-  );
-  for (const authStorePath of authStorePaths) {
-    params.authStoreLockPaths.add(authStorePath);
-    const existing = params.authStoreByPath.get(authStorePath);
-    const parsed = existing ?? readAuthStoreForMutation(authStorePath);
-    if (!parsed) {
-      continue;
-    }
-    const nextStore = structuredClone(parsed) as Record<string, unknown> & {
-      profiles: Record<string, unknown>;
-    };
-    let mutated = false;
-    for (const profile of iterateAuthProfileCredentials(nextStore.profiles)) {
-      const provider = normalizeProviderId(profile.provider);
-      if (!params.providerTargets.has(provider)) {
-        continue;
-      }
-      if (profile.kind === "api_key" || profile.kind === "token") {
-        if (isNonEmptyString(profile.value)) {
-          params.scrubbedValues.add(profile.value.trim());
-        }
-        if (profile.valueField in profile.profile) {
-          delete profile.profile[profile.valueField];
-          mutated = true;
-        }
-        if (profile.refField in profile.profile) {
-          delete profile.profile[profile.refField];
-          mutated = true;
-        }
-        continue;
-      }
-      if (profile.kind === "oauth" && (profile.hasAccess || profile.hasRefresh)) {
-        params.warnings.push(
-          `Provider "${provider}" has OAuth credentials in ${authStorePath}; the dedicated vault OAuth cutover handles them, so static SecretRef apply left them unchanged.`,
-        );
-      }
-    }
-    if (mutated) {
-      params.authStoreByPath.set(authStorePath, nextStore);
-      params.changedFiles.add(authStorePath);
-    }
-  }
-
-  return params.authStoreByPath;
 }
 
 function ensureMutableAuthStore(store: Record<string, unknown> | undefined): MutableAuthProfileStore {

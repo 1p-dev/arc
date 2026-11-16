@@ -10,8 +10,6 @@ const mocks = vi.hoisted(() => ({
   getUpdateCheckResult: vi.fn(),
   getAgentLocalStatuses: vi.fn(),
   getStatusSummary: vi.fn(),
-  resolveMemorySearchConfig: vi.fn(),
-  getMemorySearchManager: vi.fn(),
   buildGatewayConnectionDetails: vi.fn(),
   probeGateway: vi.fn(),
   resolveGatewayProbeAuthResolution: vi.fn(),
@@ -29,29 +27,11 @@ beforeEach(() => {
   mocks.readBestEffortConfig.mockResolvedValue({
     session: {},
     gateway: {},
-    agents: {
-      defaults: {
-        memorySearch: {
-          provider: "local",
-          local: { modelPath: "/tmp/model.gguf" },
-          fallback: "none",
-        },
-      },
-    },
   });
   mocks.resolveCommandSecretRefsViaGateway.mockResolvedValue({
     resolvedConfig: {
       session: {},
       gateway: {},
-      agents: {
-        defaults: {
-          memorySearch: {
-            provider: "local",
-            local: { modelPath: "/tmp/model.gguf" },
-            fallback: "none",
-          },
-        },
-      },
     },
     diagnostics: [],
   });
@@ -86,16 +66,6 @@ beforeEach(() => {
     status: null,
     presence: null,
     configSnapshot: null,
-  });
-  mocks.resolveMemorySearchConfig.mockReturnValue({
-    store: { path: "/tmp/main.sqlite" },
-  });
-  mocks.getMemorySearchManager.mockResolvedValue({
-    manager: {
-      probeVectorAvailability: vi.fn(async () => true),
-      status: vi.fn(() => ({ files: 0, chunks: 0, dirty: false })),
-      close: vi.fn(async () => {}),
-    },
   });
 });
 
@@ -141,11 +111,6 @@ vi.mock("../infra/os-summary.js", () => ({
 
 vi.mock("./status.scan.deps.runtime.js", () => ({
   getTailnetHostname: vi.fn(),
-  getMemorySearchManager: mocks.getMemorySearchManager,
-}));
-
-vi.mock("../agents/memory-search.js", () => ({
-  resolveMemorySearchConfig: mocks.resolveMemorySearchConfig,
 }));
 
 vi.mock("../gateway/call.js", () => ({
@@ -201,32 +166,6 @@ describe("scanStatusJsonFast", () => {
     await scanStatusJsonFast({}, {} as never);
 
     expect(mocks.buildPluginCompatibilityNotices).not.toHaveBeenCalled();
-  });
-
-  it("skips memory inspection for the lean status --json fast path", async () => {
-    const result = await scanStatusJsonFast({}, {} as never);
-
-    expect(result.memory).toBeNull();
-    expect(mocks.resolveMemorySearchConfig).not.toHaveBeenCalled();
-    expect(mocks.getMemorySearchManager).not.toHaveBeenCalled();
-  });
-
-  it("restores memory inspection when --all is requested", async () => {
-    const result = await scanStatusJsonFast({ all: true }, {} as never);
-
-    expect(result.memory).toEqual(expect.objectContaining({ agentId: "main" }));
-    expect(mocks.resolveMemorySearchConfig).toHaveBeenCalled();
-    expect(mocks.getMemorySearchManager).toHaveBeenCalledWith({
-      cfg: expect.objectContaining({
-        agents: expect.objectContaining({
-          defaults: expect.objectContaining({
-            memorySearch: expect.any(Object),
-          }),
-        }),
-      }),
-      agentId: "main",
-      purpose: "status",
-    });
   });
 
   it("skips gateway and update probes on cold-start status --json", async () => {

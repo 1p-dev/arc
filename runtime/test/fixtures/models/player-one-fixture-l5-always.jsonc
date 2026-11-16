@@ -1,6 +1,6 @@
 // A provider every account of which is on a plan (lane {L5}, C6c, 2026-09-24): `account.plan: "always"`, so it is
 // subscription-served with no credential lookup and a turn it serves costs nothing per token
-// (agents/account-plan-cost.ts, agents/tools/model-billing.ts). Its rows cost zero, as every real "always" provider's
+// (agents/account-plan-cost.ts, agents/model-billing.ts). Its rows cost zero, as every real "always" provider's
 // do; the seam's own tests hand it a priced copy to show the zeroing.
 //
 // Every id here is fake, like the rest of the fixture.

@@ -32,7 +32,7 @@
  * The UI holds no copy of the name or the label: `models.purposes` sends both
  * with the provider (`gateway/server-methods/model-purposes.ts`).
  *
- * The Providers page never offers it: `providers.available` leaves it out and
+ * The Accounts page never offers it: `providers.available` leaves it out and
  * `providers.set` / `providers.connect` refuse it, because the platform links
  * it at boot (`vault/managed-infrastructure-credentials.ts`).
  */

@@ -26,6 +26,7 @@ export { QIANFAN_BASE_URL, buildQianfanProvider } from "../../extensions/qianfan
 export { buildSyntheticProvider } from "../../extensions/synthetic/provider-catalog.js";
 export { buildTogetherProvider } from "../../extensions/together/provider-catalog.js";
 export { buildVeniceProvider } from "../../extensions/venice/provider-catalog.js";
+export { buildPerplexityProvider } from "../../extensions/perplexity/provider-catalog.js";
 export { buildVercelAiGatewayProvider } from "../../extensions/vercel-ai-gateway/provider-catalog.js";
 export { buildDoubaoCodingProvider } from "../../extensions/volcengine/provider-catalog.js";
 export { buildXiaomiProvider } from "../../extensions/xiaomi/provider-catalog.js";

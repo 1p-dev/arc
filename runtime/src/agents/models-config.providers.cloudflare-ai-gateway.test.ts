@@ -17,7 +17,9 @@ import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("cloudflare-ai-gateway profile provenance", () => {
-  it("prefers env keyRef marker over runtime plaintext for persistence", async () => {
+  it("registers nothing on a profile whose key only references the environment, plaintext beside it or not", async () => {
+    // Operator, 2026-11-13: the reference wins over the plain value, and such a
+    // profile is no connection, so the store drops it on load.
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["CLOUDFLARE_AI_GATEWAY_API_KEY"]);
     delete process.env.CLOUDFLARE_AI_GATEWAY_API_KEY;
@@ -47,7 +49,7 @@ describe("cloudflare-ai-gateway profile provenance", () => {
     );
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.["cloudflare-ai-gateway"]?.apiKey).toBe("CLOUDFLARE_AI_GATEWAY_API_KEY");
+      expect(providers?.["cloudflare-ai-gateway"]).toBeUndefined();
     } finally {
       envSnapshot.restore();
     }

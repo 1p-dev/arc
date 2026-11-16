@@ -273,13 +273,13 @@ describe("transcribeAudioAttachmentRefs", () => {
     );
   });
 
-  it("refuses, naming the setting, and transcribes nothing when no provider can", async () => {
+  it("refuses, naming the Transcription list, and transcribes nothing when no provider can", async () => {
     mocks.resolveRecordingTranscribers.mockReturnValue([]);
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await expect(transcribeAudioAttachmentRefs([audio, audio], options())).resolves.toEqual([]);
     expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("tools.media.audio.models"));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Transcription list"));
   });
 
   it("asks who transcribes once for many references, and not at all without audio", async () => {

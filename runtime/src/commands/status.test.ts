@@ -220,36 +220,6 @@ vi.mock("../channels/config-presence.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../memory/index.js", () => ({
-  getMemorySearchManager: vi.fn(async ({ agentId }: { agentId: string }) => ({
-    manager: {
-      probeVectorAvailability: vi.fn(async () => true),
-      status: () => ({
-        files: 2,
-        chunks: 3,
-        dirty: false,
-        workspaceDir: "/tmp/player-one",
-        dbPath: "/tmp/memory.sqlite",
-        provider: "openai",
-        model: "text-embedding-3-small",
-        requestedProvider: "openai",
-        sources: ["memory"],
-        sourceCounts: [{ source: "memory", files: 2, chunks: 3 }],
-        cache: { enabled: true, entries: 10, maxEntries: 500 },
-        fts: { enabled: true, available: true },
-        vector: {
-          enabled: true,
-          available: true,
-          extensionPath: "/opt/vec0.dylib",
-          dims: 1024,
-        },
-      }),
-      close: vi.fn(async () => {}),
-      __agentId: agentId,
-    },
-  })),
-}));
-
 vi.mock("../config/sessions/main-session.js", () => ({
   resolveMainSessionKey: mocks.resolveMainSessionKey,
 }));
@@ -517,9 +487,9 @@ describe("statusCommand", () => {
     }
     const payload = JSON.parse(String(runtimeLogMock.mock.calls[0]?.[0]));
     expect(payload.linkChannel).toBeUndefined();
-    expect(payload.memory).toBeNull();
-    expect(payload.memoryPlugin.enabled).toBe(true);
-    expect(payload.memoryPlugin.slot).toBe("memory-core");
+    // The per-agent memory index is gone, and its status with it.
+    expect(payload).not.toHaveProperty("memory");
+    expect(payload).not.toHaveProperty("memoryPlugin");
     expect(payload.sessions.count).toBe(1);
     expect(payload.sessions.paths).toContain("/tmp/sessions.json");
     expect(payload.sessions.defaults.model).toBe(routed.id);
@@ -584,7 +554,6 @@ describe("statusCommand", () => {
       "CRITICAL",
       "Dashboard",
       "macos 14.0 (arm64)",
-      "Memory",
       "Plugin compatibility",
       "Channels",
       "WhatsApp",

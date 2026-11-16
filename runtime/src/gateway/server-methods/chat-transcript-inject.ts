@@ -3,6 +3,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../sessions/appended-without-run.js";
+import { SCHEDULED_TASK_POST_FIELD } from "../../sessions/scheduled-task-post.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail, type TailAppendFallbackReason } from "../../sessions/transcript-tail-append.js";
@@ -58,6 +59,8 @@ export function buildGatewayInjectedAssistantMessage(params: {
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
+  /** The scheduled task whose answer this is: its mark, under `SCHEDULED_TASK_POST_FIELD`. */
+  scheduledTask?: Record<string, unknown>;
   now?: number;
 }): AppendMessageArg & Record<string, unknown> {
   const now = params.now ?? Date.now();
@@ -100,6 +103,7 @@ export function buildGatewayInjectedAssistantMessage(params: {
       : {}),
     ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
+    ...(params.scheduledTask ? { [SCHEDULED_TASK_POST_FIELD]: params.scheduledTask } : {}),
   };
 }
 
@@ -113,6 +117,8 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
   remoteLiveVoice?: Record<string, unknown>;
+  /** The scheduled task whose answer this is: its mark, under `SCHEDULED_TASK_POST_FIELD`. */
+  scheduledTask?: Record<string, unknown>;
   /**
    * The session this transcript belongs to, named on the live push only.
    *

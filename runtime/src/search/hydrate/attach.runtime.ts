@@ -20,6 +20,7 @@
  * hydrated search runs.
  */
 
+import { teammateToolOfSession } from "../../agents/team-chat/reply-tool.js";
 import {
   agentToolDescription,
   agentToolExists,
@@ -27,6 +28,7 @@ import {
   readAgentToolLoadCeiling,
 } from "../../agents/tools/policy/mcp-tools.js";
 import { loadTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { spareTeammateToolOfToolsets } from "../../agents/tools/policy/teammate-tools.js";
 import { gateToolLoad, resolveToolNames, toolLoadRefusals } from "../../agents/tools/policy/tools-load-gate.js";
 import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
 import { getToolset } from "../../agents/tools/registry/toolsets.js";
@@ -44,6 +46,8 @@ export type AttachContext = {
    * (`ctx.senderIsOwner` at the registration site). Absent is not owner.
    */
   senderIsOwner?: boolean;
+  /** A load into a session other than the caller's (`pins`): refusals speak of that session's runs. */
+  forAnotherSession?: boolean;
 };
 
 export type AttachResult = {
@@ -75,16 +79,32 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
       unknown.push(name);
     }
   }
+  const ceiling = await readAgentToolLoadCeiling(agentId);
+  // A toolset naming both teammate tools attaches the one this session takes.
+  const spareTeammate = spareTeammateToolOfToolsets(
+    fromToolsets,
+    resolved.accepted,
+    () => teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+    ceiling,
+  );
+  const fromToolsetsTaken = spareTeammate ? fromToolsets.filter((name) => name !== spareTeammate) : fromToolsets;
   const gate = gateToolLoad({
-    names: Array.from(new Set([...resolved.accepted, ...fromToolsets])),
+    names: Array.from(new Set([...resolved.accepted, ...fromToolsetsTaken])),
     agentId,
-    allowlist: await readAgentToolLoadCeiling(agentId),
+    allowlist: ceiling,
     isOwner: ctx.senderIsOwner === true,
     isOwnerOnly: agentToolIsOwnerOnly(agentId),
   });
 
-  const refusals = toolLoadRefusals(unknown, gate);
-  const refused: RefusedToolLine[] = refusals.map(({ name, reason }) => ({ name, reason }));
+  const refusals = toolLoadRefusals(unknown, gate, { forAnotherSession: ctx.forAnotherSession });
+  // A toolset's member the agent may not have is left out, as tools_load
+  // leaves it out; a name asked for on its own is not.
+  const asked = new Set(resolved.accepted);
+  const refused: RefusedToolLine[] = refusals.map(({ name, reason }) => ({
+    name,
+    reason,
+    ...(fromToolsets.includes(name) && !asked.has(name) ? { fromToolset: true as const } : {}),
+  }));
   if (refusals.length > 0) {
     log.info(
       `context_search attach refused: ${refusals.map(({ name, code }) => `${name}=${code}`).join(", ")} ` +

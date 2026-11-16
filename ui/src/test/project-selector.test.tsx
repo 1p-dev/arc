@@ -516,12 +516,10 @@ describe("ProjectSelector", () => {
     expect(document.activeElement).toBe(panel.querySelector("[cmdk-root]"));
 
     // It fills the column: the panel grows, the list has no cap of its own.
-    expect(panel).toHaveClass("flex-1", "min-h-0");
+    // With the person's card hidden it is the column's last child, 8px off
+    // the foot as off either side (operator, 2026-11-15).
+    expect(panel).toHaveClass("flex-1", "min-h-0", "mx-2", "mb-2");
     expect(screen.getByRole("listbox")).toHaveClass("max-h-none");
-
-    // An outside press leaves it open, as it leaves the agent list open.
-    fireEvent.pointerDown(screen.getByTestId("outside"));
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
 
     // A second press closes it and turns the chevron back.
     fireEvent.click(trigger);
@@ -534,6 +532,71 @@ describe("ProjectSelector", () => {
     fireEvent.keyDown(screen.getByRole("option", { name: "All projects" }), { key: "Escape" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("in the desktop column, closes on a press outside the picker and its row, and on none inside them (operator, 2026-11-15)", () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `project-${index + 1}`,
+      name: index === 0 ? project.name : `Project ${index + 1}`,
+    }));
+    state.value = { ...state.value, projects: many };
+    renderSelector();
+
+    const trigger = getPickerTrigger("Client Launch");
+    fireEvent.click(trigger);
+    const panel = screen.getByTestId("project-picker-inline");
+
+    // Inside: the search, a row, the list and the footer keep it open. (Found
+    // by attribute and text: a role query over 21 rows is slow, as above.)
+    fireEvent.pointerDown(screen.getByPlaceholderText("Search projects..."));
+    fireEvent.pointerDown(panel.querySelector("[cmdk-item][data-value='project-2']")!);
+    fireEvent.pointerDown(panel.querySelector("[cmdk-list]")!);
+    fireEvent.pointerDown(screen.getByText("New project"));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // The row's press is its own: the trigger's pointerdown leaves it open,
+    // so its click toggles it shut rather than closing and reopening it.
+    fireEvent.pointerDown(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // Anywhere else closes it, and its search starts empty next time.
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByPlaceholderText("Search projects..."), { target: { value: "Project 2" } });
+    fireEvent.pointerDown(screen.getByTestId("outside"));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(panel).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(screen.getByPlaceholderText("Search projects...")).toHaveValue("");
+  });
+
+  it("in the desktop column, a touch outside closes the picker on its click, so a scroll that starts there leaves it open", () => {
+    /** jsdom has no PointerEvent: a pointerdown that says it is a finger. */
+    const touchDown = (target: Element) => {
+      const event = new Event("pointerdown", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "pointerType", { value: "touch" });
+      target.dispatchEvent(event);
+    };
+    renderSelector();
+    const trigger = getPickerTrigger("Client Launch");
+    const outside = screen.getByTestId("outside");
+    fireEvent.click(trigger);
+
+    // A finger down outside that turns into a scroll brings no click.
+    touchDown(outside);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // The next press, inside, drops that wait: its click keeps the picker.
+    const panel = screen.getByTestId("project-picker-inline");
+    touchDown(panel);
+    fireEvent.click(panel);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // A tap outside closes it on its click.
+    touchDown(outside);
+    fireEvent.click(outside);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("in the desktop column, closes the inline picker on a route change", async () => {
@@ -556,7 +619,7 @@ describe("ProjectSelector", () => {
     expect(screen.queryByTestId("project-picker-inline")).not.toBeInTheDocument();
   });
 
-  it("on a phone, opens a viewport-safe popover below the row and selects another project", async () => {
+  it("on a phone, opens the one sheet and selects another project", async () => {
     viewport.phone = true;
     const secondProject = {
       ...project,
@@ -579,20 +642,12 @@ describe("ProjectSelector", () => {
     const panel = (await screen.findByText("New project")).closest(
       '[role="dialog"]',
     );
-    expect(panel).toHaveAttribute("data-side", "bottom");
-    expect(panel).toHaveAttribute("data-align", "start");
-    // The floating tier's popup (B36): 14px corners, no border, kept round
-    // over its opaque backing (data-shell-corner), no nub.
-    expect(panel).toHaveClass(
-      "max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))]",
-      "w-[min(24rem,calc(100vw-1rem))]",
-      "rounded-[14px]",
-      "border-0",
-      "shadow-floating",
-    );
-    expect(panel).toHaveAttribute("data-header-popover", "");
-    expect(panel).toHaveAttribute("data-shell-corner", "");
-    expect(panel?.querySelector("[data-popup-arrow]")).toBeNull();
+    // The one sheet from the bottom (mobile shell, section 04), as tall as the list up to 85% of the frame, on the
+    // popover's tone; nothing but a sheet opens over a page at phone width.
+    expect(panel).toHaveAttribute("data-project-picker-sheet");
+    expect(panel).toHaveAttribute("data-sheet-height", "content");
+    expect(panel).toHaveClass("max-h-[85%]", "bg-popover");
+    expect(panel?.querySelector("[data-sheet-foot]")).not.toBeNull();
     const secondProjectOption = screen.getByRole("option", {
       name: "Second Project",
     });
@@ -682,6 +737,30 @@ describe("ProjectSelector", () => {
     expect(newProject).toHaveClass("w-full", "px-[9px]");
     expect(newProject.parentElement!.querySelectorAll("button")).toHaveLength(1);
   });
+
+  it.each([
+    ["the desktop column", false, "text-sidebar-foreground"],
+    ["the phone's sheet", true, "text-popover-foreground"],
+  ])(
+    "in %s, pins New project under the list, bold in the full text colour, with the raised shadow along its top (Frank, 2026-11-15)",
+    async (_where, phone, textTone) => {
+      viewport.phone = phone;
+      renderSelector();
+
+      fireEvent.click(getPickerTrigger("Client Launch"));
+      const newProject = await screen.findByRole("button", { name: "New project" });
+      const footer = screen.getByTestId("project-picker-footer");
+      // Out of the list's scroll, so it stays in sight however far the list scrolls.
+      expect(footer).toContainElement(newProject);
+      expect(newProject.closest("[cmdk-list]")).toBeNull();
+      // The raised tier's shadow, clipped to the footer's top edge, and a hairline there in
+      // light (dark's comes with the tier).
+      expect(footer).toHaveClass("shrink-0", "shadow-raised", "[clip-path:inset(-3rem_0_0_0)]", "border-t", "dark:border-t-0");
+      // Bold in the full text colour, the + with it, and a thumb's 44px on a phone.
+      expect(newProject).toHaveClass("font-semibold", textTone, "min-h-11");
+      expect(newProject.querySelector("svg")).not.toHaveClass("text-muted-foreground");
+    },
+  );
 
   it("exposes the full selected project name through the compact trigger", () => {
     const longName = "Project with a selected name longer than forty characters";
@@ -1217,5 +1296,90 @@ describe("ProjectSelector's project tree", () => {
           .map((option) => option.textContent),
       ).toEqual(["Northwind Holding", "Europe", "Acme Ltd"]),
     );
+  });
+
+  // Seen on mai (2026-11-13): typing a nested project's name, then ArrowDown and Enter,
+  // chose the top-level ancestor the search keeps above it ("Testing"), not
+  // the project typed.
+  it("ArrowDown from a search lands on the first match, past the ancestors it keeps above it", async () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `filler-${index}`,
+      name: `Filler ${index}`,
+      parentId: null,
+    }));
+    const underBeta = { ...project, id: "acme-two", name: "Acme Two", parentId: "beta" };
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1, underBeta, ...many],
+      selectedProject: house,
+      selectedProjectId: house.id,
+      lastProjectId: house.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("House move"));
+    const search = await screen.findByPlaceholderText("Search projects...");
+    fireEvent.change(search, { target: { value: "acme" } });
+
+    // The tree as the search leaves it: each match under the ancestors that say where it sits.
+    const acmeLtd = await screen.findByRole("option", { name: "Acme Ltd" });
+    expect(
+      screen
+        .getAllByRole("option")
+        .filter((option) => option.hasAttribute("data-project-tree-depth"))
+        .map((option) => option.textContent),
+    ).toEqual(["Northwind Holding", "Beta GmbH", "Acme Two", "Europe", "Acme Ltd"]);
+    const allProjects = screen.getByRole("option", { name: "All projects" });
+    const acmeTwo = screen.getByRole("option", { name: "Acme Two" });
+    // A search starts on All projects, as it always has.
+    await waitFor(() => expect(allProjects).toHaveAttribute("data-selected", "true"));
+
+    // An input method choosing characters keeps its arrow keys: nothing moves.
+    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    fireEvent.keyDown(search, { key: "ArrowDown", keyCode: 229 });
+    expect(allProjects).toHaveAttribute("data-selected", "true");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(acmeTwo).toHaveAttribute("data-selected", "true");
+    expect(screen.getByRole("option", { name: "Northwind Holding" })).not.toHaveAttribute("data-selected", "true");
+
+    // On to the next match, past the ancestor between them (Europe), and back.
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(acmeLtd).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(acmeTwo).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(allProjects).toHaveAttribute("data-selected", "true");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("acme-two");
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledTimes(1);
+  });
+
+  it("the ancestors a search keeps stay in the list and can still be chosen", async () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `filler-${index}`,
+      name: `Filler ${index}`,
+      parentId: null,
+    }));
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1, ...many],
+      selectedProject: house,
+      selectedProjectId: house.id,
+      lastProjectId: house.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("House move"));
+    fireEvent.change(await screen.findByPlaceholderText("Search projects..."), {
+      target: { value: "acme" },
+    });
+
+    const ancestor = await screen.findByRole("option", { name: "Europe" });
+    expect(ancestor).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(ancestor);
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("europe");
   });
 });

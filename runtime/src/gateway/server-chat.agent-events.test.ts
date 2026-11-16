@@ -361,6 +361,46 @@ describe("agent event handler", () => {
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
   });
 
+  // Arc lane F: a halted session's halt is lifted only by a turn its own
+  // manager's message starts, so the run's start is persisted with the sender.
+  it("persists a run's start with the session whose message started it", async () => {
+    const { handler } = createHarness();
+    registerTeamChatRun("run-resume");
+    handler({ runId: "run-resume", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnFrom: "agent:main:main" }),
+    );
+  });
+
+  // Arc lane F review, re-check 2: a manager's steer starts its session's turn
+  // through the agent method, with no team-chat record; its provenance names
+  // the manager.
+  it("persists a run's start with the session its input provenance names", async () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-steer", {
+      sessionKey: "agent:main:subagent:worker",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead", sourceTool: "subagents" },
+    });
+    handler({ runId: "run-steer", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnFrom: "agent:main:subagent:lead" }),
+    );
+  });
+
+  it("persists a start with no sender when no message started it", async () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-timer", { sessionKey: "agent:researcher:a2a:main" });
+    handler({ runId: "run-timer", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledOnce();
+    expect(persistGatewaySessionLifecycleEventMock.mock.calls[0]?.[0]).not.toHaveProperty("turnFrom");
+  });
+
   it("does not clear a pending tools-load continuation for an uncorrelated run", () => {
     const clear = autoContinuation.clear;
     const { handler } = createHarness();
@@ -1275,6 +1315,58 @@ describe("agent event handler", () => {
         teamChat: expect.objectContaining({ direction: "incoming", runId: "target-run" }),
       }),
     ]);
+    resetAgentRunContextForTest();
+  });
+
+  // A coding agent sends with `teammate_send`, the send-only form of
+  // `teammate`: its card reaches the open chat as teammate's does, and no
+  // other tool's result is read for one.
+  it.each([
+    { name: "teammate", carried: true },
+    { name: "teammate_send", carried: true },
+    { name: "exec", carried: false },
+  ])("carries the team-chat card of a $name result to the chat: $carried", ({ name, carried }) => {
+    const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
+      resolveSessionKeyForRun: () => "session-1",
+    });
+    registerAgentRunContext("run-send", { sessionKey: "session-1", verboseLevel: "on" });
+    toolEventRecipients.add("run-send", "conn-1");
+
+    handler({
+      runId: "run-send",
+      seq: 1,
+      stream: "tool",
+      ts: Date.now(),
+      data: {
+        phase: "result",
+        name,
+        toolCallId: "t-send",
+        result: {
+          details: {
+            teamChatMessages: [
+              {
+                message: "The build is green.",
+                teamChat: {
+                  threadId: "thread-1",
+                  fromAgentId: "coder",
+                  fromSessionKey: "agent:coder:main",
+                  toAgentId: "manager",
+                  toSessionKey: "agent:manager:main",
+                  deliveryMode: "wake",
+                  direction: "outgoing",
+                  runId: "target-run",
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    const payload = broadcastToConnIds.mock.calls[0]?.[1] as { data?: Record<string, unknown> };
+    expect(payload.data?.teamChatMessages ?? []).toEqual(
+      carried ? [expect.objectContaining({ message: "The build is green." })] : [],
+    );
     resetAgentRunContextForTest();
   });
 

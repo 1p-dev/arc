@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
@@ -18,12 +19,17 @@ class TunnelStream(httpx.AsyncByteStream):
 
     Yields raw bytes (SSE lines) from the tunnel queue until a
     stream_end sentinel (None) is received.
+
+    However the reader leaves, by reaching the end, by being cancelled or by
+    closing the response, it releases the stream; the connection decides
+    whether that was an interruption the runtime must hear about
+    (tunnel/connection.py).
     """
 
-    def __init__(self, queue: asyncio.Queue[bytes | None], correlation_id: str, cleanup) -> None:
+    def __init__(self, queue: asyncio.Queue[bytes | None], correlation_id: str, release) -> None:
         self._queue = queue
         self._correlation_id = correlation_id
-        self._cleanup = cleanup
+        self._release = release
 
     async def __aiter__(self):
         try:
@@ -33,10 +39,10 @@ class TunnelStream(httpx.AsyncByteStream):
                     break
                 yield chunk
         finally:
-            self._cleanup(self._correlation_id)
+            self._release(self._correlation_id)
 
     async def aclose(self) -> None:
-        self._cleanup(self._correlation_id)
+        self._release(self._correlation_id)
 
 
 class TunnelTransport(httpx.AsyncBaseTransport):
@@ -44,11 +50,22 @@ class TunnelTransport(httpx.AsyncBaseTransport):
 
     Designed to be injected into an httpx.AsyncClient so that the OpenAI
     SDK's HTTP calls are transparently proxied through the tunnel.
+
+    `interrupted` says whether the caller is interrupting the reply right now.
+    A streaming request released before its end sends the runtime a cancel
+    only then (tunnel/connection.py); without it a release is always quiet.
     """
 
-    def __init__(self, gateway_id: str, registry: TunnelRegistry) -> None:
+    def __init__(
+        self,
+        gateway_id: str,
+        registry: TunnelRegistry,
+        *,
+        interrupted: Callable[[], bool] = lambda: False,
+    ) -> None:
         self._gateway_id = gateway_id
         self._registry = registry
+        self._interrupted = interrupted
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         # Looked up on every request, so a call in progress follows its runtime
@@ -73,9 +90,13 @@ class TunnelTransport(httpx.AsyncBaseTransport):
 
         if is_streaming:
             correlation_id, queue = await tunnel.request_stream(
-                method, headers=headers, body=body,
+                method, headers=headers, body=body, interrupted=self._interrupted,
             )
-            stream = TunnelStream(queue, correlation_id, tunnel.unregister_stream)
+
+            def release(released_id: str) -> None:
+                tunnel.release_stream(released_id, interrupted=self._interrupted())
+
+            stream = TunnelStream(queue, correlation_id, release)
             return httpx.Response(
                 status_code=200,
                 headers={"content-type": "text/event-stream"},

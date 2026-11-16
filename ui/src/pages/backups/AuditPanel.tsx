@@ -53,8 +53,8 @@ export default function AuditPanel() {
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">Once you create or restore a backup the action will show up here.</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border">
-          <div className="grid grid-cols-[minmax(9rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_4.5rem] gap-3 bg-muted/40 px-3 py-2.5 text-xs font-medium text-muted-foreground sm:grid-cols-[minmax(9rem,1fr)_minmax(6rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_4.5rem]" aria-hidden="true">
+        <div className="overflow-hidden rounded-xl bg-card shadow-surface">
+          <div className="grid grid-cols-[minmax(9rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_4.5rem] gap-3 bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))] px-3 py-2.5 text-xs font-medium text-muted-foreground sm:grid-cols-[minmax(9rem,1fr)_minmax(6rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_4.5rem]" aria-hidden="true">
             <span>When</span>
             <span className="hidden sm:block">Who</span>
             <span>Action</span>
@@ -103,7 +103,7 @@ export default function AuditPanel() {
             </DialogTitle>
           </DialogHeader>
           <div className="-mt-2 text-xs text-muted-foreground">{detail ? formatDate(detail.at) : ""}</div>
-          <div className="h-[55vh] overflow-hidden rounded-lg border border-border bg-muted/20 p-2">
+          <div className="h-[55vh] overflow-hidden rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-2">
             {detail?.details && <CodeViewer content={JSON.stringify(detail.details, null, 2)} mimeType="application/json" />}
           </div>
         </DialogContent>

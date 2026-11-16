@@ -91,7 +91,6 @@ const ALLOWED_TRAVERSAL_GUARDS = new Set([
   "src/agents/tools/image-tool.ts",
   "src/agents/tools/model-routing-status.ts",
   "src/logging/console.ts",
-  "src/memory/internal.ts",
   "src/ui-cards/build.ts",
 
   // -- Container-namespace paths. Inside the sandbox there is one spelling and

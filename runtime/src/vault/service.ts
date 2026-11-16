@@ -6,15 +6,18 @@ import {
 } from "./approval-entries.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
+import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import { isUserPromptCapturedVaultItem } from "./provenance.js";
 import type { VaultItemReference } from "./references.js";
+import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
 import {
   buildVaultMetadataSearchIndex,
   normalizeVaultSearchText,
   rankVaultMetadataSearch,
   type VaultMetadataSearchIndex,
   type VaultSearchMatchField,
+  type VaultSearchMatchMode,
 } from "./search-ranking.js";
 import { VaultStore, type VaultItemImport, type VaultItemImportResult } from "./store.js";
 import type {
@@ -151,6 +154,10 @@ export interface VaultSearchResult {
 
 export interface VaultSearchInput {
   query?: string;
+  /** How the query's words must match one item (search-ranking.ts). Default `all`. */
+  match?: VaultSearchMatchMode;
+  /** A glob over the item's names (search-pattern.ts); an item must match it as well as the query. */
+  pattern?: string;
   kind?: VaultItemKind;
   tags?: string[];
   limit?: number;
@@ -172,6 +179,8 @@ export interface VaultItemListPage {
 export interface VaultItemListInput {
   query?: string;
   kind?: VaultItemKind;
+  /** Only these items, by id: how a list of ids from elsewhere (the Activity tab's rows) gets its names in one call. */
+  ids?: readonly string[];
   limit?: number;
   cursor?: string;
 }
@@ -364,6 +373,8 @@ function vaultSearchKey(input: VaultSearchInput): string {
     normalizeVaultSearchText(input.query ?? ""),
     input.kind ?? "",
     [...(input.tags ?? [])].map(normalizeVaultSearchText).toSorted(),
+    input.match ?? "all",
+    normalizeVaultSearchText(input.pattern ?? ""),
   ]);
 }
 
@@ -415,6 +426,8 @@ export class VaultService {
   readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
   readonly #approvalEntryEmitters?: VaultApprovalEntryEmitters;
   readonly #index = new Map<string, IndexedItem>();
+  /** Bumped by every change to the indexed items; see `generation`. */
+  #generation = 0;
   #initialized = false;
 
   constructor(options: VaultServiceOptions) {
@@ -465,6 +478,7 @@ export class VaultService {
       throw new Error(`Vault is locked: ${status.reason}`);
     }
     this.#index.clear();
+    this.#generation += 1;
     for (const item of await this.#store.listItems()) {
       this.#indexItem(item);
     }
@@ -567,6 +581,50 @@ export class VaultService {
   }
 
   /**
+   * A number that changes whenever an item is added, replaced, rotated,
+   * re-labelled or removed, so a cache built from `listMaskableSecrets` knows
+   * when to rebuild without reading the vault again.
+   */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  /**
+   * Every item's maskable values (`maskable-values.ts`), for the gateway's own
+   * tool-result mask (`agents/tool-result-mask.ts`) and nothing else: the
+   * values never leave this process, never reach a model, a log or a caller
+   * outside the gateway, and are only ever compared for an exact match. So this
+   * is not an agent read: it takes no authorization context and writes no
+   * per-item audit row (the backup export's `backup_export` row would record a
+   * read on every rebuild). Platform-managed credentials are included, because
+   * the mask exists for exactly those keys. A locked vault throws, and the
+   * caller falls back to what it already knows.
+   */
+  async listMaskableSecrets(): Promise<Array<{ name: string; values: string[] }>> {
+    await this.#ensureInitialized();
+    const found: Array<{ name: string; values: string[] }> = [];
+    for (const item of await this.#store.listItems()) {
+      // One unreadable item (a corrupt row, a retired key) costs that item, not
+      // the mask: the rest are still listed.
+      let material: Buffer;
+      try {
+        material = await this.#store.getMaterial(item.id);
+      } catch {
+        continue;
+      }
+      try {
+        const values = maskableSecretValues(item.metadata.kind, material.toString("utf8"));
+        if (values.length > 0) {
+          found.push({ name: item.metadata.title, values });
+        }
+      } finally {
+        material.fill(0);
+      }
+    }
+    return found;
+  }
+
+  /**
    * Restores one item from a backup under its source id (`VaultStore.importItem`).
    * Operator only; audited as `backup_import`, with `exists` or `managed` as
    * the detail when the item was left alone.
@@ -653,6 +711,7 @@ export class VaultService {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     this.#index.delete(canonicalItemId);
+    this.#generation += 1;
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
     this.#audit(context, "delete", "allowed", canonicalItemId, options.force === true ? "forced" : undefined);
@@ -1468,9 +1527,13 @@ export class VaultService {
       1,
       Math.min(Math.trunc(input.limit ?? DEFAULT_MANAGEMENT_LIST_LIMIT), MAX_MANAGEMENT_LIST_LIMIT),
     );
+    const onlyIds = input.ids ? new Set(input.ids) : undefined;
     const matches: VaultStoredItem[] = [];
     for (const indexed of this.#index.values()) {
       if (input.kind && indexed.item.metadata.kind !== input.kind) {
+        continue;
+      }
+      if (onlyIds && !onlyIds.has(indexed.item.id)) {
         continue;
       }
       if (queryTokens.some((token) => !indexed.searchableText.includes(token))) {
@@ -1558,6 +1621,7 @@ export class VaultService {
       throw new Error("Vault migration duplicate could not be retired");
     }
     this.#index.delete(source.id);
+    this.#generation += 1;
     this.#leases.invalidateItem(source.id);
     this.#leases.invalidateItem(updatedTarget.id);
     this.#useSessions.invalidateItem(source.id);
@@ -1606,6 +1670,7 @@ export class VaultService {
     this.#requireAgentSurface(context);
     await this.#ensureInitialized();
     const query = normalizeVaultSearchText(input.query ?? ""); // secret-scan-ok
+    const pattern = normalizeVaultSearchPattern(input.pattern);
     const requiredTags = (input.tags ?? []).map(normalizedText);
     const limit = Math.max(1, Math.min(Math.trunc(input.limit ?? DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT));
     const matches: RankedVaultSearchResult[] = [];
@@ -1627,7 +1692,10 @@ export class VaultService {
       if (requiredTags.some((tag) => !itemTags.has(tag))) {
         continue;
       }
-      const match = query ? rankVaultMetadataSearch(indexed.searchIndex, query) : undefined;
+      if (pattern && !matchesVaultSearchPattern(indexed.item.metadata, pattern)) {
+        continue;
+      }
+      const match = query ? rankVaultMetadataSearch(indexed.searchIndex, query, input.match) : undefined;
       if (match === null) {
         continue;
       }
@@ -2091,6 +2159,7 @@ export class VaultService {
   }
 
   #indexItem(item: VaultStoredItem): void {
+    this.#generation += 1;
     const searchIndex = buildVaultMetadataSearchIndex(item.metadata);
     this.#index.set(item.id, {
       item,

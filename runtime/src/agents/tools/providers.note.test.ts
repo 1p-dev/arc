@@ -60,7 +60,7 @@ describe("providers tool: the list note teaches the provider enabled bit", () =>
   });
 
   it("tells the agent where the operator changes it", () => {
-    expect(listNote()).toContain("Settings -> Providers");
+    expect(listNote()).toContain("Admin → Accounts");
   });
 
   it("frames it as operator intent, like an account disable", () => {

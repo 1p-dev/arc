@@ -490,8 +490,20 @@ export async function performGatewaySessionReset(params: {
       modelProvider: resolvedModel.provider,
       contextTokens: resetEntry?.contextTokens,
       sendPolicy: currentEntry?.sendPolicy,
+      // The chat's own compaction settings stay with it, as its effort does.
+      ...(currentEntry?.compaction ? { compaction: currentEntry.compaction } : {}),
+      // And so does how it draws its messages between agents.
+      ...(currentEntry?.teamChatDisplay ? { teamChatDisplay: currentEntry.teamChatDisplay } : {}),
       subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
+      // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).
+      arcTeam: currentEntry?.arcTeam,
+      role: currentEntry?.role,
+      arcTeamsLed: currentEntry?.arcTeamsLed,
+      // The operator's go-ahead for the arc it heads (`sessions/arc-approval.ts`): the arc outlives a reset.
+      arcApprovedAt: currentEntry?.arcApprovedAt,
+      // The team it works in (`sessions/session-core-team.ts`): the chat stays in it.
+      team: currentEntry?.team,
       origin: snapshotSessionOrigin(currentEntry),
       lastChannel: currentEntry?.lastChannel,
       lastTo: currentEntry?.lastTo,

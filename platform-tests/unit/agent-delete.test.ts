@@ -81,10 +81,13 @@ vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => 
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
-  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
+  for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_HOME"]) {
     savedEnv[k] = process.env[k];
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  // The teardown takes the agent's entry out of exec-approvals.json, which is
+  // under the config home: this run's, not the machine's.
+  process.env.PLAYER_ONE_HOME = stateDir;
   delete process.env.PLAYER_ONE_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
@@ -521,7 +524,7 @@ describe("agent_delete confirm lock", () => {
         trashData: false,
       });
 
-      expect(report.steps.find((step) => step.step === "plugin_db_rows")).toMatchObject({ ok: true });
+      expect(report.steps.find((step) => step.step === "stored_workspace_rows")).toMatchObject({ ok: true });
       expect(getDb().prepare("SELECT id FROM workspaces WHERE agentId = ?").all(id)).toEqual([]);
       expect(getDb().prepare("SELECT id FROM workspace_mount_points WHERE workspaceId = ?").all(`ws-${id}`)).toEqual(
         [],
@@ -541,17 +544,27 @@ describe("agent_delete confirm lock", () => {
     const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const id = "scratch-db-unavailable";
     const fixture = await seedFailedDeleteFixture(id);
-    const pluginStatePath = path.join(
-      stateDir,
-      "extensions",
-      "team-orchestration",
-      "plugin-state.json",
+    // Its entries in plugin-state.json, where the file is. This test used to
+    // seed, and the teardown used to read, a path under extensions/ that the
+    // file left when the plugin moved into core: the step reported ok and
+    // removed nothing.
+    const { pluginStateFilePath } = await import(
+      "../../runtime/src/agents/agent-record/plugin-state-file.js"
     );
-    fs.mkdirSync(path.dirname(pluginStatePath), { recursive: true });
-    fs.writeFileSync(
-      pluginStatePath,
-      `${JSON.stringify({ preloadSkills: { [id]: ["example"] } }, null, 2)}\n`,
+    const { pluginStateSectionsNaming, seedPluginStateRecord } = await import(
+      "../../runtime/src/agents/agent-record/stored-record.test-helpers.js"
     );
+    await seedPluginStateRecord(id);
+    await seedPluginStateRecord("scratch-db-unavailable-sibling");
+    expect(pluginStateSectionsNaming(id)).toHaveLength(5);
+    // A profile somebody chose for it, in 1p.db, which is not the database
+    // that cannot open: it goes all the same, or the next agent of this id
+    // would be given it.
+    const { readAgentProfileRow, recordChosenAgentProfile } = await import(
+      "../../runtime/src/agents/agent-profiles/store.js"
+    );
+    await recordChosenAgentProfile({ agentId: id, profile: "coordinator" });
+    expect(readAgentProfileRow(id)?.provenance).toBe("chosen");
     dbRuntime.openError = new Error("injected plugin database open failure");
 
     try {
@@ -560,29 +573,45 @@ describe("agent_delete confirm lock", () => {
         agentEntry: { id, workspace: fixture.workspace },
         trashData: true,
       });
+      expect(readAgentProfileRow(id)).toBeUndefined();
 
       expect(report.registrationRemoved).toBe(true);
       expect(report.steps.find((step) => step.step === "plugin_db_open")).toMatchObject({
         ok: false,
         note: expect.stringMatching(/database open failure/iu),
       });
-      expect(report.steps.find((step) => step.step === "plugin_db_rows")).toMatchObject({
-        ok: false,
+      // The places in the database that cannot open fail by name; the ones in
+      // 1p.db and in the files go all the same.
+      const stored = Object.fromEntries(
+        report.steps
+          .filter((step) => step.step.startsWith("stored_"))
+          .map((step) => [step.step, step.ok]),
+      );
+      expect(stored).toEqual({
+        stored_workspace_rows: false,
+        stored_applied_updates: false,
+        stored_tags: false,
+        stored_project_links: true,
+        stored_contact_card: false,
+        stored_sandbox_suggestions: true,
+        stored_legacy_context_defaults: false,
+        stored_profile_row: true,
+        stored_plugin_state: true,
+        stored_exec_approvals: true,
+        stored_card: true,
+        stored_team_memberships: true,
       });
       expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject(
         { ok: false },
       );
-      expect(report.steps.find((step) => step.step === "registry_and_profile")).toMatchObject({
-        ok: true,
-      });
-      expect(report.steps.find((step) => step.step === "preload_skills")).toMatchObject({
-        ok: true,
-      });
       expect(report.steps.find((step) => step.step === "trash_data")).toMatchObject({ ok: true });
       expect(fs.existsSync(fixture.profile)).toBe(false);
       expect(fs.existsSync(fixture.workspace)).toBe(false);
       expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(true);
-      expect(JSON.parse(fs.readFileSync(pluginStatePath, "utf8"))).toEqual({ preloadSkills: {} });
+      expect(pluginStateSectionsNaming(id)).toEqual([]);
+      // THE CONTROL: another agent's entries are untouched.
+      expect(pluginStateSectionsNaming("scratch-db-unavailable-sibling")).toHaveLength(5);
+      expect(fs.existsSync(pluginStateFilePath())).toBe(true);
       dbRuntime.openError = undefined;
       expect(getMemorySystem(fixture.memorySlug)).not.toBeNull();
     } finally {
@@ -1003,14 +1032,21 @@ describe("agent_delete confirm lock", () => {
     );
   });
 
-  it("refuses main, core agents, and the default agent even with confirm", async () => {
+  it("refuses main, system agents, core agents, and the default agent even with confirm", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const tool = createAgentDeleteTool();
 
     const main = parse(await tool.execute("t", { agentId: "main", confirm: "main" }));
     expect(main.error).toBe("protected_agent");
 
-    const core = parse(await tool.execute("t", { agentId: "coordinator", confirm: "coordinator" }));
+    // The system agents answer in the one code every delete path uses.
+    for (const agentId of ["coordinator", "passthrough", "flowdown-compiler", "engram"]) {
+      const system = parse(await tool.execute("t", { agentId, confirm: agentId }));
+      expect(system.error, agentId).toBe("protected_system_agent");
+    }
+
+    // The generic worker is core-provisioned but not a system agent.
+    const core = parse(await tool.execute("t", { agentId: "general", confirm: "general" }));
     expect(core.error).toBe("core_agent");
 
     const file = writeAgentFile("scratch-default", { default: true });

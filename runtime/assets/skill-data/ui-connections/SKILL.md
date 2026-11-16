@@ -32,7 +32,7 @@ The page says "Signing in needs a public https address" when this installation h
 ## Related places
 
 - Phone lines -- `/admin/phone-lines`
-- Providers, for AI models -- `/admin/providers`
+- Accounts, for AI services and models -- `/admin/accounts`
 - Vault, where the secrets live -- reach it through the `web-ui-pages` skill
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

@@ -925,6 +925,58 @@ describe("chat export and import", () => {
     expect(catalogueLineage(helperKey)).toMatchObject({ leadKey: SESSION_KEY, depth: 1 });
   });
 
+  it("an import writes only the runtime fields an export writes: no stored last turn, no helper workspace, no path", async () => {
+    const helperKey = "agent:main:subagent:hand-edited";
+    const segment = flowArchiveSegment(helperKey);
+    const staging = nodePath.join(directory, "hand-edited-staging");
+    nodeFs.mkdirSync(nodePath.join(staging, "chats", segment), { recursive: true });
+    nodeFs.copyFileSync(FIXTURE, nodePath.join(staging, "chats", segment, "transcript.jsonl"));
+    const sessionId = "77777777-6666-5555-4444-666666666666";
+    // An archive whose runtime was edited by hand after the export.
+    const bundle: AppliedChatBundle = {
+      bundleVersion: 2,
+      sessionKey: helperKey,
+      sessionId,
+      agentId: AGENT_ID,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Edited after export",
+      titleSource: "user",
+      header: {},
+      catalogue: { messageCount: 5 },
+      runtime: {
+        model: "claude-opus-5",
+        spawnDepth: 1,
+        spawnedWorkspaceDir: "/somewhere/else",
+        sessionFile: "/somewhere/else/transcript.jsonl",
+        execHost: "gateway",
+        lastTurn: {
+          sessionId,
+          turn: { sessionId, sessionFile: "/somewhere/else/a.jsonl", workspaceDir: "/somewhere/else", agentDir: "/x" },
+          request: { startedAt: 1, provider: "anthropic", model: "claude-opus-5", promptTokens: 10 },
+        },
+        origin: { label: "a chat", provider: "webchat", accountId: "someone" },
+      },
+      links: { spawnedBy: SESSION_KEY, childSessionKeys: [], handoffFromSessionKey: null },
+      attachments: [],
+      transcript: { path: `chats/${segment}/transcript.jsonl`, entryLines: 5, bytes: 1, redacted: false },
+    };
+    nodeFs.writeFileSync(nodePath.join(staging, "chats", segment, "chat.json"), JSON.stringify(bundle));
+
+    const wrote = await chatApplier.apply(
+      { type: "chat", id: helperKey, name: "x", path: `chats/${segment}/chat.json`, sha256: "", bytes: 0, deps: [], partNumber: 1 },
+      { stagingDir: staging, resolution: "skip", includeSecrets: true },
+    );
+
+    expect(wrote).toBe(true);
+    const row = SessionStore.get(sessionStorePathForAgent(AGENT_ID), helperKey);
+    expect(row).toMatchObject({ model: "claude-opus-5", spawnDepth: 1, origin: { label: "a chat", provider: "webchat" } });
+    expect(row).not.toHaveProperty("lastTurn");
+    expect(row).not.toHaveProperty("spawnedWorkspaceDir");
+    expect(row).not.toHaveProperty("sessionFile");
+    expect(row).not.toHaveProperty("execHost");
+    expect(row?.origin).not.toHaveProperty("accountId");
+  });
+
   it("one rule names a chat on the target: the plan's own mapping, else the key under its mapped agent", () => {
     const agentMap = { entityIdMap: { "agent:main": "research" } };
     expect(targetChatKey(agentMap, "agent:main:web:abc")).toBe("agent:research:web:abc");

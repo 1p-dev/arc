@@ -1,0 +1,178 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ArcTeamFields } from "../../sessions/arc-team.js";
+import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
+import { startHarnessTeammate, takeHarnessModel, type StartHarnessDeps } from "./start-harness.js";
+
+// The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
+const gate = vi.hoisted(() => ({ routable: true, agentsMayAsk: true, grant: false }));
+vi.mock("../routing/chat-row-routability.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../routing/chat-row-routability.js")>()),
+  readChatRowJudge: () => () => ({ routable: gate.routable, level: "model" }),
+}));
+vi.mock("../routing/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../routing/store.js")>()),
+  readAgentsMayAskOutsideRouting: () => gate.agentsMayAsk,
+  hasModelPinGrant: () => gate.grant,
+  redeemModelPinGrant: () => {
+    const had = gate.grant;
+    gate.grant = false;
+    return had;
+  },
+}));
+
+const MANAGER = "agent:main:subagent:manager";
+const HARNESS_KEY = "agent:claude:acp:0001";
+
+/** A manager leading team-ui, with its harness start's effects recorded. */
+function setup(overrides: Partial<StartHarnessDeps> = {}) {
+  const rows: Record<string, ArcTeamFields> = {
+    [MANAGER]: { role: "manager", arcTeam: "team-arc", arcTeamsLed: ["team-ui"], spawnedBy: "agent:main:main" },
+  };
+  const written: Array<Record<string, unknown>> = [];
+  const spawned: Array<{ params: SpawnAcpParams; ctx: SpawnAcpContext }> = [];
+  const deps: StartHarnessDeps = {
+    spawn: vi.fn(async (params: SpawnAcpParams, ctx: SpawnAcpContext) => {
+      spawned.push({ params, ctx });
+      await ctx.afterCreate?.(HARNESS_KEY);
+      return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "run-1", mode: "session" as const };
+    }),
+    isTurnFromInside: () => true,
+    mayStartHarness: async () => true,
+    // The teammate start's own wrapper; it is tested where it lives. Here it only runs the start.
+    startOutsideRouting: async (_input, _options, start) => ({ result: await start() }),
+    arcTeams: {
+      read: (key) => rows[key],
+      write: async (params) => {
+        written.push(params);
+        return true;
+      },
+      recordLed: async () => {},
+      findLead: () => null,
+    },
+    ...overrides,
+  };
+  return { deps, written, spawned };
+}
+
+const START = {
+  action: "start",
+  harness: "claude",
+  cwd: "/work/shop-api/.worktrees/parser",
+  label: "ui-parser",
+  title: "Parser rewrite",
+  message: "Read /work/arc/teams/team-ui/tasks/parser.md first, then do it.",
+};
+
+beforeEach(() => {
+  gate.routable = true;
+  gate.agentsMayAsk = true;
+  gate.grant = false;
+});
+
+/** The options a manager's turn hands the tool. */
+const TURN = { agentSessionKey: MANAGER, runId: "run-0", config: {} };
+
+describe("teammate start with harness", () => {
+  it("starts the harness as a worker in the manager's team, in its folder, with its directive", async () => {
+    const { deps, written, spawned } = setup();
+
+    const answer = await startHarnessTeammate(START, TURN, deps);
+
+    expect(answer).toMatchObject({
+      status: "accepted",
+      sessionKey: HARNESS_KEY,
+      harness: "claude",
+      label: "ui-parser",
+      arcDivision: "team-ui",
+      role: "worker",
+    });
+    expect(spawned[0]?.params).toMatchObject({
+      agentId: "claude",
+      cwd: START.cwd,
+      inTree: true,
+      task: START.message,
+      label: "ui-parser",
+      title: "Parser rewrite",
+    });
+    expect(spawned[0]?.ctx.agentSessionKey).toBe(MANAGER);
+    expect(written).toEqual([{ sessionKey: HARNESS_KEY, team: "team-ui", role: "worker" }]);
+  });
+
+  it("refuses what only Player One's own agents take, a manager's role and a start with no folder", async () => {
+    for (const [extra, says] of [
+      [{ agentId: "coder" }, "agentId does not go with harness"],
+      [{ skills: ["coding-best-practices"] }, "skills does not go with harness"],
+      [{ tools: ["exec"] }, "tools does not go with harness"],
+      [{ auto: true }, "auto does not go with harness"],
+      [{ pinnedFiles: ["brief.md"] }, "pinnedFiles does not go with harness"],
+      [{ role: "manager" }, "A harness is a worker"],
+      [{ cwd: undefined }, "cwd is required with harness"],
+    ] as const) {
+      const { deps } = setup();
+      const answer = await startHarnessTeammate({ ...START, ...extra }, TURN, deps);
+      expect(answer.status, JSON.stringify(extra)).toBe("error");
+      expect(answer.error).toContain(says);
+      expect(deps.spawn).not.toHaveBeenCalled();
+    }
+  });
+
+  // A harness runs on this machine with full access to its folder.
+  it("starts nothing for a turn from outside the installation, or a session that may not spawn one", async () => {
+    const outside = setup({ isTurnFromInside: () => false });
+    expect(await startHarnessTeammate(START, TURN, outside.deps)).toMatchObject({ status: "forbidden" });
+    expect(outside.deps.spawn).not.toHaveBeenCalled();
+
+    const mayNot = setup({ mayStartHarness: async () => false });
+    expect(await startHarnessTeammate(START, TURN, mayNot.deps)).toMatchObject({ status: "forbidden" });
+    expect(mayNot.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("passes a spawn's refusal back, and records no team place for it", async () => {
+    const { deps } = setup({
+      spawn: vi.fn(async () => ({ status: "forbidden" as const, error: "ACP is disabled by policy." })),
+    });
+    expect(await startHarnessTeammate(START, TURN, deps)).toEqual({
+      status: "forbidden",
+      error: "ACP is disabled by policy.",
+    });
+  });
+
+  it("runs the harness on a model the one rule lets run, and starts nothing on one the operator has not allowed", async () => {
+    const allowed = setup();
+    await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, allowed.deps);
+    expect(allowed.spawned[0]?.params.model).toBe("anthropic/claude-opus-4-6");
+
+    gate.routable = false;
+    gate.agentsMayAsk = false;
+    const refused = setup();
+    const answer = await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, refused.deps);
+    expect(answer.status).toBe("error");
+    expect(answer.error).toContain("is used only when picked");
+    expect(refused.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("starts through the teammate start's model gate, and carries its billing warning", async () => {
+    const { deps } = setup({
+      startOutsideRouting: async (input, _options, start) => {
+        expect(input).toEqual({ action: "start", model: "anthropic/claude-opus-4-6" });
+        return { result: await start(), warning: "may bill per use" };
+      },
+    });
+    expect(await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps)).toMatchObject({
+      status: "accepted",
+      warning: "may bill per use",
+    });
+  });
+});
+
+// A harness's model is a pin on it: allowed as the pin writer allows an agent's pin.
+describe("the model a harness is started on", () => {
+  it("spends the operator's yes to a model outside routing, once", () => {
+    gate.routable = false;
+    gate.grant = true;
+    expect(takeHarnessModel("anthropic/claude-opus-4-6")).toEqual({ ok: true, model: "anthropic/claude-opus-4-6" });
+    // One yes is one start: the second asks again.
+    const second = takeHarnessModel("anthropic/claude-opus-4-6");
+    expect(second.ok ? "" : second.error).toContain("models(action=ask_pin");
+  });
+});

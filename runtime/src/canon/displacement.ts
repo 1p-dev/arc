@@ -50,6 +50,8 @@ const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementR
   "model_ignored",
   "provider_disabled",
   "provider_switched_off",
+  "account_not_routable",
+  "model_not_routable",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -58,7 +60,9 @@ export function isOperatorIntentDisplacement(reason: DisplacementReason): boolea
     reason === "operator_ignored" ||
     reason === "model_ignored" ||
     reason === "provider_disabled" ||
-    reason === "provider_switched_off"
+    reason === "provider_switched_off" ||
+    reason === "account_not_routable" ||
+    reason === "model_not_routable"
   );
 }
 
@@ -90,6 +94,10 @@ export function formatDisplacementDetail(params: {
     case "provider_disabled":
     case "provider_switched_off":
       return `You've switched off the provider of ${params.from}`;
+    case "account_not_routable":
+      return `The accounts of ${params.from}'s provider are used for chat only when you pick them`;
+    case "model_not_routable":
+      return `You've switched ${params.from} off for chat`;
     default:
       return undefined;
   }
@@ -145,6 +153,10 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
     case "operator_ignored":
     case "model_ignored":
       return "ignored by you";
+    case "account_not_routable":
+      return "its accounts are used only when you pick them";
+    case "model_not_routable":
+      return "switched off for chat by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -216,6 +228,10 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
     case "operator_ignored":
     case "model_ignored":
       return "Selected model ignored by you";
+    case "account_not_routable":
+      return "Selected model's accounts are used only when you pick them";
+    case "model_not_routable":
+      return "Selected model switched off for chat by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -315,23 +331,27 @@ type RemedyKey =
   | "account"
   | "retry_shortly"
   | "fix_config"
-  | "plan_includes";
+  | "plan_includes"
+  | "make_routable"
+  | "make_model_routable";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
-  re_enable_provider: "re-enable the provider under Settings → Providers",
+  re_enable_provider: "re-enable the provider under Admin → Accounts",
   unignore: "unignore the model from its info panel",
-  reconnect: "reconnect the account under Settings → Providers",
+  reconnect: "reconnect the account under Admin → Accounts",
   billing: "check the account's billing with the provider",
   wait: "wait for it to recover",
   fix_routing: "fix or replace the routing entry",
-  connect_provider: "connect the provider under Settings → Providers",
+  connect_provider: "connect the provider under Admin → Accounts",
   allowed_model: "pick a model this agent is allowed to use",
   compact: "compact the conversation or start a new chat",
-  account: "re-enable or reconnect an account under Settings → Providers",
+  account: "re-enable or reconnect an account under Admin → Accounts",
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
+  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Admin → Accounts",
+  make_model_routable: "switch the model on under Also used automatically, on Admin → Agent Models",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -367,6 +387,10 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "account";
     case "model_unavailable_on_account":
       return "plan_includes";
+    case "account_not_routable":
+      return "make_routable";
+    case "model_not_routable":
+      return "make_model_routable";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

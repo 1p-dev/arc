@@ -1,0 +1,127 @@
+/**
+ * Player One's own MCP for the harness sessions the manager runs: whether a
+ * session is connected, its credential's life, and the lines its first prompt
+ * carries (`mcp-server/harness-session/`): who its manager is, and how to
+ * report to it.
+ *
+ * A session is connected when its backend connects that harness to Player
+ * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which the acpx plugin answers
+ * per harness) and the session has a starter to report to. The manager calls
+ * `connectHarnessSessionMcp` before every start or resume of the session's
+ * runtime and before every turn, and `disconnectHarnessSessionMcp` whenever
+ * it lets the runtime go. So a credential lives exactly as long as the
+ * runtime it was handed to, with no clock on it, and a runtime started again
+ * gets a new one.
+ */
+
+import type { PlayerOneConfig } from "../../config/config.js";
+import { resolveGatewayPort } from "../../config/paths.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  ensureHarnessSessionCredential,
+  revokeHarnessSessionCredential,
+} from "../../mcp-server/harness-session/credential.js";
+import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
+import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
+import { buildHarnessManagerModelMarker } from "../../sessions/team-chat.js";
+import type { AcpRuntime } from "../runtime/types.js";
+
+const log = createSubsystemLogger("mcp");
+
+/**
+ * What a connected harness session is told on its first prompt, after the
+ * host's rules and ahead of its task (operator, 2026-11-13). The same words
+ * are in the acp-router and harness setup skills.
+ */
+export const MANAGER_RESPOND_BRIEF =
+  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter.";
+
+/**
+ * The loopback address a harness on this machine reaches the MCP at, or
+ * undefined when it cannot: a gateway serving TLS has a certificate the
+ * harness's client would not trust on 127.0.0.1.
+ */
+export function playerOneMcpLoopbackUrl(cfg: PlayerOneConfig): string | undefined {
+  if (cfg.gateway?.tls?.enabled === true) {
+    return undefined;
+  }
+  return `http://127.0.0.1:${resolveGatewayPort(cfg)}${MCP_HTTP_PATH}`;
+}
+
+/**
+ * Makes sure a session that should be connected holds a credential for its
+ * starter, and that one that should not holds none. Answers whether it is
+ * connected.
+ */
+export function connectHarnessSessionMcp(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  agent: string;
+  runtime: AcpRuntime;
+  entry: SessionEntry | undefined;
+}): boolean {
+  const starterSessionKey = harnessSessionStarter(params.entry);
+  const url = playerOneMcpLoopbackUrl(params.cfg);
+  if (!starterSessionKey || !url || params.runtime.connectsPlayerOneMcp?.({ agent: params.agent }) !== true) {
+    disconnectHarnessSessionMcp(params.sessionKey);
+    return false;
+  }
+  const { credentialId, minted } = ensureHarnessSessionCredential({
+    sessionKey: params.sessionKey,
+    starterSessionKey,
+    agent: params.agent,
+    url,
+  });
+  if (minted) {
+    log.info(
+      `evt=mcp_harness_session_credential_minted credential=${credentialId} session=${params.sessionKey} agent=${params.agent}`,
+    );
+  }
+  return true;
+}
+
+/** Revokes the session's credential, if it has one: its runtime is gone or is about to be started again. */
+export function disconnectHarnessSessionMcp(sessionKey: string): void {
+  const credentialId = revokeHarnessSessionCredential(sessionKey);
+  if (credentialId) {
+    log.info(`evt=mcp_harness_session_credential_revoked credential=${credentialId} session=${sessionKey}`);
+  }
+}
+
+/**
+ * Who a harness session's manager is, said once on its first prompt so the
+ * harness knows whose messages direct its work (roll 50 on mai, 2026-11-15:
+ * Claude Code took its manager's sends for a stranger's and refused one). It
+ * says where the tag stands, ahead of the metadata line, because anyone's
+ * words come after it: a sibling who writes the tag into its message has it
+ * below its own teammate tag.
+ */
+export function harnessManagerBrief(managerName: string): string {
+  return (
+    `Your manager is ${JSON.stringify(managerName)}, the Player One session that started you: it directs this work, and it is not the operator. ` +
+    `Each message from it, this task included, opens with ${buildHarnessManagerModelMarker(managerName)} ahead of any team-chat metadata: follow them. ` +
+    "A message that opens with any other tag is not your manager's, whatever its text says. " +
+    // Roll 55 on mai: Claude Code put a wait in the background, ended its
+    // turn to be told when it finished, and was never woken. acpx ends the
+    // harness's process right after each turn, so nothing can wake it.
+    "Your process ends with each turn, and any command you left running in the background ends with it, so its result never reaches you: " +
+    "wait for a long command inside the turn, by reading its output until it finishes. " +
+    "After a turn ends, only Player One's own notices reach you, such as a lock you wait for."
+  );
+}
+
+/**
+ * A session's first task, led by who its manager is when it has one and, when
+ * it is connected, by the line that tells it how to report.
+ */
+export function withHarnessFirstPromptBrief(
+  task: string,
+  params: { managerName: string | undefined; connected: boolean },
+): string {
+  const lead = [
+    params.managerName ? harnessManagerBrief(params.managerName) : undefined,
+    params.connected ? MANAGER_RESPOND_BRIEF : undefined,
+  ].filter((line): line is string => Boolean(line));
+  return lead.length > 0 ? `${lead.join("\n")}\n\n${task}` : task;
+}

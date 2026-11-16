@@ -2,11 +2,12 @@ import { CheckSquare, Loader2, MoreHorizontal, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, RefObject } from "react";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
+import { acpHarnessDisplayName, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
 import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { ChatRowPin, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
+import { ChatRowPin, HarnessBadge, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
 import type { LeadHelperToggle } from "./lead-helper-collapse";
 import { SIDEBAR_ROW_DOTS_FOCUS } from "./list-classes";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
@@ -249,6 +250,7 @@ export function renderChatRow(
   } = ctx;
     const raw = sessionTitle(s);
     const title = displayTitle(raw);
+    const harnessId = acpHarnessIdFromSessionKey(s.key);
     const isPinned = effectivePinnedKeys.has(s.key);
     const isActive = s.key.toLowerCase() === activeKey;
     const isParent = !isActive && !!parentKey && s.key.toLowerCase() === parentKey;
@@ -390,6 +392,7 @@ export function renderChatRow(
         >
           <UnreadCountPill count={isUnread ? unreadCount : 0} />
           <span className="min-w-0 flex-1 truncate">{title}</span>
+          {harnessId ? <HarnessBadge name={acpHarnessDisplayName(harnessId)} active={isActive} /> : null}
           {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
           {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
           {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}

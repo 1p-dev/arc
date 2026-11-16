@@ -27,7 +27,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
+    "description": "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Accounts",
     "label": null,
     "name": "decide",
     "parameters": null,
@@ -36,6 +36,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "description": "Make precise edits to files",
     "label": null,
     "name": "edit",
+    "parameters": null,
+  },
+  {
+    "description": "Compare texts by meaning with the instance's embedding model: rank items against a query, find near-duplicates, or get the vectors",
+    "label": null,
+    "name": "embeddings",
     "parameters": null,
   },
   {
@@ -183,6 +189,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
+    "description": "Send a message to an exact existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or in a shared chat by to. The send-only form of teammate: it starts no chat.",
+    "label": null,
+    "name": "teammate_send",
+    "parameters": null,
+  },
+  {
     "description": "Schedule a bounded, restart-safe callback into the current chat, list the chat's pending timers, or cancel one early; one-shot timers auto-delete after the final run.",
     "label": null,
     "name": "timer",
@@ -195,7 +207,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Search the web (Brave API)",
+    "description": "Search the web",
     "label": null,
     "name": "web_search",
     "parameters": null,

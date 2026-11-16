@@ -681,7 +681,8 @@ function readCompactionOffsetRows(sessionId: string): CompactionOffsetRow[] {
   }
 }
 
-function readExactAt(fd: number, buffer: Buffer, position: number): void {
+/** Fill `buffer` from `position` in an open file, or throw when the file ends first. */
+export function readExactAt(fd: number, buffer: Buffer, position: number): void {
   let consumed = 0;
   while (consumed < buffer.length) {
     const bytesRead = readSync(fd, buffer, consumed, buffer.length - consumed, position + consumed);

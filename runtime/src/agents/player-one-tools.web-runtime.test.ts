@@ -12,6 +12,31 @@ vi.mock("../plugins/tools.js", () => ({
   resolvePluginTools: () => [],
 }));
 
+// The provider access seam: only the providers a test connects can serve.
+// Web search and web fetch's Firecrawl step read it when they run; the runtime
+// snapshot resolves no search key (plan one-provider-connection, phase 4).
+const access = vi.hoisted(() => ({ connected: new Set<string>() }));
+
+vi.mock("./providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./providers/provider-access.js")>();
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) =>
+      access.connected.has(provider)
+        ? { ok: true, provider, profileId: `${provider}:default` }
+        : { ok: false, provider, reason: "not-connected" },
+    resolveProviderAccess: async ({ provider }: { provider: string }) =>
+      access.connected.has(provider)
+        ? {
+            ok: true,
+            provider,
+            apiKey: `fixture-${provider}-connection-key`, // secret-scan-ok: inert fixture
+            profileId: `${provider}:default`,
+          }
+        : { ok: false, provider, reason: "not-connected" },
+  };
+});
+
 function asConfig(value: unknown): PlayerOneConfig {
   return value as PlayerOneConfig;
 }
@@ -48,29 +73,16 @@ describe("1p tools runtime web metadata wiring", () => {
 
   afterEach(() => {
     global.fetch = priorFetch;
+    access.connected.clear();
     clearSecretsRuntimeSnapshot();
   });
 
-  it("uses runtime-selected provider when higher-precedence provider ref is unresolved", async () => {
-    const snapshot = await prepareAndActivate({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              apiKey: { source: "env", provider: "default", id: "MISSING_BRAVE_KEY_REF" },
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "GEMINI_WEB_KEY_REF" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        GEMINI_WEB_KEY_REF: "gemini-runtime-key",
-      },
-    });
+  it("auto searches on Gemini when Google's connection is the first that serves", async () => {
+    access.connected.add("google");
+    const snapshot = await prepareAndActivate({ config: asConfig({ tools: { web: { search: {} } } }) });
 
-    expect(snapshot.webTools.search.selectedProvider).toBe("gemini");
+    expect(snapshot.webTools.search.providerSource).toBe("auto-detect");
+    expect(snapshot.webTools.search.diagnostics).toEqual([]);
 
     const mockFetch = vi.fn((_input?: unknown, _init?: unknown) =>
       Promise.resolve({
@@ -93,24 +105,18 @@ describe("1p tools runtime web metadata wiring", () => {
 
     expect(mockFetch).toHaveBeenCalled();
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("generativelanguage.googleapis.com");
+    const headers = new Headers((mockFetch.mock.calls[0]?.[1] as RequestInit | undefined)?.headers);
+    expect(headers.get("x-goog-api-key")).toBe("fixture-google-connection-key"); // secret-scan-ok: inert fixture
     expect((result.details as { provider?: string }).provider).toBe("gemini");
   });
 
-  it("skips Firecrawl key resolution when runtime marks Firecrawl inactive", async () => {
+  it("skips Firecrawl when web fetch's Firecrawl step is switched off, even with Firecrawl connected", async () => {
+    access.connected.add("firecrawl");
     const snapshot = await prepareAndActivate({
-      config: asConfig({
-        tools: {
-          web: {
-            fetch: {
-              firecrawl: {
-                enabled: false,
-                apiKey: { source: "env", provider: "default", id: "MISSING_FIRECRAWL_KEY_REF" },
-              },
-            },
-          },
-        },
-      }),
+      config: asConfig({ tools: { web: { fetch: { firecrawl: { enabled: false } } } } }),
     });
+
+    expect(snapshot.webTools.fetch.firecrawl.active).toBe(false);
 
     const mockFetch = vi.fn((_input?: unknown, _init?: unknown) =>
       Promise.resolve({
@@ -128,6 +134,6 @@ describe("1p tools runtime web metadata wiring", () => {
 
     expect(mockFetch).toHaveBeenCalled();
     expect(mockFetch.mock.calls[0]?.[0]).toBe("https://example.com/runtime-off");
-    expect(String(mockFetch.mock.calls[0]?.[0])).not.toContain("api.firecrawl.dev");
+    expect(mockFetch.mock.calls.map((call) => String(call[0])).join(" ")).not.toContain("api.firecrawl.dev");
   });
 });

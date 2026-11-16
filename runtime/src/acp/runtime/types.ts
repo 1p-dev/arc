@@ -115,6 +115,8 @@ export type AcpRuntimeEvent =
       toolCallId?: string;
       status?: string;
       title?: string;
+      /** ACP's tool kind (`read`, `edit`, `execute`, `search`, `fetch`, `think`, `other` ...), when the harness names one. */
+      kind?: string;
     }
   | {
       type: "done";
@@ -159,6 +161,15 @@ export interface AcpRuntime {
   explainAgentStartFailure?(input: { agent: string; cwd?: string; message: string }): Promise<string | undefined>;
 
   doctor?(): Promise<AcpRuntimeDoctorReport>;
+
+  /**
+   * Whether the backend connects `agent` to Player One's own MCP server with
+   * the credential of the harness session it runs (`mcp-server/harness-session/`).
+   * True only for a harness that takes an MCP server over HTTP with a header,
+   * and a backend that hands it one. Absent or false, the session is neither
+   * connected nor told it is.
+   */
+  connectsPlayerOneMcp?(input: { agent: string }): boolean;
 
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
 

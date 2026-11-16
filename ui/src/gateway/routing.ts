@@ -28,7 +28,10 @@ export type RoutingListRef =
   | { list: string }
   | { models: string[] }
   | { role: string; provider?: string }
-  | { need: "fast" | "cheap" };
+  | { need: "fast" | "cheap" }
+  /** Auto pick: a chat this route serves asks the decision model for its model
+   *  once (runtime agents/auto-model); listed models narrow the choice. */
+  | { auto: true; models?: string[] };
 
 export type RoutingRule = {
   id: string;
@@ -44,6 +47,8 @@ export type RoutingTable = {
   default?: RoutingListRef;
   /** Provider priority for the implicit default (no chains configured). */
   providerOrder?: string[];
+  /** The operator's own guidance for Auto, read with every Auto pick. */
+  autoNote?: string;
   migratedFrom?: string;
 };
 
@@ -67,15 +72,18 @@ export type RouteDroppedModel = {
     | "flagged_unavailable"
     | "operator_ignored"
     | "provider_not_connected"
-    | "provider_disabled";
+    | "provider_disabled"
+    | "account_not_routable"
+    | "model_not_routable";
 };
 
 export type ResolvedRoute = {
-  primary: { provider: string; model: string };
+  /** Absent when the route has no model: no provider is connected (runtime NoRoute, source "none"). */
+  primary?: { provider: string; model: string };
   fallbacks: string[];
   role?: string;
   /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
-  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform" | "none";
   matchedRuleId?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
@@ -91,6 +99,8 @@ export type ResolvedRoute = {
    * input. A chat's own level would win over every row.
    */
   effort?: RouteEffortEntry[];
+  /** The rule or default serving this context is an Auto pick (runtime RoutedRoute.autoPick). */
+  autoPick?: { models: string[]; ruleId?: string };
 };
 
 /** One chain entry's effective thinking level, as the simulator reports it. */
@@ -137,6 +147,9 @@ export type RoutingProvidersInfo = {
   providers: RoutingPredicateProviderInfo[];
   roles: readonly string[];
 };
+
+/** A model's own switch for a kind: "always" (allowed) or "never" (blocked); null is no switch. */
+export type ModelSwitch = "always" | "never";
 
 export type RoutingTestContext = {
   agentId?: string;
@@ -192,6 +205,12 @@ export function useRoutingApi() {
     unavailable: RoutingUnavailableModel[];
     diagnostics: RoutingDiagnostic[];
     defaultRules: DefaultRoutingRule[];
+    /** The chat models the operator blocked, switch "never" (`provider/model` keys). */
+    notRoutableModels: string[];
+    /** The chat models the operator allowed one by one, switch "always": used by themselves although their account is kept out. */
+    allowedModels: string[];
+    /** "Agents can ask to use models outside routing": off unless the operator turned it on. */
+    agentsMayAskOutsideRouting: boolean;
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
@@ -200,6 +219,9 @@ export function useRoutingApi() {
       unavailable?: RoutingUnavailableModel[];
       diagnostics?: RoutingDiagnostic[];
       defaultRules?: DefaultRoutingRule[];
+      notRoutableModels?: string[];
+      allowedModels?: string[];
+      agentsMayAskOutsideRouting?: boolean;
     };
     return {
       table: payload.table ?? {},
@@ -207,8 +229,27 @@ export function useRoutingApi() {
       diagnostics: payload.diagnostics ?? [],
       // Older runtimes send none: the page then lists no default rules.
       defaultRules: payload.defaultRules ?? [],
+      notRoutableModels: payload.notRoutableModels ?? [],
+      allowedModels: payload.allowedModels ?? [],
+      // Off unless the runtime says on: an older runtime has no such switch.
+      agentsMayAskOutsideRouting: payload.agentsMayAskOutsideRouting === true,
     };
   }, [gw]);
+
+  /**
+   * "Agents can ask to use models outside routing". Only the operator's own
+   * connection may turn it on (`operator_only` otherwise); anyone may turn it
+   * off. Resolves with the switch as the runtime now has it; throws with the
+   * runtime's words when refused.
+   */
+  const setAgentsMayAsk = useCallback(
+    async (on: boolean): Promise<boolean> => {
+      const res = await gw.request("routing.agentsMayAsk.set", { on });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.agentsMayAsk.set failed"));
+      return (res.payload as { agentsMayAskOutsideRouting?: boolean } | undefined)?.agentsMayAskOutsideRouting === true;
+    },
+    [gw],
+  );
 
   const setTable = useCallback(
     async (table: RoutingTable): Promise<{ diagnostics: RoutingDiagnostic[] }> => {
@@ -229,6 +270,22 @@ export function useRoutingApi() {
       const res = await gw.request("routing.model.setIgnored", { modelKey, ignored });
       if (!res.ok) {
         throw new Error(errMessage(res.error, "routing.model.setIgnored failed"));
+      }
+    },
+    [gw],
+  );
+
+  /**
+   * A model's one switch for a kind (the routing experience, section 05):
+   * "always" lets Player One use it by itself although its account is kept
+   * out, "never" keeps it for when it is picked, and null takes the switch
+   * away so it follows its account again. Touches no chain and no order.
+   */
+  const setModelSwitch = useCallback(
+    async (modelKey: string, modelSwitch: ModelSwitch | null, kind: string = "chat"): Promise<void> => {
+      const res = await gw.request("routing.model.setSwitch", { kind, modelKey, switch: modelSwitch });
+      if (!res.ok) {
+        throw new Error(errMessage(res.error, "routing.model.setSwitch failed"));
       }
     },
     [gw],
@@ -276,6 +333,8 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
+      setModelSwitch,
+      setAgentsMayAsk,
       test,
       providers,
       getSessionRoute,
@@ -286,6 +345,8 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
+      setModelSwitch,
+      setAgentsMayAsk,
       test,
       providers,
       getSessionRoute,
@@ -310,11 +371,13 @@ export function withAgentRule(
   table: RoutingTable,
   agentId: string,
   models: string[],
+  options: { auto?: boolean } = {},
 ): RoutingTable {
   const rules = [...(table.rules ?? [])];
   const existing = findAgentRule(table, agentId);
   const idx = existing ? rules.indexOf(existing) : -1;
-  if (models.length === 0) {
+  // An Auto pick with no models still routes; a plain empty chain clears the rule.
+  if (models.length === 0 && !options.auto) {
     if (idx >= 0) rules.splice(idx, 1);
     return { ...table, rules };
   }
@@ -323,7 +386,7 @@ export function withAgentRule(
     enabled: existing?.enabled,
     when: [{ provider: "agent", value: agentId }],
     role: existing?.role,
-    use: { models },
+    use: options.auto ? autoPickRef(models) : { models },
   };
   if (idx >= 0) rules[idx] = rule;
   else rules.push(rule);
@@ -331,7 +394,52 @@ export function withAgentRule(
 }
 
 /** Replace the default chain (empty list clears it). */
+/** Whether a route is an Auto pick. */
+export function isAutoPick(use: RoutingListRef | undefined): use is { auto: true; models?: string[] } {
+  return use !== undefined && "auto" in use;
+}
+
+/** An Auto pick narrowed to `models`, or among every eligible model when there are none. */
+export function autoPickRef(models: string[]): RoutingListRef {
+  return models.length > 0 ? { auto: true, models } : { auto: true };
+}
+
+/** Turn a route of models into an Auto pick, or back, keeping its models. */
+export function withAutoPick(models: string[], on: boolean): RoutingListRef {
+  return on ? autoPickRef(models) : { models };
+}
+
+/** Set the operator's note for Auto; an empty note clears it. */
+export function withAutoNote(table: RoutingTable, note: string): RoutingTable {
+  if (note.length > 0) return { ...table, autoNote: note };
+  const { autoNote: _drop, ...rest } = table;
+  return rest;
+}
+
+/** Make the default an Auto pick, keeping its models, or turn it back into a plain chain (none clears it). */
+export function withDefaultAutoPick(table: RoutingTable, on: boolean): RoutingTable {
+  const models = table.default && "auto" in table.default ? (table.default.models ?? []) : listDefaultModels(table);
+  if (on) return { ...table, default: autoPickRef(models) };
+  if (models.length === 0) {
+    const { default: _drop, ...rest } = table;
+    return rest;
+  }
+  return { ...table, default: { models } };
+}
+
+function listDefaultModels(table: RoutingTable): string[] {
+  const use = table.default;
+  if (!use) return [];
+  if ("models" in use) return use.models;
+  if ("list" in use) return table.lists?.[use.list]?.models ?? [];
+  return [];
+}
+
 export function withDefaultChain(table: RoutingTable, models: string[]): RoutingTable {
+  // An Auto pick default keeps being one: its models only narrow it.
+  if (isAutoPick(table.default)) {
+    return { ...table, default: autoPickRef(models) };
+  }
   if (models.length === 0) {
     const { default: _drop, ...rest } = table;
     return rest;

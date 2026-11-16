@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const assistantUi = vi.hoisted(() => ({
   message: {} as Record<string, unknown>,
@@ -37,7 +37,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 }));
 
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";
-import { installCanvasDouble } from "./compaction-bar-doubles";
+import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 
 describe("InlineSystemTimeline", () => {
   beforeEach(() => {
@@ -100,6 +100,63 @@ describe("InlineSystemTimeline", () => {
     expect(
       screen.getByText("The runtime restarted mid-response, the agent is aware of the situation"),
     ).toBeInTheDocument();
+  });
+
+  // A deploy restarted the instance mid-reply (mai, 2026-11-12): the drain's
+  // "installation stopped" notice and the boot's "runtime restarted" entry
+  // landed together, after a stopped attempt that held only thinking and a
+  // cut-off tool call. One line is all the operator needs.
+  it("draws one interruption notice and no stopped-attempt card for a restart mid-reply", () => {
+    const wire = (seq: number, record: Record<string, unknown>) => ({
+      ...record,
+      timestamp: 1794445400000 + seq * 1000,
+      __playerOne: { id: `row-${seq}`, seq },
+    });
+    const notice = (seq: number, data: Record<string, unknown>) =>
+      wire(seq, {
+        role: "user",
+        content: "[system] The gateway restarted while this conversation was mid-response.",
+        provenance: { kind: "internal_system" },
+        playerOneSystem: { type: "gateway-restart", severity: "warn", forwardToModel: true, data },
+      });
+    const thread = convertToThreadMessages(
+      mapRawChatMessages([
+        wire(1, { role: "user", content: "list the files" }),
+        wire(2, {
+          role: "assistant",
+          content: [{ type: "text", text: "Looking." }],
+          stopReason: "stop",
+        }),
+        wire(3, {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "List them.", thinkingSignature: "sig" },
+            { type: "toolCall", id: "call-cut", name: "exec", arguments: { command: "ls" } },
+          ],
+          stopReason: "aborted",
+          usage: { input: 4600, output: 3 },
+        }),
+        notice(4, { interruptedBy: "stop" }),
+        notice(5, {}),
+        wire(6, {
+          role: "assistant",
+          content: [{ type: "text", text: "Here they are." }],
+          stopReason: "stop",
+        }),
+      ]),
+    );
+
+    // The marker is what draws the "Stopped attempt" card.
+    expect(thread.some((message) => message.metadata?.custom?.failedAttempt)).toBe(false);
+
+    assistantUi.message = thread.find((message) => message.metadata?.custom?.timelineAfter) ?? {};
+    render(<InlineSystemTimeline />);
+
+    expect(
+      screen.getByText("The runtime restarted mid-response, the agent is aware of the situation"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/installation stopped mid-response/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/mid-response/)).toHaveLength(1);
   });
 
   it("renders a folded oversized-history widget without the raw marker", () => {
@@ -371,8 +428,6 @@ describe("the durable compaction episode row", () => {
     };
   }
 
-  // jsdom has no canvas; the episode card's sweep paints into this double.
-  let canvasDouble: ReturnType<typeof installCanvasDouble>;
   const episodeCard = () => document.querySelector<HTMLElement>("[data-compaction-episode]");
 
   beforeEach(() => {
@@ -380,11 +435,6 @@ describe("the durable compaction episode row", () => {
     compaction.live = false;
     compaction.banner = false;
     thread.isRunning = false;
-    canvasDouble = installCanvasDouble();
-  });
-
-  afterEach(() => {
-    canvasDouble.restore();
   });
 
   it("renders the episode while the runtime says a compaction is running", () => {
@@ -445,7 +495,7 @@ describe("the durable compaction episode row", () => {
 
     // The completion arrives over the live feed. Same episode id, new phase --
     // the row never changes identity, which is what the rendered component
-    // relies on to keep its canvas alive (proved directly in
+    // relies on to keep its ribbon alive (proved directly in
     // compaction-episode.test.tsx, where this harness's module-level fixture
     // does not force a fresh mount).
     completedEpisodeRow();

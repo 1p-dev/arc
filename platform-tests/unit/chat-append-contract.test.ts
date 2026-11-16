@@ -44,7 +44,6 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnStart: vi.fn(),
   sessionIndexOnMessage: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
-  hasDynamicSurface: vi.fn(() => false),
   transcribeAudioAttachmentRefs: vi.fn(async () => [] as string[]),
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
 }));
@@ -79,12 +78,8 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-vi.mock("../../runtime/src/sessions/surface-presence.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  hasDynamicSurface: mocks.hasDynamicSurface,
-}));
-
 import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
+import { detachSurface, refreshSurface } from "../../runtime/src/sessions/surface-presence.js";
 import {
   clearGatewaySessionInputRuntime,
   setGatewaySessionInputRuntime,
@@ -135,7 +130,6 @@ beforeEach(() => {
   mocks.deliver.mockResolvedValue({ deliveryId: "d-1", status: "queued" });
   mocks.appendSystemEntryInSessionLane.mockResolvedValue({ ok: true });
   mocks.transcribeAudioAttachmentRefs.mockResolvedValue([]);
-  mocks.hasDynamicSurface.mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -319,16 +313,31 @@ describe("chat.appendMessage: the plain append", () => {
     ).toMatchObject({ createdSession: true, sessionId: "sid-new" });
   });
 
-  it("marks an assistant append unread only when no webchat surface is attached", async () => {
-    await call("chat.appendMessage", { sessionKey: SESSION, message: "hi", role: "assistant" });
-    expect(mocks.sessionIndexOnMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ role: "assistant", unread: true }),
-    );
-    mocks.hasDynamicSurface.mockReturnValue(true);
-    await call("chat.appendMessage", { sessionKey: SESSION, message: "hi", role: "assistant" });
-    expect(mocks.sessionIndexOnMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ role: "assistant", unread: false }),
-    );
+  it("marks an assistant append unread only when no reading surface is attached", async () => {
+    // The real presence registry: `hasReadingSurface` reads it through its own module scope, so doubling
+    // `hasDynamicSurface` from outside never reaches it. `refreshSurface` registers without a transcript entry.
+    const append = async () => {
+      mocks.sessionIndexOnMessage.mockClear();
+      await call("chat.appendMessage", { sessionKey: SESSION, message: "hi", role: "assistant" });
+      return mocks.sessionIndexOnMessage.mock.lastCall?.[0];
+    };
+    const attach = (surface: string) => refreshSurface(SESSION, { surface, instanceId: `${surface}-1` });
+    expect(await append()).toMatchObject({ role: "assistant", unread: true });
+
+    // A viewer beside the chat is not a reader of it.
+    for (const surface of ["site-assist", "forge"]) {
+      attach(surface);
+      expect(await append()).toMatchObject({ unread: true });
+      detachSurface(SESSION, surface, `${surface}-1`);
+    }
+
+    // The web app and the two Sidekick panels frame the chat view: open in any of them, it is being read.
+    for (const surface of ["webchat", "sidekick-desktop", "sidekick-browser"]) {
+      attach(surface);
+      expect(await append()).toMatchObject({ role: "assistant", unread: false });
+      detachSurface(SESSION, surface, `${surface}-1`);
+    }
+    expect(await append()).toMatchObject({ unread: true });
   });
 
   it("indexes the displayText, not the manifest the transcript keeps", async () => {

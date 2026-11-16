@@ -19,9 +19,11 @@ import type {
 import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
 import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
+import { originToRecord } from "../../../sessions/message-origin.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "../policy/operator-devices.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
+import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
 
 function normalizeWhitespace(value: string): string {
@@ -688,11 +690,9 @@ export function createJobCreateTool(
 
       const coordinationSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-init`;
 
-      // Whether the creating turn may reach the operator's paired devices. A job
-      // it may not is marked for good, whoever runs the job later.
-      const callerDeviceDenial = resolveOperatorDeviceDenial(
-        callerDeviceTurn ?? { sessionKey: callerSessionKey, agentId: callerAgentId },
-      );
+      // Where the creating turn came from: the job keeps it for good, and when
+      // it is outside, so do its coordinator and workers, whoever runs it later.
+      const creatingTurnOrigin = callerDeviceTurn?.origin ?? readRunTurnOrigin(callerDeviceTurn?.runId ?? undefined);
       const job: Job = {
         id,
         slug: metadata.slug,
@@ -725,7 +725,7 @@ export function createJobCreateTool(
         runs: [],
         createdByAgent: callerAgentId || undefined,
         createdBySession: createdBySessionKey || callerSessionKey || undefined,
-        ...(callerDeviceDenial ? { operatorDeviceDenial: callerDeviceDenial } : {}),
+        origin: originToRecord(creatingTurnOrigin),
         plan: undefined,
         planUpdatedAt: undefined,
       };

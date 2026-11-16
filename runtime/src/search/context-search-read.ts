@@ -25,11 +25,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isWithin, relativeWithin } from "../canon/paths.js";
-import { getClientForSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { providerFor } from "../memory-providers/registry.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
-import { foldSourceProjectRef } from "./context-search-providers.js";
 import type { FoldRootLocation } from "./context-search-shared.js";
 import { SEARCH_FILE_MAX_BYTES } from "./read-limits.js";
 
@@ -305,20 +304,20 @@ export async function handleFoldRead(
   } else {
     candidates = rootRelativeCandidates(filePath!, localRoot);
   }
-  const client = await getClientForSource(source);
-  if (!client) {
-    return formatError(`${ref} cannot be read: its Fold endpoint credential is missing or unreadable.`);
+  const opened = await providerFor(source).open(source);
+  if ("unavailable" in opened) {
+    return formatError(`${ref} cannot be read: ${opened.unavailable}.`);
   }
   for (const candidate of candidates) {
-    let text: string;
+    let text: string | null;
     try {
-      text = await client.readFile(foldSourceProjectRef(source), candidate);
+      text = await opened.backend.readFile(candidate);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (/\(404\)/.test(message)) {
-        continue;
-      }
       return formatError(`${ref} ${candidate} could not be read: ${message}`);
+    }
+    if (text === null) {
+      continue;
     }
     return renderFoldRead({ source: ref, path: candidate, text, range });
   }

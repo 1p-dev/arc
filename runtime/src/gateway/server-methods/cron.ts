@@ -7,8 +7,11 @@ import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
 import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
+import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
+import { readCronDeliveryChat } from "../cron-chat-delivery.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -22,6 +25,7 @@ import {
   validateCronUpdateParams,
   validateWakeParams,
 } from "../protocol/index.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-errors.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -314,22 +318,60 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // The origin a callback's turn carries is stated by the runtime's own
+    // tools, from the turn that set it; no other connection may state one.
+    // A job the operator makes in the dashboard's own scheduler, or with
+    // `1p cron add` (which needs the operator's own gateway token), is the
+    // operator's: its runs act as the operator's turn.
+    const connection = client?.connect?.client;
+    const operatorsOwnScheduler =
+      isChatUiClient(connection) ||
+      connection?.id === GATEWAY_CLIENT_IDS.CLI ||
+      connection?.mode === GATEWAY_CLIENT_MODES.CLI;
+    if (jobCreate.payload.origin === undefined && operatorsOwnScheduler) {
+      jobCreate.payload = { ...jobCreate.payload, origin: "operator" };
+    } else if (jobCreate.payload.origin !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.add params: payload.origin is stated by the runtime; omit it.",
+        ),
+      );
+      return;
+    }
+    // Who wrote its words, from the caller alone: the operator's own connection, never an agent's tool or a
+    // harness. The schema has no such param, so nothing on the wire can state it (`cron/written-by.ts`).
+    const writtenBy = writtenByOnCreate(isOperatorCaller(client));
+    if (writtenBy) {
+      jobCreate.writtenBy = writtenBy;
+    } else {
+      delete jobCreate.writtenBy;
+    }
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
       return;
     }
-    // Refuse a task that cannot reach the destination it claims, while the
-    // person who asked for it is still here to hear why (#482).
+    // Refuse a task that cannot reach the destination it named, while the
+    // person who asked for it is still here to hear why (#482). A task that
+    // named none is created: it delivers to its own conversation when that can
+    // receive a delivery, posts back into the person's web chat it was made in,
+    // and otherwise keeps its answers in its run history.
     const cfg = loadConfig();
     const deliveryPreflight = await checkCronDeliveryResolvable({
       cfg,
       agentId: jobCreate.agentId?.trim() || resolveDefaultAgentId(cfg),
       job: jobCreate,
+      readChat: readCronDeliveryChat,
     });
     if (!deliveryPreflight.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
       return;
+    }
+    if (deliveryPreflight.delivery) {
+      jobCreate.delivery = deliveryPreflight.delivery;
     }
     let job: CronJob;
     try {
@@ -348,7 +390,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     context.logGateway.info(`cron: job created ${job.id}`, { jobId: job.id, schedule: jobCreate.schedule });
     respond(true, job, undefined);
   },
-  "cron.update": async ({ params, respond, context }) => {
+  "cron.update": async ({ params, respond, context, client }) => {
     const normalizedPatch = normalizeCronJobPatch((params as { patch?: unknown } | null)?.patch);
     const candidate =
       normalizedPatch && typeof params === "object" && params !== null ? { ...params, patch: normalizedPatch } : params;
@@ -413,7 +455,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
     }
     // Editing where a task delivers goes through the same check as creating it:
-    // otherwise the guard holds only for tasks nobody ever edits (#482/#532).
+    // otherwise the rule holds only for tasks nobody ever edits (#482/#532).
     if (patchTouchesDestination(patch)) {
       const jobs = await context.cron.list({ includeDisabled: true });
       const current = jobs.find((entry) => entry.id === jobId);
@@ -424,12 +466,24 @@ export const cronHandlers: GatewayRequestHandlers = {
           cfg,
           agentId: merged.agentId?.trim() || resolveDefaultAgentId(cfg),
           job: merged,
+          readChat: readCronDeliveryChat,
         });
         if (!deliveryPreflight.ok) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
           return;
         }
+        if (deliveryPreflight.delivery) {
+          patch.delivery = deliveryPreflight.delivery;
+        }
       }
+    }
+    // Anyone but the operator's own connection editing a job clears who wrote its words; the operator's own
+    // save of its message makes them theirs (`cron/written-by.ts`). Never from the wire: the schema has no such param.
+    const stamp = writtenByAfterEdit({ operatorCaller: isOperatorCaller(client), patch });
+    if (stamp === "keep") {
+      delete patch.writtenBy;
+    } else {
+      patch.writtenBy = stamp === "clear" ? undefined : stamp.set;
     }
     let job: CronJob;
     try {

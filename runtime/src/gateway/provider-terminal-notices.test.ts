@@ -128,7 +128,7 @@ describe("provider terminal notices (#453)", () => {
     });
     expect(String(entry.text)).toBe(
       "Claude (FRANK) has not been able to refresh its sign-in for 25 hours. The provider has not said the sign-in " +
-        "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under Settings -> Providers.",
+        "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under Admin → Accounts.",
     );
     expect(JSON.stringify(entry.data)).not.toContain("aabbccdd11223344");
     uninstall();
@@ -167,7 +167,7 @@ describe("provider terminal notices (#453)", () => {
       },
     });
     expect(String(entry.text)).toContain("Claude (FRANK) can no longer sign in");
-    expect(String(entry.text)).toContain("Settings -> Providers");
+    expect(String(entry.text)).toContain("Admin → Accounts");
     // The full credential hash never reaches the transcript payload.
     expect(JSON.stringify(entry.data)).not.toContain("aabbccdd11223344");
 

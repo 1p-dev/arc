@@ -11,6 +11,7 @@ import { pageFilterFor } from "@/components/shell/header-search-pages";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 import {
   isSearchShortcut,
+  SEARCH_QUERY_SETTLE_MS,
   searchLauncherTarget,
   searchScopePlaceholder,
   shellSearchShortcutLabel,
@@ -167,20 +168,101 @@ describe("the launcher pill", () => {
 });
 
 describe("/search's own input", () => {
-  it("writes ?q= with replace, so Back does not step through keystrokes", () => {
-    mount("/search");
-    const input = screen.getByRole("searchbox");
-    expect(input).toHaveAttribute("enterkeyhint", "search");
-    fireEvent.change(input, { target: { value: "hi" } });
-    expect(probe.search).toBe("?q=hi");
-    expect(probe.navigationType).toBe("REPLACE");
-    expect(context.setQuery).not.toHaveBeenCalled();
+  it("writes ?q= with replace once typing pauses, so Back does not step through keystrokes", () => {
+    vi.useFakeTimers();
+    try {
+      mount("/search");
+      const input = screen.getByRole("searchbox");
+      expect(input).toHaveAttribute("enterkeyhint", "search");
+      fireEvent.change(input, { target: { value: "hi" } });
+      expect(input).toHaveValue("hi");
+      expect(probe.search).toBe("");
+      act(() => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS); });
+      expect(probe.search).toBe("?q=hi");
+      expect(probe.navigationType).toBe("REPLACE");
+      expect(context.setQuery).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts a quick run of keys in the URL once, after the last of them (Frank: he could not type)", () => {
+    // The page reads its query from ?q=, so every write re-renders the whole
+    // results page and starts a search; written per key, typing stalled.
+    vi.useFakeTimers();
+    try {
+      mount("/search");
+      const input = screen.getByRole("searchbox");
+      const searches: string[] = [];
+      for (const typed of ["r", "re", "ref", "refu", "refun", "refund"]) {
+        fireEvent.change(input, { target: { value: typed } });
+        act(() => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS - 50); });
+        if (probe.search) searches.push(probe.search);
+      }
+      expect(searches).toEqual([]);
+      expect(input).toHaveValue("refund");
+      act(() => { vi.advanceTimersByTime(50); });
+      expect(probe.search).toBe("?q=refund");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("searches at once on Enter rather than after the pause", () => {
+    vi.useFakeTimers();
+    try {
+      mount("/search");
+      const input = screen.getByRole("searchbox");
+      fireEvent.change(input, { target: { value: "now" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(probe.search).toBe("?q=now");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps what was typed after its own write, when the URL catches up with that write", () => {
+    vi.useFakeTimers();
+    try {
+      mount("/search");
+      const input = screen.getByRole("searchbox");
+      fireEvent.change(input, { target: { value: "ab" } });
+      act(() => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS); });
+      expect(probe.search).toBe("?q=ab");
+      fireEvent.change(input, { target: { value: "abc" } });
+      // A re-render while "abc" waits must not put "ab" back in the box.
+      navigateTo("/search?q=ab&scope=jobs");
+      expect(input).toHaveValue("abc");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a waiting write when the URL moves under it, so Back is not undone", () => {
+    vi.useFakeTimers();
+    try {
+      mount("/search?q=old");
+      const input = screen.getByRole("searchbox");
+      fireEvent.change(input, { target: { value: "olde" } });
+      navigateTo("/search?q=elsewhere");
+      expect(input).toHaveValue("elsewhere");
+      act(() => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS * 2); });
+      expect(probe.search).toBe("?q=elsewhere");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("deletes the key when the box is emptied, keeping the scope", () => {
-    mount("/search?q=hi&scope=jobs");
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
-    expect(probe.search).toBe("?scope=jobs");
+    vi.useFakeTimers();
+    try {
+      mount("/search?q=hi&scope=jobs");
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+      act(() => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS); });
+      expect(probe.search).toBe("?scope=jobs");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("follows the URL when it changes under the input", () => {

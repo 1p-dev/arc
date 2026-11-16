@@ -387,6 +387,8 @@ export async function restorePortable(state: CronServiceState, input: CronJob, o
     }
 
     const { id: _id, createdAtMs, updatedAtMs, state: portableState, ...createFields } = structuredClone(input);
+    // Who wrote its words is the gateway's to say from a live caller, never an archive's (`cron/written-by.ts`).
+    delete createFields.writtenBy;
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;
@@ -732,6 +734,7 @@ async function finishPreparedManualRun(
         delivered: coreResult.delivered,
         deliveryAttempted: coreResult.deliveryAttempted,
         deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
+        deliveryError: coreResult.deliveryError,
         startedAt,
         endedAt,
       },

@@ -83,7 +83,7 @@ export const DEFAULT_DANGEROUS_NODE_COMMANDS = [
   ...SMS_DANGEROUS_COMMANDS,
 ];
 
-type PlatformId = SidekickDesktopPlatform | "ios" | "android" | "unknown";
+export type PlatformId = SidekickDesktopPlatform | "ios" | "android" | "unknown";
 
 // Every desktop platform gets the host exec set, derived from the contract's
 // own list rather than written out per platform: the gate that failed on
@@ -190,7 +190,7 @@ function resolvePlatformIdByDeviceFamily(value: string): Exclude<PlatformId, "un
   return undefined;
 }
 
-function normalizePlatformId(platform?: string, deviceFamily?: string): PlatformId {
+export function normalizePlatformId(platform?: string, deviceFamily?: string): PlatformId {
   const raw = normalizeDeviceMetadataForPolicy(platform);
   const byPlatform = resolvePlatformIdByPrefix(raw);
   if (byPlatform) {

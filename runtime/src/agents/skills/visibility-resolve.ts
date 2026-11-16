@@ -29,6 +29,7 @@ import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversati
 import { hasActiveRemoteLiveVoiceCall, hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
 import type { PromptConfig } from "../prompt-config/config.js";
 import { getEffectiveSkillsConfig } from "../prompt-config/config.js";
+import { livePromptCarried } from "./prompt-carried.js";
 // These were reached through the plugin's `skills-sync.ts`, which only
 // RE-EXPORTS them from the runtime; the tie was spurious, so they come from
 // the runtime module directly and nothing has to be injected.
@@ -91,6 +92,7 @@ export async function resolveSkillVisibility(
       searchIndex: getSearchIndex(),
       discoverWorkspaceSkills,
       discoverProjectSkills,
+      promptCarriedSkills: livePromptCarried({ agentId, sessionKey, workspaceDir }),
     },
     agentId,
     sessionKey,

@@ -236,7 +236,7 @@ type ChatHistoryPagePayload = {
 const chatRead = defineMcpTool({
   name: "chat_read",
   description:
-    "Read a chat as a compact transcript: who said what, oldest first. Without `after` it returns the latest messages; with `after` (the cursor a previous chat_read or chat_send returned) only what came since. Returns the cursor to pass next time.",
+    "Read a chat as a compact transcript: who said what, oldest first. Without `after` it returns the latest messages; with `after` (the cursor a previous chat_read or chat_send returned) only what came since. A run that was refused or failed shows as a System row saying why nothing answered. Returns the cursor to pass next time.",
   scope: "mcp.read",
   methods: ["chat.history.page"],
   inputSchema: {
@@ -266,7 +266,9 @@ const chatRead = defineMcpTool({
     }
     const cursor = page.throughSeq ?? page.latestSeq ?? args.after ?? 0;
     const rows = (page.messages ?? [])
-      .filter((message) => isChatHistoryMessage(message, { includeSystem: false, includeTools: false }))
+      .filter((message) =>
+        isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true }),
+      )
       .map((message) => sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false }))
       .filter((entry) => !entry.drop && historyMessageText(entry.message, false) !== NON_TEXT_HISTORY_MESSAGE)
       .map((entry) => entry.message);

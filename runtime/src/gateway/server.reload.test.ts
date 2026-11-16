@@ -275,7 +275,7 @@ describe("gateway hot reload", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+            headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
             models: [],
           },
         },
@@ -291,10 +291,10 @@ describe("gateway hot reload", () => {
     await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
   }
 
-  async function writeTalkApiKeyEnvRefConfig(refId = "TALK_API_KEY_REF") {
+  async function writeCronTokenEnvRefConfig(refId = "CRON_WEBHOOK_TOKEN_REF") {
     await writeConfigFile({
-      talk: {
-        apiKey: { source: "env", provider: "default", id: refId },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: refId },
       },
     });
   }
@@ -554,17 +554,9 @@ process.stdin.on("end", () => {
               enabled: false,
               botToken: { source: "env", provider: "default", id: "DISABLED_TELEGRAM_STARTUP_REF" },
             },
-          },
-          tools: {
-            web: {
-              search: {
-                enabled: false,
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "DISABLED_WEB_SEARCH_STARTUP_REF",
-                },
-              },
+            discord: {
+              enabled: false,
+              token: { source: "env", provider: "default", id: "DISABLED_DISCORD_STARTUP_REF" },
             },
           },
         },
@@ -603,7 +595,10 @@ process.stdin.on("end", () => {
     );
   }
 
-  async function writeAuthProfileEnvRefStore() {
+  // A profile whose key only references the environment is no connection and
+  // is dropped on load (one provider connection, 2026-11-13), so the
+  // unresolved reference here is to a file provider the config does not have.
+  async function writeAuthProfileUnresolvedRefStore() {
     const authStorePath = resolveAuthStorePathForDisplay();
     await fs.mkdir(path.dirname(authStorePath), { recursive: true });
     await fs.writeFile(
@@ -615,40 +610,12 @@ process.stdin.on("end", () => {
             missing: {
               type: "api_key",
               provider: "openai",
-              keyRef: { source: "env", provider: "default", id: "MISSING_PLAYER_ONE_AUTH_REF" },
+              keyRef: { source: "file", provider: "missing-file", id: "/providers/openai/apiKey" },
             },
           },
           selectedProfileId: "missing",
           lastUsedProfileByModel: {},
           usageStats: {},
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-  }
-
-  async function writeWebSearchGeminiRefConfig() {
-    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
-    if (!configPath) {
-      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
-    }
-    await fs.writeFile(
-      configPath,
-      `${JSON.stringify(
-        {
-          tools: {
-            web: {
-              search: {
-                enabled: true,
-                provider: "gemini",
-                gemini: {
-                  apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
-                },
-              },
-            },
-          },
         },
         null,
         2,
@@ -703,7 +670,7 @@ process.stdin.on("end", () => {
         models: {
           providers: {
             openai: {
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
             },
           },
         },
@@ -711,9 +678,9 @@ process.stdin.on("end", () => {
       expect(
         (
           options!.initialSourceConfig as {
-            models?: { providers?: { openai?: { apiKey?: unknown } } };
+            models?: { providers?: { openai?: { headers?: Record<string, unknown> } } };
           }
-        ).models?.providers?.openai?.apiKey,
+        ).models?.providers?.openai?.headers?.["x-api-key"],
       ).not.toBe("runtime-resolved-value");
     });
   });
@@ -899,7 +866,7 @@ process.stdin.on("end", () => {
   });
 
   it("boots degraded when a non-integration credential is unresolved", async () => {
-    await writeTalkApiKeyEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
+    await writeCronTokenEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
     delete process.env.MISSING_REQUIRED_TALK_KEY;
     await withGatewayServer(async () => {
       expect(getStartupDegradedState()).toEqual(
@@ -970,7 +937,7 @@ process.stdin.on("end", () => {
   it("allows startup when unresolved refs exist only on disabled surfaces", async () => {
     await writeDisabledSurfaceRefConfig();
     delete process.env.DISABLED_TELEGRAM_STARTUP_REF;
-    delete process.env.DISABLED_WEB_SEARCH_STARTUP_REF;
+    delete process.env.DISABLED_DISCORD_STARTUP_REF;
     await expect(withGatewayServer(async () => {})).resolves.toBeUndefined();
   });
 
@@ -990,8 +957,7 @@ process.stdin.on("end", () => {
   });
 
   it("boots degraded when auth-profile credential refs are unresolved", async () => {
-    await writeAuthProfileEnvRefStore();
-    delete process.env.MISSING_PLAYER_ONE_AUTH_REF;
+    await writeAuthProfileUnresolvedRefStore();
     try {
       await withGatewayServer(async () => {
         expect(getStartupDegradedState()).toEqual(
@@ -1000,7 +966,7 @@ process.stdin.on("end", () => {
             entries: expect.arrayContaining([
               expect.objectContaining({
                 code: "CREDENTIAL_UNRESOLVED",
-                message: expect.stringContaining("MISSING_PLAYER_ONE_AUTH_REF"),
+                message: expect.stringContaining("auth-profiles.missing.key"),
               }),
             ]),
           }),
@@ -1019,10 +985,10 @@ process.stdin.on("end", () => {
         expect(onHotReload).toBeTypeOf("function");
         const sessionKey = resolveMainSessionKeyFromConfig();
         const plan = {
-          changedPaths: ["talk.apiKey"],
+          changedPaths: ["cron.webhookToken"],
           restartGateway: false,
           restartReasons: [],
-          hotReasons: ["talk.apiKey"],
+          hotReasons: ["cron.webhookToken"],
           reloadHooks: false,
           restartGmailWatcher: false,
           restartBrowserControl: false,
@@ -1032,8 +998,8 @@ process.stdin.on("end", () => {
           noopPaths: [],
         };
         const nextConfig = {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: "MISSING_RELOAD_TALK_KEY" },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: "MISSING_RELOAD_TALK_KEY" },
           },
         };
 
@@ -1063,10 +1029,10 @@ process.stdin.on("end", () => {
       expect(onHotReload).toBeTypeOf("function");
       const sessionKey = resolveMainSessionKeyFromConfig();
       const plan = {
-        changedPaths: ["models.providers.openai.apiKey"],
+        changedPaths: ["models.providers.openai.headers.x-api-key"],
         restartGateway: false,
         restartReasons: [],
-        hotReasons: ["models.providers.openai.apiKey"],
+        hotReasons: ["models.providers.openai.headers.x-api-key"],
         reloadHooks: false,
         restartGmailWatcher: false,
         restartBrowserControl: false,
@@ -1080,7 +1046,7 @@ process.stdin.on("end", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
               models: [],
             },
           },
@@ -1095,56 +1061,6 @@ process.stdin.on("end", () => {
       });
 
       process.env.OPENAI_API_KEY = "sk-recovered"; // pragma: allowlist secret
-      await expectSecretReloadRecovered({
-        applyReload: () => onHotReload?.(plan, nextConfig),
-        sessionKey,
-      });
-    });
-  });
-
-  it("emits one-shot degraded and recovered system events for web search secret reload transitions", async () => {
-    await writeWebSearchGeminiRefConfig();
-    process.env.GEMINI_API_KEY = "gemini-startup-key"; // pragma: allowlist secret
-
-    await withGatewayServer(async () => {
-      const onHotReload = hoisted.getOnHotReload();
-      expect(onHotReload).toBeTypeOf("function");
-      const sessionKey = resolveMainSessionKeyFromConfig();
-      const plan = {
-        changedPaths: ["tools.web.search.gemini.apiKey"],
-        restartGateway: false,
-        restartReasons: [],
-        hotReasons: ["tools.web.search.gemini.apiKey"],
-        reloadHooks: false,
-        restartGmailWatcher: false,
-        restartBrowserControl: false,
-        restartCron: false,
-        restartSentry: false,
-        restartChannels: new Set(),
-        noopPaths: [],
-      };
-      const nextConfig = {
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      };
-
-      delete process.env.GEMINI_API_KEY;
-      await expectOneShotOptionalSecretWarning({
-        applyReload: () => onHotReload?.(plan, nextConfig),
-        sessionKey,
-        expectedWarning: "SecretRef is unresolved",
-      });
-
-      process.env.GEMINI_API_KEY = "gemini-recovered-key"; // pragma: allowlist secret
       await expectSecretReloadRecovered({
         applyReload: () => onHotReload?.(plan, nextConfig),
         sessionKey,
@@ -1174,7 +1090,7 @@ process.stdin.on("end", () => {
     const refId = "RUNTIME_LKG_TALK_API_KEY";
     const previousRefValue = process.env[refId];
     process.env[refId] = "talk-key-before-reload-failure"; // pragma: allowlist secret
-    await writeTalkApiKeyEnvRefConfig(refId);
+    await writeCronTokenEnvRefConfig(refId);
 
     const { server, ws } = await startServerWithClient();
     try {
@@ -1183,10 +1099,10 @@ process.stdin.on("end", () => {
         assignments?: Array<{ path: string; pathSegments: string[]; value: unknown }>;
       }>(ws, "secrets.resolve", {
         commandName: "runtime-lkg-test",
-        targetIds: ["talk.apiKey"],
+        targetIds: ["cron.webhookToken"],
       });
       expect(preResolve.ok).toBe(true);
-      expect(preResolve.payload?.assignments?.[0]?.path).toBe("talk.apiKey");
+      expect(preResolve.payload?.assignments?.[0]?.path).toBe("cron.webhookToken");
       expect(preResolve.payload?.assignments?.[0]?.value).toBe("talk-key-before-reload-failure");
 
       delete process.env[refId];
@@ -1201,14 +1117,14 @@ process.stdin.on("end", () => {
         assignments?: Array<{ path: string; pathSegments: string[]; value: unknown }>;
       }>(ws, "secrets.resolve", {
         commandName: "runtime-lkg-test",
-        targetIds: ["talk.apiKey"],
+        targetIds: ["cron.webhookToken"],
       });
       // The reload no longer preserves the last-known-good value: the ref is now
       // unresolved in the active snapshot and every consumer fails closed rather
       // than being served a stale secret.
       expect(postResolve.ok).toBe(false);
       expect(postResolve.error?.code).toBe("UNAVAILABLE");
-      expect(postResolve.error?.message ?? "").toContain("talk.apiKey is unresolved");
+      expect(postResolve.error?.message ?? "").toContain("cron.webhookToken is unresolved");
       expect(JSON.stringify(postResolve)).not.toContain("talk-key-before-reload-failure");
     } finally {
       if (previousRefValue === undefined) {

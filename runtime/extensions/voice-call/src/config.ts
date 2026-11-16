@@ -203,8 +203,9 @@ export const VoiceCallStreamingConfigSchema = z
     enabled: z.boolean().default(false),
     /** STT provider for real-time transcription */
     sttProvider: z.enum(["openai-realtime"]).default("openai-realtime"),
-    /** OpenAI API key for Realtime API (uses OPENAI_API_KEY env if not set) */
-    openaiApiKey: z.string().min(1).optional(),
+    // The Realtime transcription runs on OpenAI's connection (Settings,
+    // Providers): `openaiApiKey` was retired and is removed on load
+    // (one-provider-connection, phase 6).
     /** OpenAI transcription model. Unset: the catalogue's OpenAI live transcription default. */
     sttModel: z.string().min(1).optional(),
     /** VAD silence duration in ms before considering speech ended */

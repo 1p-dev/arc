@@ -14,6 +14,7 @@ import { bindTeammateSend } from "../../agents/team-chat/teammate-runtime-bindin
 import { createTeammateBroadcastTool } from "../../agents/team-chat/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "../../agents/team-chat/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "../../agents/team-chat/tools/teammate-message.js";
+import { createToolResultUnmaskTool } from "../../agents/tool-result-mask/unmask-tool.js";
 import { createAgentDeleteTool } from "../../agents/tools/agent-delete-tool.js";
 import { createAgentForgeTool } from "../../agents/tools/agent-forge-tool.js";
 import { createAgentProfileUpdateTool } from "../../agents/tools/agent-profile-update-tool.js";
@@ -21,6 +22,7 @@ import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js
 import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
 import { createChatInfoTool } from "../../agents/tools/chat-info.js";
 import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
+import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
@@ -85,7 +87,10 @@ import {
   createWorkerListTool,
   createWorkerStatusTool,
 } from "../../agents/tools/jobs/workers.js";
+import { createJournalTool } from "../../agents/tools/journal-tool.js";
+import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
+import { createMachinesTool } from "../../agents/tools/machines-tool.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
@@ -98,6 +103,7 @@ import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js"
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
+import { createPinsTool } from "../../agents/tools/pins-tool.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
 import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
@@ -120,10 +126,18 @@ import { createShareTool } from "../../agents/tools/share/index.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
+import { createTeamAdminTool } from "../../agents/tools/teams/team-admin.js";
+import { createTeamListTool } from "../../agents/tools/teams/team-list.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import {
+  createImportApplyTool,
+  createImportArchiveTool,
+  createImportConversationsTool,
+  createImportPlanTool,
+} from "../../backup/agent-tools/import-tools.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
@@ -156,6 +170,7 @@ import {
 import { readRecentLogLines } from "../../logging/recent-log-lines.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
+import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { registerCoreToolFactory, type CoreToolFactory } from "../../plugins/core-registrations.js";
 import {
   createPluginRuntime,
@@ -165,7 +180,7 @@ import {
 import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
-import { createVoiceCredentialSaveTool } from "../../voice/setup-tool.js";
+import { createVoiceSetupTool } from "../../voice/setup-tool.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import {
   createWorkspaceCloudAttachTool,
@@ -280,8 +295,8 @@ export function installCoreAgentTools(): void {
       logging: { readRecentLines: readRecentLogLines },
     },
   };
-  // The subagent.run binding is retained for job cancellation, worker
-  // cancellation and operator-input flows. Task lifecycle wakes use the
+  // The subagent.run binding is retained for job cancellation and
+  // operator-input flows. Task lifecycle wakes use the
   // central session-input delivery service below.
   const subagentRunForWake = (params: {
     sessionKey: string;
@@ -296,6 +311,52 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createA2aConnectionsTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool(() => createSignedRequestTool());
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
+  // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
+  // active agent through the `arc` toolset, never force-loaded; the writer is this run's session.
+  api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
+  // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+  // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
+  // this run's session, and only a turn with the operator's authority may break a lock.
+  api.registerTool((ctx) =>
+    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+  );
+  // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
+  // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
+  // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
+  // which it refuses in-tool, as `lock` refuses a sandboxed session: no owner gate.
+  api.registerTool((ctx) =>
+    createMachinesTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
+  );
+  // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
+  // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).
+  api.registerTool((ctx) =>
+    createPinsTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      config: ctx.config,
+    }),
+  );
+  // A session's compaction settings (private-repo/1p/plans/session-compaction-strategies/
+  // sections/07-agents.md): any active agent reads and changes its own, or a session's below it.
+  // The run's facts decide whether this turn may, as for pins (compaction-tool.ts).
+  api.registerTool((ctx) =>
+    createCompactionTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      config: ctx.config,
+    }),
+  );
   // The operator's notes and time zone, on their card: every non-sandboxed
   // agent's (TOOLS_ANY_ACTIVE), refused in-tool to a jailed agent and in a
   // chat another instance started.
@@ -342,7 +403,9 @@ export function installCoreAgentTools(): void {
     ),
   );
   api.registerTool((_ctx: any) => createRunCreateTool());
-  api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+  api.registerTool((ctx: any) =>
+    createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth, workspaceCallerContext(ctx)),
+  );
   api.registerTool((_ctx: any) => createRunCompleteTool((params) => api.runtime.sessionInput.deliver(params)));
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
 
@@ -363,7 +426,7 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createWorkerStatusTool());
-  api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey));
 
   api.registerTool((ctx: any) =>
     createTeammateMessageTool(
@@ -438,8 +501,10 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) =>
     createModelsTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
   );
-  api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));
-  api.registerTool((_ctx: any) => createProvidersTool());
+  api.registerTool((ctx: any) =>
+    createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
+  );
+  api.registerTool((ctx: any) => createProvidersTool(ctx));
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
   api.registerTool((ctx: any) =>
@@ -487,7 +552,7 @@ export function installCoreAgentTools(): void {
     api.registerTool((ctx: any) => createToolSandboxMigrateTool(ctx.agentId, apiHandle));
   }
 
-  api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
+  api.registerTool((_ctx: any) => createVoiceSetupTool());
   api.registerTool((ctx: any) => createAudioSayTool(workspaceCallerContext(ctx)));
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
@@ -551,6 +616,14 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
+  // Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): read and change teams, loaded on
+  // demand. Who may change a team is decided in the tool, from the run's agent (teams/access.ts).
+  api.registerTool((ctx) =>
+    createTeamListTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+  );
+  api.registerTool((ctx) =>
+    createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+  );
   api.registerTool((ctx: any) => createContextConnectionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
   api.registerTool((ctx: any) => createProjectSkillsTool(ctx.sessionKey));
@@ -630,6 +703,11 @@ export function installCoreAgentTools(): void {
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
+  // The back-off from the tool-result mask: a masked result in full, for this
+  // chat only, logged and noted in the chat (agents/tool-result-mask/).
+  api.registerTool((ctx: { sessionKey?: unknown }) =>
+    createToolResultUnmaskTool({ sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined }),
+  );
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
   api.registerTool((_ctx: any) => createEnvInfoTool());
@@ -709,6 +787,17 @@ export function installCoreAgentTools(): void {
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
   // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
   api.registerTool(() => createBackupStatusTool());
+  // The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
+  // any active agent (TOOLS_IMPORT_EXPORT), owner-only, every apply behind the operator's confirm card.
+  const importContext = (ctx: { sessionKey?: string; agentId?: string }) => ({
+    sessionKey: ctx.sessionKey,
+    agentId: ctx.agentId,
+    platformVersion: getPlayerOneBuildInfo().commit,
+  });
+  api.registerTool((ctx) => createImportConversationsTool(importContext(ctx)));
+  api.registerTool((ctx) => createImportArchiveTool(importContext(ctx)));
+  api.registerTool(() => createImportPlanTool());
+  api.registerTool((ctx) => createImportApplyTool(importContext(ctx)));
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

@@ -730,15 +730,28 @@ describe("secure vault agent tools", () => {
     const missingSearch = payload(
       (await worker.execute("search-missing", {
         action: "search",
-        query: "unrelated-credential-name",
+        query: "zzqqxx-nothing",
       })) as ToolResult,
     );
     expect(missingSearch).toMatchObject({
       ok: true,
+      match: "any",
       candidateCount: 0,
-      next: { action: "search", omit: ["query", "cursor"] },
+      next: { action: "search", omit: ["query", "pattern", "cursor"] },
       help: expect.objectContaining({ skill: "vault-router" }),
     });
+
+    // A filter of the wrong type would otherwise be dropped, and browse everything.
+    for (const filter of [{ query: ["openai"] }, { pattern: 7 }, { match: true }]) {
+      expect(
+        payload((await worker.execute("search-bad-filter", { action: "search", ...filter })) as ToolResult),
+      ).toMatchObject({ ok: false, error: "invalid_request" });
+    }
+    expect(
+      payload(
+        (await worker.execute("search-long-query", { action: "search", query: "x ".repeat(200) })) as ToolResult,
+      ),
+    ).toMatchObject({ ok: false, error: "invalid_request", reason: "query_too_long" });
 
     const firstBrowse = payload(
       (await worker.execute("browse-first", { action: "search", limit: 2 })) as ToolResult,

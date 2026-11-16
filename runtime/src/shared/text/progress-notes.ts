@@ -3,12 +3,13 @@
  *
  * A line an agent starts with `[*]` is a progress note: a few words about what
  * it is doing, which the web chat shows on the progress line and keeps out of
- * the answer (`nano-narration` teaches the marker). The grammar was written in
- * the ui (`ui/src/lib/progress-entries.ts`, `splitProgressNotes`) and had no
- * runtime reader, because nothing in the runtime needed to tell a note from the
- * answer. Text that LEAVES THE INSTANCE does: on another installation there is
- * no progress line, so a note arrives as a stray line in the middle of the
- * answer (`a2a/projection/public.ts`).
+ * the answer (the channel skills teach the marker, `channel-webchat` in
+ * full). The grammar was written in the ui (`ui/src/lib/progress-entries.ts`,
+ * `splitProgressNotes`) and had no runtime reader, because nothing in the
+ * runtime needed to tell a note from the answer. Text that LEAVES THE
+ * INSTANCE does: on another installation there is no progress line, so a note
+ * arrives as a stray line in the middle of the answer
+ * (`a2a/projection/public.ts`).
  *
  * ONE RUNTIME OWNER, HELD EQUAL TO THE UI'S. The runtime cannot import ui code,
  * so this is the pinned copy the canon rule allows, and

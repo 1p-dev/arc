@@ -289,6 +289,27 @@ describe("inbox.read", () => {
     expect(readInbox(caller).rows.map((row) => row.text)).toEqual(["Second job."]);
   });
 
+  it("tells the harness a run it started was refused, and keeps the runtime's other notices out", async () => {
+    const caller = harnessCaller();
+    await agentMessagesHarness("ops", caller, "Starting the job.");
+    await appendRows(channelChat("ops", caller), [harnessRow(caller, "Reload the extension.")]);
+    const entry = (type: string, text: string) => ({
+      role: "user",
+      content: text,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: { type, severity: "warn" },
+    });
+    await appendRows(channelChat("ops", caller), [
+      entry("rate-limit", "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset at 10:00 UTC."),
+      entry("mode-change", "[system] a mode was switched on"),
+    ]);
+
+    const rows = readInbox(caller).rows;
+    expect(rows.map((row) => [row.speaker, row.text])).toEqual([
+      ["System:rate-limit", expect.stringContaining("ChatGPT usage limit reached")],
+    ]);
+  });
+
   it("advances its cursor so nothing repeats, and a row shows only once it has settled", async () => {
     const caller = harnessCaller();
     await agentMessagesHarness("ops", caller, "one");

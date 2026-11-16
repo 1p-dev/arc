@@ -11,20 +11,30 @@
  * reconcile (the Tools tab), shares are the sandbox share rows, and admin
  * rights are the sandbox-agent tool's sudoers rule. A model default is
  * written as its admin model page writes it, config.get then config.patch
- * over the loopback (agents/tools/model-defaults.ts). A share is the sharing
+ * over the loopback (agents/tools/model-defaults.ts). A model pin stores one
+ * grant that the pin writer spends (agents/model-pin-approval.ts). A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`).
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
+import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
+import { modelKey } from "../agents/model-key.js";
+import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
+import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
+import { isListedKind, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
+import { grantModelPin, readAgentsMayAskOutsideRouting, setModelSwitch } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
 import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
-import { isKnownGroup } from "../agents/tools/policy/agent-groups.js";
+import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
+import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
-import type { PermissionRequestChange } from "../canon/permission-requests.js";
+import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
+import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
@@ -65,7 +75,7 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     if (unknown) {
       return `there is no tool "${unknown}"; find the right one with context_search (attach: ["tools"])`;
     }
-    if (change.group !== undefined && !isKnownGroup(change.group)) {
+    if (change.group !== undefined && !readToolGroup(change.group)) {
       return `there is no tool group "${change.group}"`;
     }
   }
@@ -78,11 +88,58 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     }
   }
   if (change.kind === "model-default") {
+    // No card asks for a chain outside routing while the operator has not allowed agents to ask (canon/agent-model-choice.ts).
+    if (change.setting === CHAT_ROUTE_SETTING && change.outsideRouting && !readAgentsMayAskOutsideRouting()) {
+      return outsideRoutingClosed();
+    }
     // The models tool resolved it a moment ago; asked again, so the card never names a model that cannot be set.
     const resolved = await resolveModelDefaultChange(change);
     return resolved.ok ? null : resolved.reason;
   }
+  if (change.kind === "account-place") {
+    // The card is the operator's own yes on the terms, as the last step of adding the account is: it is not behind
+    // the switch for models outside routing.
+    const unknown = (change.routingKinds ?? [change.routingKind]).find((kind) => !isRoutingKind(kind));
+    return unknown ? `there is no routing kind "${unknown}"` : null;
+  }
+  if (change.kind === "model-allow") {
+    if (!isRoutingKind(change.routingKind)) {
+      return `there is no routing kind "${change.routingKind}"`;
+    }
+    const off = turnedOffRow(change.routingKind, change.rowKey);
+    if (off) {
+      return off;
+    }
+    return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
+  if (change.kind === "model-pin") {
+    // Asked again of the pin gate's own rule (the model's switch and its account's place for chat), so the card
+    // never offers a pin nobody needs, and never turns one away that the gate would refuse: a model on an account
+    // kept out of chat needs the card as much as a blocked one does. And no card asks while the operator has not
+    // allowed agents to ask for models outside routing (canon/agent-model-choice.ts): the switch is theirs, and a
+    // card is no way round it.
+    if (readChatRowJudge()({ provider: change.provider, model: change.model }).routable) {
+      return `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`;
+    }
+    return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
   return null;
+}
+
+/**
+ * The refusal for allowing a model turned off for the kind, or undefined. Allowing it would turn it back on, which is
+ * the operator's own act under Turned off on the kind's page: no card raises it, and approving a card raised before
+ * the model was turned off keeps it off and says so on the card.
+ */
+function turnedOffRow(routingKind: string, rowKey: string): string | undefined {
+  return isListedKind(routingKind) && isTurnedOffForKind(routingKind, rowKey)
+    ? turnedOffRefusal(routingKind, rowKey)
+    : undefined;
+}
+
+/** Why no card asks while the switch is off: it is the operator's, and a card is no way round it. */
+function outsideRoutingClosed(): string {
+  return `the operator has not allowed agents to ask to use models outside routing (${AGENTS_MAY_ASK_SWITCH_NAME} is off)`;
 }
 
 export function createPermissionRequestHost(deps: PermissionRequestHostDeps): PermissionRequestHost {
@@ -129,6 +186,38 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "model-default":
           await applyModelDefaultChange(change);
           return;
+        case "model-pin":
+          // One pin of this model may use the yes, soon: the pin writer spends it (agents/model-pin-approval.ts).
+          grantModelPin(modelKey(change.provider, change.model), Date.now() + MODEL_PIN_GRANT_TTL_MS);
+          return;
+        case "model-allow": {
+          // A model turned off since the card was raised stays off: the answer fails with the refusal, which the
+          // card shows, and nothing is written.
+          const off = turnedOffRow(change.routingKind, change.rowKey);
+          if (off) {
+            throw new Error(`Nothing was changed. ${off}`);
+          }
+          // The model's "always" switch for the kind, as the kind's page writes it (canon/model-routability.ts).
+          if (isRoutingKind(change.routingKind)) {
+            setModelSwitch(change.routingKind, change.rowKey, "always");
+            // Its account is placed for the kind too, as the kind's page does, so the page and Accounts agree.
+            await placeAccountForAllowedModel({ provider: change.provider, kind: change.routingKind });
+          }
+          return;
+        }
+        case "account-place": {
+          // As the last step of adding the account writes it, or its Used for switches once that step is closed.
+          const kinds = (change.routingKinds ?? [change.routingKind]).filter(isRoutingKind);
+          const { switchOnAccountUses } = await import("../gateway/server-methods/providers-places.js");
+          const written = await switchOnAccountUses(change.profileId, kinds, { phrase: change.phrase });
+          if (written === "gone") {
+            throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
+          }
+          if (written === "changed") {
+            throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);
+          }
+          return;
+        }
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).
           return await applyShareRequest(record, change);

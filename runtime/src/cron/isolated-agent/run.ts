@@ -34,6 +34,7 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -70,9 +71,12 @@ import {
   isExternalHookSession,
   resolveHookExternalContentSource,
 } from "../../security/external-content.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
+import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
+import { operatorWordsOfJob } from "../written-by.js";
 import {
   type IsolatedDeliveryContract,
   dispatchCronDelivery,
@@ -240,6 +244,8 @@ export async function runCronIsolatedAgentTurn(params: {
   agentId?: string;
   lane?: string;
   deliveryContract?: IsolatedDeliveryContract;
+  /** Where the run's message came from: a webhook's run says so; a scheduled job's is its creator's, else `cron`. */
+  messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
 }): Promise<RunCronAgentTurnResult> {
   const abortSignal = params.abortSignal ?? params.signal;
   const isAborted = () => abortSignal?.aborted === true;
@@ -512,7 +518,12 @@ export async function runCronIsolatedAgentTurn(params: {
     "Scheduled-task rule: do not defer shell-command completion to exec's interactive callback. Keep this run active until every command has finished, using a bounded process poll when needed, and return the final result through this scheduled run.",
     `Scheduled-task outcome rule: if any required outcome remains incomplete when you finish, begin the first line of your final response with "${CRON_TASK_FAILURE_PREFIX} " followed by a brief reason. Do not use this marker for an intermediate error that you fully recovered from.`,
   ].join("\n\n");
-  commandBody = appendCronDeliveryInstruction({ commandBody, deliveryRequested });
+  // A chat delivery posts the final answer too (`service/chat-post.ts`), so the
+  // run is told the same as one whose answer goes to a channel.
+  commandBody = appendCronDeliveryInstruction({
+    commandBody,
+    deliveryRequested: deliveryRequested || params.job.delivery?.mode === "chat",
+  });
 
   const existingSkillsSnapshot = cronSession.sessionEntry.skillsSnapshot;
   const skillsSnapshot = resolveCronSkillsSnapshot({
@@ -607,9 +618,17 @@ export async function runCronIsolatedAgentTurn(params: {
     }
     lifecycleEnded = true;
   };
+  // The job's own words, when the operator wrote it: an agent's choice of a model
+  // outside routing in this run may count them (agents/agent-model-choice.ts).
+  const releaseOperatorJobWords = holdRunOperatorText(
+    runId,
+    operatorWordsOfJob(params.job),
+    RUN_OPERATOR_WORDS_WHERE.job(params.job.name),
+  );
   const closeLifecycleContext = (): void => {
     terminalError.cancel();
     clearAgentRunContext(runId);
+    releaseOperatorJobWords();
   };
   try {
     const sessionFile = resolveSessionTranscriptPath(cronSession.sessionEntry.sessionId, agentId);
@@ -669,6 +688,7 @@ export async function runCronIsolatedAgentTurn(params: {
         model,
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
+        ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
         fallbacksOverride: payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
@@ -733,6 +753,12 @@ export async function runCronIsolatedAgentTurn(params: {
             sessionKey: agentSessionKey,
             agentId,
             trigger: "cron",
+            // A webhook's run is the hook's; a scheduled job's acts as whoever set
+            // it (its stamp, else what its creating session and recorded creator
+            // show, the rule the migrations stamp by), and as a scheduled job's
+            // own (outside) when that is unknown.
+            messageOrigin:
+              params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,

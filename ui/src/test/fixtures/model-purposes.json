@@ -1,6 +1,41 @@
 {
   "revision": 1,
   "purposes": {
+    "image-generation": {
+      "providers": [
+        {
+          "provider": "player-one-fixture-media",
+          "rows": [
+            {
+              "id": "media-image",
+              "name": "Fixture Media Image",
+              "tagline": "Fixture image generation"
+            }
+          ],
+          "default": "media-image",
+          "usable": true,
+          "accountKind": "api"
+        }
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-image",
+            "provider": "player-one-fixture-media",
+            "id": "media-image",
+            "name": "Fixture Media Image",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
+    },
     "image-description": {
       "providers": [
         {
@@ -53,7 +88,92 @@
             "status": "current"
           }
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l2/l2-flagship",
+            "provider": "player-one-fixture-l2",
+            "id": "l2-flagship",
+            "name": "Fixture L2 Flagship",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": true
+          },
+          {
+            "key": "player-one-fixture-api/api-flagship",
+            "provider": "player-one-fixture-api",
+            "id": "api-flagship",
+            "name": "Fixture API Flagship",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "off",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          },
+          {
+            "key": "player-one-fixture-l2/l2-describer",
+            "provider": "player-one-fixture-l2",
+            "id": "l2-describer",
+            "name": "Fixture L2 Describer",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [
+          {
+            "key": "player-one-fixture-api/api-thinker",
+            "provider": "player-one-fixture-api",
+            "id": "api-thinker",
+            "name": "Fixture API Thinker",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "off",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          }
+        ],
+        "off": [],
+        "customised": true
+      }
+    },
+    "video-description": {
+      "providers": [
+        {
+          "provider": "player-one-fixture-media",
+          "rows": [
+            {
+              "id": "media-video",
+              "name": "Fixture Media Video"
+            }
+          ],
+          "default": "media-video",
+          "usable": true,
+          "accountKind": "api"
+        }
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-video",
+            "provider": "player-one-fixture-media",
+            "id": "media-video",
+            "name": "Fixture Media Video",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
     },
     "web-search": {
       "providers": [
@@ -84,11 +204,49 @@
           "label": "Fixture fixture-keyed",
           "rows": [],
           "usable": false,
-          "reason": "not-connected",
-          "accountKind": "api"
+          "reason": "not-connected"
         }
       ],
-      "active": "fixture-keyless"
+      "active": "fixture-search",
+      "lists": {
+        "routable": [
+          {
+            "key": "fixture-search",
+            "provider": "player-one-fixture-l3",
+            "settingId": "fixture-search",
+            "name": "Fixture Named Small",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          },
+          {
+            "key": "fixture-keyed",
+            "provider": "fixture-keyed",
+            "name": "Fixture fixture-keyed",
+            "label": "Fixture fixture-keyed",
+            "billing": "free",
+            "decidedBy": "off",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          },
+          {
+            "key": "fixture-keyless",
+            "provider": "fixture-keyless",
+            "name": "Fixture fixture-keyless",
+            "label": "Fixture fixture-keyless",
+            "billing": "free",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
     },
     "audio-description": {
       "providers": []
@@ -99,11 +257,6 @@
           "provider": "player-one-fixture-l6",
           "rows": [
             {
-              "id": "transcribe-live",
-              "name": "Fixture Transcribe Live",
-              "realtime": true
-            },
-            {
               "id": "transcribe-file",
               "name": "Fixture Transcribe File",
               "realtime": false
@@ -113,7 +266,28 @@
           "usable": true,
           "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l6/transcribe-file",
+            "provider": "player-one-fixture-l6",
+            "id": "transcribe-file",
+            "name": "Fixture Transcribe File",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false,
+            "uses": [
+              "voice-notes"
+            ]
+          }
+        ],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
     },
     "realtime-transcription": {
       "providers": [
@@ -168,7 +342,43 @@
             "status": "current"
           }
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "fixture-voice",
+            "provider": "player-one-fixture-l6",
+            "settingId": "fixture-voice",
+            "name": "Fixture Voice",
+            "label": "Fixture Voice",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false,
+            "uses": [
+              "spoken-replies",
+              "calls-speaking"
+            ]
+          },
+          {
+            "key": "microsoft",
+            "provider": "microsoft",
+            "name": "Microsoft",
+            "label": "Microsoft",
+            "billing": "free",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false,
+            "uses": [
+              "spoken-replies"
+            ]
+          }
+        ],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
     },
     "narration": {
       "providers": [
@@ -259,14 +469,39 @@
           ],
           "default": "embed-text",
           "usable": true,
-          "accountKind": "api",
-          "current": {
-            "saved": "embed-text",
-            "row": "embed-text",
-            "status": "current"
-          }
+          "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l6/embed-text",
+            "provider": "player-one-fixture-l6",
+            "id": "embed-text",
+            "name": "Fixture Embed Text",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [
+          {
+            "key": "player-one-fixture-l6/embed-multi",
+            "provider": "player-one-fixture-l6",
+            "id": "embed-multi",
+            "name": "Fixture Embed Multi",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "off": [],
+        "customised": false
+      }
     },
     "judgement": {
       "providers": [
@@ -283,7 +518,153 @@
           "usable": true,
           "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-judge",
+            "provider": "player-one-fixture-media",
+            "id": "media-judge",
+            "name": "Fixture Media Judge",
+            "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
+    }
+  },
+  "liveVoice": {
+    "lists": {
+      "routable": [
+        {
+          "key": "player-one-fixture-l6",
+          "provider": "player-one-fixture-l6",
+          "name": "player-one-fixture-l6",
+          "label": "player-one-fixture-l6",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "nothing",
+          "usable": true,
+          "placed": false,
+          "uses": [
+            "calls-listening",
+            "calls-speaking",
+            "fast-voice"
+          ]
+        }
+      ],
+      "notRoutable": [],
+      "off": [],
+      "customised": false
+    }
+  },
+  "pdfReading": {
+    "lists": {
+      "routable": [
+        {
+          "key": "player-one-fixture-l2/l2-flagship",
+          "provider": "player-one-fixture-l2",
+          "id": "l2-flagship",
+          "name": "Fixture L2 Flagship",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "nothing",
+          "usable": true,
+          "placed": true
+        },
+        {
+          "key": "player-one-fixture-api/api-thinker",
+          "provider": "player-one-fixture-api",
+          "id": "api-thinker",
+          "name": "Fixture API Thinker",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "off",
+          "usable": false,
+          "reason": "not-connected",
+          "placed": false
+        },
+        {
+          "key": "player-one-fixture-plan/plan-default",
+          "provider": "player-one-fixture-plan",
+          "id": "plan-default",
+          "name": "Fixture Plan Default",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "off",
+          "usable": false,
+          "reason": "not-connected",
+          "placed": false
+        },
+        {
+          "key": "player-one-fixture-l19/shape-between",
+          "provider": "player-one-fixture-l19",
+          "id": "shape-between",
+          "name": "Fixture Shape Between",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "off",
+          "usable": false,
+          "reason": "not-connected",
+          "placed": false
+        },
+        {
+          "key": "player-one-fixture-l3/named-flagship",
+          "provider": "player-one-fixture-l3",
+          "id": "named-flagship",
+          "name": "Fixture Named Flagship",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "nothing",
+          "usable": true,
+          "placed": false
+        },
+        {
+          "key": "player-one-fixture-l7/l7-flagship",
+          "provider": "player-one-fixture-l7",
+          "id": "l7-flagship",
+          "name": "Fixture L7 Flagship",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "off",
+          "usable": false,
+          "reason": "not-connected",
+          "placed": false
+        }
+      ],
+      "notRoutable": [
+        {
+          "key": "player-one-fixture-api/api-flagship",
+          "provider": "player-one-fixture-api",
+          "id": "api-flagship",
+          "name": "Fixture API Flagship",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "off",
+          "usable": false,
+          "reason": "not-connected",
+          "placed": false
+        },
+        {
+          "key": "player-one-fixture-l2/l2-describer",
+          "provider": "player-one-fixture-l2",
+          "id": "l2-describer",
+          "name": "Fixture L2 Describer",
+          "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "nothing",
+          "usable": true,
+          "placed": false
+        }
+      ],
+      "off": [],
+      "customised": true
     }
   }
 }

@@ -31,11 +31,11 @@ describe("migratedConnectionEndpoint", () => {
     });
   });
 
-  it("refuses a region the card does not offer, so the working variable stays", () => {
+  it("refuses a region the card does not offer, and says to connect the key in its own region", () => {
     for (const env of [{ AWS_REGION: "eu-west-1" }, { AWS_DEFAULT_REGION: "ap-southeast-2" }]) {
       const result = migratedConnectionEndpoint("amazon-bedrock", undefined, env);
       expect(result.ok, JSON.stringify(env)).toBe(false);
-      expect("error" in result && result.error, JSON.stringify(env)).toMatch(/stays in the environment/);
+      expect("error" in result && result.error, JSON.stringify(env)).toMatch(/was not imported/);
     }
   });
 

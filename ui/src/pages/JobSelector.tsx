@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { VIEW_BY_SLUG, jobsViewRoute, type JobListView } from "@/lib/job-routes";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
@@ -7,7 +7,7 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
+import { useJobList, useJobsApi, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
@@ -16,6 +16,8 @@ import { deriveJobState, isActiveJobStateKey, isActuallyRunning } from "@/lib/jo
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { JOBS_READ_LIMIT, jobsKind } from "@/components/projects/add-existing-kinds";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 /*
@@ -312,7 +314,22 @@ function ResolvedJobSelector() {
     }),
     [filter, page, projectId, search],
   );
-  const { jobs, total, counts, loading } = useJobList(listParams);
+  const { jobs, total, counts, loading, refresh } = useJobList(listParams);
+  // Jobs have no New of their own (an agent starts one), so the empty state offers Add existing alone. The
+  // read is the one the Project page's Jobs section makes; the list is read again once one is moved here.
+  const jobsApi = useJobsApi();
+  const existingJobs = useMemo(
+    () => jobsKind((search) => jobsApi.listJobsPaged({ limit: JOBS_READ_LIMIT, ...(search ? { search } : {}) })),
+    [jobsApi],
+  );
+  const addExisting = useAddExisting(existingJobs, {
+    onAdded: () => void refresh(),
+    // No New here: focus goes to the strip of views when the empty state has gone.
+    returnFocus: () => document.querySelector<HTMLElement>("[data-page-shell-sticky-header] button"),
+  });
+  // The sheet stands beside the page in every branch below, at one place in the tree, so a list that reloads
+  // (the poll, a job's events, the read after adding) or fills keeps it open with what is ticked and refused.
+  const withSheet = (shell: ReactNode) => <>{shell}{addExisting.sheet}</>;
 
   // Per-tab counts straight from the server (computed over the full set with
   // the same classification as the page filter). Drives the "(N)" suffix and
@@ -418,13 +435,13 @@ function ResolvedJobSelector() {
   // there's anything in the database.
   if (!loading && tabCounts.all === 0 && !search) {
     if (projectsEnabled && !allProjects) {
-      return (
+      return withSheet(
         <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
-          <ProjectScopedEmptyState icon={Briefcase} noun="jobs" />
+          <ProjectScopedEmptyState icon={Briefcase} noun="jobs" actions={addExisting.button} />
         </PageShell>
       );
     }
-    return (
+    return withSheet(
       <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
           <div className="text-center max-w-sm">
@@ -443,7 +460,7 @@ function ResolvedJobSelector() {
 
   /* ------------------------ Two-column All view ------------------------ */
   if (filter === "all" && !search && activeNow.length > 0) {
-    return (
+    return withSheet(
       <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* LEFT — ACTIVE NOW */}
@@ -473,7 +490,7 @@ function ResolvedJobSelector() {
   }
 
   /* --------------------- Single-column filtered view -------------------- */
-  return (
+  return withSheet(
     <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-3">
         {visibleJobs.length === 0 && !loading && (() => {

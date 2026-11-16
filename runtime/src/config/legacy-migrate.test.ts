@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { WHISPER_BASE_AUDIO_MODEL } from "./legacy-migrate.test-helpers.js";
+import { findLegacyConfigIssues } from "./legacy.js";
+import { RETIRED_WEB_SEARCH_KEY_PATHS } from "./retired-web-search-keys.js";
 
 describe("legacy migrate audio transcription", () => {
   it("moves routing.transcribeAudio into tools.media.audio.models", () => {
@@ -73,6 +75,246 @@ describe("legacy migrate retired memory flush", () => {
 
     expect(res.changes).toContain("Removed retired agents.defaults.compaction.memoryFlush.");
     expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+  });
+
+  it("strips the removed contextPruning option an older build wrote as a default", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          contextPruning: { mode: "cache-ttl", ttl: "1h" },
+          compaction: { mode: "safeguard" },
+        },
+      },
+    });
+
+    expect(res.changes).toContain("Removed agents.defaults.contextPruning, which no longer exists.");
+    // Only what the migration changed: the boot writes this back, so no default is added.
+    expect(res.config?.agents?.defaults).toEqual({ compaction: { mode: "safeguard" } });
+  });
+
+  it("adds none of the runtime's defaults to what the boot writes back", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          contextPruning: { mode: "cache-ttl", ttl: "1h" },
+          model: { primary: "anthropic/claude-sonnet-5-5" },
+        },
+      },
+    });
+
+    expect(res.config?.agents?.defaults).toEqual({ model: { primary: "anthropic/claude-sonnet-5-5" } });
+  });
+});
+
+describe("legacy migrate replaced compaction settings", () => {
+  it("reports both replaced keys as legacy entries, so the boot migrates them", () => {
+    const stored = {
+      agents: { defaults: { compaction: { checkpointOutputAllowanceTokens: 6_000, triggerTokens: 70_000 } } },
+    };
+
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining([
+        "agents.defaults.compaction.checkpointOutputAllowanceTokens",
+        "agents.defaults.compaction.triggerTokens",
+      ]),
+    );
+  });
+
+  it("moves the summary's fixed size to the tokens form of the summary setting", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { mode: "safeguard", checkpointOutputAllowanceTokens: 6_000 } } },
+    });
+
+    expect(res.changes).toContain(
+      "Moved agents.defaults.compaction.checkpointOutputAllowanceTokens → agents.defaults.compaction.summary.tokens (6000).",
+    );
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard", summary: { tokens: 6_000 } });
+  });
+
+  it("keeps a summary setting already written, and drops the old key beside it", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { summary: { percent: 20 }, checkpointOutputAllowanceTokens: 6_000 } } },
+    });
+
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ summary: { percent: 20 } });
+  });
+
+  it("strips the fixed trigger without converting it, and says so", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { mode: "safeguard", triggerTokens: 70_000 } } },
+    });
+
+    expect(res.changes).toContain(
+      "Removed agents.defaults.compaction.triggerTokens, which no longer exists: agents.defaults.compaction.trigger takes a percentage instead.",
+    );
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+  });
+});
+
+describe("legacy migrate the retired memory index settings", () => {
+  // Inert fixture values, never real keys.
+  const STALE_KEY = "fixture-stale-memory-key"; // secret-scan-ok: inert fixture
+  const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-item" } as const;
+  const NOTE = "the per-agent memory index was removed; the embedding models are ordered on Admin > Embedding Models";
+
+  it("removes memorySearch whole, from the defaults, each agent and the top level, and the memory backend, by name", () => {
+    const res = migrateLegacyConfig({
+      memorySearch: { provider: "local" },
+      memory: { backend: "qmd", qmd: { command: "qmd" }, citations: "auto" },
+      agents: {
+        defaults: {
+          memorySearch: { provider: "gemini", remote: { apiKey: STALE_KEY, baseUrl: "https://proxy.example/v1" } },
+        },
+        list: [
+          { id: "main", default: true, memorySearch: { provider: "openai", remote: { apiKey: VAULT_REF } } },
+          { id: "other" },
+        ],
+      },
+    });
+
+    expect(JSON.stringify(res.config)).not.toContain("memorySearch");
+    expect(res.config?.memory).toEqual({ citations: "auto" });
+    expect(res.config?.agents?.list?.map((agent) => agent.id)).toEqual(["main", "other"]);
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        `Removed retired memorySearch: ${NOTE}.`,
+        `Removed retired agents.defaults.memorySearch: ${NOTE}.`,
+        `Removed retired agents.list.0.memorySearch: ${NOTE}.`,
+        `Removed retired memory.backend: ${NOTE}.`,
+        `Removed retired memory.qmd: ${NOTE}.`,
+      ]),
+    );
+    // Names only: no value reaches the change log the boot prints.
+    expect(res.changes.join("\n")).not.toContain(STALE_KEY);
+    expect(res.changes.join("\n")).not.toContain("proxy.example");
+    expect(JSON.stringify(res.config)).not.toContain("fixture-item");
+  });
+
+  it("is flagged on load, so the boot runs the migration, and not flagged once it has", () => {
+    const stored = {
+      memory: { backend: "builtin" },
+      agents: {
+        defaults: { memorySearch: { enabled: true } },
+        list: [{ id: "main", memorySearch: { enabled: false } }],
+      },
+    };
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(["agents.defaults.memorySearch", "agents.list", "memory"]),
+    );
+    expect(findLegacyConfigIssues(migrateLegacyConfig(stored).config)).toEqual([]);
+  });
+
+  it("changes nothing when no retired setting is there", () => {
+    const res = migrateLegacyConfig({ memory: { citations: "on" }, agents: { list: [{ id: "main" }] } });
+    expect(res.changes.filter((change) => change.includes("memory"))).toEqual([]);
+  });
+});
+
+describe("legacy migrate retired web search provider settings", () => {
+  // Inert fixture values, never real keys.
+  const STALE_KEY = "fixture-stale-search-key"; // secret-scan-ok: inert fixture
+  const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-search-item" } as const;
+  const NOTE = "web search runs on its provider's connection (Accounts page)";
+
+  it("removes the shared slot and a legacy block's key and endpoint, and keeps the settings that move to the plugin", () => {
+    const res = migrateLegacyConfig({
+      tools: {
+        web: {
+          search: {
+            provider: "gemini",
+            apiKey: STALE_KEY,
+            gemini: { apiKey: VAULT_REF, baseUrl: "https://proxy.example/v1beta", model: "gemini-2.5-flash" },
+            kimi: { apiKey: STALE_KEY, mode: "basic" },
+            perplexity: { apiKey: STALE_KEY, baseUrl: "https://proxy.example", model: "sonar" },
+          },
+          fetch: { firecrawl: { apiKey: STALE_KEY, baseUrl: "https://proxy.example", onlyMainContent: false } },
+        },
+      },
+    });
+
+    expect(res.config?.tools?.web?.search).toEqual({ provider: "gemini" });
+    expect(res.config?.tools?.web?.fetch).toEqual({ firecrawl: { onlyMainContent: false } });
+    expect(res.config?.plugins?.entries?.google?.config).toEqual({ webSearch: { model: "gemini-2.5-flash" } });
+    expect(res.config?.plugins?.entries?.moonshot?.config).toEqual({ webSearch: { mode: "basic" } });
+    expect(res.config?.plugins?.entries?.perplexity).toBeUndefined();
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        `Removed retired tools.web.search.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.gemini.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.gemini.baseUrl: ${NOTE}.`,
+        `Removed retired tools.web.search.kimi.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.baseUrl: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.model: ${NOTE}.`,
+        `Removed retired tools.web.fetch.firecrawl.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.fetch.firecrawl.baseUrl: ${NOTE}.`,
+      ]),
+    );
+    // Names only: no value reaches the change log the boot prints.
+    const log = res.changes.join("\n");
+    expect(log).not.toContain(STALE_KEY);
+    expect(log).not.toContain("fixture-search-item");
+    expect(log).not.toContain("proxy.example");
+    expect(JSON.stringify(res.config)).not.toContain(STALE_KEY);
+    expect(JSON.stringify(res.config)).not.toContain("fixture-search-item");
+  });
+
+  it("removes a search plugin's key, endpoint and Perplexity model, and the webSearch block they leave empty", () => {
+    const res = migrateLegacyConfig({
+      plugins: {
+        entries: {
+          brave: { enabled: true, config: { webSearch: { apiKey: VAULT_REF, mode: "llm-context" } } },
+          tavily: { enabled: true, config: { webSearch: { apiKey: STALE_KEY, baseUrl: "https://proxy.example" } } },
+          perplexity: { config: { webSearch: { apiKey: VAULT_REF, model: "perplexity/sonar-pro" } } },
+          exa: { config: { webSearch: { apiKey: STALE_KEY } } },
+        },
+      },
+    });
+
+    expect(res.config?.plugins?.entries?.brave).toEqual({
+      enabled: true,
+      config: { webSearch: { mode: "llm-context" } },
+    });
+    expect(res.config?.plugins?.entries?.tavily).toEqual({ enabled: true, config: {} });
+    expect(res.config?.plugins?.entries?.perplexity?.config).toEqual({});
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        `Removed retired plugins.entries.brave.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.tavily.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.tavily.config.webSearch.baseUrl: ${NOTE}.`,
+        `Removed retired plugins.entries.perplexity.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.perplexity.config.webSearch.model: ${NOTE}.`,
+        `Removed retired plugins.entries.exa.config.webSearch.apiKey: ${NOTE}.`,
+      ]),
+    );
+    expect(res.changes.join("\n")).not.toContain(STALE_KEY);
+    expect(JSON.stringify(res.config)).not.toContain("fixture-search-item");
+  });
+
+  it("is flagged on load at each retired path, so the boot runs the migration, and not flagged once it has", () => {
+    const stored = {
+      tools: { web: { search: { gemini: { apiKey: STALE_KEY } }, fetch: { firecrawl: { baseUrl: "https://x" } } } },
+      plugins: { entries: { xai: { config: { webSearch: { apiKey: VAULT_REF } } } } },
+    };
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining([
+        "tools.web.search.gemini.apiKey",
+        "tools.web.fetch.firecrawl.baseUrl",
+        "plugins.entries.xai.config.webSearch.apiKey",
+      ]),
+    );
+    const migrated = migrateLegacyConfig(stored).config;
+    expect(
+      findLegacyConfigIssues(migrated).filter((issue) => RETIRED_WEB_SEARCH_KEY_PATHS.includes(issue.path)),
+    ).toEqual([]);
+  });
+
+  it("changes nothing when no retired setting is there", () => {
+    const res = migrateLegacyConfig({
+      tools: { web: { search: { provider: "brave", maxResults: 5 }, fetch: { firecrawl: { enabled: false } } } },
+      plugins: { entries: { brave: { config: { webSearch: { mode: "web" } } } } },
+    });
+    expect(res.changes.filter((change) => change.includes("retired"))).toEqual([]);
   });
 });
 

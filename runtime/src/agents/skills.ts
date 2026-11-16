@@ -5,6 +5,7 @@ export {
   hasBinary,
   isBundledSkillAllowed,
   isConfigPathTruthy,
+  isSkillProviderConnected,
   resolveBundledAllowlist,
   resolveConfigPath,
   resolveRuntimePlatform,

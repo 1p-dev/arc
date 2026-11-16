@@ -16,6 +16,11 @@
 // is what lets the boot step repeat the merge after a crash.
 
 import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
+import { stripRetiredMediaKeys } from "../config/retired-media-keys.js";
+import { stripRetiredMemorySearchKeys } from "../config/retired-memory-search-keys.js";
+import { stripRetiredProviderKeys } from "../config/retired-provider-keys.js";
+import { stripRetiredVoiceKeys } from "../config/retired-voice-keys.js";
+import { stripRetiredWebSearchKeys } from "../config/retired-web-search-keys.js";
 import { SECRET_SENTINEL } from "./redact.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,7 +115,39 @@ export function mergeStagedConfigKeys(
       if (liveAgents.list !== undefined) {
         merged.list = liveAgents.list;
       }
+      // An archive an older build wrote may carry memory search's retired key
+      // settings: a stale key is dropped, never written back (one-provider-connection).
+      // The rest of `memorySearch` is kept: this build accepts it on load, and the boot
+      // that follows the restore carries its embedding model and removes it.
+      if (isRecord(merged.defaults)) {
+        stripRetiredMemorySearchKeys(merged.defaults.memorySearch);
+      }
+      // The one-pick model settings an archive from before 4.0.29 holds (`judgementModel`, `pdfModel`) are kept: they
+      // are a choice, not a key. This build accepts them on load, and the boot that follows the restore carries each
+      // into its kind's list and then removes it, as it does for an upgraded instance (config/retired-one-pick-keys.ts).
       value = merged;
+    }
+    if (key === "tools" || key === "plugins") {
+      // An older build's archive may carry web search's retired key and
+      // endpoint settings (tools.web, a search plugin's webSearch), which the
+      // strict schema now refuses: they are dropped. `value` is the merge's own
+      // copy, so the archive is never changed.
+      stripRetiredWebSearchKeys({ [key]: value }, key);
+    }
+    if (key === "tools" || key === "models") {
+      // Likewise media understanding's and image generation's retired endpoint
+      // and header settings (tools.media, models.providers.*.imageBaseUrl).
+      stripRetiredMediaKeys({ [key]: value }, key);
+    }
+    if (key === "messages" || key === "channels" || key === "talk" || key === "plugins") {
+      // Likewise voice's retired key and endpoint settings (messages.tts, Discord's
+      // voice, talk, the telephony plugin's speech and Realtime keys).
+      stripRetiredVoiceKeys({ [key]: value }, key);
+    }
+    if (key === "models" || key === "plugins" || key === "skills") {
+      // Likewise chat's inline provider keys and the LanceDB memory's, the LLM
+      // task tool's and the retired skills' own settings (phase 7).
+      stripRetiredProviderKeys({ [key]: value }, key);
     }
     if (value === undefined) {
       delete live[key];

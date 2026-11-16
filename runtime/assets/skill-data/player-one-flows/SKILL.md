@@ -181,7 +181,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `provider-setup`, plus `flowdown-tools` | Tell the operator the steps; capture a real sample event; register; activate after explicit approval. |
 | Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `provider-setup`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
 | Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or the relevant per-kind worker skill (e.g. `flowdown-compiler-node`) as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
-| Credentials or secrets | "connect account", "API key", "password", "OAuth" | `nano-agent-security`, `vault-router` | Collect secrets through a card's secret field and vault references. Never put them in `FLOW.md`, provider notes, or chat. |
+| Credentials or secrets | "connect account", "API key", "password", "OAuth" | `nano-agent-security`, `connect-credentials-router` to store one, `vault-router` to use one | Collect secrets through a card's secret field and vault references. Never put them in `FLOW.md`, provider notes, or chat. |
 
 ## Creative compositions
 

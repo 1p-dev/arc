@@ -21,7 +21,7 @@ import { createBedrockRequestShapeWrapper, planBedrockRequest } from "./bedrock-
 // ConverseStreamCommand is what Bedrock would receive, and the client's
 // resolved config says which region and which bearer token it would use.
 
-type Sent = { input: Record<string, unknown>; region: string; token?: string };
+type Sent = { input: Record<string, unknown>; region: string; token?: string; authSchemes?: string[] };
 
 let sent: Sent[] = [];
 /** The usage the stream's closing metadata event reports, as Converse names it. */
@@ -37,13 +37,16 @@ beforeEach(() => {
     const config = this.config as unknown as {
       region: () => Promise<string>;
       token?: (() => Promise<{ token: string }>) | { token: string };
+      authSchemePreference?: () => Promise<string[]>;
     };
     const token =
       typeof config.token === "function" ? (await config.token())?.token : (config.token as { token?: string })?.token; // secret-scan-ok: captured fixture token
+    const authSchemes = await config.authSchemePreference?.();
     sent.push({
       input: (command as { input: Record<string, unknown> }).input,
       region: await config.region(),
       ...(token ? { token } : {}),
+      ...(authSchemes ? { authSchemes } : {}),
     });
     async function* events() {
       yield { messageStart: { role: "assistant" } };
@@ -352,6 +355,25 @@ describe("Bedrock requests through pi-ai's real Converse adapter", () => {
     );
     expect(out.token).toBe(key);
     expect(out.region).toBe("us-east-2");
+  });
+
+  it("sends no Bedrock API key from the environment: AWS_BEARER_TOKEN_BEDROCK is present and unused", async () => {
+    // Operator, 2026-11-13: a Bedrock API key in the environment does not work
+    // through the AWS chain. pi-ai would send it when the call names no key, and
+    // the AWS SDK would prefer bearer auth whenever it is set; the pi-ai patch
+    // stops both, so the host's key pair signs instead.
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-env-key"); // secret-scan-ok: fake fixture
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIDFIXTURE");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "fixture-secret"); // secret-scan-ok: fake fixture
+    const keyless = await run(bedrockModel("deepseek.v3.2"), "off");
+    expect(keyless.token).toBeUndefined();
+    expect(keyless.authSchemes).toEqual(["sigv4"]);
+    // A connected key still travels as the bearer token, and only it.
+    sent = [];
+    const key = "fixture-bedrock-api-key-value"; // secret-scan-ok: fake fixture
+    const connected = await run(bedrockModel("deepseek.v3.2"), "off", { apiKey: key });
+    expect(connected.token).toBe(key);
+    expect(connected.authSchemes).toEqual(["httpBearerAuth"]);
   });
 
   it("sends no bearer token on a keyless host-credential turn: neither the models.json marker nor the registry's key", async () => {

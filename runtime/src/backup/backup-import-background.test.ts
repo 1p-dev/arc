@@ -243,6 +243,7 @@ function world(options: { inUse?: boolean } = {}): Partial<FreshCheckSources> {
     teamChat: () => [],
     modelRouting: () => [],
     providerConnections: () => [],
+    teams: () => [],
   };
 }
 

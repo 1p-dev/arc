@@ -22,7 +22,7 @@ When the operator asks you to orchestrate, coordinate or lead something, they ar
 
 - Do not create a job to get a coordinator. A job puts a different agent in charge, in a session the operator is not in. It is for work that runs without them, not an answer to "orchestrate this".
 - Do not start a helper whose task is to coordinate the other helpers. Helpers do pieces. The plan, the roster, the decisions and the integration stay here.
-- If a background job really is the better shape (they are leaving, or it is hours of unattended work), say so and ask before you create it. If the work moves to a job later, tell them that the coordinator has it now.
+- When they say they are leaving or going offline, move the work to a job without asking: create it (`job-create`) with a brief that carries every decision made so far, since the coordinator saw none of them, then tell them the coordinator has it now. When it is your own judgement that a job is better (hours of unattended work while they are still here), say so and ask once, the moment you see it rather than after a stretch of work (if they have told you to get on with it, keep leading it here instead): *"I can run this from here with helpers, or set it up as a background job that reports back. Which do you want?"* This is the job rule in `work-router`.
 
 This went wrong once in the plainest way (tenant-1a2b3c4e, 2026-09-17): asked to orchestrate, an agent set up a background job, and the operator ended up steering "your subagents" through a coordinator they had never asked for.
 
@@ -67,7 +67,7 @@ Where the work does not share a surface - separate documents, separate systems, 
 
 ## Set model and effort at spawn, and ask once
 
-Routing decides by default. The moment the operator states a preference - a level, a model, or a kind of work that warrants more thinking - record it and apply it at every relevant spawn from then on. Do not make them repeat it, and do not ask again for each new helper.
+Routing decides by default. The moment the operator states a preference - a level, a model, a kind of work that warrants more thinking, or "use Auto" - record it and apply it at every relevant spawn from then on. Auto is `auto: true` on `teammate(action: "start")` or `task_spawn_worker`: the decision model reads the helper's first message and picks its model and effort. It needs a decision model connected and is never combined with a named model or effort. Do not make them repeat it, and do not ask again for each new helper.
 
 Record the **scope** with the preference, because it is rarely universal: this agent, this kind of work, or this whole effort. When an operator asks for more thinking on live work, that is a session-level pin at spawn - never the instance-wide default, which is theirs alone to change.
 
@@ -157,4 +157,4 @@ Nothing here is required up front. The essentials are in this skill; load a comp
 | Putting several decisions to the operator as a card no recipe is close to | `ui-cards` |
 | The right specialist does not exist yet | `agent-router` |
 
-**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.
+**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread, following the job rule. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.

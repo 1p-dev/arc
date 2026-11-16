@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +14,109 @@ def _pick(payload: dict[str, Any], *keys: str) -> Any:
         if key in payload and payload[key] not in (None, ""):
             return payload[key]
     return None
+
+
+# A function name every speech-to-speech provider takes.
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class VoiceTool(BaseModel):
+    """One tool a Fast voice call's model may call, as the runtime declares it.
+
+    In no provider's format: a name, what it is for, and its arguments as a
+    JSON Schema object (runtime/src/voice/fast-voice-tool-specs.ts).
+    """
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+def _voice_tool(raw: Any) -> VoiceTool | None:
+    """A declared tool, or None when it is not well formed."""
+    if not isinstance(raw, dict):
+        return None
+    name, description, parameters = raw.get("name"), raw.get("description"), raw.get("parameters")
+    if not isinstance(name, str) or not _TOOL_NAME.match(name):
+        return None
+    if not isinstance(description, str) or not description.strip():
+        return None
+    if not isinstance(parameters, dict) or parameters.get("type") != "object":
+        return None
+    properties = parameters.get("properties", {})
+    required = parameters.get("required", [])
+    if not isinstance(properties, dict) or not all(
+        isinstance(key, str) and isinstance(value, dict) for key, value in properties.items()
+    ):
+        return None
+    if not isinstance(required, list) or not all(isinstance(key, str) and key in properties for key in required):
+        return None
+    return VoiceTool(
+        name=name,
+        description=description.strip(),
+        parameters={"type": "object", "properties": properties, "required": required},
+    )
+
+
+def voice_tools_from_payload(raw: Any) -> list[VoiceTool]:
+    """The well-formed tools of a session payload, each name once; anything else is left out."""
+    tools: list[VoiceTool] = []
+    for entry in raw if isinstance(raw, list) else []:
+        tool = entry if isinstance(entry, VoiceTool) else _voice_tool(entry)
+        if tool is not None and all(kept.name != tool.name for kept in tools):
+            tools.append(tool)
+    return tools
+
+
+class RealtimeContextMessage(BaseModel):
+    """One message of the chat a Fast voice call was started in: the operator's or the agent's."""
+
+    role: str
+    text: str
+
+
+class RealtimeContext(BaseModel):
+    """The recent part of the call's chat, as the gateway gives it (runtime/src/voice/realtime-context.ts)."""
+
+    messages: list[RealtimeContextMessage] = []
+    summary: str | None = None
+
+
+# Ceilings the voice bot holds a call's chat context to whatever it is sent,
+# above the gateway's own (about 2,000 tokens), so the cost stays bounded.
+CONTEXT_MAX_MESSAGES = 20
+CONTEXT_MESSAGE_MAX_CHARS = 4_000
+CONTEXT_MAX_CHARS = 12_000
+CONTEXT_SUMMARY_MAX_CHARS = 3_000
+OPENING_MAX_CHARS = 200
+
+
+def realtime_context_from_payload(raw: Any) -> RealtimeContext | None:
+    """The well-formed chat context of a session payload, within the ceilings, newest kept; None when there is none."""
+    if isinstance(raw, RealtimeContext):
+        raw = raw.model_dump()
+    if not isinstance(raw, dict):
+        return None
+    entries = raw.get("messages")
+    messages: list[RealtimeContextMessage] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        role, text = entry.get("role"), entry.get("text")
+        if role in ("user", "assistant") and isinstance(text, str) and text.strip():
+            messages.append(RealtimeContextMessage(role=role, text=text.strip()[:CONTEXT_MESSAGE_MAX_CHARS]))
+    kept: list[RealtimeContextMessage] = []
+    total = 0
+    for message in reversed(messages[-CONTEXT_MAX_MESSAGES:]):
+        if kept and total + len(message.text) > CONTEXT_MAX_CHARS:
+            break
+        kept.insert(0, message)
+        total += len(message.text)
+    summary = raw.get("summary")
+    summary = summary.strip()[:CONTEXT_SUMMARY_MAX_CHARS] if isinstance(summary, str) and summary.strip() else None
+    if not kept and summary is None:
+        return None
+    return RealtimeContext(messages=kept, summary=summary)
 
 
 class SessionDescriptor(BaseModel):
@@ -35,6 +139,9 @@ class SessionDescriptor(BaseModel):
     tts_voice_id: str | None = None
     tts_instructions: str | None = None
     tts_speed: float | None = None
+    # The socket the runtime chose for the replies (the catalogue's name for
+    # it, wire.TEXT_TO_DIALOGUE_SOCKET or "text-to-speech"); none is Text to Speech.
+    tts_socket: str | None = None
     tts_credential_id: str | None = None
     tts_api_key: str | None = None
     tts_base_url: str | None = None
@@ -51,6 +158,15 @@ class SessionDescriptor(BaseModel):
     realtime_model: str | None = None
     realtime_voice: str | None = None
     realtime_instructions: str | None = None
+    # The tools the call's model may call, run on the runtime over the tunnel
+    # (voice_bot/fast_voice_tools.py). None given means a call with no tools, as before.
+    realtime_tools: list[VoiceTool] = []
+    # What the call says while it connects ("Hi, I'm Fast Chat. I can check
+    # things with Mai."), from the gateway; None from a gateway that predates it.
+    realtime_opening: str | None = None
+    # The recent part of the call's chat, replayed as the conversation's
+    # earlier turns (FastVoiceRealtimeLLMService). None for a new chat.
+    realtime_context: RealtimeContext | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -134,6 +250,11 @@ class SessionDescriptor(BaseModel):
                 else config.defaults.tts_instructions
             ),
             tts_speed=tts_speed,
+            tts_socket=(
+                str(_pick(data, "tts_socket", "ttsSocket")).strip().lower()
+                if _pick(data, "tts_socket", "ttsSocket")
+                else None
+            ),
             tts_credential_id=(
                 str(_pick(data, "tts_credential_id", "ttsCredentialId")).strip()
                 if _pick(data, "tts_credential_id", "ttsCredentialId")
@@ -171,6 +292,13 @@ class SessionDescriptor(BaseModel):
                 if _pick(data, "realtime_instructions", "realtimeInstructions")
                 else None
             ),
+            realtime_tools=voice_tools_from_payload(_pick(data, "realtime_tools", "realtimeTools")),
+            realtime_opening=(
+                str(_pick(data, "realtime_opening", "realtimeOpening")).strip()[:OPENING_MAX_CHARS] or None
+                if _pick(data, "realtime_opening", "realtimeOpening")
+                else None
+            ),
+            realtime_context=realtime_context_from_payload(_pick(data, "realtime_context", "realtimeContext")),
         )
 
     def public_dict(self) -> dict[str, Any]:
@@ -181,5 +309,9 @@ class SessionDescriptor(BaseModel):
                 "tts_api_key",
                 # Carries the operator's notes; the gateway keeps it off the browser too.
                 "realtime_instructions",
+                # Only the voice-bot uses them; the gateway keeps them off the browser too.
+                "realtime_tools",
+                # The chat's text; the gateway keeps it off the browser too.
+                "realtime_context",
             },
         )

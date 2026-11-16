@@ -37,7 +37,7 @@ export const MODELS_SUB_TABS = [
     path: "/admin/models/web-search",
     segment: "web-search",
     description:
-      "The model your agents search the web with. Each search provider runs one model, and each needs its own search key.",
+      "The search providers your agents search the web with, in the order they are tried. Each runs on its provider's connection.",
   },
 ] as const;
 

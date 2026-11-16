@@ -3,16 +3,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelPurposes } from "@/gateway/modelPurposesApi";
-import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
+import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
+import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
+import { hasRow, keysIn, lowerList, moveUp, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
- * Admin > Embedding Models (the file keeps the page's old name): this
- * installation's default embedding model, from `models.purposes`
- * (`embedding`; the fixture is the RPC's own answer on the fixture catalogue).
- * A pick writes `agents.defaults.memorySearch` at once: nothing live rebuilds
- * when it changes, so there is no dialog. `doctor.memory.status` feeds the one
- * health line.
+ * Admin > Embedding Models (the file keeps the page's old name): the order of the embedding models, on the routing list
+ * (routable model lists plan, phase 7; the routing experience, section 05). The rows are `models.purposes`'
+ * `embedding.lists`; a drag writes the order (`routing.kind.order.set`) and a move across the line one switch
+ * (`routing.model.setSwitch`). The per-agent memory index, its Search indexes card, its rebuilds and the health line
+ * that embedded on every load went on 2026-11-15.
  */
 
 const state = vi.hoisted(() => ({
@@ -24,8 +24,8 @@ const state = vi.hoisted(() => ({
     onStatus: vi.fn(() => () => {}),
   },
   purposes: null as unknown,
-  config: {} as Record<string, unknown>,
-  health: { ok: true } as { ok: boolean; error?: string },
+  // What `embedding.probe` answers: the page's Test button.
+  probe: null as unknown,
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -37,28 +37,31 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
+// The fixture's embedding provider, with its default and its other row as the two rows of the lists.
 function embedding() {
   return (state.purposes as ModelPurposes).purposes.embedding;
 }
-
-// The fixture's embedding provider, its default (the saved choice) and its other row.
 function rows() {
   const provider = embedding().providers[0];
   const current = provider.rows.find((row) => row.id === provider.default)!;
   const other = provider.rows.find((row) => row.id !== provider.default)!;
   return { provider, current, other };
 }
+const settingProvider = () => rows().provider.settingId ?? rows().provider.provider;
+const key = (id: string) => `${settingProvider()}/${id}`;
 
-function patches(): Array<Record<string, unknown>> {
-  return state.gateway.request.mock.calls
-    .filter(([method]) => method === "config.patch")
-    .map(([, params]) => JSON.parse((params as { raw: string }).raw) as Record<string, unknown>);
+function setLists(lists: PurposeLists) {
+  embedding().lists = lists;
 }
 
-function list() {
-  return screen.getByRole("group", { name: "Embedding models" });
+function calls(method: string): Array<Record<string, unknown>> {
+  return state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
 }
+
+const routable = () => upperList();
+const lower = () => lowerList();
 
 function renderPage() {
   return render(
@@ -69,31 +72,26 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  state.health = { ok: true };
+  state.probe = { ok: false, error: { message: "unexpected probe" } };
   state.purposes = fixtureModelPurposes();
-  const { provider, current } = rows();
-  state.config = { agents: { defaults: { memorySearch: { provider: provider.settingId ?? provider.provider } } } };
+  const { provider, current, other } = rows();
+  const base = { provider: provider.provider, settingId: provider.settingId, accountKind: provider.accountKind };
+  setLists(
+    kindLists(
+      [listRow({ ...base, key: key(current.id), id: current.id, name: current.name })],
+      [listRow({ ...base, key: key(other.id), id: other.id, name: other.name })],
+    ),
+  );
   state.gateway.request.mockReset().mockImplementation(async (method: string) => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
-      case "doctor.memory.status":
-        return {
-          ok: true,
-          payload: {
-            agentId: "main",
-            provider: provider.provider,
-            model: current.id,
-            files: 12,
-            chunks: 3400,
-            dims: current.dimensions,
-            embedding: state.health,
-          },
-        };
-      case "config.get":
-        return { ok: true, payload: { hash: "hash-1", config: state.config } };
-      case "config.patch":
+      case "routing.kind.order.set":
+      case "routing.model.setSwitch":
+      case "routing.kind.reset":
         return { ok: true, payload: { ok: true } };
+      case "embedding.probe":
+        return state.probe;
       default:
         return { ok: false, error: { message: `unexpected ${method}` } };
     }
@@ -103,89 +101,217 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Embedding Models", () => {
-  it("lists the embedding rows with their vector lengths, marks the default and the saved choice", async () => {
+  it("draws the models used automatically in their order, and the other models below", async () => {
     const { current, other } = rows();
     renderPage();
-    const currentCard = await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) }));
-    expect(within(currentCard).getByText("Default")).toBeTruthy();
-    expect(currentCard.getAttribute("aria-pressed")).toBe("true");
-    expect(within(currentCard).getByText(`${current.dimensions!.toLocaleString("en-GB")} dimensions`)).toBeTruthy();
-    const otherCard = within(list()).getByRole("button", { name: new RegExp(other.name) });
-    expect(within(otherCard).getByText(/^Also /)).toBeTruthy();
+    await waitFor(() => routable());
+    expect(keysIn(routable())).toEqual([key(current.id)]);
+    expect(keysIn(lower())).toEqual([key(other.id)]);
+    expect(screen.getByRole("group", { name: "Right now" }).getAttribute("data-right-now")).toBe(key(current.id));
   });
 
-  it("saves a pick at once, with no dialog", async () => {
-    const { provider, other } = rows();
+  it("says in one line that this is the order of the embedding models, and nothing about rebuilding an index", async () => {
     renderPage();
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(other.name) })));
+    await waitFor(() => routable());
+    expect(screen.getByText(/The order of the embedding models\./)).toBeTruthy();
+    expect(document.body.textContent ?? "").not.toMatch(/rebuild|search index/i);
+  });
+
+  it("says anything already built with an embedding model keeps it whatever the order", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    expect(document.querySelector("[data-list-scope-note='embedding-models']")?.textContent).toBe(
+      "Anything already built with an embedding model keeps that model, whatever this order says.",
+    );
+  });
+
+  it("keeps one line about Search chats by meaning, linking to its own page, and reads nothing of it", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    const line = document.querySelector<HTMLElement>("[data-chat-meaning-link]");
+    expect(line?.textContent).toContain("Search chats by meaning starts on the first model here.");
+    expect(within(line!).getByRole("link", { name: "Manage it →" }).getAttribute("href")).toBe("/admin/chat-meaning");
+    expect(screen.queryByRole("switch", { name: "Search chats by meaning" })).toBeNull();
+    expect(calls("chatMeaning.status")).toEqual([]);
+  });
+
+  it("asks the runtime for nothing on load but the lists: no health probe that embeds, no index list", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    const methods = state.gateway.request.mock.calls.map(([method]) => String(method));
+    expect(methods).toContain("models.purposes");
+    expect(methods.filter((method) => method.startsWith("doctor.") || method.startsWith("memory."))).toEqual([]);
+    expect(calls("embedding.probe")).toEqual([]);
+  });
+
+  it("writes one switch and the order when a row is moved up, with no question", async () => {
+    const { current, other } = rows();
+    renderPage();
+    await waitFor(() => routable());
+    moveUp(key(other.id), other.name);
     await waitFor(() =>
-      expect(patches()).toEqual([
-        {
-          agents: {
-            defaults: { memorySearch: { provider: provider.settingId ?? provider.provider, model: other.id } },
-          },
-        },
-      ]),
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "embedding", modelKey: key(other.id), switch: "always" }]),
+    );
+    await waitFor(() =>
+      expect(calls("routing.kind.order.set")).toEqual([{ kind: "embedding", order: [key(current.id), key(other.id)] }]),
     );
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("clears the setting for Automatic", async () => {
-    const { current } = rows();
+  it("asks again after a write, so the page shows what the runtime answered", async () => {
     renderPage();
-    await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) }));
-    fireEvent.click(within(list()).getByRole("button", { name: /^Automatic/ }));
-    await waitFor(() =>
-      expect(patches()).toEqual([
-        { agents: { defaults: { memorySearch: { provider: null, model: null, outputDimensionality: null } } } },
-      ]),
+    await waitFor(() => routable());
+    const { other } = rows();
+    const before = calls("models.purposes").length;
+    moveUp(key(other.id), other.name);
+    await waitFor(() => expect(calls("models.purposes").length).toBeGreaterThan(before));
+  });
+
+  it("greys out a row whose account cannot serve, with the reason, and keeps it in its list", async () => {
+    const { current, provider } = rows();
+    setLists(
+      kindLists(
+        [listRow({ key: key(current.id), provider: provider.provider, id: current.id, name: current.name, usable: false, reason: "unavailable" })],
+        [],
+      ),
     );
+    renderPage();
+    await waitFor(() => routable());
+    expect(within(rowOf(key(current.id))).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
   });
 
-  it("writes nothing when the pick is the model already in use", async () => {
-    const { current } = rows();
-    renderPage();
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) })));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(patches()).toEqual([]);
-  });
-
-  it("says when the chosen model can't embed right now", async () => {
-    const { current } = rows();
-    state.health = { ok: false, error: "the provider's quota is exhausted" };
-    renderPage();
-    await waitFor(() =>
-      expect(screen.getByText(`${current.name} can't embed right now: the provider's quota is exhausted.`)).toBeTruthy(),
+  it("draws no row for a provider that was never connected", async () => {
+    const { current, other, provider } = rows();
+    setLists(
+      kindLists(
+        [listRow({ key: key(current.id), provider: provider.provider, id: current.id, name: current.name })],
+        [listRow({ key: key(other.id), provider: provider.provider, id: other.id, name: other.name, usable: false, reason: "not-connected" })],
+      ),
     );
-  });
-
-  it("greys out a provider that is not connected, and cannot pick it", async () => {
-    const { provider, other } = rows();
-    provider.usable = false;
-    provider.reason = "not-connected";
     renderPage();
-    const card = (await waitFor(() =>
-      within(list()).getByRole("button", { name: new RegExp(other.name) }),
-    )) as HTMLButtonElement;
-    expect(card.disabled).toBe(true);
-    expect(within(card.closest("section") as HTMLElement).getByText(/Not connected\./)).toBeTruthy();
-  });
-
-  it("says when the config names a model by hand, and does not call it Automatic", async () => {
-    embedding().custom = true;
-    for (const entry of embedding().providers) delete entry.current;
-    state.config = { agents: { defaults: { memorySearch: { provider: "local" } } } };
-    renderPage();
-    await waitFor(() => expect(screen.getByText(/names a model by hand \(local/)).toBeTruthy());
-    expect(within(list()).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => routable());
+    expect(hasRow(key(other.id))).toBe(false);
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add an embedding provider" }), "embeddings");
   });
 
   it("names neither memory nor Fold, on the page or in its menu row", async () => {
     const { container } = renderPage();
-    await waitFor(() => list());
+    await waitFor(() => routable());
     expect(container.textContent ?? "").not.toMatch(/memory|fold/i);
     const row = ADMIN_NAV.flatMap((node) => node.children ?? []).filter((node) => node.label === "Embedding Models");
     expect(row.map((node) => node.to)).toEqual(["/admin/embedding-models"]);
     expect(`${row[0]?.label} ${row[0]?.description}`).not.toMatch(/memory|fold/i);
+  });
+  describe("Test button", () => {
+    // The row itself: its controls hold Test, and its status line the answer.
+    const footerOf = (id: string) => rowOf(key(id));
+    /** The row's status line, under its name, where a test's answer goes. */
+    const resultOf = (id: string) => rowOf(key(id)).querySelector<HTMLElement>("[data-row-status] [data-model-test-result]");
+    const probed = () => {
+      const { provider } = rows();
+      return provider.settingId ?? provider.provider;
+    };
+
+    it("puts a quiet Test in each row's own controls, in both lists", async () => {
+      const { current, other } = rows();
+      renderPage();
+      await waitFor(() => routable());
+      expect(screen.getAllByRole("button", { name: /^Test / })).toHaveLength(2);
+      for (const row of [current, other]) {
+        expect(within(footerOf(row.id)).getByRole("button", { name: new RegExp(`^Test ${row.name},`) })).toBeTruthy();
+      }
+    });
+
+    it("sends one probe for the model and shows the model, the vector's length and the time, without moving anything", async () => {
+      const { other } = rows();
+      state.probe = {
+        ok: true,
+        payload: { result: { ok: true, provider: probed(), model: other.id, dimensions: 1536, latencyMs: 187 } },
+      };
+      renderPage();
+      await waitFor(() => routable());
+      const footer = footerOf(other.id);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/187ms/));
+      expect(resultOf(other.id)?.textContent).toMatch(/1,536 dimensions/);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toHaveTextContent("Test");
+      expect(calls("embedding.probe")).toEqual([{ provider: probed(), model: other.id }]);
+      // A test checks a model; it does not choose it.
+      expect(calls("routing.kind.order.set")).toEqual([]);
+      expect(calls("routing.model.setSwitch")).toEqual([]);
+    });
+
+    it("says what the connection lacks, in the runtime's words, when the provider cannot embed", async () => {
+      const { other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: {
+            ok: false,
+            provider: probed(),
+            model: other.id,
+            kind: "needs-api-key",
+            message:
+              "Gemini is connected by a sign-in, and embeddings need an API key. Add an API key to Gemini on the Accounts page.",
+            latencyMs: 3,
+          },
+        },
+      };
+      renderPage();
+      await waitFor(() => routable());
+      const footer = footerOf(other.id);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/Can't embed right now/));
+      expect(resultOf(other.id)?.textContent).toMatch(/embeddings need an API key\. Add an API key to Gemini/);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toBeTruthy();
+    });
+
+    it("says why a model failed when the provider answered with a refusal", async () => {
+      const { other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: {
+            ok: false,
+            provider: probed(),
+            model: other.id,
+            kind: "auth",
+            message: "openai embeddings failed: 401 Incorrect API key provided.",
+            latencyMs: 88,
+          },
+        },
+      };
+      renderPage();
+      await waitFor(() => routable());
+      const footer = footerOf(other.id);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/The key was refused/));
+      expect(resultOf(other.id)?.textContent).toMatch(/Incorrect API key provided\./);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toBeTruthy();
+    });
+
+    it("shows a call the runtime refused as a failed test", async () => {
+      state.probe = { ok: false, error: { message: "missing scope: operator.write" } };
+      renderPage();
+      await waitFor(() => routable());
+      fireEvent.click(screen.getAllByRole("button", { name: /^Test / })[0]);
+      await waitFor(() => expect(document.querySelector("[data-model-test-result]")?.textContent).toMatch(/The test could not run/));
+      expect(document.querySelector("[data-model-test-result]")?.textContent).toMatch(/missing scope: operator\.write/);
+    });
+
+    it("shows no Test on a row whose provider is switched off, whose status line already says why", async () => {
+      const { current, provider } = rows();
+      setLists(
+        kindLists(
+          [listRow({ key: key(current.id), provider: provider.provider, id: current.id, name: current.name, usable: false, reason: "switched-off" })],
+          [],
+        ),
+      );
+      renderPage();
+      await waitFor(() => routable());
+      expect(screen.queryByRole("button", { name: /^Test / })).toBeNull();
+      expect(within(rowOf(key(current.id))).getByText(/Switched off\./)).toBeTruthy();
+      expect(calls("embedding.probe")).toEqual([]);
+    });
   });
 });

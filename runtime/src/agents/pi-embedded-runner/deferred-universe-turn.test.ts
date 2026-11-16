@@ -10,6 +10,7 @@ import {
   type TurnToolUniverseOptions,
 } from "../tools/policy/turn-allow-list.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
+import { withSessionLoads } from "./run-tool-plan.js";
 import { buildLoadableToolNameSet, rewriteUnloadedToolCallsToToolsLoad } from "./run/attempt.progressive-tools.js";
 
 /**
@@ -342,5 +343,74 @@ describe("a tool the session loaded on an earlier turn", () => {
     expect(dispatchable).toEqual(kernel);
     expect(dispatchable).not.toContain("cron");
     expect(owner.dispatchable).toContain("cron");
+  });
+});
+
+/**
+ * A tool a team-chat delivery gave the session before its first run
+ * (`giveTeamChatReplyTool`): written to the row, with no `tools_load` in the
+ * transcript to reveal it. Roll 14 (2026-11-12): a placed manager on Claude held
+ * `teammate` in its row, the request declared it deferred and nothing revealed
+ * it, so the manager loaded `teammate_send` (the tool its standing text names)
+ * 4 times in 4. On a model with no deferred list the same row worked.
+ */
+describe("a tool a delivery gave the session before its first run", () => {
+  const PAIR = ["teammate", "teammate_send"];
+  const UNFLAGGED: TurnToolUniverseOptions = { supportsDeferredToolUniverse: false, senderIsOwner: true };
+
+  function inputsHolding(loadedTools: string[]) {
+    return visibilityInputs({
+      allowlist: [...REGISTRY, ...PAIR],
+      registryToolNames: [...REGISTRY, ...PAIR].toSorted(),
+      loadedTools,
+    });
+  }
+
+  /** The first request of the run: the row holds the tool and the transcript is empty. */
+  function firstRequest(given: string, options: TurnToolUniverseOptions) {
+    const inputs = inputsHolding([given]);
+    const { kernel } = resolveTurnToolDispatch(inputs, options);
+    const plan = resolveTurnToolPlan(inputs, options);
+    // attempt.ts hands the wrapper the plan with the row's loads on it.
+    const runPlan = withSessionLoads(plan, inputs.loadedTools);
+    return { kernel, plan, tools: throughWrapper(piSerialise(attemptToolArray(kernel, plan.deferred), []), runPlan) };
+  }
+
+  it.each(PAIR)(
+    "sends %s in full on a deferred-list run, in the cached part and not behind a defer_loading",
+    (given) => {
+      const { kernel, tools } = firstRequest(given, FLAGGED);
+      const sent = tools.find((tool) => tool.name === given);
+
+      expect(sent).toBeDefined();
+      expect(sent?.defer_loading).toBeUndefined();
+      // After the kernel, before the declared universe, and the one breakpoint rides it.
+      expect(tools.slice(0, kernel.length + 1).map((tool) => tool.name)).toEqual([...kernel, given]);
+      expect(tools.filter((tool) => tool.cache_control)).toHaveLength(1);
+      expect(sent?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      // The other of the pair is not given, so it stays declared and deferred.
+      const other = PAIR.find((name) => name !== given);
+      expect(tools.find((tool) => tool.name === other)?.defer_loading).toBe(true);
+    },
+  );
+
+  it.each(PAIR)("sends %s in full on a model with no deferred list, as it always did", (given) => {
+    const { kernel, plan, tools } = firstRequest(given, UNFLAGGED);
+
+    expect(plan.enabled).toBe(false);
+    expect(kernel).toContain(given);
+    expect(tools.find((tool) => tool.name === given)?.defer_loading).toBeUndefined();
+  });
+
+  it("costs nothing once the model loads it itself: a load the transcript reveals is deferred as before", () => {
+    const inputs = inputsHolding(["teammate"]);
+    const { kernel } = resolveTurnToolDispatch(inputs, FLAGGED);
+    const plan = resolveTurnToolPlan(inputs, FLAGGED);
+    const array = attemptToolArray(kernel, plan.deferred);
+
+    const nothingLoaded = throughWrapper(piSerialise(array, []), plan);
+    const revealed = throughWrapper(piSerialise(array, ["teammate"]), withSessionLoads(plan, ["teammate"]));
+
+    expect(JSON.stringify(revealed)).toEqual(JSON.stringify(nothingLoaded));
   });
 });

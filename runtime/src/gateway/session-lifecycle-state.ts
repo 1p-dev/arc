@@ -1,5 +1,9 @@
+import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
+import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
+import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
 
@@ -12,6 +16,7 @@ type LifecycleEventLike = Pick<AgentEventPayload, "ts"> & {
     endedAt?: unknown;
     aborted?: unknown;
     stopReason?: unknown;
+    abortReason?: unknown;
   };
 };
 
@@ -22,7 +27,7 @@ type LifecycleSessionShape = Pick<
 
 type PersistedLifecycleSessionShape = Pick<
   SessionEntry,
-  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun"
+  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun" | "haltedAt" | "haltedBy"
 >;
 
 export type GatewaySessionLifecycleSnapshot = Partial<LifecycleSessionShape>;
@@ -42,6 +47,15 @@ function resolveTerminalStatus(event: LifecycleEventLike): SessionRunStatus {
     return "failed";
   }
 
+  // A stop is a stop whatever the model was doing: stopped in the middle of a
+  // tool, its own stop reason is `toolUse`, and the row read "timeout", which a
+  // manager reads as a stalled worker to replace. Run 1 on mai found it for a
+  // manager's stop, run 5 for the operator's Stop in a worker's chat
+  // (2026-11-10). The Stop itself is unchanged: this is only how its end is
+  // recorded.
+  if (event.data?.aborted === true && isStopAbortReason(readAbortReason(event.data.abortReason))) {
+    return "killed";
+  }
   const stopReason = typeof event.data?.stopReason === "string" ? event.data.stopReason : "";
   if (stopReason === "aborted") {
     return "killed";
@@ -126,8 +140,14 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
 }
 
 export function derivePersistedSessionLifecyclePatch(params: {
-  entry?: Partial<PersistedLifecycleSessionShape> | null;
+  entry?:
+    | (Partial<PersistedLifecycleSessionShape> & Partial<Pick<SessionEntry, "spawnedBy" | "parentSessionKey">>)
+    | null;
   event: LifecycleEventLike;
+  /** The session whose message started this run, when one did (`resolveTurnSenderSession`). */
+  turnFrom?: string;
+  /** That session is itself halted: its message lifts nothing. */
+  senderHalted?: boolean;
 }): Partial<PersistedLifecycleSessionShape> {
   const snapshot = deriveGatewaySessionLifecycleSnapshot({
     session: params.entry ?? undefined,
@@ -136,12 +156,108 @@ export function derivePersistedSessionLifecyclePatch(params: {
   return {
     ...snapshot,
     updatedAt: typeof snapshot.updatedAt === "number" ? snapshot.updatedAt : undefined,
+    ...(resolveLifecyclePhase(params.event) === "start" &&
+    liftsHalt({
+      entry: params.entry,
+      ...(params.turnFrom ? { from: { sessionKey: params.turnFrom } } : {}),
+      senderHalted: params.senderHalted === true,
+    })
+      ? { haltedAt: undefined, haltedBy: undefined }
+      : {}),
   };
+}
+
+/**
+ * Who lifts a halt: the sender of an input, or the job resume that revives a
+ * cancelled worker (`jobs/lifecycle/resume.ts`), which sends the worker no
+ * message: it writes it a notice that starts no turn.
+ */
+export type HaltLiftSender = { operator: true } | { sessionKey: string } | { jobResume: true };
+
+/**
+ * Does an input from `from` lift the session's halt? The operator's own
+ * message does. A session's message does when that session is the halted
+ * session's own manager and is not itself halted: a halted manager woken by a
+ * callback is still halted, and its notice told it to do nothing more (arc
+ * lane F review, re-check 2). A timer, a callback, the stopper above or anyone
+ * else leaves the halt in place, as the stop notice says.
+ *
+ * A job resume lifts the halt of each worker it revives: a hard
+ * `worker_cancel` halts the worker it stops, and the resume reverses that
+ * cancellation, whoever asks for it.
+ */
+export function liftsHalt(params: {
+  entry?: Partial<Pick<SessionEntry, "haltedAt" | "spawnedBy" | "parentSessionKey">> | null;
+  from?: HaltLiftSender;
+  senderHalted: boolean;
+}): boolean {
+  const { entry, from } = params;
+  if (typeof entry?.haltedAt !== "number" || !from) {
+    return false;
+  }
+  if ("operator" in from || "jobResume" in from) {
+    return true;
+  }
+  if (params.senderHalted) {
+    return false;
+  }
+  const manager = entry.spawnedBy?.trim() || entry.parentSessionKey?.trim();
+  return manager !== undefined && manager === from.sessionKey;
+}
+
+/**
+ * The session whose message an input is, from what the input carries: a
+ * teammate message's record, else an input provenance that names another
+ * local session (a manager's `oc_subagents` steer or send, `agent_step`, a
+ * spawn's first message). A turn with neither, a timer or a callback, has no
+ * sender session.
+ */
+export function resolveTurnSenderSession(input?: {
+  teamChat?: { record?: Partial<Pick<TeamChatRecord, "direction" | "fromSessionKey">> };
+  inputProvenance?: Pick<InputProvenance, "kind" | "sourceSessionKey">;
+}): string | undefined {
+  const record = input?.teamChat?.record;
+  if (record?.direction === "incoming" && record.fromSessionKey?.trim()) {
+    return record.fromSessionKey.trim();
+  }
+  const provenance = input?.inputProvenance;
+  return provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() || undefined : undefined;
+}
+
+/** Is a halt standing on this session's row (`haltedAt`), whoever put it there? */
+export function isSessionHalted(sessionKey: string): boolean {
+  return typeof loadSessionEntry(sessionKey).entry?.haltedAt === "number";
+}
+
+/**
+ * Lift a session's halt for an input that reaches it without starting its
+ * turn here: the operator's own message, taken at `chat.send`'s door, and a
+ * manager's message steered into a turn already running. A turn an input
+ * starts is lifted by its lifecycle start instead (`turnFrom` above). A job
+ * resume comes here too, for each worker it revives.
+ */
+export async function liftSessionHalt(params: { sessionKey: string; from: HaltLiftSender }): Promise<boolean> {
+  const loaded = loadSessionEntry(params.sessionKey);
+  if (typeof loaded.entry?.haltedAt !== "number") {
+    return false;
+  }
+  const senderHalted = "sessionKey" in params.from && isSessionHalted(params.from.sessionKey);
+  let lifted = false;
+  await updateSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    update: async (entry) => {
+      lifted = liftsHalt({ entry, from: params.from, senderHalted });
+      return lifted ? { haltedAt: undefined, haltedBy: undefined } : null;
+    },
+  });
+  return lifted;
 }
 
 export async function persistGatewaySessionLifecycleEvent(params: {
   sessionKey: string;
   event: LifecycleEventLike;
+  turnFrom?: string;
 }): Promise<void> {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -152,6 +268,11 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   if (!sessionEntry.entry) {
     return;
   }
+  // Read only when the message could lift a halt.
+  const senderHalted =
+    params.turnFrom !== undefined &&
+    typeof sessionEntry.entry.haltedAt === "number" &&
+    isSessionHalted(params.turnFrom);
 
   await updateSessionStoreEntry({
     storePath: sessionEntry.storePath,
@@ -160,6 +281,15 @@ export async function persistGatewaySessionLifecycleEvent(params: {
       derivePersistedSessionLifecyclePatch({
         entry,
         event: params.event,
+        ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
+        senderHalted,
       }),
+  });
+  // A teammate's task in and out, on the journal's record without its tokens
+  // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
+  await writeLifecycleTaskEvent({
+    sessionKey: sessionEntry.canonicalKey,
+    entry: sessionEntry.entry,
+    event: params.event,
   });
 }

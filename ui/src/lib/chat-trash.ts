@@ -321,6 +321,13 @@ async function syncChatTrashTree(
     });
     const verifiedSessionKeys: string[] = [];
     for (const item of [...tree.items].reverse()) {
+      if (item.sessionId === "") {
+        // A chat created and never run: the runtime proved it unbound, so no
+        // transcript exists to purge. trash.cleanupAbsent re-checks that and
+        // removes the catalogue row.
+        verifiedSessionKeys.push(item.key);
+        continue;
+      }
       if (!item.sessionId) {
         throw new Error(`The runtime identity for "${item.title?.trim() || item.key}" is missing, so stale chat cleanup could not be verified.`);
       }
@@ -399,7 +406,9 @@ async function deleteMatchingLiveChildrenForForcedTrash(
   const snapshotRoot = tree.items.find((item) => item.sessionKey === tree.rootKey);
   if (!snapshotRoot?.sessionId) return 0;
 
-  const groupResponse = await gateway.request("session_group.get", { key: tree.rootKey });
+  // Children already in the Trash too: the live tree leaves them out, and the
+  // parent's permanent delete still refuses while one of them exists.
+  const groupResponse = await gateway.request("session_group.get", { key: tree.rootKey, includeTrashed: true });
   if (!groupResponse.ok) return 0;
 
   const group = payloadObject(groupResponse) as SessionGroup;

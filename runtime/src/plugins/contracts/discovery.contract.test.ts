@@ -232,9 +232,25 @@ describe("provider discovery contract", () => {
     });
   });
 
-  it("keeps GitHub Copilot env-token base URL resolution provider-owned", async () => {
+  it("keeps GitHub Copilot catalog disabled on an env token alone: a token in the environment is no connection", async () => {
+    await expect(
+      runCatalog({
+        provider: githubCopilotProvider,
+        env: {
+          COPILOT_GITHUB_TOKEN: "copilot-env-token", // secret-scan-ok: inert fixture
+          GH_TOKEN: "gh-env-token", // secret-scan-ok: inert fixture
+          GITHUB_TOKEN: "github-env-token", // secret-scan-ok: inert fixture
+        } as NodeJS.ProcessEnv,
+        resolveProviderApiKey: () => ({ apiKey: undefined }),
+      }),
+    ).resolves.toBeNull();
+    expect(resolveCopilotApiTokenMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps GitHub Copilot connection-token base URL resolution provider-owned, never an env token", async () => {
+    setGithubCopilotProfileSnapshot();
     resolveCopilotApiTokenMock.mockResolvedValueOnce({
-      token: "copilot-api-token",
+      token: "copilot-api-token", // secret-scan-ok: inert fixture
       baseUrl: "https://copilot-proxy.example.com",
       expiresAt: Date.now() + 60_000,
     });
@@ -243,7 +259,7 @@ describe("provider discovery contract", () => {
       runCatalog({
         provider: githubCopilotProvider,
         env: {
-          GITHUB_TOKEN: "github-env-token",
+          GITHUB_TOKEN: "github-env-token", // secret-scan-ok: inert fixture
         } as NodeJS.ProcessEnv,
         resolveProviderApiKey: () => ({ apiKey: undefined }),
       }),
@@ -254,10 +270,8 @@ describe("provider discovery contract", () => {
       },
     });
     expect(resolveCopilotApiTokenMock).toHaveBeenCalledWith({
-      githubToken: "github-env-token",
-      env: expect.objectContaining({
-        GITHUB_TOKEN: "github-env-token",
-      }),
+      githubToken: "profile-token", // secret-scan-ok: inert fixture
+      env: expect.any(Object),
     });
   });
 
@@ -450,23 +464,22 @@ describe("provider discovery contract", () => {
     });
   });
 
-  it("keeps MiniMax portal env keys higher priority than oauth markers", async () => {
+  it("keeps a MiniMax portal connection key higher priority than oauth markers", async () => {
     setMinimaxPortalOauthSnapshot();
 
     await expect(
       runCatalog({
         provider: minimaxPortalProvider,
-        env: { MINIMAX_CODE_PLAN_KEY: "env-key" } as NodeJS.ProcessEnv,
-        resolveProviderApiKey: () => ({ apiKey: "env-key" }),
+        resolveProviderApiKey: () => ({ apiKey: "connection-key" }), // secret-scan-ok: inert fixture
       }),
     ).resolves.toMatchObject({
       provider: {
-        apiKey: "env-key",
+        apiKey: "connection-key", // secret-scan-ok: inert fixture
       },
     });
   });
 
-  it("keeps MiniMax portal explicit base URL override provider-owned", async () => {
+  it("keeps MiniMax portal explicit base URL override provider-owned, on the connection's key", async () => {
     await expect(
       runProviderCatalog({
         provider: minimaxPortalProvider,
@@ -475,7 +488,38 @@ describe("provider discovery contract", () => {
             providers: {
               "minimax-portal": {
                 baseUrl: "https://portal-proxy.example.com/anthropic",
-                apiKey: "explicit-key",
+                models: [],
+              },
+            },
+          },
+        },
+        env: {} as NodeJS.ProcessEnv,
+        resolveProviderApiKey: () => ({ apiKey: "connection-key" }), // secret-scan-ok: inert fixture
+        resolveProviderAuth: () => ({
+          apiKey: "connection-key", // secret-scan-ok: inert fixture
+          discoveryApiKey: undefined,
+          mode: "api_key",
+          source: "profile",
+        }),
+      }),
+    ).resolves.toMatchObject({
+      provider: {
+        baseUrl: "https://portal-proxy.example.com/anthropic",
+        // The key is the connection's.
+        apiKey: "connection-key", // secret-scan-ok: inert fixture
+      },
+    });
+  });
+
+  it("keeps MiniMax portal catalog disabled on a config entry with no connection", async () => {
+    await expect(
+      runProviderCatalog({
+        provider: minimaxPortalProvider,
+        config: {
+          models: {
+            providers: {
+              "minimax-portal": {
+                baseUrl: "https://portal-proxy.example.com/anthropic",
                 models: [],
               },
             },
@@ -490,12 +534,7 @@ describe("provider discovery contract", () => {
           source: "none",
         }),
       }),
-    ).resolves.toMatchObject({
-      provider: {
-        baseUrl: "https://portal-proxy.example.com/anthropic",
-        apiKey: "explicit-key",
-      },
-    });
+    ).resolves.toBeNull();
   });
 
   it("keeps Model Studio catalog provider-owned", async () => {

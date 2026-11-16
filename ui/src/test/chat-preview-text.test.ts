@@ -143,7 +143,19 @@ const ROWS: Row[] = [
   ["words with internal context after them", "Please check the totals\n\nRuntime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
   ["reasoning tags", "<think>The user wants a list.</think>Here are three options.", "Here are three options."],
   ["spoken reply", "[[e:say]]The forecast is dry.[[/e:say]] I have sent the details too.", "The forecast is dry. I have sent the details too."],
+  ["spoken reply, single brackets", "[e:say]The forecast is dry.[/e:say] I have sent the details too.", "The forecast is dry. I have sent the details too."],
+  ["spoken reply, mixed spellings", "[e:say]The forecast is dry.[[/e:say]] Done.", "The forecast is dry. Done."],
+  ["spoken reply after some prose", "Checking now. [e:say]All clear.[/e:say]", "Checking now. All clear."],
+  ["spoken reply, a backtick inside the block", "[e:say]it`s dry[/e:say] and clear", "it`s dry and clear"],
+  ["a say tag cut off at the end of a spoken reply", "[e:say]All clear.[/e:say] and [e:sa", "All clear. and"],
+  ["a close tag cut off at the end of a spoken block", "[[e:say]]All clear. [[/e:say]", "All clear."],
+  ["a real say block after a code span", "Use `[e:say]` for speech. [e:say]Hello.[/e:say]", "Use `[e:say]` for speech. Hello."],
   ["interrupted reply", "Here is the plan [Response interrupted by user]", "Here is the plan"],
+  [
+    "interrupted turn, with the time the closer states",
+    "Here is the plan [Response interrupted at 2:03:22pm 11/Nov/2026 UTC: the gateway restarted before the previous run replied. The user message above may not have been acted on.]",
+    "Here is the plan",
+  ],
   [
     "voice interrupt keeps the caller's words",
     '[[e:voice-interrupt]] The user interrupted while you were saying: "the forecast".\nIf asked to continue, pick up from where you left off.\n\nActually, what about tomorrow?',
@@ -243,6 +255,18 @@ describe("chatPreview", () => {
       expect(text).not.toMatch(/\[\[(?:oc|e):/);
       expect(text).not.toMatch(/"taskId"|"jobId"|66f4cf89|12babea1/);
       expect(text).not.toContain("<!--");
+    }
+  });
+
+  it("leaves a say tag shown as code as written, in either spelling", () => {
+    for (const raw of [
+      "Write `[e:say]` to speak.",
+      "Wrap it as `[[e:say]]hi[[/e:say]]`.",
+      "Example:\n```\n[e:say]hi[/e:say]\n```",
+      "Example:\n```\n[[e:say]]hi[[/e:say]]\n```",
+      "Example:\n~~~\n[e:say]hi[/e:say]\n~~~",
+    ]) {
+      expect(chatPreviewText(raw)).toBe(raw);
     }
   });
 

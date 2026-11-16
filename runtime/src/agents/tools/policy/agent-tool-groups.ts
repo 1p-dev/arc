@@ -161,6 +161,26 @@ export const TOOLS_PROJECTS = ["project_list", "project_get", "project_current",
 
 export const TOOLS_PROJECT_ADMIN = ["project_admin", "project_membership", "project_sessions", "project_skills_admin"];
 
+/**
+ * Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): `team_list` reads the
+ * teams in the chat's project, `team_admin` makes and changes them. Both are in
+ * every active agent's policy through TOOLS_ANY_ACTIVE and load on demand. The
+ * reader is for any agent that hands work to another; the writer is there too
+ * because any member can be a team's manager, and the tool decides on each call
+ * (the main agent changes any team, a manager its own: tools/teams/access.ts),
+ * the shape `avatar_set` uses. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS: a
+ * customer-facing agent is never a member and does not read the instance's teams.
+ */
+export const TOOLS_TEAMS = ["team_list"];
+
+export const TOOLS_TEAM_ADMIN = ["team_admin"];
+
+// The import half of the import-export toolset (private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md):
+// the Backups page's import for any active agent, ruled 2026-11-10. Owner-only in-tool, and every apply waits for
+// the operator's press on the confirm card. Not in SANDBOX_BUILTINS or SUPPORT_TOOLS: a customer-facing agent
+// never writes the instance's chats.
+export const TOOLS_IMPORT_EXPORT = ["import_conversations", "import_archive", "import_plan", "import_apply"];
+
 export const TOOLS_MANAGEMENT = [
   "search_index_status",
   "search_reindex",
@@ -389,6 +409,7 @@ export const TOOLS_EXEC_RECOVERY = ["oc_resource_status", "process", "skills_loa
  * the role rollups in agent-groups-access.ts so additions auto-propagate.
  */
 export const TOOLS_ANY_ACTIVE = [
+  ...TOOLS_IMPORT_EXPORT,
   // Search and purpose-bound access to granted secure items. The factory and
   // service both hard-exclude sandbox and passthrough agents.
   "oc_vault",
@@ -405,6 +426,11 @@ export const TOOLS_ANY_ACTIVE = [
   // ("cannot reach anything outside the jail no matter what arguments it is
   // given"). Granting it to a jailed agent is a deliberate, per-agent decision.
   "decide",
+  // Texts compared by meaning on the operator's embedding model
+  // (private-repo/1p/plans/semantic-chat-search/sections/01-the-embeddings-tool.md). Loadable by every
+  // active role, never force-loaded. NOT in SANDBOX_BUILTINS or SUPPORT_TOOLS, for decide's reason: it
+  // sends caller-chosen text to an outside provider on the owner's account.
+  "embeddings",
   "web_search",
   "web_fetch",
   "serve_file",
@@ -437,12 +463,19 @@ export const TOOLS_ANY_ACTIVE = [
   // Caller-scoped current-chat identity for consented support pointers.
   // Deferred, but loadable wherever the bug-report skill can route a trusted agent.
   "chat_info",
+  // The back-off from the tool-result mask (agents/tool-result-mask/). Loadable
+  // only: a masked result names the one tools_load call that runs it, and a run
+  // whose universe lacks it is not masked at all, so no agent is trapped.
+  "tool_result_unmask",
   "files_search",
   "oc_agents_list",
   // Project discovery + current-chat navigation. Context Connections is the
   // guarded shared graph surface for regular agents; older raw project-admin
   // tools stay operator-only in TOOLS_PROJECT_ADMIN via TOOLS_MANAGEMENT.
   ...TOOLS_PROJECTS,
+  // Teams: reading them, and changing the ones the caller may (see TOOLS_TEAMS).
+  ...TOOLS_TEAMS,
+  ...TOOLS_TEAM_ADMIN,
   // Telephone lines and live-call control. Loadable by any active agent
   // because a line is scoped to the agent that registered it; register and
   // remove refuse non-owner senders in-tool, and every other action answers
@@ -499,6 +532,31 @@ export const TOOLS_ANY_ACTIVE = [
   // D28): widening waits for the operator's card, so it is safe for every
   // active agent; a jailed agent is refused a share by the service itself.
   "share",
+  // Arc's journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): loadable by every
+  // active agent through the `arc` toolset, never force-loaded or hinted, so an
+  // agent that does not load it sees no change. The writer is always the run's
+  // own session. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS.
+  "journal",
+  // What stays with a session (operator, 2026-11-10): any active agent pins files,
+  // texts, skills and tools to itself or a session below it. Loadable and found by
+  // search, never force-loaded; also in the `arc` toolset. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS, and refused in-tool to a sandboxed or remote-peer turn.
+  "pins",
+  // A session's compaction settings (private-repo/1p/plans/session-compaction-strategies/
+  // sections/07-agents.md): any active agent reads and changes its own, or a session's below it.
+  // Loadable and found by search, never force-loaded or hinted. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS, and refused in-tool to a sandboxed, remote-peer or outside turn, as pins is.
+  "compaction",
+  // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+  // loadable by every active agent through the `arc` toolset, never force-loaded or hinted. The
+  // holder is the run's own session; break is refused in-tool to a turn without the operator's
+  // authority. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn.
+  "lock",
+  // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
+  // active agent through the `machines` toolset, never force-loaded or hinted. NOT in SUPPORT_TOOLS
+  // or SANDBOX_BUILTINS; refused in-tool to a sandboxed, passthrough or remote-peer turn and open to
+  // every other turn, with no owner gate.
+  "machines",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

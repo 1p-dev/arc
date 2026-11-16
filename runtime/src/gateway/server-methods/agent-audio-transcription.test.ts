@@ -1,25 +1,43 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
 }));
 
+// The provider access seam: the chosen transcriber is connected (one-provider-connection, phase 5:
+// a transcription provider is connected by its connection, never by a config profile row alone).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">([["openai", "ok"]]),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
+import { placeKindRows, placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
-// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider, with an account,
-// because a choice naming a provider that holds no key is skipped (recording-transcriber.ts, local-ai #2).
-const TRANSCRIBER = "player-one-fixture-l6";
+// The provider the operator chose for audio (Admin > Voice Models' Transcription list): one that transcribes, connected
+// (above), because a row whose provider's connection cannot serve is skipped (recording-transcriber.ts, local-ai #2).
+const TRANSCRIBER = "openai";
 const RECORDER_CFG = {
   tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } },
   auth: { profiles: { [`${TRANSCRIBER}:default`]: { provider: TRANSCRIBER, mode: "api_key" } } },
 } as PlayerOneConfig;
+
+// The audio models the operator chose are read into the Transcription list, as the upgrade seed does.
+beforeEach(async () => {
+  access.state.set("openai", "ok");
+  await placeKindRowsFromConfig(RECORDER_CFG);
+});
 
 describe("transcribeAudioAttachments: the operator's language", () => {
   afterEach(() => {
@@ -82,7 +100,10 @@ describe("transcribeAudioAttachments: the operator's language", () => {
 });
 
 describe("transcribeAudioAttachments", () => {
-  it("refuses, naming the setting, when no provider can transcribe, and sends nothing", async () => {
+  it("refuses, naming the Transcription list, when no provider can transcribe, and sends nothing", async () => {
+    await placeKindRows({});
+    // Nothing connected: the seam answers not-connected for every provider.
+    access.state.clear();
     const transcribeFile = vi.fn(async () => ({ text: "never" }));
     const warn = vi.fn();
     const result = await transcribeAudioAttachments({
@@ -96,7 +117,7 @@ describe("transcribeAudioAttachments", () => {
     });
     expect(transcribeFile).not.toHaveBeenCalled();
     expect(result.voiceTranscriptionFailed).toBe(true);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("tools.media.audio.models"));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Transcription list"));
   });
 
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {

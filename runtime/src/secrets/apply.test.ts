@@ -50,11 +50,14 @@ async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
-function createOpenAiProviderConfig(apiKey: unknown = "sk-openai-plaintext") {
+// A provider's inline apiKey is retired (its key is its connection's), and so
+// is a header named for a credential (retired-provider-keys.ts), so the sample
+// secret-bearing provider setting is a behaviour header.
+function createOpenAiProviderConfig(header: unknown = "sk-openai-plaintext") {
   return {
     baseUrl: "https://api.openai.com/v1",
     api: "openai-completions",
-    apiKey,
+    headers: { "x-tenant-route": header },
     models: [{ id: "gpt-5", name: "gpt-5" }],
   };
 }
@@ -141,28 +144,27 @@ function createPlan(params: {
   };
 }
 
-function createOpenAiProviderTarget(params?: {
-  path?: string;
-  pathSegments?: string[];
-  providerId?: string;
-}): SecretsApplyPlan["targets"][number] {
-  return {
-    type: "models.providers.apiKey",
-    path: params?.path ?? "models.providers.openai.apiKey",
-    ...(params?.pathSegments ? { pathSegments: params.pathSegments } : {}),
-    providerId: params?.providerId ?? "openai",
-    ref: OPENAI_API_KEY_ENV_REF,
-  };
-}
-
 function createOpenAiProviderHeaderTarget(params?: {
   path?: string;
   pathSegments?: string[];
+  providerId?: string;
+  ref?: SecretsApplyPlan["targets"][number]["ref"];
 }): SecretsApplyPlan["targets"][number] {
   return {
     type: "models.providers.headers",
-    path: params?.path ?? "models.providers.openai.headers.x-api-key",
+    path: params?.path ?? "models.providers.openai.headers.x-tenant-route",
     ...(params?.pathSegments ? { pathSegments: params.pathSegments } : {}),
+    providerId: params?.providerId ?? "openai",
+    ref: params?.ref ?? OPENAI_API_KEY_ENV_REF,
+  };
+}
+
+function createOpenAiProfileKeyTarget(): SecretsApplyPlan["targets"][number] {
+  return {
+    type: "auth-profiles.api_key.key",
+    path: "profiles.openai:default.key",
+    pathSegments: ["profiles", "openai:default", "key"],
+    agentId: "main",
     ref: OPENAI_API_KEY_ENV_REF,
   };
 }
@@ -170,7 +172,6 @@ function createOpenAiProviderHeaderTarget(params?: {
 function createOneWayScrubOptions(): NonNullable<SecretsApplyPlan["options"]> {
   return {
     scrubEnv: true,
-    scrubAuthProfilesForProviderTargets: true,
     scrubLegacyAuthJson: true,
   };
 }
@@ -190,9 +191,10 @@ describe("secrets apply", () => {
     await fs.rm(fixture.rootDir, { recursive: true, force: true });
   });
 
-  it("preflights and applies one-way scrub without plaintext backups", async () => {
+  it("preflights and applies one-way scrub without plaintext backups and keeps the provider's connection", async () => {
+    const authStoreBefore = await fs.readFile(fixture.authStorePath, "utf8");
     const plan = createPlan({
-      targets: [createOpenAiProviderTarget()],
+      targets: [createOpenAiProviderHeaderTarget()],
       options: createOneWayScrubOptions(),
     });
 
@@ -207,15 +209,14 @@ describe("secrets apply", () => {
     expect(applied.changed).toBe(true);
 
     const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
-      models: { providers: { openai: { apiKey: unknown } } };
+      models: { providers: { openai: { headers: Record<string, unknown> } } };
     };
-    expect(nextConfig.models.providers.openai.apiKey).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models.providers.openai.headers["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
 
-    const nextAuthStore = JSON.parse(await fs.readFile(fixture.authStorePath, "utf8")) as {
-      profiles: { "openai:default": { key?: string; keyRef?: unknown } };
-    };
-    expect(nextAuthStore.profiles["openai:default"].key).toBeUndefined();
-    expect(nextAuthStore.profiles["openai:default"].keyRef).toBeUndefined();
+    // The provider-target auth-profile scrub only ever served the retired
+    // models.providers.*.apiKey target: a header target keeps the connection.
+    await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(authStoreBefore);
+    expect(applied.changedFiles).not.toContain(fixture.authStorePath);
 
     const nextAuthJson = JSON.parse(await fs.readFile(fixture.authJsonPath, "utf8")) as Record<string, unknown>;
     expect(nextAuthJson.openai).toBeUndefined();
@@ -244,7 +245,7 @@ describe("secrets apply", () => {
       },
     });
     const plan = createPlan({
-      targets: [createOpenAiProviderTarget()],
+      targets: [createOpenAiProfileKeyTarget()],
       options: createOneWayScrubOptions(),
     });
 
@@ -303,6 +304,7 @@ describe("secrets apply", () => {
       expires: 2,
     });
     expect(nextAuthStore.profiles["openai:default"]?.key).toBeUndefined();
+    expect(nextAuthStore.profiles["openai:default"]?.keyRef).toEqual(OPENAI_API_KEY_ENV_REF);
   });
 
   it("skips exec SecretRef checks during dry-run unless explicitly allowed", async () => {
@@ -343,16 +345,12 @@ describe("secrets apply", () => {
 
     const plan = createPlan({
       targets: [
-        {
-          type: "models.providers.apiKey",
-          path: "models.providers.openai.apiKey",
-          providerId: "openai",
+        createOpenAiProviderHeaderTarget({
           ref: { source: "exec", provider: "execmain", id: "providers/openai/apiKey" },
-        },
+        }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -378,16 +376,12 @@ describe("secrets apply", () => {
   it("rejects write mode for exec plans unless allowExec is set", async () => {
     const plan = createPlan({
       targets: [
-        {
-          type: "models.providers.apiKey",
-          path: "models.providers.openai.apiKey",
-          providerId: "openai",
+        createOpenAiProviderHeaderTarget({
           ref: { source: "exec", provider: "execmain", id: "providers/openai/apiKey" },
-        },
+        }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -399,7 +393,7 @@ describe("secrets apply", () => {
 
   it("rejects write mode for plans with exec provider upserts unless allowExec is set", async () => {
     const plan = createPlan({
-      targets: [createOpenAiProviderTarget()],
+      targets: [createOpenAiProviderHeaderTarget()],
       providerUpserts: {
         execmain: {
           source: "exec",
@@ -409,7 +403,6 @@ describe("secrets apply", () => {
       },
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -436,7 +429,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -474,7 +466,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -515,7 +506,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -551,7 +541,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -563,29 +552,34 @@ describe("secrets apply", () => {
     await expect(fs.readFile(fixture.configPath, "utf8")).resolves.toBe(configBefore);
   });
 
-  it("fails closed before provider scrub writes when an auth store is invalid", async () => {
+  it("refuses a provider's retired apiKey as a target, so no plan can write it back or scrub the connection", async () => {
     const configBefore = await fs.readFile(fixture.configPath, "utf8");
-    const invalidStore = "{not-json\n";
-    await fs.writeFile(fixture.authStorePath, invalidStore, "utf8");
-    const plan = createPlan({
-      targets: [createOpenAiProviderTarget()],
-      options: {
-        scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: true,
-        scrubLegacyAuthJson: false,
-      },
-    });
+    const authStoreBefore = await fs.readFile(fixture.authStorePath, "utf8");
+    for (const type of ["models.providers.apiKey", "models.providers.*.apiKey"]) {
+      const plan = createPlan({
+        targets: [
+          {
+            type,
+            path: "models.providers.openai.apiKey",
+            pathSegments: ["models", "providers", "openai", "apiKey"],
+            providerId: "openai",
+            ref: OPENAI_API_KEY_ENV_REF,
+          },
+        ],
+        options: createOneWayScrubOptions(),
+      });
 
-    await expect(runSecretsApply({ plan, env: fixture.env, write: true })).rejects.toThrow(
-      "auth-profile store is present but unreadable or invalid",
-    );
-    await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(invalidStore);
+      await expect(runSecretsApply({ plan, env: fixture.env, write: true })).rejects.toThrow(
+        "Invalid plan target path",
+      );
+    }
+    await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(authStoreBefore);
     await expect(fs.readFile(fixture.configPath, "utf8")).resolves.toBe(configBefore);
   });
 
   it("is idempotent on repeated write applies", async () => {
     const plan = createPlan({
-      targets: [createOpenAiProviderTarget()],
+      targets: [createOpenAiProviderHeaderTarget()],
       options: createOneWayScrubOptions(),
     });
 
@@ -627,7 +621,6 @@ describe("secrets apply", () => {
       targets: [],
       options: {
         scrubEnv: true,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -675,7 +668,6 @@ describe("secrets apply", () => {
       targets: [],
       options: {
         scrubEnv: true,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -709,29 +701,28 @@ describe("secrets apply", () => {
 
     const plan = createPlan({
       targets: [
-        createOpenAiProviderTarget({
-          path: "models.providers.openai.dev.apiKey",
-          pathSegments: ["models", "providers", "openai.dev", "apiKey"],
+        createOpenAiProviderHeaderTarget({
+          path: "models.providers.openai.dev.headers.x-tenant-route",
+          pathSegments: ["models", "providers", "openai.dev", "headers", "x-tenant-route"],
           providerId: "openai.dev",
         }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
 
     const nextConfig = await applyPlanAndReadConfig<{
       models?: {
-        providers?: Record<string, { apiKey?: unknown }>;
+        providers?: Record<string, { headers?: Record<string, unknown> }>;
       };
     }>(fixture, plan);
-    expect(nextConfig.models?.providers?.["openai.dev"]?.apiKey).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models?.providers?.["openai.dev"]?.headers?.["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
     expect(nextConfig.models?.providers?.openai).toBeUndefined();
   });
 
-  it("migrates skills entries apiKey targets alongside provider api keys", async () => {
+  it("migrates skills entries apiKey targets alongside provider header targets", async () => {
     await writeJsonFile(fixture.configPath, {
       models: {
         providers: {
@@ -750,7 +741,9 @@ describe("secrets apply", () => {
 
     const plan = createPlan({
       targets: [
-        createOpenAiProviderTarget({ pathSegments: ["models", "providers", "openai", "apiKey"] }),
+        createOpenAiProviderHeaderTarget({
+          pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"],
+        }),
         {
           type: "skills.entries.apiKey",
           path: "skills.entries.qa-secret-test.apiKey",
@@ -762,10 +755,10 @@ describe("secrets apply", () => {
     });
 
     const nextConfig = await applyPlanAndReadConfig<{
-      models: { providers: { openai: { apiKey: unknown } } };
+      models: { providers: { openai: { headers: Record<string, unknown> } } };
       skills: { entries: { "qa-secret-test": { apiKey: unknown } } };
     }>(fixture, plan);
-    expect(nextConfig.models.providers.openai.apiKey).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models.providers.openai.headers["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
     expect(nextConfig.skills.entries["qa-secret-test"].apiKey).toEqual(OPENAI_API_KEY_ENV_REF);
 
     const rawConfig = await fs.readFile(fixture.configPath, "utf8");
@@ -778,8 +771,8 @@ describe("secrets apply", () => {
       fixture.configPath,
       `${JSON.stringify(
         {
-          talk: {
-            apiKey: "sk-talk-plaintext", // pragma: allowlist secret
+          cron: {
+            webhookToken: "sk-talk-plaintext", // pragma: allowlist secret // secret-scan-ok
           },
         },
         null,
@@ -795,15 +788,14 @@ describe("secrets apply", () => {
       generatedBy: "manual",
       targets: [
         {
-          type: "talk.apiKey",
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          type: "cron.webhookToken",
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           ref: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
         },
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -812,9 +804,9 @@ describe("secrets apply", () => {
     expect(result.changed).toBe(true);
 
     const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
-      talk?: { apiKey?: unknown };
+      cron?: { webhookToken?: unknown };
     };
-    expect(nextConfig.talk?.apiKey).toEqual({
+    expect(nextConfig.cron?.webhookToken).toEqual({
       source: "env",
       provider: "default",
       id: "OPENAI_API_KEY",
@@ -828,7 +820,7 @@ describe("secrets apply", () => {
           openai: {
             ...createOpenAiProviderConfig(),
             headers: {
-              "x-api-key": "sk-header-plaintext",
+              "x-tenant-route": "sk-header-plaintext",
             },
           },
         },
@@ -838,12 +830,11 @@ describe("secrets apply", () => {
     const plan = createPlan({
       targets: [
         createOpenAiProviderHeaderTarget({
-          pathSegments: ["models", "providers", "openai", "headers", "x-api-key"],
+          pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"],
         }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -857,33 +848,10 @@ describe("secrets apply", () => {
         };
       };
     }>(fixture, plan);
-    expect(nextConfig.models?.providers?.openai?.headers?.["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models?.providers?.openai?.headers?.["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
   });
 
-  it("applies array-indexed targets for agent memory search", async () => {
-    await fs.writeFile(
-      fixture.configPath,
-      `${JSON.stringify(
-        {
-          agents: {
-            list: [
-              {
-                id: "main",
-                memorySearch: {
-                  remote: {
-                    apiKey: "sk-memory-plaintext", // pragma: allowlist secret
-                  },
-                },
-              },
-            ],
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-
+  it("refuses memory search's retired key as a target, so no plan can write it back", async () => {
     const plan: SecretsApplyPlan = {
       version: 1,
       protocolVersion: 1,
@@ -897,33 +865,9 @@ describe("secrets apply", () => {
           ref: { source: "env", provider: "default", id: "MEMORY_REMOTE_API_KEY" },
         },
       ],
-      options: {
-        scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
-        scrubLegacyAuthJson: false,
-      },
     };
 
-    fixture.env.MEMORY_REMOTE_API_KEY = "sk-memory-live-env"; // pragma: allowlist secret
-    const result = await runSecretsApply({ plan, env: fixture.env, write: true });
-    expect(result.changed).toBe(true);
-
-    const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
-      agents?: {
-        list?: Array<{
-          memorySearch?: {
-            remote?: {
-              apiKey?: unknown;
-            };
-          };
-        }>;
-      };
-    };
-    expect(nextConfig.agents?.list?.[0]?.memorySearch?.remote?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MEMORY_REMOTE_API_KEY",
-    });
+    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow("Invalid plan target path");
   });
 
   it("rejects plan targets that do not match allowed secret-bearing paths", async () => {
@@ -934,7 +878,7 @@ describe("secrets apply", () => {
       generatedBy: "manual",
       targets: [
         {
-          type: "models.providers.apiKey",
+          type: "models.providers.headers",
           path: "models.providers.openai.baseUrl",
           pathSegments: ["models", "providers", "openai", "baseUrl"],
           providerId: "openai",

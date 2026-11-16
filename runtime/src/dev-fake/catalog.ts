@@ -18,20 +18,22 @@
 // that returns our 400 goes through overflow -> compaction (the desired path);
 // only a BLOCKED model triggers fallback.
 
+import { DEV_FAKE_PROVIDER_ID } from "../canon/fixture-providers.js";
 import { FAULT_INJECTION_MODEL_FLAG } from "../canon/test-model.js";
 
-export const DEV_FAKE_PROVIDER_ID = "player-one-dev-fake";
+export { DEV_FAKE_PROVIDER_ID };
 // NOT 18790: that is Player One's own internal bridge port (runtime uses
 // 18789 main + 18790 bridge, see dev-skills/setup/SKILL.md), so defaulting there collides with
 // the runtime. Override with PLAYER_ONE_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
 export const DEV_FAKE_DEFAULT_PORT = 19790;
 
-// Literal placeholder credential. The loopback server ignores Authorization,
-// but the 1p model resolver still wants an apiKey to attach as the
-// Bearer token. It MUST be a literal string (not a SecretRef pointing at an
-// env var) -- a missing-env SecretRef crashes the runtime at boot. See the
-// note in plugin/src/inject-curated-models.ts.
-export const DEV_FAKE_API_KEY = "sk-player-one-dev-fake-local";
+// No key: the loopback server ignores Authorization, and a provider's inline
+// key in the config is retired (config/retired-provider-keys.ts). Chat's
+// dispatch gives a keyless local endpoint (a loopback base URL, an API and its
+// models) the synthetic local marker and sends no Authorization header
+// (model-auth.ts, applyLocalNoAuthHeaderOverride). This placeholder is only
+// for a caller that sends a request to the loopback server itself.
+export const DEV_FAKE_API_KEY = "sk-player-one-dev-fake-local"; // secret-scan-ok: loopback placeholder
 export const DEV_FAKE_TOOL_MODEL_ID = "tool-128k";
 
 /**
@@ -172,7 +174,6 @@ export function buildProviderEntry() {
   return {
     baseUrl: devFakeBaseUrl(),
     api: "openai-completions" as const,
-    apiKey: DEV_FAKE_API_KEY,
     auth: "api-key" as const,
     models: buildProviderModelDefs(),
   };

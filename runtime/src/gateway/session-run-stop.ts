@@ -1,0 +1,88 @@
+import type { AbortReason } from "../agents/abort-reason.js";
+import type { SessionQuieted } from "../agents/session-branch-halt.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+/**
+ * What a manager's stop does to a session that only the gateway can do, from
+ * code that is not a gateway request (`subagent-control.ts`).
+ *
+ * Stopping its runs. WHY THIS IS NOT `abortEmbeddedPiRun` ALONE. That aborts
+ * the run with no reason and leaves the gateway's own record of the run
+ * untouched, so a helper its manager stopped was written up as "LLM request
+ * failed", and its chat read as running until the run's teardown let go, 30 s
+ * later (arc live test on mai, 2026-11-10). The operator's Stop button never
+ * showed either, because it goes through `abortChatRunById`: the run's signal
+ * aborts with a structured reason, the run is marked aborted so its last frame
+ * is recorded as a stop rather than a failure, it leaves the abort-controller
+ * map that `chat.activity` reads for "running", and the chat hears `aborted`.
+ * This is that same stop, minus the operator's own transcript notice.
+ *
+ * Keeping it stopped (`agents/session-branch-halt.ts`): removing the wakes the
+ * session set from the scheduler and dropping the inputs queued for it before
+ * the halt, and queueing the manager's stop notice into its transcript behind
+ * its stopped run, unless one it has not read is already there.
+ *
+ * Only the gateway holds that state, so it registers the stopper when it
+ * starts (`server.impl.ts`). Without a gateway (the CLI, most tests) nothing is
+ * registered and none of this does anything; the caller's embedded abort still
+ * runs.
+ */
+export type SessionStopper = {
+  /** Abort the session's gateway runs; the run ids stopped. */
+  stopRuns: (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
+  /**
+   * Cut a coding harness's running turn, wherever it was started from; the
+   * harness keeps its session (`AcpSessionManager.cancelTurnForStop`). True
+   * when a turn was running.
+   */
+  cancelHarnessTurn: (sessionKey: string) => boolean;
+  /** Remove the wakes the session set (`agents/session-wakes.ts`) and drop its inputs queued before the halt. */
+  quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
+  /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
+  recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
+};
+
+const state = resolveGlobalSingleton<{ stopper?: SessionStopper }>(Symbol.for("player-one.sessionRunStop"), () => ({}));
+
+/** The gateway's stopper; returns the release, which clears it only while it is still the registered one. */
+export function registerSessionStopper(stopper: SessionStopper): () => void {
+  state.stopper = stopper;
+  return () => {
+    if (state.stopper === stopper) {
+      state.stopper = undefined;
+    }
+  };
+}
+
+/** Whether a gateway has registered its stopper; for the test that pins the wiring. */
+export const __testing = {
+  isRegistered: (): boolean => state.stopper !== undefined,
+};
+
+/** Stop this session's gateway runs; the run ids stopped, none when no gateway is up. */
+export function stopGatewaySessionRuns(params: {
+  sessionKey: string;
+  stopReason: string;
+  abortReason: AbortReason;
+}): string[] {
+  return state.stopper?.stopRuns(params) ?? [];
+}
+
+/** Cut this coding harness's running turn; false when none ran or no gateway is up. */
+export function cancelGatewayHarnessTurn(sessionKey: string): boolean {
+  return state.stopper?.cancelHarnessTurn(sessionKey) ?? false;
+}
+
+/** Quiet this halted session; nothing removed when no gateway is up. */
+export async function quietGatewaySession(sessionKey: string, haltedAtMs: number): Promise<SessionQuieted> {
+  return (await state.stopper?.quiet(sessionKey, haltedAtMs)) ?? { wakes: [], queuedInputs: 0 };
+}
+
+/** Queue the manager's stop notice for this session; nothing when no gateway is up. */
+export async function recordGatewaySessionStop(params: {
+  sessionKey: string;
+  text: string;
+  idempotencyKey: string;
+}): Promise<void> {
+  await state.stopper?.recordStop(params);
+}

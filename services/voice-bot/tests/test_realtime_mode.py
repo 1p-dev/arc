@@ -133,7 +133,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 # The call's own cue: not a reply.
-                (TTSTextFrame("Listening, go ahead!", aggregated_by="sentence"), down),
+                (TTSTextFrame("Listening, go ahead!", text_type="sentence"), down),
             ],
         )
         await self.feed(
@@ -148,8 +148,8 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 (LLMFullResponseStartFrame(), down),
-                (TTSTextFrame("Paris is ", aggregated_by="sentence"), down),
-                (TTSTextFrame("the capital.", aggregated_by="sentence"), down),
+                (TTSTextFrame("Paris is ", text_type="sentence"), down),
+                (TTSTextFrame("the capital.", text_type="sentence"), down),
                 (LLMFullResponseEndFrame(), down),
             ],
         )
@@ -164,7 +164,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
             RealtimeReplyTranscriptTap(self.recorder),
             [
                 (LLMFullResponseStartFrame(), FrameDirection.DOWNSTREAM),
-                (TTSTextFrame("Well, it depends", aggregated_by="sentence"), FrameDirection.DOWNSTREAM),
+                (TTSTextFrame("Well, it depends", text_type="sentence"), FrameDirection.DOWNSTREAM),
                 (InterruptionFrame(), FrameDirection.DOWNSTREAM),
                 (LLMFullResponseEndFrame(), FrameDirection.DOWNSTREAM),
             ],
@@ -266,7 +266,7 @@ class ConversationOrderTests(unittest.IsolatedAsyncioTestCase):
         self.service.item_created(reply_item(item_id))
         down = FrameDirection.DOWNSTREAM
         await self.reply.process_frame(LLMFullResponseStartFrame(), down)
-        await self.reply.process_frame(TTSTextFrame(text, aggregated_by="sentence"), down)
+        await self.reply.process_frame(TTSTextFrame(text, text_type="sentence"), down)
         await self.reply.process_frame(LLMFullResponseEndFrame(), down)
 
     async def test_a_question_transcribed_after_its_answer_is_saved_before_it(self):
@@ -334,6 +334,96 @@ class ConversationOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(action, "transcript")
         self.assertEqual(payload["at"], 1_790_277_470_000)
         self.assertEqual(payload["seq"], 0)
+
+
+class ChatContextReplayTests(unittest.IsolatedAsyncioTestCase):
+    """A call started in a chat with turns is given its recent part as the conversation's first items (2026-11-16)."""
+
+    def service(self, context):
+        from voice_bot.providers import build_realtime_service
+
+        with patch.dict(os.environ, {}, clear=True):
+            config = load_config()
+        session = SessionDescriptor(
+            agent_id="main",
+            session_key="agent:main:chat:c1",
+            llm_provider="openai-compatible",
+            stt_provider="openai",
+            stt_model="gpt-transcribe",
+            stt_language="en",
+            stt_api_key="sk-test",  # pragma: allowlist secret
+            tts_provider="openai",
+            tts_model="gpt-4o-mini-tts",
+            tts_api_key="sk-test",  # pragma: allowlist secret
+            realtime_mode=True,
+            realtime_context=context,
+        )
+        service = build_realtime_service(session, config)
+        service.send_client_event = AsyncMock()
+        return service
+
+    def sent_items(self, service):
+        return [call.args[0].item for call in service.send_client_event.await_args_list if call.args[0].type == "conversation.item.create"]
+
+    async def test_the_chat_is_replayed_once_per_connection_after_its_session_is_set(self):
+        from voice_bot.models import realtime_context_from_payload
+
+        context = realtime_context_from_payload(
+            {
+                "messages": [
+                    {"role": "user", "text": "Book the dentist for Tuesday."},
+                    {"role": "assistant", "text": "Booked for Tuesday at 10."},
+                ],
+                "summary": "Earlier, a trip to Malta.",
+            }
+        )
+        service = self.service(context)
+
+        await service._handle_evt_session_updated(SimpleNamespace())
+        items = self.sent_items(service)
+        self.assertEqual([(item.role, item.content[0].type) for item in items], [
+            ("system", "input_text"),
+            ("user", "input_text"),
+            ("assistant", "output_text"),
+        ])
+        self.assertIn("Earlier, a trip to Malta.", items[0].content[0].text)
+        self.assertEqual(items[2].content[0].text, "Booked for Tuesday at 10.")
+        # Added by hand: Pipecat does not take the assistant item for a reply's start, and the transcript skips them.
+        for item in items:
+            self.assertIn(item.id, service.context_item_ids)
+            self.assertTrue(service._messages_added_manually.get(item.id))
+        # Nothing asks for a response.
+        self.assertFalse(any(call.args[0].type == "response.create" for call in service.send_client_event.await_args_list))
+
+        # Not again on the same connection; again on a new one.
+        await service._handle_evt_session_updated(SimpleNamespace())
+        self.assertEqual(len(self.sent_items(service)), 3)
+        await service._handle_evt_session_created(SimpleNamespace())
+        await service._handle_evt_session_updated(SimpleNamespace())
+        self.assertEqual(len(self.sent_items(service)), 6)
+
+    async def test_a_new_chat_is_given_nothing(self):
+        service = self.service(None)
+        await service._handle_evt_session_updated(SimpleNamespace())
+        self.assertEqual(self.sent_items(service), [])
+
+    async def test_the_transcript_does_not_save_the_replayed_items_again(self):
+        sent = []
+
+        async def send(role, text, seq, at):
+            sent.append((role, text))
+
+        recorder = RealtimeTranscriptRecorder(send, caller_hold=0.05, now_ms=lambda: 0)
+        service = FakeRealtimeService()
+        service.context_item_ids = {"replayed"}
+        follow_realtime_conversation(service, recorder)
+        replayed = ConversationItem(
+            id="replayed", type="message", role="assistant", content=[ItemContent(type="output_text", text="Old answer.")]
+        )
+        live = ConversationItem(id="live", type="message", role="assistant", content=[])
+        service.item_created(replayed)
+        service.item_created(live)
+        self.assertEqual([line.item_id for line in recorder._lines], ["live"])
 
 
 if __name__ == "__main__":

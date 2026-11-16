@@ -16,7 +16,7 @@ describe("duckduckgo plugin", () => {
 
     const provider = webSearchProviders[0] as Record<string, unknown>;
     expect(provider.id).toBe("duckduckgo");
-    expect(provider.requiresCredential).toBe(false);
-    expect(provider.envVars).toEqual([]);
+    // Keyless: it names no connection, so it searches with none.
+    expect(provider.connection).toBeUndefined();
   });
 });

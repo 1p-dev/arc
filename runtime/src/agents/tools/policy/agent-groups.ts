@@ -26,16 +26,10 @@ import {
  * config patch.
  */
 import { TOOLS_WORKER_TASK } from "./agent-tool-groups.js";
+import { currentToolGroupName } from "./former-group-names.js";
 
 /** Identifier for a named tool group. Extend this union when adding a group. */
-export type ToolGroup =
-  | "main"
-  | "coordinator"
-  | "coder" // deprecated alias; resolves to the same config as `worker`
-  | "worker"
-  | "engram"
-  | "support"
-  | "passthrough";
+export type ToolGroup = "main" | "coordinator" | "worker" | "engram" | "support" | "passthrough";
 
 /** Resolved Player One tool config shape written to agents.list[i].tools. */
 export type ResolvedToolConfig = {
@@ -70,8 +64,6 @@ type GroupDefinition = {
       deny?: string[];
     };
   };
-  /** Whether this group is marked deprecated in the UI. */
-  deprecated?: boolean;
   /** Notes surfaced in the UI for operator context. */
   notes?: string;
 };
@@ -96,15 +88,6 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
     profile: "messaging",
     alsoAllow: COORDINATOR_TOOLS,
     deny: [],
-  },
-  coder: {
-    label: "Coder (legacy)",
-    description: "Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker.",
-    profile: "coding",
-    alsoAllow: WORKER_TOOLS,
-    deny: [],
-    deprecated: true,
-    notes: "Resolves to the same tool set as Worker. Existing coder-grouped agents are unaffected.",
   },
   worker: {
     label: "Worker",
@@ -175,7 +158,6 @@ export function listGroups(): Array<{
   id: ToolGroup;
   label: string;
   description: string;
-  deprecated: boolean;
   notes?: string;
 }> {
   return (Object.keys(GROUP_DEFINITIONS) as ToolGroup[]).map((id) => {
@@ -184,7 +166,6 @@ export function listGroups(): Array<{
       id,
       label: def.label,
       description: def.description,
-      deprecated: def.deprecated ?? false,
       ...(def.notes !== undefined && { notes: def.notes }),
     };
   });
@@ -202,6 +183,21 @@ export function profileOfGroup(group: ToolGroup): string | undefined {
 /** Return true if `group` is a recognised group id. */
 export function isKnownGroup(group: string): group is ToolGroup {
   return Object.prototype.hasOwnProperty.call(GROUP_DEFINITIONS, group);
+}
+
+/**
+ * A group name that comes from outside this build (a stored override, a save
+ * from the web interface, a permission request), as the group it names, or
+ * null when it names none. A former name is read as the group it became
+ * (`former-group-names.ts`); callers store what this returns, never the name
+ * they were given.
+ */
+export function readToolGroup(name: unknown): ToolGroup | null {
+  if (typeof name !== "string") {
+    return null;
+  }
+  const current = currentToolGroupName(name);
+  return isKnownGroup(current) ? current : null;
 }
 
 /**

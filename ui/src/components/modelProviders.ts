@@ -70,12 +70,28 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"], logo: "/provider-logos/deepseek.svg" },
   { id: "groq", label: "Groq", providers: ["groq"], logo: "/provider-logos/groq.svg" },
   { id: "mistral", label: "Mistral", providers: ["mistral"], logo: "/provider-logos/mistral.svg" },
+  { id: "perplexity", label: "Perplexity", providers: ["perplexity"], logo: "/provider-logos/perplexity.svg" },
   // No logo: AWS's marks are not used in the product interface (NO_LOGO in
   // src/test/provider-logos.test.tsx), so the family shows its generic mark.
   { id: "amazon-bedrock", label: "Amazon Bedrock", providers: ["amazon-bedrock", "bedrock", "aws-bedrock"] },
   // Judgement-only (no chat models): listed for its label; its rows only ever
   // show in a picker that includes non-chat specialists.
   { id: "typesafe", label: "TypeSafe", providers: ["typesafe"], logo: "/provider-logos/typesafe.png" },
+  // Embedding-only (no chat models): listed for its label on Admin > Embedding
+  // Models and its connection on Providers.
+  { id: "voyage", label: "Voyage AI", providers: ["voyage"], logo: "/provider-logos/voyage.svg" },
+  // Transcription-only (no chat models): listed for its label on Admin > Voice
+  // Models' Files list and its connection on Providers, where it transcribes.
+  { id: "deepgram", label: "Deepgram", providers: ["deepgram"], logo: "/provider-logos/deepgram.svg" },
+  // Voice-only (no chat models): listed for its label on Admin > Voice Models and
+  // its connection on Providers, where it speaks, listens and transcribes.
+  { id: "elevenlabs", label: "ElevenLabs", providers: ["elevenlabs"], logo: "/provider-logos/elevenlabs.svg" },
+  // Search-only (no chat models): listed for their labels on Admin > Web Search
+  // and their connections on Providers, where web search runs.
+  { id: "brave", label: "Brave Search", providers: ["brave"], logo: "/provider-logos/brave.svg" },
+  { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
+  { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
+  { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.
@@ -129,7 +145,7 @@ export function resolveProviderFamily(provider: string): ProviderFamily {
  */
 /**
  * How the operator ranks providers, for the pickers' group order. `providerOrder`
- * is the routing store's (the Providers page writes it); `isSubscriptionProvider`
+ * is the routing store's (the Accounts page writes it); `isSubscriptionProvider`
  * says whether a provider's models are plan-billed here.
  */
 export type OperatorProviderRanking = {
@@ -204,7 +220,7 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //   - `accountPlan: true`: an account the operator marked on a plan when
 //     connecting it (the row's own `accountPlan`) is one.
 // The runtime answers the same question from the same fields
-// (agents/tools/model-billing.ts), and prices such a turn at $0
+// (agents/model-billing.ts), and prices such a turn at $0
 // (agents/account-plan-cost.ts). No list of provider ids lives here.
 // Routing should STRONGLY prefer subscription-served models -- the same model
 // answer costs real dollars on an API key and nothing extra on a plan.

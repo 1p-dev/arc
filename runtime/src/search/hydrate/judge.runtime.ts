@@ -10,7 +10,7 @@
  */
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
-import type { HelperChoice } from "../../agents/routing/helper-model.js";
+import { judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -68,7 +68,7 @@ async function judgePart(
       judge({
         state,
         questions,
-        model: `${choice.provider}/${choice.model}`,
+        ...judgementPin(choice),
         cfg: ctx.config,
         agentDir: ctx.agentDir,
         deadlineMs,

@@ -11,8 +11,9 @@
  *
  * Load-once cache, refreshed by every writer here; the sync getter serves the
  * provisioning sweep and the RPC handlers. The state file is shared with the
- * agent title, preloadSkills, tool-config and usage caches, each of which
- * read-modify-writes the whole document; chunk 13 gives it one owner.
+ * agent title, preloadSkills, tool-config and usage sections, and every read
+ * and write of it goes through its one owner
+ * (`agent-record/plugin-state-file.ts`).
  *
  * The cache is on a `Symbol.for` slot, not a module variable. The plugin loader
  * evaluates this module a second time in a registry of its own, and this cache
@@ -21,43 +22,19 @@
  * graph leaving the other answering `assertOwnerOrThrow` from the ownership map
  * as it stood at boot -- a stale answer to "may this agent edit that one".
  */
-import * as fs from "node:fs";
-import * as fsp from "node:fs/promises";
-import { playerOneStatePath } from "../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { PLUGIN_STATE_BASENAME } from "../registry/preload-skills.js";
+import { type PluginState, readPluginStateFileSync, updatePluginStateFile } from "../agent-record/plugin-state-file.js";
 
 type OwnerMap = Record<string, string>;
+
+/** This section's key in plugin-state.json. */
+export const AGENT_OWNER_STATE_KEY = "ownerAgent";
 
 const AGENT_OWNERSHIP_STATE_KEY = Symbol.for("player-one.agents.sandbox.ownership-cache");
 
 const state = resolveGlobalSingleton<{ cache: OwnerMap | null }>(AGENT_OWNERSHIP_STATE_KEY, () => ({
   cache: null,
 }));
-
-function pluginStatePath(): string {
-  return playerOneStatePath(PLUGIN_STATE_BASENAME);
-}
-
-function readPluginStateSync(): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function readPluginState(): Promise<Record<string, unknown>> {
-  try {
-    return JSON.parse(await fsp.readFile(pluginStatePath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function writePluginState(state: Record<string, unknown>): Promise<void> {
-  await fsp.writeFile(pluginStatePath(), JSON.stringify(state, null, 2) + "\n", "utf-8");
-}
 
 function parseOwnerMap(raw: unknown): OwnerMap {
   if (!raw || typeof raw !== "object") {
@@ -72,10 +49,13 @@ function parseOwnerMap(raw: unknown): OwnerMap {
   return out;
 }
 
-/** Load the ownership cache from plugin-state.json. Safe to call repeatedly. */
-export function loadAgentOwnershipCache(): void {
-  const stored = readPluginStateSync();
-  state.cache = parseOwnerMap(stored.ownerAgent);
+/**
+ * Load the ownership cache from plugin-state.json. Safe to call repeatedly.
+ * A caller that has just written the document hands it in, so the cache is in
+ * line with that write without a second read.
+ */
+export function loadAgentOwnershipCache(stored: PluginState = readPluginStateFileSync()): void {
+  state.cache = parseOwnerMap(stored[AGENT_OWNER_STATE_KEY]);
 }
 
 /** Get the owner agent for a given agent id, or null if none recorded. */
@@ -102,26 +82,13 @@ export async function setAgentOwner(agentId: string, ownerAgentId: string): Prom
   if (!agentId || !ownerAgentId) {
     throw new Error("agentId and ownerAgentId are required");
   }
-  const stored = await readPluginState();
-  const map = parseOwnerMap(stored.ownerAgent);
-  map[agentId] = ownerAgentId;
-  stored.ownerAgent = map;
-  await writePluginState(stored);
-  state.cache = map;
+  state.cache = await updatePluginStateFile((stored) => {
+    const map = parseOwnerMap(stored[AGENT_OWNER_STATE_KEY]);
+    map[agentId] = ownerAgentId;
+    stored[AGENT_OWNER_STATE_KEY] = map;
+    return map;
+  });
   return ownerAgentId;
-}
-
-/** Remove an ownership assignment. */
-export async function deleteAgentOwner(agentId: string): Promise<void> {
-  const stored = await readPluginState();
-  const map = parseOwnerMap(stored.ownerAgent);
-  if (!(agentId in map)) {
-    return;
-  }
-  delete map[agentId];
-  stored.ownerAgent = map;
-  await writePluginState(stored);
-  state.cache = map;
 }
 
 /**

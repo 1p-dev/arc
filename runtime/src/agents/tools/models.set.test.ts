@@ -83,7 +83,7 @@ function run(sessionKey: string, params: Record<string, unknown>): Promise<ToolR
   return (
     createModelsTool({
       sessionKey,
-      operatorDeviceTurn: { sessionKey, agentId, senderIsOwner: true },
+      operatorDeviceTurn: { sessionKey, agentId, origin: { origin: "operator", passedOn: false } },
     }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
   )("call", { action: "set", ...params });
 }
@@ -92,6 +92,11 @@ function writes(): unknown[] {
   return loopbackRequest.mock.calls
     .filter(([method]) => method === "config.patch")
     .map(([, params]) => JSON.parse(String(params.raw)));
+}
+
+/** The writes to a kind's two lists: the routing store, not the config. */
+function kindWrites(): unknown[] {
+  return loopbackRequest.mock.calls.filter(([method]) => method === "routing.kind.set").map(([, params]) => params);
 }
 
 const SPEECH_WRITE = {
@@ -131,18 +136,13 @@ describe("models set, as the main agent", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 
-  it("asks before an embedding change, and writes it once confirmed", async () => {
-    const first = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
-    expect(first).toMatchObject({ status: "ok", applied: false, needsConfirm: true });
-    expect(String(first.warning)).toContain("anything already embedded is embedded again with the new model");
-    expect(writes()).toEqual([]);
-    const confirmed = await run(MAIN, {
-      setting: "embedding",
-      model: "player-one-fixture-embed/embed-small",
-      confirm: true,
-    });
-    expect(confirmed).toMatchObject({ applied: true });
-    expect(writes()).toHaveLength(1);
+  it("applies the main agent's embedding change at once, like any other kind's: no index stands on the order", async () => {
+    const result = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
+    expect(result).toMatchObject({ status: "ok", applied: true });
+    expect(kindWrites()).toEqual([
+      { kind: "embedding", routable: ["player-one-fixture-embed/embed-small"], notRoutable: [] },
+    ]);
+    expect(listPermissionRequests()).toEqual([]);
   });
 
   it("refuses a model this installation cannot use for the job, and writes nothing", async () => {
@@ -209,7 +209,7 @@ describe("permission_request and a model default", () => {
     const tool = createPermissionRequestTool({
       agentId: "helper",
       sessionKey: HELPER,
-      operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", senderIsOwner: true },
+      operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", origin: { origin: "operator", passedOn: false } },
     });
     const result = (await tool.execute("call", {
       kind: "model-default",

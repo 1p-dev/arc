@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import {
@@ -20,13 +20,14 @@ import {
  * panel's chunk is preloaded at idle so its frame paints with it.
  */
 function Probe() {
-  const { isOpen } = useSiteAssist();
+  const { isOpen, open } = useSiteAssist();
   const navigate = useNavigate();
   return (
     <>
       <span data-testid="open">{isOpen ? "open" : "closed"}</span>
       <button onClick={() => navigate("/admin/logs")}>go admin</button>
       <button onClick={() => navigate("/dashboard")}>go dashboard</button>
+      <button onClick={open}>open help</button>
     </>
   );
 }
@@ -42,7 +43,16 @@ function renderHarness() {
   );
 }
 
+const JSDOM_WIDTH = window.innerWidth;
+function setWindowWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
 describe("assist panel across the Admin boundary", () => {
+  // A wide window, where an Admin page keeps a readable column beside the panel.
+  beforeEach(() => setWindowWidth(1440));
+  afterEach(() => setWindowWidth(JSDOM_WIDTH));
+
   it("opens on entering Admin and closes on leaving", async () => {
     renderHarness();
     expect(screen.getByTestId("open")).toHaveTextContent("closed");
@@ -65,6 +75,20 @@ describe("assist panel across the Admin boundary", () => {
     });
     await waitFor(() => expect(screen.getByTestId("open")).toHaveTextContent("open"));
     // Closing inside Admin sticks; only leaving and returning reopens it.
+  });
+
+  it("stays closed on entering Admin in a window too narrow for both, until the Help button opens it", async () => {
+    // Frank's window on 2026-11-15: about 945px, where the panel left the page some 200px.
+    setWindowWidth(945);
+    renderHarness();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "go admin" }));
+    });
+    expect(screen.getByTestId("open")).toHaveTextContent("closed");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "open help" }));
+    });
+    expect(screen.getByTestId("open")).toHaveTextContent("open");
   });
 
 });

@@ -1,17 +1,18 @@
 /**
  * A fresh install's dev-fake turn, and the failure a turn must not hide.
  *
- * THE FIXTURE'S CONTRACT. `player-one-dev-fake` is credentialled by ONE thing: the
- * literal `models.providers.player-one-dev-fake.apiKey` the catalogue writes
- * (`DEV_FAKE_API_KEY`, `runtime/src/dev-fake/catalog.ts`). The loopback server
- * ignores Authorization entirely; the key exists only because the model
- * resolver wants a Bearer token to attach. There is no auth profile, no
- * environment variable and no vault entry for it anywhere in the tree, and
- * `reconcileDevFakeProvider` writes none -- so on a fresh install that inline
- * key is the whole credential. A tenant whose dev-fake agents happen to work
- * from an operator's auth profile is the accident, not the design.
+ * THE FIXTURE'S CONTRACT. `player-one-dev-fake` needs no credential: it is a
+ * keyless local endpoint (a loopback base URL, an API and its models, written
+ * by `runtime/src/dev-fake/catalog.ts`), which chat's dispatch answers with the
+ * synthetic local marker and no Authorization header. The loopback server
+ * ignores Authorization entirely. There is no auth profile, no environment
+ * variable, no vault entry and, since a provider's inline key in the config is
+ * retired (plan one-provider-connection, phase 7), no inline key for it. A
+ * tenant whose dev-fake agents happen to work from an operator's auth profile
+ * is the accident, not the design.
  *
- * WHY IN PROCESS. The battery-concurrency lane reported (2026-09-06) that a
+ * WHY IN PROCESS. Before phase 7 the inline key was its credential. The
+ * battery-concurrency lane reported (2026-09-06) that a
  * freshly booted gateway could not serve a single dev-fake turn -- every turn
  * dying at `No API key found for provider "player-one-dev-fake"` while `agent.wait`
  * settled `ok` regardless -- and concluded from an off-gateway reproduction
@@ -26,7 +27,7 @@
  * WHAT IS REAL. The gateway is the real one (`startGatewayServer`, full boot --
  * `MINIMAL_TEST_GATEWAY_ENV=0`, asserted). The turn is a real `chat.send` over
  * the real WebSocket, dispatched over real HTTP to the real dev-fake server on
- * loopback. The credential is the config's, resolved the way a tenant's would
+ * loopback. The endpoint is the config's, resolved the way a tenant's would
  * be. The only thing stubbed is nothing.
  */
 
@@ -44,7 +45,7 @@ import { captureEnv } from "../test-utils/env.js";
 import type { GatewayClient } from "./client.js";
 import { disconnectGatewayClient, startGatewayWithClient } from "./test-helpers.e2e.js";
 
-/** The agent that runs on the fixture, credentialled only by the inline key. */
+/** The agent that runs on the fixture, on the keyless local endpoint alone. */
 const DEV_FAKE_AGENT_ID = "fake";
 const DEV_FAKE_SESSION_KEY = `agent:${DEV_FAKE_AGENT_ID}:main`;
 
@@ -105,7 +106,7 @@ function textOf(content: unknown): string {
     .join("");
 }
 
-describe("a turn on the dev-fake provider, credentialled only by the inline key", () => {
+describe("a turn on the dev-fake provider, on the keyless local endpoint alone", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
   let tempHome: string;
   let client: GatewayClient;
@@ -310,10 +311,16 @@ describe("a turn on the dev-fake provider, credentialled only by the inline key"
     const message = `dev-fake-inline-key-${Date.now()}`;
     const settled = await sendTurn(DEV_FAKE_SESSION_KEY, message, `dev-fake-${Date.now()}`);
 
-    expect(settled?.status, `agent.wait error: ${JSON.stringify(settled?.error)}`).toBe("ok");
+    // The wire count says which half failed: 0 is a turn refused before the provider (its auth was never resolved),
+    // more is the provider's own answer. Once in a 46-file e2e lane on the NAS runner (2026-11-15) this case settled
+    // `error` 278 ms in with "credentials rejected", and it passed alone and five times in its lane order after.
+    expect(
+      settled?.status,
+      `agent.wait error: ${JSON.stringify(settled?.error)}; wire calls: ${wireCalls.length - before}`,
+    ).toBe("ok");
 
     // The wire is what separates a served turn from a refused one, and it says
-    // which model served it: the inline key was accepted for THIS provider.
+    // which model served it: the keyless local endpoint served THIS provider.
     const served = wireCalls.slice(before);
     expect(served.length).toBeGreaterThan(0);
     expect(served.at(-1)?.model).toBe("echo-128k");

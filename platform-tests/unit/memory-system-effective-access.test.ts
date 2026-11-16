@@ -13,7 +13,7 @@ import {
 } from "../../runtime/src/knowledge/memory-system-access-store.js";
 import type { AccessJson } from "../../runtime/src/knowledge/memory-systems.js";
 import type { MemorySystemRow } from "../../runtime/src/knowledge/memory-systems.js";
-import { accessCheck } from "../../runtime/src/agents/memory/save-memory.js";
+import { accessCheck } from "../../runtime/src/memory-save/route.js";
 import { jailReadAccess } from "../../runtime/src/knowledge/sandbox-memory-search.js";
 
 const access: AccessJson = {

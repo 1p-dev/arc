@@ -1,6 +1,8 @@
 import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MODEL_PIN_CHIP_WORDS } from "@/lib/modelInitiatedBy";
+import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { useModelEffortState, type ModelEffortState } from "@/hooks/useModelEffortState";
@@ -14,11 +16,12 @@ import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from 
 
 /**
  * The composer's one model-and-effort picker (private-repo/1p/plans/ui-shell/ B53, design A
- * of model-picker-mock.html): one trigger reading "GPT-6 Sol · High", one
- * panel with the model list and the effort control. It replaces the split
- * model chip and effort chip. On a phone and in the Sidekick panel the same
- * panel floats 8px in from the screen's edges, above the trigger with its nub
- * on it, the providers turned into a row of pills (the mock under 700px).
+ * of model-picker-mock.html): one trigger reading "GPT-6 Sol · High" that
+ * opens a big modal with the model list, the effort control and a sticky
+ * bottom bar. Choosing a row only highlights it; the bar's Use applies it
+ * (operator, 2026-11-13: "a modal (big) and a sticky bottom part that allows
+ * Use"). The same modal is a full-height sheet on a phone and in the
+ * Sidekick panel, the providers turned into a row of pills.
  *
  * What it shows comes from `useModelEffortState` (one derivation of the
  * chat's model and effort, kept live by the model-choice revision and the
@@ -47,22 +50,13 @@ function ModelEffortPickerImpl({
   const modelsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // A portalled panel left open across a tab-away (and the reconnect that
-  // follows) could come back stuck; close it on hide or window blur so the
-  // operator always returns to a clean state.
+  // A send the composer refused for want of a model opens the picker straight
+  // to the choice (the chat reads "Select a model").
   useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    const onVisibility = () => {
-      if (document.hidden) close();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", close);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", close);
-    };
-  }, [open]);
+    const openPicker = () => setOpen(true);
+    window.addEventListener(SELECT_MODEL_EVENT, openPicker);
+    return () => window.removeEventListener(SELECT_MODEL_EVENT, openPicker);
+  }, []);
 
   if (!state) return null;
 
@@ -109,6 +103,10 @@ function ModelEffortPickerImpl({
       subscription={info.accountKind === "subscription"}
       accountKind={info.accountKind}
       onClose={() => setInfo(null)}
+      // Inside the dialog, not on the body: Radix keeps the pointer and the
+      // focus within an open modal, so a card portalled to the body would be
+      // out of reach.
+      container={contentRef.current}
     />
   ) : null;
 
@@ -122,43 +120,44 @@ function ModelEffortPickerImpl({
 
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
-        {tooltip(<PopoverTrigger asChild>{trigger}</PopoverTrigger>)}
-        <PopoverContent
+      <Dialog open={open} onOpenChange={setOpen}>
+        {tooltip(<DialogTrigger asChild>{trigger}</DialogTrigger>)}
+        <DialogContent
           ref={contentRef}
-          side="top"
-          align="start"
-          arrow
-          // The mock's placement: the panel starts 18px left of the trigger
-          // and 5px above it, and the nub reaches about 4px onto it. Radix
-          // adds the arrow's measured 8px (its 10px less the 1px it tucks
-          // under the panel at each end) to the offset.
-          alignOffset={-18}
-          sideOffset={-3}
-          collisionPadding={stacked ? 8 : 16}
-          aria-label="Model and effort"
-          // 640px with its 6px padding, as the mock's `.A` is; on a phone the
-          // width of the screen less 8px each side. On the new-chat page the
-          // composer sits mid-screen and the panel is taller than the room
-          // above it: cap it at the space Radix measures, and let the lists
-          // give up height first.
+          showCloseButton={false}
+          // Full screen on a phone: the dialog keeps the clock's room and the home indicator's, the strip under the
+          // sticky bar in the bar's own tone.
+          safeArea={stacked ? "screen" : undefined}
+          footClassName="bg-popover"
+          aria-label="Choose a model"
+          // A big modal: a sheet that fills the screen on a phone and in the
+          // Sidekick panel, and on a desktop a window of up to 980 by 800px
+          // that never touches the screen's edge. The panel inside owns the
+          // title, the search, the lists and the sticky bar.
           className={cn(
-            "flex max-h-[var(--radix-popover-content-available-height)] flex-col p-1.5",
-            stacked ? "w-[calc(100vw-16px)] max-w-[640px]" : "w-[640px] max-w-[calc(100vw-32px)]",
+            "flex flex-col gap-0 overflow-hidden p-0",
+            stacked
+              ? [
+                  "left-0 top-0 h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-none border-0",
+                  // Slide up from the bottom, not in from the centre's offsets.
+                  "data-[state=open]:!slide-in-from-left-0 data-[state=open]:!slide-in-from-top-0 data-[state=open]:!slide-in-from-bottom-8 data-[state=open]:!zoom-in-100",
+                  "data-[state=closed]:!slide-out-to-left-0 data-[state=closed]:!slide-out-to-top-0 data-[state=closed]:!slide-out-to-bottom-8 data-[state=closed]:!zoom-out-100",
+                ]
+              : "h-[min(800px,calc(100dvh-48px))] w-[min(980px,calc(100vw-48px))] max-w-none rounded-[24px]",
           )}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            // A phone's keyboard would cover half the panel: open on the
-            // panel itself, not in the search field.
+            // A phone's keyboard would cover half the sheet: open on the
+            // sheet itself, not in the search field.
             if (stacked) contentRef.current?.focus({ preventScroll: true });
             else searchRef.current?.focus();
           }}
           onEscapeKeyDown={keepOpenWhileSearchHasText}
         >
           {panel}
-        </PopoverContent>
-      </Popover>
-      {infoModal}
+          {infoModal}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -188,11 +187,13 @@ const PickerTrigger = forwardRef<
   // Operator ruling 2026-09-11: during a fallback the trigger names the model
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
-  const modelText = state.fallback
-    ? state.fallback.activeLabel
-    : ready
-      ? state.label
-      : handoffModelLabel ?? state.label;
+  const modelText = state.needsSelection
+    ? "Select a model"
+    : state.fallback
+      ? state.fallback.activeLabel
+      : ready
+        ? state.label
+        : handoffModelLabel ?? state.label;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
   return (
     <button
@@ -207,7 +208,7 @@ const PickerTrigger = forwardRef<
         // inherited from the 14px body; a finger gets the touch reach below.
         "relative inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
         "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
-        state.fallback ? WARN_TEXT : "text-foreground",
+        state.fallback || state.needsSelection ? WARN_TEXT : "text-foreground",
         !visible && "invisible",
         className,
       )}
@@ -237,6 +238,18 @@ const PickerTrigger = forwardRef<
           <span className="sr-only">, </span>
           <span data-composer-effort-label className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
             {effortText}
+          </span>
+        </>
+      )}
+      {state.pinnedBy && (
+        <>
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
+          <span className="sr-only">, </span>
+          <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
+            {MODEL_PIN_CHIP_WORDS[state.pinnedBy]}
           </span>
         </>
       )}

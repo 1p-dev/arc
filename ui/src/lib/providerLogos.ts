@@ -84,6 +84,7 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   // Player One Provider, the platform's included voice provider: Player One's own mark.
   "player-one-voice": { src: "/icon-192.png" },
   venice: file("venice.svg"),
+  perplexity: file("perplexity.svg"),
   xiaomi: XIAOMI,
   "xiaomi-token-plan": XIAOMI,
   together: file("together.svg"),
@@ -113,10 +114,19 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   groq: file("groq.svg"),
   vllm: file("vllm.svg"),
   sglang: file("sglang.png"),
-  // Voice and embedding providers: no chat rows, but they show on the Providers page.
+  // Voice and embedding providers: no chat rows, but they show on the Accounts page.
   deepgram: file("deepgram.svg"),
   elevenlabs: file("elevenlabs.svg"),
   voyage: file("voyage.svg"),
+  // The web search providers. Brave, Exa, Firecrawl and Tavily are the marks of
+  // @lobehub/icons-static-svg 1.102.0 (MIT, the colour files); DuckDuckGo's is
+  // simple-icons 16.37.0 (CC0), filled with its brand orange #DE5833. The
+  // brands' own trademarks are theirs. Perplexity's is above.
+  brave: file("brave.svg"),
+  exa: file("exa.svg"),
+  tavily: file("tavily.svg"),
+  firecrawl: file("firecrawl.svg"),
+  duckduckgo: file("duckduckgo.svg"),
 };
 
 /**
@@ -135,6 +145,7 @@ export const MENU_LOGO_PLATES: Record<string, string> = {
   opencode: "bg-white",
   "opencode-go": "bg-white",
   venice: "bg-white",
+  perplexity: "bg-white",
   chutes: "bg-white",
   "vercel-ai-gateway": "bg-white",
   synthetic: "bg-white",

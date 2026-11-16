@@ -181,6 +181,26 @@ describe("model switch attribution (#331)", () => {
     expect(entry.modelInitiatedBy).toBeUndefined();
   });
 
+  it("keeps what Auto decided beside Auto's own pin, and drops it with anyone else's", () => {
+    const entry: SessionEntry = {
+      ...freshEntry(),
+      autoModelChoice: { via: "classified", model: "openai/gpt-5.2", route: "coding" },
+    };
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "auto",
+    });
+    expect(entry.autoModelChoice).toEqual({ via: "classified", model: "openai/gpt-5.2", route: "coding" });
+
+    const result = applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "anthropic", model: "claude-opus-5" },
+    });
+    expect(entry.autoModelChoice).toBeUndefined();
+    expect(result.updated).toBe(true);
+  });
+
   it("reports the stamp alone as a change, so it is never silently dropped", () => {
     const entry = freshEntry();
     applyModelOverrideToSessionEntry({

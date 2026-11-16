@@ -126,12 +126,14 @@ describe("harness keys (MCP scopes)", () => {
     expect(listApiKeys()).toEqual([]);
   });
 
-  it("refuses a scope set that is not one surface's: mixed families, mcp.owner alone, empty, unknown", () => {
+  it("refuses a scope set that is not one surface's: mixed families, mcp.owner or mcp.model without chat, empty, unknown", () => {
     for (const scopes of [
       ["mcp.read", "completions"],
       ["history.read", "mcp.chat"],
       ["mcp.owner"],
       ["mcp.owner", "mcp.read"],
+      ["mcp.model"],
+      ["mcp.model", "mcp.read"],
       [],
       ["mcp.admin"],
     ]) {
@@ -142,6 +144,7 @@ describe("harness keys (MCP scopes)", () => {
       ).toThrow();
     }
     expect(describeApiKeyScopeProblem(["mcp.owner", "mcp.chat"])).toBeNull();
+    expect(describeApiKeyScopeProblem(["mcp.model", "mcp.chat"])).toBeNull();
     expect(describeApiKeyScopeProblem(["history.read", "completions"])).toBeNull();
     expect(listApiKeys()).toEqual([]);
   });

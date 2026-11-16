@@ -1,4 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { DEFAULT_COMPACTION_SUMMARY_TOKENS } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
@@ -6,7 +7,8 @@ export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
-export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 10_000;
+/** The summary size the built-in default asks for, owned by the settings' shape. */
+export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = DEFAULT_COMPACTION_SUMMARY_TOKENS; // secret-scan-ok -- token count
 export const MINIMUM_COMPACTION_SAVINGS_TOKENS = 1_000;
 
 export type CompactionBoundarySuppression = "openai_server";
@@ -147,12 +149,25 @@ export function providerImmutablePrefixTokens(
   if (!convert || !first.provider || !first.model) {
     return total;
   }
-  const measuredOn = convert.charsPerToken({ provider: first.provider, id: first.model });
-  const runsOn = convert.charsPerToken(convert.to);
-  if (!(measuredOn > 0) || !(runsOn > 0) || measuredOn === runsOn) {
-    return total;
+  return carryTokenCountToModel(total, { provider: first.provider, id: first.model }, convert);
+}
+
+/**
+ * A count measured in one model's tokeniser, carried into another's by the two
+ * families' calibrated characters per token. Unchanged when the families share
+ * a ratio or either is unknown.
+ */
+export function carryTokenCountToModel(
+  tokens: number,
+  measuredOn: TokenizerModelRef,
+  convert: { to: TokenizerModelRef; charsPerToken: (model: TokenizerModelRef) => number },
+): number {
+  const measuredRatio = convert.charsPerToken(measuredOn);
+  const runsOnRatio = convert.charsPerToken(convert.to);
+  if (!(measuredRatio > 0) || !(runsOnRatio > 0) || measuredRatio === runsOnRatio) {
+    return tokens;
   }
-  return Math.ceil((total * measuredOn) / runsOn);
+  return Math.ceil((tokens * measuredRatio) / runsOnRatio);
 }
 
 function normalizeNonNegativeInteger(value: unknown): number | undefined {

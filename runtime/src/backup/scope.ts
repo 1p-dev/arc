@@ -87,6 +87,7 @@ export function durableFoldProjectId(source: Pick<FoldSource, "foldProjectId" | 
   return isFoldProjectUuid(legacy) ? legacy : "";
 }
 
+/** The archive's entity type for each project entity type it carries; a team has none (no packer; `isCarriedMembership`). */
 export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEntityType>> = {
   agent: "agent",
   workspace: "workspace",
@@ -147,6 +148,24 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
   }
 }
 
+/**
+ * A project link the archive's project graph carries: every type the manifest
+ * names. A team's links are not carried in this version, by either scope: a
+ * single project's export does not carry teams at all, and a full backup
+ * carries the `teams` and `team_members` rows through the `instance` part
+ * (census) but not their project links. At the target's boot a restored team
+ * with no link there lands in the Default Project, and one whose id already
+ * has links there keeps them (`teams/boot.ts`). Carrying the links needs the
+ * planner to key a team's link to the `instance` part and keep the team's id,
+ * and the links written after the boot inserts the team rows
+ * (docs/technical/subsystems/teams.md, Backups).
+ */
+function isCarriedMembership(
+  membership: ProjectGraphSnapshot["memberships"][number],
+): membership is ManifestMembershipV5 {
+  return membership.entityType !== "team";
+}
+
 export function captureExportProjectGraph(scope: ExportScope): ExportProjectGraph {
   if (scope.kind === "global") {
     return { projects: [], memberships: [], globalLinks: [], foldSourceConnections: [] };
@@ -173,7 +192,7 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   }));
   const graph = {
     projects,
-    memberships: snapshot.memberships,
+    memberships: snapshot.memberships.filter(isCarriedMembership),
     globalLinks: snapshot.globalLinks,
     foldSourceConnections,
     knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById),

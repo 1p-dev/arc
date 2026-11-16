@@ -9,7 +9,7 @@
  */
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
-import { chatBudgetForLevel } from "../../agents/routing/helper-model.js";
+import { chatBudgetForLevel, judgementPin } from "../../agents/routing/helper-model.js";
 import { createHelperModelChooser } from "../../agents/routing/helper-model.runtime.js";
 import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
@@ -79,7 +79,8 @@ export async function checkExpectation(ctx: LocateContext | null, params: Expect
       calls: 0,
     };
   } else if (choice.kind === "judgement") {
-    const model = `${choice.provider}/${choice.model}`;
+    const pin = judgementPin(choice);
+    const model = pin.model;
     const { requests, partial } = planExpectRequests(
       params.expect,
       text,
@@ -92,7 +93,7 @@ export async function checkExpectation(ctx: LocateContext | null, params: Expect
           judge({
             state: request.state,
             questions: request.questions,
-            model,
+            ...pin,
             cfg: ctx.config,
             agentDir: ctx.agentDir,
             deadlineMs: EXPECT_JUDGEMENT_DEADLINE_MS,

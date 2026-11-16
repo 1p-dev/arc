@@ -117,6 +117,7 @@ export const FRESH_FINDING_GROUP_WORDS: Record<FreshFindingGroup, string> = {
 
 /** What the fresh check found in each store it reads, in the operator's words, and the group it is listed under. Exhaustive over the contract's stores. */
 export const FRESH_STORE_WORDS: Record<FreshCheckStore, { one: string; many: string; group: FreshFindingGroup }> = {
+  teams: { one: "team", many: "teams", group: "work" },
   channels: { one: "messaging channel account", many: "messaging channel accounts", group: "accounts" },
   providerAccounts: { one: "AI provider account", many: "AI provider accounts", group: "accounts" },
   providerConnections: { one: "provider you set up", many: "providers you set up", group: "accounts" },

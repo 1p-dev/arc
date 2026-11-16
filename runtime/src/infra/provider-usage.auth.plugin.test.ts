@@ -34,18 +34,17 @@ describe("resolveProviderAuths plugin boundary", () => {
     ]);
   });
 
-  it("keeps the public plugin API-key resolver synchronous", async () => {
+  it("keeps the public plugin API-key resolver synchronous, reading the stored account only", async () => {
     resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (params: any) => {
-      const token = params.context.resolveApiKeyFromConfigAndStore({
-        envDirect: ["sync-plugin-token"],
-      });
-      expect(token).toBe("sync-plugin-token");
+      // A key in the environment is never one (one-provider-connection, phase 7): with no stored account, none.
+      const token = params.context.resolveApiKeyFromConfigAndStore({ providerIds: ["zai"] }); // secret-scan-ok: inert fixture
       expect(token).not.toBeInstanceOf(Promise);
-      return { token };
+      expect(token).toBeUndefined();
+      return { token: "plugin-own-token" }; // secret-scan-ok: inert fixture
     });
 
     await expect(resolveProviderAuths({ providers: ["zai"] })).resolves.toEqual([
-      { provider: "zai", token: "sync-plugin-token" },
+      { provider: "zai", token: "plugin-own-token" }, // secret-scan-ok: inert fixture
     ]);
   });
 });

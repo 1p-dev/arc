@@ -57,6 +57,8 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
     "Gives this agent a telephone number: registers a line for a provider such as Vapi, lists, tests, updates and removes lines, prepares an outbound call and controls the live call. Register and remove are owner only.",
   permission_request:
     "Asks the operator for more access, for yourself or another agent: a permission mode, tools, or a sandboxed agent's workspaces or admin rights. They answer on a card; agents never change permissions themselves.",
+  embeddings:
+    "Compares texts by meaning on the instance's embedding model: ranks items against a query, finds near-duplicates among them, or returns their vectors. Searches nothing the instance holds.",
   decide:
     "Asks a connected decision model questions about text and gets probabilities back in under a second, for classifying, routing, ranking or verifying many items. Returns numbers only; needs a provider connected.",
 
@@ -69,10 +71,12 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   // ── Agents and sessions ───────────────────────────────────────────────
   teammate:
     "Messages another agent: start opens a new chat with an agent, send delivers to an exact session (steering an active one, waking an idle one). The agent-to-agent tool; oc_agents_list gives the roster.",
+  teammate_send:
+    "Sends a message to an existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or to a shared chat's party by to. The send-only form of teammate and every agent's default; it starts no chat.",
   oc_agents_list:
     "The authoritative roster of Player One agents in the current Project, each with a description and whether it can be dispatched; detail, one agent or its tool policy on request. Call before concluding an agent does not exist.",
   oc_subagents:
-    "Lists, kills or steers the subagents this session spawned. For managing subagent work already started; job workers are listed with worker_list.",
+    "Lists, kills or steers the subagents this session spawned; also sets this session's status line and compacts its own context. For managing subagent work already started; job workers are listed with worker_list.",
   oc_sessions_spawn:
     "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Player One agent chat use teammate start; the subagent runtime is deprecated compatibility.",
   oc_sessions_list:

@@ -2,7 +2,10 @@
  * The shell galleries' stand-in gateway (private-repo/1p/plans/ui-shell/, Phase 3, Phase 4 and B14): the agents, projects, project
  * members, the chat pages, Trash's count, the operator's card, the site's settings, today's usage, the resources
  * snapshot and the provider accounts are fixtures; everything else answers an empty object, which every reader of the
- * shell treats as "nothing yet". Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
+ * shell treats as "nothing yet". With `sharing`, one chat shares: `shares.list` answers one live share bound to it,
+ * with a member and the join requests waiting, so its Share control shows red (the galleries' `shared=1`). With
+ * `projects`, that many more projects follow the two, so the project picker's list scrolls (the galleries'
+ * `projects=<n>`). Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
  * `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
  * Nothing here ships; it sits outside the app's entry graph.
  */
@@ -35,9 +38,34 @@ const PROJECTS = [
   },
 ];
 
+/** Names for the extra projects of `projects=<n>`, numbered once the list runs out. */
+const EXTRA_PROJECT_NAMES = [
+  "Autumn catalogue", "Bakery fit-out", "Board pack", "Brand refresh", "Client onboarding", "Community garden",
+  "Conference 2027", "Customer interviews", "Grant application", "Hiring", "Insurance renewal", "Kitchen supplier",
+  "Lease review", "Newsletter", "Office move", "Podcast", "Pricing study", "Recipe book", "Shop window",
+  "Summer school", "Supplier audit", "Tax return", "Volunteer rota", "Website", "Wedding fair",
+];
+
+/** `count` more projects after the two, for a list long enough to scroll. */
+function extraProjects(count: number): typeof PROJECTS {
+  return Array.from({ length: count }, (_, index) => ({
+    ...PROJECTS[1],
+    id: `project-extra-${index + 1}`,
+    name: EXTRA_PROJECT_NAMES[index] ?? `Project ${index + 1}`,
+  }));
+}
+
+/** A pastel first-letter face, inline, as an uploaded avatar: the gallery has no `/__avatars__/` server for the generated ones. */
+function face(letter: string, fill: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="${fill}"/><text x="16" y="21" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#3f3a33">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 const AGENTS = [
   { id: "main", name: "Mai", identity: { name: "Mai" } },
-  { id: "scout", name: "Scout", identity: { name: "Scout" } },
+  { id: "scout", name: "Scout", identity: { name: "Scout", avatarUrl: face("S", "#cfe3d4") } },
+  // A long name, for the agent switcher's ellipsis in the sidebar's scope row.
+  { id: "books", name: "Bookkeeping and receipts assistant", identity: { name: "Bookkeeping and receipts assistant", avatarUrl: face("B", "#e8d9c4") } },
 ];
 
 /** A chat row as `sidebar.chats.list` returns it, `hoursAgo` back from load. */
@@ -74,6 +102,56 @@ const ALL_CHATS: ChatRow[] = [
   chat(9, "Birthday ideas", 200),
 ];
 
+/** A line from each chat, for the sidebar's chat search to match and show as its snippet. */
+const CHAT_LINES: Record<number, string[]> = {
+  1: ["The studio has the wheel free on Wednesday evenings", "Booked the taster for two at the studio"],
+  2: ["Studio opening hours change in the winter term", "The studio closes at six on Fridays"],
+  3: ["A studio flat near the river, three nights", "Flights land at nine in the morning"],
+  4: ["Agreed to move the studio launch to next month"],
+  5: ["Revenue up on the studio classes this quarter"],
+  6: ["Two novels and the book on studio pottery"],
+  7: ["Raised beds by the studio wall"],
+  8: ["The plumber can come on Thursday"],
+  9: ["A pottery class at the studio as a present"],
+};
+
+/** Every case of `needle` in `text` wrapped in `<mark>`, as the search index highlights it. */
+function mark(text: string, needle: string): string {
+  if (!needle) return text;
+  return text.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (found) => `<mark>${found}</mark>`);
+}
+
+/**
+ * `search.query` over the fixtures, as the index answers the sidebar's chat search: a chat's title hit and each of
+ * its matching lines as hits of their own, so one chat comes back more than once and the panel's fold shows; the
+ * agent clause of the filter narrows it as the index would.
+ */
+function searchAnswer(params: Record<string, unknown>, chats: ChatRow[]) {
+  const q = String(params.q ?? "").trim().toLowerCase();
+  const agent = /agent_id = "([^"]+)"/.exec(String(params.filter ?? ""))?.[1] ?? null;
+  const hits: unknown[] = [];
+  for (const row of chats) {
+    if (!q || (agent !== null && row.agentId !== agent)) continue;
+    const n = Number(row.sessionKey.split("-").at(-1));
+    const lines = (CHAT_LINES[n] ?? []).filter((line) => line.toLowerCase().includes(q));
+    lines.forEach((line, index) => hits.push({
+      id: `${row.sessionKey}#${index}`,
+      type: "session_message",
+      source_id: `${row.sessionKey}#${index}`,
+      session_key: row.sessionKey,
+      session_title: row.title,
+      agent_id: row.agentId,
+      title: row.title,
+      body: line,
+      _formatted: { body: mark(line, q), session_title: mark(row.title, q) },
+    }));
+    if (row.title.toLowerCase().includes(q)) {
+      hits.push({ id: row.sessionKey, type: "session", source_id: row.sessionKey, session_key: row.sessionKey, title: row.title, body: "", agent_id: row.agentId });
+    }
+  }
+  return { hits, query: q, processingTimeMs: 3 };
+}
+
 function resourceSnapshot() {
   return {
     v: 1,
@@ -100,9 +178,107 @@ function resourceSnapshot() {
   };
 }
 
+/** A chat that shares (`createShellGateway({ sharing })`): its session key and the join requests waiting. */
+export type GallerySharing = { sessionKey: string; pendingRequests: number };
+
+/** One live share of the chat's files, as core's `shares.list` answers it, owned here with one member joined. */
+function shareRowFor({ sessionKey, pendingRequests }: GallerySharing) {
+  const member = (participantId: string, name: string, self: boolean) => ({
+    participantId,
+    senderKey: `key-${participantId}`,
+    displayName: name,
+    installation: `${name}'s Player One`,
+    agentName: self ? "Mai" : "Atlas",
+    host: self ? "mai.example" : "jake.example",
+    isOwner: self,
+    isSelf: self,
+    joinedAt: Date.now() - 86_400_000,
+    lastActiveAt: null,
+    presence: "idle",
+    avatarUrl: null,
+    reached: true,
+  });
+  return {
+    shareId: "11111111-1111-4111-8111-111111111111",
+    kind: "files",
+    role: "owner",
+    state: "active",
+    name: "Studio timetable",
+    sessionKey,
+    askedFromSessionKey: null,
+    agentId: "main",
+    ownerDisplayName: "Ada Example",
+    ownerInstallation: "Mai",
+    ownerHost: "mai.example",
+    expiresAt: null,
+    hasLink: true,
+    showPresence: true,
+    members: [member("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Ada", true), member("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Jake", false)],
+    documents: [],
+    pendingRequests,
+    rev: 1,
+    createdAt: Date.now() - 86_400_000,
+  };
+}
+
 /** What each read answers over the chat list `CHATS`; anything else is `{}`. */
-function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[]): unknown {
+/** What the bell shows (`createShellGateway({ bell })`): a provider signed out, which turns it red, and a notice. */
+export interface GalleryBell {
+  alert: boolean;
+  notices: boolean;
+}
+
+/** The provider issue of `bell.alert`: the first subscription account signed out, as a real expiry reports it. */
+function signedOutIssue() {
+  return {
+    profileId: "anthropic:default",
+    provider: "anthropic",
+    label: "default",
+    reason: "auth",
+    severity: "error",
+    title: "Signed out",
+    message: "This account's sign-in has expired.",
+    action: "reconnect",
+    actionLabel: "Reconnect",
+    attention: true,
+    credentialType: "oauth",
+    source: "oauth_refresh",
+  };
+}
+
+/** The notice of `bell.notices`: news from an agent, read only, as operator_notify leaves it. */
+function galleryNotice() {
+  return {
+    id: "notice-1",
+    token: "token-notice-1", // secret-scan-ok: the fixture request's reply id
+    question: "The nightly build is green and the release notes are drafted.",
+    source: { kind: "agent", agentId: "main" },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "cancelled",
+    cancelReason: "notify_only",
+    expectReply: false,
+    unread: true,
+    createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+  };
+}
+
+function answer(
+  method: string,
+  params: Record<string, unknown>,
+  CHATS: ChatRow[],
+  sharing: GallerySharing | null,
+  projects: typeof PROJECTS,
+  bell: GalleryBell,
+): unknown {
   switch (method) {
+    case "operator.listRequests":
+      return { requests: params.unreadNotices && bell.notices ? [galleryNotice()] : [] };
+    case "shares.list":
+      // Only the chat that shares has any; the store reads one chat at a time.
+      return { ok: true, shares: sharing && params.sessionKey === sharing.sessionKey ? [shareRowFor(sharing)] : [] };
+    case "shares.requests.list":
+      return { ok: true, requests: [] };
     case "agents.list":
       return { agents: AGENTS, defaultId: "main" };
     case "agents.profiles":
@@ -114,7 +290,7 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
     case "agent.sandbox.list":
       return { sandboxed: [] };
     case "project.list":
-      return { projects: PROJECTS, pinnedProjectIds: [] };
+      return { projects, pinnedProjectIds: [] };
     case "project.members.list":
       return { entityIds: AGENTS.map((a) => a.id), linkedEntityIds: AGENTS.map((a) => a.id) };
     case "sidebar.chats.list": {
@@ -132,6 +308,8 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
     }
     case "trash.count":
       return { count: 3 };
+    case "search.query":
+      return searchAnswer(params, CHATS);
     case "contacts.operator.get":
       return {
         identity: { contactId: "contact-ada", handle: "ada", displayName: "Ada Example", name: "Ada Example", description: "Operator" },
@@ -162,7 +340,7 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
     case "ui.prefs.get":
       return { prefs: {} };
     case "providers.health":
-      return { updatedAt: Date.now(), issues: [] };
+      return { updatedAt: Date.now(), issues: bell.alert ? [signedOutIssue()] : [] };
     case "onboard.status":
       // Two subscription accounts and a local model server, so the corner's provider segment reads "3 ok" as an
       // instance with providers does, rather than a bare 0.
@@ -217,10 +395,15 @@ class FakeGateway {
   };
   private readonly subs = new Map<string, Set<(payload: unknown) => void>>();
 
-  constructor(private readonly chats: ChatRow[]) {}
+  constructor(
+    private readonly chats: ChatRow[],
+    private readonly sharing: GallerySharing | null,
+    private readonly projects: typeof PROJECTS,
+    private readonly bell: GalleryBell,
+  ) {}
 
   async request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
-    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats) };
+    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing, this.projects, this.bell) };
   }
 
   on(event: string, handler: (payload: unknown) => void): () => void {
@@ -247,7 +430,27 @@ class FakeGateway {
   }
 }
 
-/** A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look). */
-export function createShellGateway({ chats = true }: { chats?: boolean } = {}): GatewayClient {
-  return new FakeGateway(chats ? ALL_CHATS : []) as unknown as GatewayClient;
+/**
+ * A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that
+ * shares, `projects` that many more projects after the two, `bell` a provider alert and a notice for the bell.
+ */
+export function createShellGateway(
+  {
+    chats = true,
+    sharing = null,
+    projects = 0,
+    bell = { alert: false, notices: false },
+  }: { chats?: boolean; sharing?: GallerySharing | null; projects?: number; bell?: GalleryBell } = {},
+): GatewayClient {
+  return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)], bell) as unknown as GatewayClient;
+}
+
+/** The galleries' `alert=1` (a provider signed out, so the bell is red) and `notices=1` (a notice in the bell). */
+export function galleryBell(params: URLSearchParams): GalleryBell {
+  return { alert: params.get("alert") === "1", notices: params.get("notices") === "1" };
+}
+
+/** The galleries' `projects=<n>`: how many more projects the gateway lists, up to 200. */
+export function galleryExtraProjects(params: URLSearchParams): number {
+  return Math.max(0, Math.min(200, Number(params.get("projects") ?? 0) || 0));
 }

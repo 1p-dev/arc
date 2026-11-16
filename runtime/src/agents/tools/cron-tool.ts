@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
+import { withCronResultsDestination } from "../../cron/results-destination.js";
 import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
@@ -10,9 +11,12 @@ import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from 
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from "./gateway.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
 // NOTE: We use Type.Object({}, { additionalProperties: true }) for job/patch
@@ -164,6 +168,8 @@ type CronToolOptions = {
   turnProvider?: string;
   turnSenderId?: string;
   turnAccountId?: string;
+  /** The turn using the tool: a callback it sets carries this turn's origin (`agents/turn-origin.ts`). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 type GatewayToolCaller = typeof callGatewayTool;
@@ -582,7 +588,31 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               }
             }
           }
+          // A callback's turn carries the origin of the turn setting it, as a
+          // timer's does (`agents/turn-origin.ts`); an origin the job names is
+          // replaced by that one, or dropped when the turn has none.
+          if (isRecord(job) && isRecord(job.payload)) {
+            const { origin: _named, ...payload } = job.payload;
+            const settingOrigin = (
+              opts?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(opts?.operatorDeviceTurn?.runId ?? undefined)
+            ).origin;
+            job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
+          }
+          // A job's model outlasts one call, so it is a pin: an agent may put a
+          // model the operator keeps out of automatic use on a job only with
+          // the operator's yes (agents/model-pin-approval.ts).
+          const jobModelRefusal = resolveAgentNotRoutableRefRefusal(
+            isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
+            loadConfig(),
+          );
+          if (jobModelRefusal) {
+            throw new Error(jobModelRefusal.message);
+          }
           const created = await callGateway("cron.add", gatewayOpts, job);
+          spendAgentNotRoutableRefGrant(
+            isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
+            loadConfig(),
+          );
           const createdId = readNonEmptyString(created?.id);
           if (createdId) {
             try {
@@ -597,7 +627,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               throw error;
             }
           }
-          return jsonResult(created);
+          return jsonResult(withCronResultsDestination(created));
         }
         case "update": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
@@ -644,12 +674,22 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             throw new Error("patch required");
           }
           const patch = normalizeCronJobPatch(params.patch) ?? params.patch;
-          return jsonResult(
-            await callGateway("cron.update", gatewayOpts, {
-              id,
-              patch,
-            }),
+          const patchModelRefusal = resolveAgentNotRoutableRefRefusal(
+            isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
+            loadConfig(),
           );
+          if (patchModelRefusal) {
+            throw new Error(patchModelRefusal.message);
+          }
+          const updated = await callGateway("cron.update", gatewayOpts, {
+            id,
+            patch,
+          });
+          spendAgentNotRoutableRefGrant(
+            isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
+            loadConfig(),
+          );
+          return jsonResult(withCronResultsDestination(updated));
         }
         case "remove": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");

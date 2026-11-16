@@ -567,12 +567,14 @@ export function appendModelFitRefusalSystemEntry(params: {
                 ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
                 : refusal.kind === "PROVIDER_NOT_CONNECTED"
                   ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
-                  : {
-                      candidate: refusal.candidate,
-                      required: refusal.required,
-                      candidateContextWindow: refusal.candidateContextWindow,
-                      why,
-                    },
+                  : refusal.kind === "MODEL_NOT_ROUTABLE"
+                    ? { candidate: refusal.candidate, reason: "model_not_routable", why }
+                    : {
+                        candidate: refusal.candidate,
+                        required: refusal.required,
+                        candidateContextWindow: refusal.candidateContextWindow,
+                        why,
+                      },
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });
     } catch (error) {

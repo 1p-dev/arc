@@ -17,6 +17,13 @@
  * Tools are not here: `loadedTools` already says which are attached and they
  * survive a compaction through the next run's tool set.
  *
+ * The record also answers for a pinned skill. `loadedSkills` (a pin, a
+ * `persistent` load, a start's skills) is rebuilt into the system prompt every
+ * turn, so a skill the window already holds in full from a tool result is left
+ * out of the prompt until a compaction empties the record (`promptCarriedSkills`).
+ * One signal says "the text is in this chat" for the search, `skills_load` and
+ * the pin, and nothing is put in twice.
+ *
  * Pure functions only; the store I/O is in `record.runtime.ts`.
  */
 
@@ -37,6 +44,16 @@ export function contentDigest(...parts: ReadonlyArray<string | null | undefined>
   }
   return hash.digest("hex").slice(0, 16);
 }
+
+/**
+ * The tools whose results carry the text this record counts as in the chat:
+ * `context_search` inlines skill bodies and note spans, `skills_load` loads
+ * skills, and `tools_load` delivers a tool's guide skill. The record holds
+ * until a compaction, so nothing before that may cut these results down:
+ * context pruning leaves them whole (context-pruning/tools.ts), or the search
+ * and the loader would skip a skill whose text the model no longer has.
+ */
+export const RECORDED_RESULT_TOOLS: readonly string[] = ["context_search", "skills_load", "tools_load"];
 
 /** The shape persisted on the session entry. */
 export type SessionHydratedRecord = {
@@ -70,6 +87,16 @@ export function alreadyHaveFrom(
     tools,
     notes: new Set(Object.keys(record.notes)),
   };
+}
+
+/**
+ * Of a session's loaded skills, those the system prompt carries this turn: the
+ * ones the window does not already hold in full from a tool result since the
+ * last compaction (`held`, from the record). A compaction empties the record,
+ * so the next turn carries them again: that is what keeping a skill is for.
+ */
+export function promptCarriedSkills(loaded: readonly string[], held: ReadonlySet<string>): string[] {
+  return loaded.filter((name) => !held.has(name));
 }
 
 export type HydratedAdditions = {

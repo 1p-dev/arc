@@ -2,8 +2,16 @@ import { createHash, randomUUID } from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
+import { isSamePath, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
+import {
+  hashDescriptor,
+  openContainedFileSync,
+  physicalPathIsWithin,
+  pinContainedDirectorySync,
+  type PinnedDirectory,
+  readDescriptorRange,
+} from "./pinned-fs.js";
 import { AGENT_PROTECTED_PATHS, STRUCTURAL_PROTECTED_PATHS } from "./protected-names.js";
 
 /** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
@@ -233,17 +241,66 @@ export function resolveWorkspacePath(
  * for a path that leaves `ref`, exactly as the operation would.
  */
 export function workspaceRelativeTarget(workspaceRoot: string, ref: WorkspaceRef, relativePath?: string): string {
-  return toPosixSeparators(path.relative(path.resolve(workspaceRoot), resolveWorkspacePath(ref, relativePath).abs));
+  const root = path.resolve(workspaceRoot);
+  const { abs } = resolveWorkspacePath(ref, relativePath);
+  const lexical = toPosixSeparators(path.relative(root, abs));
+  return lexical === "" ? "" : (physicalRelativeName(root, abs) ?? lexical);
+}
+
+/**
+ * The root-relative name of `abs` once the folders above it are resolved, with
+ * the entry itself kept as named: deleting, renaming or moving a link acts on
+ * the link, so a link as the last component is not followed. A protection list
+ * is matched against this name, never against the text the caller typed, so a
+ * link in a parent that points at a protected folder inside the workspace is
+ * that folder. Throws `invalid_workspace_path` when the folder is really outside
+ * the root. Undefined when the root does not exist, which no link can be in.
+ */
+function physicalRelativeName(root: string, abs: string): string | undefined {
+  let rootReal: string;
+  try {
+    rootReal = fsSync.realpathSync(root);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+  const physical = path.join(physicalFolderOf(abs), path.basename(abs));
+  if (!physicalPathIsWithin(rootReal, physical)) {
+    throw new Error("invalid_workspace_path");
+  }
+  return toPosixSeparators(path.relative(rootReal, physical));
+}
+
+/** The real path of the folder that holds `abs`; a tail that does not exist yet is kept as named. */
+function physicalFolderOf(abs: string): string {
+  let candidate = path.dirname(abs);
+  const tail: string[] = [];
+  while (true) {
+    try {
+      return path.join(fsSync.realpathSync(candidate), ...tail);
+    } catch (error) {
+      if (!isMissingPathError(error)) {
+        throw error;
+      }
+      // A dangling link in the chain would be followed by a later create.
+      if (lstatIfPresentSync(candidate)?.isSymbolicLink()) {
+        throw new Error("invalid_workspace_path", { cause: error });
+      }
+      const parent = path.dirname(candidate);
+      if (parent === candidate) {
+        throw error;
+      }
+      tail.unshift(path.basename(candidate));
+      candidate = parent;
+    }
+  }
 }
 
 function isMissingPathError(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === "ENOENT" || code === "ENOTDIR";
-}
-
-function physicalPathIsWithin(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 async function realpathOrNearestExistingAncestor(target: string, allowMissing: boolean): Promise<string> {
@@ -429,6 +486,18 @@ export async function assertWorkspacePathPhysicallyContained(
   if (!physicalPathIsWithin(rootReal, targetReal)) {
     throw new Error("invalid_workspace_path");
   }
+}
+
+/**
+ * Verify the folder that holds `relativePath` stays under the physical root, and
+ * leave the entry itself alone. A delete or a move acts on the entry, so an entry
+ * that is a link is the link, and removing or moving it is allowed; what must
+ * refuse is a link in a parent, which makes the entry a different file, outside.
+ */
+async function assertWorkspaceParentPhysicallyContained(ref: WorkspaceRef, relativePath: string): Promise<void> {
+  const { root, abs } = resolveWorkspacePath(ref, relativePath);
+  const parent = toPosixSeparators(path.relative(root, path.dirname(abs)));
+  await assertWorkspacePathPhysicallyContained(ref, parent || undefined);
 }
 
 export type WorkspaceTraversalOptions = {
@@ -906,6 +975,25 @@ export async function listWorkspaceDirectory(
   return { root, path: relative, entries };
 }
 
+/**
+ * The bytes a content search looks at, or null for a file too large to search.
+ * Under containment the file is opened first and proven to be inside the root,
+ * and one another name shares is refused, so a hard link or a name swapped for
+ * a link after the walk reads nothing outside.
+ */
+async function readSearchableContent(abs: string, rootReal: string, contained: boolean): Promise<Buffer | null> {
+  if (!contained) {
+    const stat = await fs.stat(abs);
+    return stat.size <= MAX_SEARCH_FILE_SIZE ? await fs.readFile(abs) : null;
+  }
+  const held = openContainedFileSync(rootReal, abs, { rejectHardlinks: true });
+  try {
+    return held.stat.size <= MAX_SEARCH_FILE_SIZE ? await readDescriptorRange(held.fd, 0, held.stat.size) : null;
+  } finally {
+    fsSync.closeSync(held.fd);
+  }
+}
+
 export async function searchWorkspace(
   ref: WorkspaceRef,
   query: string,
@@ -927,6 +1015,7 @@ export async function searchWorkspace(
     throw new Error("workspace_path_not_directory");
   }
 
+  const rootReal = options.enforcePhysicalContainment ? await fs.realpath(root) : "";
   const stack: string[] = [abs];
   const isGlob = hasWildcard(trimmedQuery);
   // A glob describes a FILENAME and stays anchored against the basename. A plain
@@ -951,7 +1040,11 @@ export async function searchWorkspace(
       const entryAbs = path.join(dir, dirent.name);
       const entryRel = toPosixSeparators(path.relative(root, entryAbs));
 
-      if (options.enforcePhysicalContainment) {
+      // The walk never descends through a link (a dirent for one is neither a
+      // file nor a directory), and the start path was checked above, so only a
+      // link can name something outside the root. Checking just those keeps a
+      // large tree from paying two realpath calls per entry.
+      if (options.enforcePhysicalContainment && dirent.isSymbolicLink()) {
         try {
           await assertWorkspacePathPhysicallyContained(ref, entryRel);
         } catch {
@@ -978,12 +1071,9 @@ export async function searchWorkspace(
       let snippet: string | undefined;
       if (contentRe) {
         try {
-          const stat = await fs.stat(entryAbs);
-          if (stat.size <= MAX_SEARCH_FILE_SIZE) {
-            const raw = await fs.readFile(entryAbs);
-            if (isLikelyText(raw)) {
-              snippet = buildSnippet(raw.toString("utf-8"), contentRe);
-            }
+          const raw = await readSearchableContent(entryAbs, rootReal, options.enforcePhysicalContainment === true);
+          if (raw && isLikelyText(raw)) {
+            snippet = buildSnippet(raw.toString("utf-8"), contentRe);
           }
         } catch {
           // Ignore unreadable files in search.
@@ -1028,19 +1118,25 @@ export async function readWorkspaceFileForDownload(
   if (options.enforcePhysicalContainment) {
     const expectedRoot = workspacePhysicalRootIdentity(root);
     const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot, { rejectHardlinks: true });
-    const guardedStat = fsSync.statSync(safe.abs);
-    if (guardedStat.size > MAX_DOWNLOAD_FILE_SIZE) {
-      throw new Error("workspace_file_too_large");
+    // The checks above name a path; the file is read through a descriptor opened
+    // and re-checked after the open, so a swap in between reads nothing outside.
+    const held = openContainedFileSync(safe.rootReal, safe.abs, { noFollow: true, rejectHardlinks: true });
+    try {
+      if (held.stat.size > MAX_DOWNLOAD_FILE_SIZE) {
+        throw new Error("workspace_file_too_large");
+      }
+      const guardedRaw = fsSync.readFileSync(held.fd);
+      return {
+        root: safe.root,
+        path: safe.relative,
+        fileName: path.basename(safe.abs),
+        mimeType: extensionMime(safe.abs),
+        size: held.stat.size,
+        contentBase64: guardedRaw.toString("base64"),
+      };
+    } finally {
+      fsSync.closeSync(held.fd);
     }
-    const guardedRaw = fsSync.readFileSync(safe.abs);
-    return {
-      root: safe.root,
-      path: safe.relative,
-      fileName: path.basename(safe.abs),
-      mimeType: extensionMime(safe.abs),
-      size: guardedStat.size,
-      contentBase64: guardedRaw.toString("base64"),
-    };
   }
   const stat = await fs.stat(abs);
   if (!stat.isFile()) {
@@ -1121,11 +1217,43 @@ async function readFilePrefix(abs: string, limit: number): Promise<Buffer> {
 export async function readWorkspaceFileBounded(
   ref: WorkspaceRef,
   relativePath: string,
-  options: { maxBytes?: number; previewBytes?: number } = {},
+  options: { maxBytes?: number; previewBytes?: number; enforcePhysicalContainment?: boolean } = {},
 ): Promise<BoundedWorkspaceRead> {
   const maxBytes = options.maxBytes ?? WORKSPACE_TOOL_INLINE_BYTE_LIMIT;
   const previewBytes = options.previewBytes ?? OVERSIZE_PREVIEW_BYTES;
+  if (options.enforcePhysicalContainment) {
+    await assertWorkspacePathPhysicallyContained(ref, relativePath);
+  }
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+
+  if (options.enforcePhysicalContainment) {
+    // Read through a descriptor that was opened and then proven to be inside the
+    // root, and refuse a file another name shares (a hard link reads outside).
+    const held = openContainedFileSync(await fs.realpath(root), abs, { rejectHardlinks: true });
+    try {
+      if (held.stat.size > MAX_DOWNLOAD_FILE_SIZE) {
+        throw new Error("workspace_file_too_large");
+      }
+      const described = {
+        root,
+        path: relative,
+        fileName: path.basename(abs),
+        mimeType: extensionMime(abs),
+        size: held.stat.size,
+      };
+      if (held.stat.size <= maxBytes) {
+        const raw = await readDescriptorRange(held.fd, 0, held.stat.size);
+        return { ...described, sha256: createHash("sha256").update(raw).digest("hex"), truncated: false, bytes: raw };
+      }
+      const [preview, sha256] = await Promise.all([
+        readDescriptorRange(held.fd, 0, Math.min(previewBytes, maxBytes)),
+        hashDescriptor(held.fd, STREAM_CHUNK_BYTES),
+      ]);
+      return { ...described, sha256, truncated: true, bytes: preview };
+    } finally {
+      fsSync.closeSync(held.fd);
+    }
+  }
 
   const stat = await fs.stat(abs);
   if (!stat.isFile()) {
@@ -1238,6 +1366,77 @@ function lstatIfPresentSync(abs: string): fsSync.Stats | null {
   }
 }
 
+/**
+ * The folder that holds `relativePath`, held open and proven to be under the
+ * physical root, and a path to the entry inside it. An operation on the entry
+ * name goes through the held folder, so a swap of any name above it for a link,
+ * after the checks, cannot redirect it. The caller closes `pin`.
+ */
+function pinWorkspaceEntry(
+  ref: WorkspaceRef,
+  relativePath: string,
+  expectedFolder: string,
+): { pin: PinnedDirectory; entry: string } {
+  const { root, abs } = resolveWorkspacePath(ref, relativePath);
+  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), path.dirname(abs), undefined, expectedFolder);
+  return { pin, entry: pin.entry(path.basename(abs)) };
+}
+
+/**
+ * Where the folder that holds `relativePath` really is, read now. A caller that
+ * has checked or decided something about the entry reads this at that moment
+ * and hands it to `pinWorkspaceEntry`, which refuses if the folder it opens is
+ * a different one by then (a name above it swapped for a link to somewhere
+ * else, outside the root or inside it).
+ */
+function expectedFolderOf(ref: WorkspaceRef, relativePath: string): string {
+  return physicalFolderOf(resolveWorkspacePath(ref, relativePath).abs);
+}
+
+/**
+ * Like `pinWorkspaceEntry`, for a folder that may not exist yet (a copy or a
+ * make-folder creates the missing part). The nearest folder that exists is held
+ * open and proven inside the root; `through(...names)` is a path to `names`
+ * under `dirAbs` that goes through it, and `realDir` is where `dirAbs` is.
+ */
+function pinFolderForCreate(
+  root: string,
+  dirAbs: string,
+  expectedRealDir: string,
+): { pin: PinnedDirectory; through: (...names: string[]) => string; realDir: string } {
+  let existing = dirAbs;
+  while (!lstatIfPresentSync(existing) && path.dirname(existing) !== existing) {
+    existing = path.dirname(existing);
+  }
+  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), existing);
+  const tail = path.relative(existing, dirAbs).split(path.sep).filter(Boolean);
+  const realDir = path.join(pin.real, ...tail);
+  if (!isSamePath(expectedRealDir, realDir, { realpath: false })) {
+    pin.close();
+    throw new Error("invalid_workspace_path");
+  }
+  const through = (...names: string[]): string => {
+    const [head, ...rest] = [...tail, ...names];
+    return head === undefined ? pin.self : path.join(pin.entry(head), ...rest);
+  };
+  return { pin, through, realDir };
+}
+
+/** Where the folder `dirAbs` really is, read now, for `pinFolderForCreate`. */
+function expectedRealDirOf(dirAbs: string): string {
+  return physicalFolderOf(path.join(dirAbs, "-"));
+}
+
+/** Make `dirAbs` and any missing folders above it, through the nearest existing folder held open. */
+function mkdirContained(root: string, dirAbs: string): void {
+  const target = pinFolderForCreate(root, dirAbs, expectedRealDirOf(dirAbs));
+  try {
+    fsSync.mkdirSync(target.through(), { recursive: true });
+  } finally {
+    target.pin.close();
+  }
+}
+
 /** A guarded write lands only on a regular file that no other name shares. */
 function assertGuardedWriteTargetSync(existing: fsSync.Stats | null): void {
   if (existing && (!existing.isFile() || existing.nlink > 1)) {
@@ -1275,12 +1474,36 @@ function commitGuardedWriteSourceSync(
     expectedRoot,
   ).identity;
   const basename = path.basename(relative);
-  const existing = lstatIfPresentSync(path.join(expectedParent.realPath, basename));
+  // The parent is held open from here: the staged file, the rename and the
+  // landed check all go through it, so a swap of a folder above it after the
+  // checks cannot send the write elsewhere.
+  const pin = pinContainedDirectorySync(expectedRoot.realPath, expectedParent.realPath, {
+    dev: expectedParent.device,
+    ino: expectedParent.inode,
+  });
+  try {
+    commitGuardedWriteThroughPin(ref, relativePath, source, overwrite, expectedRoot, expectedParent, pin, basename);
+  } finally {
+    pin.close();
+  }
+}
+
+function commitGuardedWriteThroughPin(
+  ref: WorkspaceRef,
+  relativePath: string,
+  source: WorkspaceWriteSource,
+  overwrite: boolean,
+  expectedRoot: WorkspacePhysicalRootIdentity,
+  expectedParent: WorkspaceDirectoryIdentity,
+  pin: PinnedDirectory,
+  basename: string,
+): void {
+  const existing = lstatIfPresentSync(pin.entry(basename));
   assertGuardedWriteTargetSync(existing);
   if (existing && !overwrite) {
     throw new Error("workspace_file_exists");
   }
-  const staged = path.join(expectedParent.realPath, `.${basename}.${process.pid}.${randomUUID()}.writing`);
+  const staged = pin.entry(`.${basename}.${process.pid}.${randomUUID()}.writing`);
   try {
     if (source.kind === "file") {
       // copyFileSync streams kernel-side: O(1) memory in this process
@@ -1295,7 +1518,10 @@ function commitGuardedWriteSourceSync(
       fsSync.chmodSync(staged, existing.mode & 0o7777);
     }
     const stagedStat = fsSync.lstatSync(staged);
-    const commitTarget = resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
+    // Re-checks the name and the parent's identity; the write itself lands
+    // through the pinned parent.
+    resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
+    const commitTarget = pin.entry(basename);
     assertGuardedWriteTargetSync(lstatIfPresentSync(commitTarget));
     if (overwrite) {
       fsSync.renameSync(staged, commitTarget);
@@ -1362,7 +1588,7 @@ async function writeWorkspaceFileFromRaw(
       rejectSymlinks: true,
       expectedRoot,
     });
-    fsSync.mkdirSync(parentDir, { recursive: true });
+    mkdirContained(root, parentDir);
     assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
       allowMissing: true,
       rejectSymlinks: true,
@@ -1689,7 +1915,7 @@ export async function writeWorkspaceFileFromLocalPath(
     rejectSymlinks: true,
     expectedRoot,
   });
-  fsSync.mkdirSync(parentDir, { recursive: true });
+  mkdirContained(root, parentDir);
   assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
     allowMissing: true,
     rejectSymlinks: true,
@@ -1783,18 +2009,22 @@ export async function writeWorkspaceFileFromLocalPath(
 }
 
 export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: string): Promise<void> {
-  const { abs, relative } = resolveWorkspacePath(ref, relativePath);
+  const { relative } = resolveWorkspacePath(ref, relativePath);
   // A recursive remove of `""`, `.` or `x/..` is a remove of the whole
   // Workspace. The file browser's guard refuses it first; this is the floor.
   if (!relative) {
     throw new Error("workspace_directory_root_forbidden");
   }
-  await fs.rm(abs, { recursive: true, force: false });
-}
-
-function resolvedPathIsWithin(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
+  // Read before the first await: the caller matched its protection list against
+  // this folder in the same tick, and the pin refuses a different one.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
+  await assertWorkspaceParentPhysicallyContained(ref, relativePath);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
+  try {
+    await fs.rm(entry, { recursive: true, force: false });
+  } finally {
+    pin.close();
+  }
 }
 
 async function resolveSafeExistingWorkspaceFile(
@@ -1811,7 +2041,7 @@ async function resolveSafeExistingWorkspaceFile(
     throw new Error("workspace_path_not_file");
   }
   const fileReal = await fs.realpath(resolved.abs);
-  if (!resolvedPathIsWithin(rootReal, fileReal)) {
+  if (!physicalPathIsWithin(rootReal, fileReal)) {
     throw new Error("invalid_workspace_path");
   }
   return { ...resolved, rootReal };
@@ -1843,7 +2073,7 @@ function resolveSafeExistingWorkspaceFileSync(
     throw new Error("invalid_workspace_path");
   }
   const fileReal = fsSync.realpathSync(resolved.abs);
-  if (!resolvedPathIsWithin(rootReal, fileReal)) {
+  if (!physicalPathIsWithin(rootReal, fileReal)) {
     throw new Error("invalid_workspace_path");
   }
   return { ...resolved, rootReal };
@@ -1893,7 +2123,7 @@ async function resolveSafeExistingWorkspaceDirectory(
   }
   const rootReal = fsSync.realpathSync(resolved.root);
   const identity = directoryIdentitySync(resolved.abs);
-  if (!resolvedPathIsWithin(rootReal, identity.realPath)) {
+  if (!physicalPathIsWithin(rootReal, identity.realPath)) {
     throw new Error("invalid_workspace_path");
   }
   return { ...resolved, rootReal, identity };
@@ -1924,18 +2154,18 @@ function resolveSafeExistingWorkspaceDirectorySync(
   }
   const rootReal = fsSync.realpathSync(resolved.root);
   const identity = directoryIdentitySync(resolved.abs);
-  if (!resolvedPathIsWithin(rootReal, identity.realPath)) {
+  if (!physicalPathIsWithin(rootReal, identity.realPath)) {
     throw new Error("invalid_workspace_path");
   }
   return { ...resolved, rootReal, identity };
 }
 
-function assertWorkspacePathMissingSync(abs: string): void {
+function assertWorkspacePathMissingSync(abs: string, code = "workspace_path_exists"): void {
   try {
     fsSync.lstatSync(abs);
-    throw new Error("workspace_path_exists");
+    throw new Error(code);
   } catch (error) {
-    if (error instanceof Error && error.message === "workspace_path_exists") {
+    if (error instanceof Error && error.message === code) {
       throw error;
     }
     if (!isMissingPathError(error)) {
@@ -1980,13 +2210,16 @@ export async function createWorkspaceDirectory(
     throw new Error("workspace_directory_parent_changed");
   }
   assertWorkspacePathMissingSync(target.abs);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
-    fsSync.mkdirSync(target.abs);
+    fsSync.mkdirSync(entry);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       throw new Error("workspace_path_exists", { cause: error });
     }
     throw error;
+  } finally {
+    pin.close();
   }
   return { path: target.relative };
 }
@@ -2016,7 +2249,12 @@ export async function deleteWorkspaceDirectory(
   if (fsSync.readdirSync(commitSource.abs).length > 0) {
     throw new Error("workspace_directory_not_empty");
   }
-  fsSync.rmdirSync(commitSource.abs);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+  try {
+    fsSync.rmdirSync(entry);
+  } finally {
+    pin.close();
+  }
   return { path: commitSource.relative };
 }
 
@@ -2055,7 +2293,12 @@ export async function deleteWorkspaceTree(
   if (!sameDirectoryIdentity(expectedDirectory, commitSource.identity)) {
     throw new Error("workspace_directory_changed");
   }
-  await fs.rm(commitSource.abs, { recursive: true, force: false });
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+  try {
+    await fs.rm(entry, { recursive: true, force: false });
+  } finally {
+    pin.close();
+  }
   return { path: commitSource.relative, entries };
 }
 
@@ -2072,15 +2315,32 @@ export async function deleteWorkspaceFile(
     const expectedRoot = workspacePhysicalRootIdentity(source.root);
     await beforeCommit();
     const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
-    fsSync.unlinkSync(commitSource.abs);
+    const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+    try {
+      fsSync.unlinkSync(entry);
+    } finally {
+      pin.close();
+    }
     return { path: commitSource.relative };
   }
-  await fs.unlink(source.abs);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+  try {
+    await fs.unlink(entry);
+  } finally {
+    pin.close();
+  }
   return { path: source.relative };
 }
 
-/** Move or rename one regular file to an exact path in the same guarded
- * Workspace subtree. Existing destinations and symlink escapes fail closed. */
+/**
+ * Move or rename one regular file to an exact path in the same guarded Workspace
+ * subtree. Existing destinations and symlink escapes fail closed.
+ *
+ * The order is: resolve and check both ends and the destination's free name,
+ * run the caller's guard, check again where nothing can interleave, and only
+ * then create the destination's folders and rename. Every refusal comes before
+ * the first change, so a refused move leaves the workspace as it found it.
+ */
 export async function moveWorkspaceFile(
   ref: WorkspaceRef,
   relativePath: string,
@@ -2092,66 +2352,36 @@ export async function moveWorkspaceFile(
   if (!destination.relative) {
     throw new Error("invalid_destination");
   }
-  if (beforeCommit) {
-    try {
-      await fs.lstat(destination.abs);
-      throw new Error("workspace_file_exists");
-    } catch (error) {
-      if (error instanceof Error && error.message === "workspace_file_exists") {
-        throw error;
-      }
-      if (!isMissingPathError(error)) {
-        throw error;
-      }
-    }
-    const expectedRoot = workspacePhysicalRootIdentity(source.root);
-    await beforeCommit();
-    const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
-    assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
-      allowMissing: true,
-      rejectSymlinks: true,
-      expectedRoot,
-    });
-    fsSync.mkdirSync(path.dirname(destination.abs), { recursive: true });
-    assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
-      allowMissing: true,
-      rejectSymlinks: true,
-      expectedRoot,
-    });
-    try {
-      fsSync.lstatSync(destination.abs);
-      throw new Error("workspace_file_exists");
-    } catch (error) {
-      if (error instanceof Error && error.message === "workspace_file_exists") {
-        throw error;
-      }
-      if (!isMissingPathError(error)) {
-        throw error;
-      }
-    }
-    fsSync.renameSync(commitSource.abs, destination.abs);
-    return { from: commitSource.relative, path: destination.relative };
-  }
-
-  await fs.mkdir(path.dirname(destination.abs), { recursive: true });
-  const parentReal = await fs.realpath(path.dirname(destination.abs));
-  if (!resolvedPathIsWithin(source.rootReal, parentReal)) {
-    throw new Error("invalid_destination");
-  }
+  await assertWorkspacePathPhysicallyContained(ref, destinationPath, { allowMissing: true, rejectSymlinks: true });
+  assertWorkspacePathMissingSync(destination.abs, "workspace_file_exists");
+  const expectedRoot = workspacePhysicalRootIdentity(source.root);
+  await beforeCommit?.();
+  const commitSource = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+  assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
+    allowMissing: true,
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  assertWorkspacePathMissingSync(destination.abs, "workspace_file_exists");
+  mkdirContained(source.root, path.dirname(destination.abs));
+  assertWorkspacePathPhysicallyContainedSync(ref, destinationPath, {
+    allowMissing: true,
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  const from = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
-    await fs.lstat(destination.abs);
-    throw new Error("workspace_file_exists");
-  } catch (error) {
-    if (error instanceof Error && error.message === "workspace_file_exists") {
-      throw error;
+    const to = pinWorkspaceEntry(ref, destinationPath, expectedFolderOf(ref, destinationPath));
+    try {
+      assertWorkspacePathMissingSync(to.entry, "workspace_file_exists");
+      fsSync.renameSync(from.entry, to.entry);
+    } finally {
+      to.pin.close();
     }
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      throw error;
-    }
+  } finally {
+    from.pin.close();
   }
-  await fs.rename(source.abs, destination.abs);
-  return { from: source.relative, path: destination.relative };
+  return { from: commitSource.relative, path: destination.relative };
 }
 
 export async function renameWorkspacePath(
@@ -2163,6 +2393,8 @@ export async function renameWorkspacePath(
     throw new Error("invalid_name");
   }
   const { abs, root } = resolveWorkspacePath(ref, relativePath);
+  // Read before the first await, in the tick the caller's protection check ran in.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
   const parentDir = path.dirname(abs);
   const destAbs = path.join(parentDir, newName);
   // Safety: the destination must stay PHYSICALLY inside the workspace root.
@@ -2172,7 +2404,9 @@ export async function renameWorkspacePath(
   // while the string still read as contained. This is the same realpath guard
   // every other mutation here applies; the refusal keeps the `invalid_name`
   // that callers already handle, so only the reach of the check changes.
+  // The entry's own folder gets the same check, with the same refusal.
   try {
+    await assertWorkspaceParentPhysicallyContained(ref, relativePath);
     await assertWorkspacePathPhysicallyContained(ref, path.relative(root, destAbs), {
       allowMissing: true,
     });
@@ -2187,7 +2421,12 @@ export async function renameWorkspacePath(
       throw err;
     }
   }
-  await fs.rename(abs, destAbs);
+  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
+  try {
+    await fs.rename(entry, pin.entry(newName));
+  } finally {
+    pin.close();
+  }
   const destRel = toPosixSeparators(path.relative(root, destAbs));
   return { path: destRel };
 }
@@ -2199,6 +2438,12 @@ export async function moveWorkspacePath(
 ): Promise<{ path: string }> {
   const { abs: srcAbs, root } = resolveWorkspacePath(ref, relativePath);
   const { abs: destAbs } = resolveWorkspacePath(ref, destRelativePath);
+  // Read before the first await, in the tick the caller's protection check ran in.
+  const expectedFolder = expectedFolderOf(ref, relativePath);
+  const expectedInto = expectedRealDirOf(destAbs);
+  // Both ends are resolved: the entry's folder, and the folder it moves into.
+  await assertWorkspaceParentPhysicallyContained(ref, relativePath);
+  await assertWorkspacePathPhysicallyContained(ref, destRelativePath, { allowMissing: true });
   // destRelativePath should be the target directory; move src into it
   const destFile = path.join(destAbs, path.basename(srcAbs));
   if (!destFile.startsWith(root)) {
@@ -2216,7 +2461,20 @@ export async function moveWorkspacePath(
       throw err;
     }
   }
-  await fs.rename(srcAbs, destFile);
+  const from = pinWorkspaceEntry(ref, relativePath, expectedFolder);
+  try {
+    // The destination folder is made, as `moveWorkspaceFile` and a copy make it,
+    // through the nearest existing folder held open. Source refusals all come first.
+    mkdirContained(root, destAbs);
+    const into = pinContainedDirectorySync(fsSync.realpathSync(root), destAbs, undefined, expectedInto);
+    try {
+      await fs.rename(from.entry, into.entry(path.basename(srcAbs)));
+    } finally {
+      into.close();
+    }
+  } finally {
+    from.pin.close();
+  }
   const destRel = toPosixSeparators(path.relative(root, destFile));
   return { path: destRel };
 }
@@ -2231,13 +2489,19 @@ export async function copyWorkspacePath(
   destRef: WorkspaceRef,
   destRelativePath: string,
 ): Promise<{ path: string }> {
+  const expectedFrom = expectedFolderOf(srcRef, srcRelativePath);
+  // A copy reads its source, so a source that links out of its root would bring
+  // outside bytes into this Workspace, where they can be downloaded.
+  await assertWorkspacePathPhysicallyContained(srcRef, srcRelativePath);
   const { abs: srcAbs, relative: srcRelative } = resolveWorkspacePath(srcRef, srcRelativePath);
   // Copying the source root would carry the whole Workspace, or a basePath's
   // whole subtree, into the destination, and into itself when the two are one.
   if (!srcRelative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const expectedInto = expectedRealDirOf(destDir);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
     throw new Error("invalid_destination");
@@ -2250,9 +2514,54 @@ export async function copyWorkspacePath(
       throw err;
     }
   }
-  await fs.cp(srcAbs, destFile, { recursive: true });
+  // Both folders are pinned and proven inside their roots just before the copy,
+  // which then walks real paths: a recursive copy cannot run through a pinned
+  // descriptor, because the copier's own check against copying a folder into
+  // itself reads real paths. The window is that gap.
+  const from = pinWorkspaceEntry(srcRef, srcRelativePath, expectedFrom);
+  try {
+    const into = pinFolderForCreate(destRoot, destDir, expectedInto);
+    try {
+      await copyRefusingSharedFiles(
+        path.join(from.pin.real, path.basename(srcAbs)),
+        path.join(into.realDir, path.basename(srcAbs)),
+        into.through(path.basename(srcAbs)),
+      );
+    } finally {
+      into.pin.close();
+    }
+  } finally {
+    from.pin.close();
+  }
   const destRel = toPosixSeparators(path.relative(destRoot, destFile));
   return { path: destRel };
+}
+
+/**
+ * Copy a file or folder, refusing a regular file another name shares. A copy
+ * reads the bytes, and a hard link reads a file outside the workspace through a
+ * name inside it. A refusal removes what the copy had already written, through
+ * `cleanup` (the same destination reached through the held folder); the
+ * destination did not exist when the copy began.
+ */
+async function copyRefusingSharedFiles(from: string, to: string, cleanup: string): Promise<void> {
+  try {
+    await fs.cp(from, to, {
+      recursive: true,
+      filter: (source) => {
+        const stat = fsSync.lstatSync(source);
+        if (stat.isFile() && stat.nlink > 1) {
+          throw new Error("invalid_workspace_path");
+        }
+        return true;
+      },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "invalid_workspace_path") {
+      await fs.rm(cleanup, { recursive: true, force: true });
+    }
+    throw error;
+  }
 }
 
 /**
@@ -2270,7 +2579,13 @@ export async function crossMoveWorkspacePath(
   if (!srcRelative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  const expectedFrom = expectedFolderOf(srcRef, srcRelativePath);
+  // Both ends are resolved: the source's folder (the source itself may be a link,
+  // and then the link is what moves), and the folder it lands in.
+  await assertWorkspaceParentPhysicallyContained(srcRef, srcRelativePath);
+  await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
+  const expectedInto = expectedRealDirOf(destDir);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
     throw new Error("invalid_destination");
@@ -2289,19 +2604,36 @@ export async function crossMoveWorkspacePath(
       throw err;
     }
   }
+  const from = pinWorkspaceEntry(srcRef, srcRelativePath, expectedFrom);
   try {
-    await fs.rename(srcAbs, destFile);
-  } catch {
-    // Cross-device: copy then remove
-    await fs.cp(srcAbs, destFile, { recursive: true });
-    await fs.rm(srcAbs, { recursive: true, force: true });
+    const into = pinFolderForCreate(destRoot, destDir, expectedInto);
+    try {
+      try {
+        await fs.rename(from.entry, into.through(path.basename(srcAbs)));
+      } catch {
+        // Cross-device: copy then remove. The copy walks real paths, because the
+        // copier's own check against copying into itself reads them.
+        await copyRefusingSharedFiles(
+          path.join(from.pin.real, path.basename(srcAbs)),
+          path.join(into.realDir, path.basename(srcAbs)),
+          into.through(path.basename(srcAbs)),
+        );
+        await fs.rm(from.entry, { recursive: true, force: true });
+      }
+    } finally {
+      into.pin.close();
+    }
+  } finally {
+    from.pin.close();
   }
   const destRel = toPosixSeparators(path.relative(destRoot, destFile));
   return { path: destRel };
 }
 
 export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): Promise<{ root: string; path: string }> {
+  await assertWorkspacePathPhysicallyContained(ref, relativePath, { allowMissing: true });
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+  const expectedDir = expectedRealDirOf(abs);
   try {
     await fs.stat(abs);
     throw new Error("workspace_dir_exists");
@@ -2310,7 +2642,14 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
       throw error;
     }
   }
-  await fs.mkdir(abs, { recursive: true });
+  // The nearest folder that exists is held open, and the missing part is made
+  // beneath it, so a swap of a name above it after the check cannot lead outside.
+  const target = pinFolderForCreate(root, abs, expectedDir);
+  try {
+    await fs.mkdir(target.through(), { recursive: true });
+  } finally {
+    target.pin.close();
+  }
   return { root, path: relative };
 }
 

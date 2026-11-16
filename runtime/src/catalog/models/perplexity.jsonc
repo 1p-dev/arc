@@ -1,0 +1,406 @@
+// Perplexity (perplexity.ai). Its Agent API at https://api.perplexity.ai/v1, billed per token in USD. The Agent API is
+// OpenAI's Responses format (POST /v1/responses, with /v1/agent as its own name for the same route), so every row
+// dispatches through the openai-responses adapter. Perplexity retired Sonar Chat Completions into it: the old
+// POST /chat/completions answers 403 "Sonar is now the Agent API" (probed 2026-11-12).
+//
+// WHICH SURFACE: a key reaches the Agent API; the Orchestrator API (POST /orchestrator/v1/chat/completions, the raw
+// Chat Completions route) answers 403 "currently in limited preview" and says to ask Perplexity for access on
+// every account until Perplexity grants access (probed 2026-11-12). So this file carries the Agent API's models, the
+// six that Perplexity itself hosts or owns (the perplexity/ ids). The Agent API also resells other makers' models (the
+// anthropic/, openai/, google/ and xai/ ids of https://api.perplexity.ai/v1/models, about fifty with their older ids);
+// they are the makers' own models at rates Perplexity sets, which their makers' providers already carry, so they are
+// not curated here (operator to confirm).
+//
+// EVERY FACT BELOW was read on 2026-11-12 from Perplexity's own pages and its live API:
+//   https://docs.perplexity.ai/docs/agent-api/models          model ids, prices, notes (also the source of every `cost`)
+//   https://docs.perplexity.ai/docs/getting-started/pricing   billing, tool fees
+//   https://api.perplexity.ai/v1/models                       model list with prices (it answers 401 without a key,
+//                                                             although the docs say "No authentication required")
+//   one-token and short probes of POST /v1/responses with a live key (a few cents in all)
+//
+// PROBED ON ALL SIX MODELS (2026-11-12): streaming (SSE, OpenAI's event types) with tools; function calls, parallel
+// function calls, tool_choice auto, required and a forced function (all obeyed) and none; a replayed history of
+// assistant message items, function_call items (with and without an fc_ id) and function_call_output items; the
+// developer and the system role; temperature and top_p (accepted); store: false, prompt_cache_key,
+// prompt_cache_retention "24h", service_tier, the session_id and x-client-request-id headers, and reasoning.summary
+// with include: ["reasoning.encrypted_content"] (all accepted, and the last two do nothing: Perplexity returns no
+// reasoning item, only reasoning_tokens in the usage); max_output_tokens from 16 up to 1,000,000 (the huge one is
+// silently clamped, not refused). An unknown top-level field is refused with a 400 naming it. Every call reports
+// usage.cost in USD, with cached_tokens and reasoning_tokens beside the token counts. Cached tokens come back
+// automatically (a repeated prefix of 64 to 256 tokens read from cache on GLM 5.3 and DeepSeek).
+//
+// STREAM WRINKLE: when a model writes text and then calls a tool, the text item gets output_item.added and its
+// deltas but no output_item.done, and the final response omits the text; the function_call arrives whole in
+// output_item.added and output_item.done with no argument deltas (Kimi K3 and Nemotron did it). pi-ai builds the
+// message from the deltas and finishes a function_call from its done event, so the turn is complete; only the text
+// block's closing event is missing.
+//
+// BILLING: per token, the same meter for every account; reasoning tokens bill at the output rate. The Agent API also
+// bills its built-in tools per call (web_search $2.50 per 1,000 calls, $1.00 with Fast Search; fetch_url $0.0005;
+// sandbox $0.03 a session), but Player One sends none of them, so a turn costs tokens only. Perplexity lists no
+// cache-write price for these models (the usage shows cache_creation_input_tokens 0), so cacheWrite is 0. Requests
+// rejected with a 429 are not billed. Rate limits are per organization: 1 request a second on a new account (usage
+// tier 0, no credits bought), 3 at $50 bought, up to 33; the 429 carries Retry-After
+// (https://docs.perplexity.ai/docs/admin/rate-limits-usage-tiers).
+//
+// SONAR HERE IS A PLAIN MODEL: Sonar's web grounding comes from the Agent API's web_search tool, which Player One does
+// not send (pi-ai sends function tools only). Probed 2026-11-12: with no tool it answered "what is the current Node.js
+// release" from memory, wrongly; with {"type": "web_search"} it searched and answered correctly. Perplexity's web
+// search for agents is the Search API behind the perplexity web-search plugin, not these rows.
+//
+// EFFORT: reasoning.effort takes none, minimal, low, medium, high, xhigh and max (a 400 names the list for anything
+// else) and every model but DeepSeek V4 Pro accepts all seven at the API. Each row lists the levels the model tells
+// apart, from reasoning tokens measured on a moderate arithmetic problem, three runs per level (2026-11-12):
+//   GLM 5.3 and 5.3 Flash: none, minimal, low and medium sit together (about 75 to 110), high a little above, xhigh and
+//     max far above (about 200 to 440), and an unset effort lands with them. Z.AI's own surface is low, high and max.
+//   Kimi K3: Perplexity documents minimal as low and xhigh as max, so low, medium, high and max. "none" does not turn
+//     Kimi's thinking off (about 156 reasoning tokens).
+//   Sonar: none and unset think not at all (0 tokens, 0 of 3 right), low and up think (about 80 up to 135 tokens).
+//   DeepSeek V4 Pro 0813 answers any reasoning.effort with a bare 400 "invalid request" (every value, with or without
+//     tools or a system message), so Player One sends none.
+//   Nemotron 3.5 Super accepts the field and ignores it: 0 reasoning tokens at every level.
+// A level that is only an alias is left out.
+//
+// Left out on purpose (2026-11-12): the resold makers' models (above); the retired nemotron-3-ultra-550b-a55b
+// (https://docs.perplexity.ai/docs/resources/changelog, October 2026); the Agent API's effort levels (fast to ultra),
+// which are Perplexity's own agent loops with web search, not a model; Perplexity's embeddings and decision models.
+{
+  "provider": "perplexity",
+  // The provider's own pages, read 2026-11-12. No `deprecations` page: retirements are announced in the changelog
+  // (for example the model ids retired on 2026-10-24). `dataUse` is the API privacy page: no training on customer
+  // content by default, zero data retention only for eligible accounts under a written agreement, and a third-party
+  // maker's retention applies to the models it serves. The legal and console pages answer 403 to a script without a
+  // browser's user agent and 200 with one.
+  "links": {
+    "models": "https://docs.perplexity.ai/docs/agent-api/models",
+    "pricing": "https://docs.perplexity.ai/docs/getting-started/pricing",
+    "changelog": "https://docs.perplexity.ai/docs/resources/changelog",
+    "docs": "https://docs.perplexity.ai/docs/agent-api/quickstart",
+    "status": "https://status.perplexity.com/",
+    "keys": "https://console.perplexity.ai/project/keys",
+    "terms": "https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service",
+    "dataUse": "https://docs.perplexity.ai/docs/resources/privacy-security",
+    "modelsEndpoint": { "url": "https://api.perplexity.ai/v1/models", "auth": "key" },
+  },
+  "account": {
+    // https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service, sections 2.1 and 2.5 (read 2026-11-12): the
+    // key is licensed for use "solely within the Customer Applications", and Perplexity may deactivate a key for an
+    // application it judges "competitive with Perplexity". https://docs.perplexity.ai/docs/resources/privacy-security:
+    // "Zero Data Retention is not default".
+    "termsNote": "Perplexity does not train on your content by default, and keeps zero data retention for eligible accounts under a written agreement. Its API terms let it switch off a key used by an application it judges competitive with Perplexity.",
+    // https://docs.perplexity.ai/docs/admin/rate-limits-usage-tiers (read 2026-11-12) and the 429 seen on 2026-11-12.
+    "billingNote": "Billed per token at Perplexity's own rates, and reasoning tokens bill as output. Player One uses none of Perplexity's per-call tools, so a turn costs tokens only. A new account is held to 1 request a second until you have bought $50 of credit.",
+  },
+  // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
+  // together).
+  "billing": { "perToken": true, "plan": false },
+  // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so in its
+  // `grades.speedBasis`.
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model, and the two rows with no such timing are estimates",
+  },
+  "models": [
+    // Perplexity's own flagship pick: https://docs.perplexity.ai/docs/agent-api/models calls it "Moonshot AI's
+    // flagship reasoning model", and Perplexity's OpenCode guide recommends it for "long-horizon reasoning and agentic
+    // coding". Sees images (a solid blue, yellow and green 128x128 PNG each answered right, 2026-11-12).
+    {
+      "id": "perplexity/kimi-k3",
+      "name": "Kimi K3",
+      "family": "kimi-k3",
+      "recommended": true,
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // Moonshot's window (moonshot.jsonc, platform.kimi.ai). Perplexity states none for this model, and a probe past a
+      // 1M-token window would cost $3 of input, so it is unprobed here; Sonar and GLM 5.3 Flash accepted 504,124 and
+      // 734,284 input tokens on 2026-11-12. maxTokens is Perplexity's own cap: "each generation can produce up to
+      // 128,000 output tokens" (docs.perplexity.ai/docs/agent-api/models, note on max_output_tokens), where Moonshot's
+      // default is 131,072.
+      "contextWindow": 1048576,
+      "maxTokens": 128000,
+      // https://docs.perplexity.ai/docs/agent-api/models and https://api.perplexity.ai/v1/models, read 2026-11-12:
+      // $3 in, $15 out, $0.30 cache read; no cache-write price.
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24), as moonshot.jsonc records them: power 8, Kimi K3 max
+      // index 43.6; speed 0 at low, 69.65 s for 500 tokens on Kimi; no allowance point: the timing is borrowed from
+      // another host.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "perplexity-moonshot",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // https://docs.perplexity.ai/docs/agent-api/models: "Kimi K3 accepts minimal, low, medium, high, xhigh, and max
+      // reasoning effort. minimal uses low effort, while xhigh and max use maximum effort." Sending none still thinks
+      // (about 156 reasoning tokens on 2026-11-12), so there is no off. An unset effort thought 0 and 254 tokens in two
+      // runs, so native rests on Moonshot's own default, max.
+      "effort": {
+        "levels": ["low", "medium", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning.effort low, medium, high or max (Perplexity maps minimal to low and xhigh to max).",
+      },
+      // Kimi K3's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-07-16",
+      "tagline": "Moonshot's 1M-context flagship, hosted by Perplexity",
+      "description": "Kimi K3 on Perplexity's Agent API: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Perplexity hosts it. $3/$15 per 1M tokens, $0.30 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://huggingface.co/moonshotai/Kimi-K3",
+    },
+    // Text only: a 128x128 image request answers 400 "invalid request" (2026-11-12).
+    {
+      "id": "perplexity/glm-5.3",
+      "name": "GLM-5.3",
+      "family": "glm-5.3",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text"],
+      // Z.AI's window and output size (zai.jsonc). Perplexity states none for this model; its sibling GLM 5.3 Flash
+      // accepted 734,284 input tokens and refused about 1.4M on 2026-11-12. maxTokens is Perplexity's 128,000 cap
+      // (see Kimi K3).
+      "contextWindow": 1310720,
+      "maxTokens": 128000,
+      // https://docs.perplexity.ai/docs/agent-api/models, read 2026-11-12: $1.40 in, $4.40 out, $0.26 cache read.
+      "cost": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24), as zai.jsonc records them: power 8, GLM-5.3 max index
+      // 44.8; speed 1 at low, 36.97 s for 500 tokens on Zai; no allowance point: the timing is borrowed from another
+      // host.
+      "grades": { "power": 8, "speed": 1 },
+      "tokenizerFamily": "perplexity-zai",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      // Reasoning tokens on a moderate sum, three runs a level (2026-11-12): none 74 to 75, low 76 to 82, medium 87 to
+      // 116, high 100 to 127, xhigh 203 to 368, max 230 to 322; an unset effort 208 to 347. So low, high and max, as Z.AI's
+      // own surface (zai.jsonc), and the unset default lands with max.
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max).",
+      },
+      // GLM-5.3's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tagline": "Z.AI's GLM-5.3 flagship, hosted by Perplexity",
+      "description": "GLM-5.3 on Perplexity's Agent API: Z.AI's large reasoning model for complex software engineering and long-horizon agent tasks, hosted by Perplexity. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://docs.z.ai",
+    },
+    // Sees images (three solid colours answered right, 2026-11-12), as Z.AI says: "natively multimodal".
+    {
+      "id": "perplexity/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // Z.AI's window and output size (zai.jsonc). Probed 2026-11-12: 734,284 input tokens accepted ($0.11), the next
+      // size, about 1.4M, refused with a bare 400, so Perplexity serves at least 734K and less than 1.4M, and Z.AI's
+      // 1,310,720 sits between. maxTokens is Perplexity's 128,000 cap (see Kimi K3).
+      "contextWindow": 1310720,
+      "maxTokens": 128000,
+      // https://docs.perplexity.ai/docs/agent-api/models, read 2026-11-12: $0.15 in, $0.50 out, $0.03 cache read.
+      // https://docs.perplexity.ai/docs/orchestrator/models: it "supports cache reads but not cache writes".
+      "cost": { "input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24), as zai.jsonc records them: power 8, GLM-5.3 Flash max
+      // index 41.8; speed 0 at low, 62.12 s for 500 tokens on Zai (AA's max timing); no allowance point: the timing is
+      // borrowed from another host.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "perplexity-zai",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Reasoning tokens on a moderate sum, three runs a level (2026-11-12): none 74 to 83, minimal 77 to 90, low 68 to
+      // 85, medium 84 to 89, high 94 to 107, xhigh 216 to 315, max 291 to 437; an unset effort 223 to 322. Same shape as
+      // GLM-5.3, so low, high and max.
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max).",
+      },
+      // GLM-5.3 Flash's public release, as zai.jsonc records it.
+      "releasedAt": "2026-08-26",
+      "tagline": "Z.AI's multimodal GLM-5 at flash price, hosted by Perplexity",
+      "description": "GLM-5.3 Flash on Perplexity's Agent API: Z.AI's natively multimodal GLM-5 reasoning model for coding and sustained agentic work, with text and image input. The cheapest model here at $0.15/$0.50 per 1M tokens, $0.03 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+    },
+    // Text only: a 128x128 image request answers 400 "invalid request" (2026-11-12). Perplexity's docs list no page for it.
+    {
+      "id": "perplexity/deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text"],
+      // DeepSeek's window (cloud-ollama.jsonc: served context 1,048,576). Perplexity states none for this model, and a
+      // probe past it would cost over $1 of input, so it is unprobed. maxTokens is Perplexity's 128,000 cap (see Kimi K3),
+      // where DeepSeek's own is 393,216.
+      "contextWindow": 1048576,
+      "maxTokens": 128000,
+      // https://docs.perplexity.ai/docs/agent-api/models, read 2026-11-12: $1.32 in, $3.96 out, $0.044 cache read.
+      "cost": { "input": 1.32, "output": 3.96, "cacheRead": 0.044, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24), as deepseek-v4-pro-0813 records them on the other
+      // providers: power 5, DeepSeek V4 Pro high index 30.1; speed 1 at low, 36.48 s for 500 tokens on DeepSeek (AA's
+      // high timing); no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 5, "speed": 1 },
+      "tokenizerFamily": "perplexity-deepseek-v4",
+      "capabilities": { "agentic": "native", "vision": "unsupported", "coding": "native", "reasoning": "native" },
+      // reasoning.effort of any value answers 400 "invalid request" (probed 2026-11-12, every value, with and without
+      // tools or a system message), while reasoning.summary alone is accepted. The model thinks, though its usage
+      // reports 0 reasoning tokens (a three-word answer used 55 to 161 output tokens). Adaptive-only rows get no effort
+      // field on any path (agents/reasoning-effort-contract.ts).
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Perplexity serves it; it refuses reasoning.effort, so Player One sends none.",
+      },
+      // DeepSeek V4 Pro's GA build date, as cloud-ollama.jsonc records it (the 0813 in the id).
+      "releasedAt": "2026-08-13",
+      "tagline": "DeepSeek's frontier open coder, hosted by Perplexity",
+      "description": "DeepSeek V4 Pro 0813 on Perplexity's Agent API: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, hosted by Perplexity. Text only. $1.32/$3.96 per 1M tokens, $0.044 cache reads. Its reasoning does not show in the usage, but it bills as output.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models",
+    },
+    // Perplexity's page says "text input only", yet three solid-colour images were each answered right on 2026-11-12
+    // (307 input tokens for a 128x128 PNG). The row follows the page; the probe says it may see images.
+    {
+      "id": "perplexity/nemotron-3.5-super-120b-a12b",
+      "name": "Nemotron 3.5 Super",
+      "family": "nemotron-3.5-super-120b",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text"],
+      // https://docs.perplexity.ai/docs/agent-api/models and the changelog (October 2026): "a reasoning model with a
+      // 1,048,576-token context window and up to 131,072 output tokens. It accepts text input only."
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      // https://docs.perplexity.ai/docs/agent-api/models, read 2026-11-12: $0.20 in, $0.50 out, $0.04 cache read.
+      "cost": { "input": 0.2, "output": 0.5, "cacheRead": 0.04, "cacheWrite": 0 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read. Power 2:
+      // its predecessor Nemotron 3 Super is 2 (index 12.8, nvidia.jsonc) and the 3.5 Lightning is 2 (12.9), and on
+      // 2026-11-12 it answered a moderate sum wrong in 9 of 14 runs and a tool-free weather request with its tool call
+      // written out as XML text. Speed 6: nothing times it on any host; the dev box timed 3 non-streamed runs of a
+      // 350-word answer at 3.8 to 4.1 s for 353 to 391 tokens, about 5.4 s for 500.
+      "grades": { "power": 2, "speed": 6, "speedBasis": "estimate" },
+      "tokenizerFamily": "perplexity-nemotron-3.5",
+      "capabilities": { "agentic": "limited", "vision": "unsupported" },
+      // reasoning.effort is accepted at every level and changes nothing: 0 reasoning tokens at none through max, and the
+      // answers did not improve with it (2026-11-12). It sometimes writes its thinking into the answer text.
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Perplexity accepts reasoning.effort for it and ignores it, so Player One sends none.",
+      },
+      "tagline": "NVIDIA's 1M-context open reasoning model, hosted by Perplexity",
+      "description": "Nemotron 3.5 Super on Perplexity's Agent API: NVIDIA's 120B-parameter (12B active) open reasoning model with a 1M-token context and up to 131K output, hosted by Perplexity. Text input only. A light model: it did not follow effort levels or hold up on a sum in testing. $0.20/$0.50 per 1M tokens, $0.04 cache reads.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models",
+    },
+    // The Sonar of the Agent API (https://docs.perplexity.ai/docs/agent-api/models: "Perplexity's grounded search model").
+    // Sees images (three solid colours answered right, 2026-11-12). Without the web_search tool it is a plain model.
+    {
+      "id": "perplexity/sonar",
+      "name": "Sonar",
+      "family": "sonar",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // Probed 2026-11-12: 504,124 input tokens accepted ($0.13), and about 990,000 and 1,075,000 refused with a bare 400, so
+      // the served window is between them and 500,000 is what is proven. Perplexity states no window for it. maxTokens is
+      // Perplexity's 128,000 cap (see Kimi K3); the model's own output limit is unprobed, and a larger request is clamped,
+      // not refused.
+      "contextWindow": 500000,
+      "maxTokens": 128000,
+      // https://docs.perplexity.ai/docs/agent-api/models, read 2026-11-12: $0.25 in, $2.50 out, $0.0625 cache read.
+      "cost": { "input": 0.25, "output": 2.5, "cacheRead": 0.0625, "cacheWrite": 0 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read, and
+      // nothing publishes a measurement of this Sonar. Power 2, a small model: Perplexity's third-party page says Sonar
+      // was fine-tuned from Meta's Llama 3.1 70B (https://www.perplexity.ai/hub/legal/third-party-models, last updated
+      // 2025-11-25, so it may be older than this Sonar), and at low effort it got a moderate sum right 3 times in 3
+      // (2026-11-12). Speed 6: nothing times it on any host; the dev box timed 3 non-streamed runs of a 350-word answer at
+      // 6.0 to 6.1 s for 476 to 481 tokens, about 6.3 s for 500.
+      "grades": { "power": 2, "speed": 6, "speedBasis": "estimate" },
+      "tokenizerFamily": "perplexity-sonar",
+      // Function calling works (a call, parallel calls, a forced call and a replayed loop all passed), but a model this
+      // size and unmeasured is limited for a multi-step loop on Player One's tool surface.
+      "capabilities": { "agentic": "limited" },
+      // none and an unset effort do not think (0 reasoning tokens, a moderate sum wrong 3 of 3); low 71 to 93, medium 81
+      // to 100, high 112 to 125, xhigh 106 to 132, max 117 to 139 (2026-11-12). xhigh sits with high and max, so it is left
+      // out. A new session starts at high, the platform's effort floor for a row that can express it
+      // (curated-models.effort.test.ts).
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "max"],
+        "native": "off",
+        "default": "high",
+        "note": "Thinks only from low up; off sends reasoning.effort none.",
+      },
+      "tagline": "Perplexity's own small model, without its web search",
+      "description": "Sonar on Perplexity's Agent API: Perplexity's own model, with text and image input and function calling. Its web grounding comes from Perplexity's web_search tool, which Player One does not send, so here it answers from the model alone and can be wrong about recent facts. $0.25/$2.50 per 1M tokens, $0.0625 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models",
+    },
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  // Embeddings (a kind block), served on POST https://api.perplexity.ai/v1/embeddings. Read 2026-11-12 from
+  // https://docs.perplexity.ai/docs/embeddings/quickstart and probed with a live key (a few millionths of a dollar):
+  //   - "32K" context for every model; the page gives no separate limit per input, so maxInputTokens is 32,000. A
+  //     request takes up to 512 texts and 120,000 tokens in all (the page; not probed, it would cost dollars).
+  //   - pplx-embed-v1-4b: 2,560 dimensions, $0.03 per 1M tokens. pplx-embed-v1-0.6b: 1,024 dimensions, $0.004 per 1M
+  //     tokens (the page; the live usage.cost agreed: 4e-9 for one token). The 4b also takes `dimensions` from 256 to 2,560
+  //     (probed: 1,024 answered 1,024 bytes, 3,000 answered 400); the adapter never asks for a length, so no
+  //     dimensionOptions.
+  //   - The direct route answers only base64-encoded signed int8, never floats: a request with no encoding_format and one
+  //     with "base64_int8" both answer base64 strings of one byte per dimension, and "float" answers 400. A vector is each
+  //     byte read as a signed int8, divided by 128 (embeddings/perplexity.ts). The same vectors come back as floats
+  //     from OpenRouter's perplexity/pplx-embed-v1-4b (cosine 1.000000 on 24 texts, checked by the operator's Fold team).
+  //   - Takes no input_type and no instruction prefix: a plain OpenAI-style request works.
+  //   - Retention: Perplexity's API terms (23 January 2026) bar it from training on customer content; its zero data
+  //     retention is for eligible accounts under a written agreement, so by default the direct API keeps content under
+  //     those terms. The catalogue has no retention field for embeddings, so it is said here and in the tagline.
+  //   - Not curated: pplx-embed-context-v1-0.6b ($0.008) and pplx-embed-context-v1-4b ($0.05), the contextual models,
+  //     which embed a document's chunks together; their request shape was not probed and memory search sends texts alone.
+  // The 4b is the default: it is the stronger of the two, and costs $0.03 per million tokens.
+  "embedding": {
+    "models": [
+      {
+        "id": "pplx-embed-v1-4b",
+        "name": "Perplexity Embed v1 4B",
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 2560,
+        "maxInputTokens": 32000,
+        "price": { "textInput": 0.03 },
+        "tagline": "Perplexity's retrieval embeddings; Perplexity keeps requests under its API terms",
+        "docs": "https://docs.perplexity.ai/docs/embeddings/quickstart",
+      },
+      {
+        "id": "pplx-embed-v1-0.6b",
+        "name": "Perplexity Embed v1 0.6B",
+        "input": ["text"],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": { "textInput": 0.004 },
+        "tagline": "Perplexity's small, cheap retrieval embeddings",
+        "docs": "https://docs.perplexity.ai/docs/embeddings/quickstart",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+  // Perplexity's Search API (POST /search on api.perplexity.ai), which returns ranked results with no model call: the
+  // perplexity web search provider, on the Perplexity connection only. $5 per 1,000 requests
+  // (https://docs.perplexity.ai/getting-started/pricing, read 2026-11-12: Search API "$5.00" per 1K requests, charged
+  // "for each successful POST /search request"; Fast Search is $1.00). Revision 213; price checked in 214.
+  "search": {
+    "models": [
+      {
+        "id": "search",
+        "name": "Perplexity Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 5 },
+        "tagline": "Ranked web results with page snippets, no model call",
+        "docs": "https://docs.perplexity.ai/guides/search-guide",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

@@ -62,7 +62,23 @@ export async function resolveSessionAuthProfileOverride(params: {
   const store = ensureAuthProfileStore(agentDir, {
     allowKeychainPrompt: false,
   });
-  const order = resolveAuthProfileOrder({ cfg, store, provider });
+  // The session's account is a sticky choice made by itself, so an account kept
+  // out of automatic use is not kept as the sticky one -- unless the user named
+  // it. An override with no recorded source is read as the user's own, as below.
+  const storedOverride = sessionEntry.authProfileOverride?.trim() || undefined;
+  const namedByUser =
+    storedOverride &&
+    (sessionEntry.authProfileOverrideSource ??
+      (typeof sessionEntry.authProfileOverrideCompactionCount === "number" ? "auto" : "user")) === "user"
+      ? storedOverride
+      : undefined;
+  const order = resolveAuthProfileOrder({
+    cfg,
+    store,
+    provider,
+    routableFor: "chat",
+    ...(namedByUser ? { named: [namedByUser] } : {}),
+  });
   let current = sessionEntry.authProfileOverride?.trim();
 
   if (current && !store.profiles[current]) {

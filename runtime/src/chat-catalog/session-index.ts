@@ -8,10 +8,19 @@ import {
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { CHAT_KINDS, type ChatKind, chatKindSqlCase, deriveChatKind } from "../sessions/session-kind.js";
+import {
+  CHAT_KINDS,
+  type ChatKind,
+  chatKindSqlCase,
+  deriveChatKind,
+  type HarnessChatMode,
+  harnessModeOf,
+} from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
+import { agentScopeCondition } from "./agent-scope.js";
+import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -82,14 +91,6 @@ export type SessionIndexRow = {
 export const SESSION_USAGE_SCHEMA_VERSION = 1 as const;
 
 export type ContextProjectionSource = "transcript-path" | "compaction";
-
-const ACTIVE_SESSION_INDEX_WHERE = `session_index.deletedAt IS NULL AND NOT EXISTS (
-  SELECT 1 FROM trash_index
-   WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
-     AND trash_index.entityKey = session_index.sessionKey
-     AND trash_index.snapshotVersion = 1
-     AND json_extract(trash_index.snapshotJson, '$.currentSessionId') = session_index.sessionId
-)`;
 
 /** Narrow point-read used by context/tool usage surfaces. These fields stay
  * out of SessionIndexRow so session list payloads do not grow. */
@@ -541,6 +542,12 @@ export function sessionIndexOnStart(params: {
    * guessing, and the first call that does carry lineage fills them.
    */
   lineage?: { leadKey: string | null; rootKey: string; depth: number };
+  /**
+   * How a coding-harness chat was started, from the same session row the
+   * lineage comes from (`acp.mode`). Absent leaves the column alone; the
+   * chat's kind reads it (sessions/session-kind.ts).
+   */
+  harnessMode?: HarnessChatMode | null;
 }): string | null {
   const db = getDb();
   const ts = now();
@@ -568,8 +575,8 @@ export function sessionIndexOnStart(params: {
   // them. Lineage never changes for a session, so this fills and never clears.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, harnessMode, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
@@ -579,7 +586,8 @@ export function sessionIndexOnStart(params: {
        -- Always recomputed, but from the depth the row ends up with: a caller
        -- without lineage knows no depth, and classifying from its 0 turned
        -- every helper back into a chat on its next session_start.
-       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END")},
+       harnessMode = COALESCE(excluded.harnessMode, session_index.harnessMode),
+       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END", "COALESCE(excluded.harnessMode, session_index.harnessMode)")},
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -603,7 +611,8 @@ export function sessionIndexOnStart(params: {
       params.lineage?.leadKey ?? null,
       params.lineage?.rootKey ?? null,
       params.lineage?.depth ?? 0,
-      deriveChatKind(params.sessionKey, params.lineage?.depth),
+      deriveChatKind(params.sessionKey, params.lineage?.depth, params.harnessMode),
+      harnessModeOf(params.harnessMode),
       ts,
       ts,
     ),
@@ -784,11 +793,8 @@ export function sessionIndexMarkAllRead(opts?: {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
   }
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
   const kinds = (opts?.kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, kinds);
   if (kinds.length > 0) {
     conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
     bindings.push(...kinds);
@@ -938,10 +944,14 @@ export function sessionIndexTeamKeys(sessionKeyValues: string[]): string[] {
   }
   const db = getDb();
   const rootOf = db.prepare("SELECT rootKey FROM session_index WHERE sessionKey = ?");
-  const liveRow = db.prepare("SELECT 1 AS present FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL");
+  // Live rows only, as the comment above says: a chat in the Trash keeps its
+  // lineage columns, and a team move used to re-file it with the team.
+  const liveRow = db.prepare(
+    `SELECT 1 AS present FROM session_index WHERE sessionKey = ? AND ${ACTIVE_SESSION_INDEX_WHERE}`,
+  );
   const members = db.prepare(
     `SELECT sessionKey FROM session_index
-      WHERE rootKey = ? AND deletedAt IS NULL
+      WHERE rootKey = ? AND ${ACTIVE_SESSION_INDEX_WHERE}
       ORDER BY depth, sessionKey`,
   );
   const roots = new Set<string>();
@@ -1426,7 +1436,8 @@ export function sessionIndexSetLineage(
        leadKey   = excluded.leadKey,
        rootKey   = excluded.rootKey,
        depth     = excluded.depth,
-       chatKind  = excluded.chatKind,
+       -- From the row's own harness mode, which this call does not carry.
+       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "excluded.depth", "session_index.harnessMode")},
        updatedAt = excluded.updatedAt`,
   ).run(
     ...sqlParams(
@@ -1440,6 +1451,28 @@ export function sessionIndexSetLineage(
       ts,
     ),
   );
+}
+
+/**
+ * Record how a coding-harness chat was started, on its catalogue row.
+ *
+ * Called when the session row's ACP meta is written, so a harness chat's kind
+ * is right from its spawn: a persistent one is a chat the operator can type
+ * into and lists as one, a one-shot stays a helper (`deriveChatKind`). Creates
+ * the row when the spawn's own projection has not yet, the way
+ * `sessionIndexSetLineage` does, and leaves the recency alone: this is not
+ * activity. Never cleared: a closed harness chat stays in the list, read-only.
+ */
+export function sessionIndexSetHarnessMode(sessionKey: string, mode: HarnessChatMode): void {
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, depth, chatKind, harnessMode, createdAt, updatedAt)
+     VALUES (?, ?, 0, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       harnessMode = excluded.harnessMode,
+       chatKind    = ${chatKindSqlCase("excluded.sessionKey", "session_index.depth", "excluded.harnessMode")}`,
+  ).run(...sqlParams(sessionKey, deriveAgentId(sessionKey), deriveChatKind(sessionKey, 0, mode), mode, ts, ts));
 }
 
 /**
@@ -1559,6 +1592,24 @@ function escapeSessionKeyLikeFragment(fragment: string): string {
   return `%${fragment.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
 }
 
+function knownChatKinds(kinds: readonly string[] | undefined): string[] {
+  return (kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+}
+
+function appendAgentScopeCondition(
+  conditions: string[],
+  bindings: unknown[],
+  agentId: string | undefined,
+  kinds: readonly string[] | undefined,
+): void {
+  if (!agentId) {
+    return;
+  }
+  const scope = agentScopeCondition({ agentId, kinds });
+  conditions.push(scope.sql);
+  bindings.push(...scope.bindings);
+}
+
 function appendSessionKeyVisibilityCondition(
   conditions: string[],
   bindings: unknown[],
@@ -1638,10 +1689,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   const bindings: unknown[] = [];
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
@@ -1902,10 +1950,7 @@ export function sessionIndexCount(
   const bindings: unknown[] = [];
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
@@ -2201,7 +2246,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
        depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
        -- From the depth the row keeps, never from the rebuild's guess: a bulk
        -- entry without lineage wrote 'chat' over every helper it touched.
-       chatKind     = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END")},
+       chatKind     = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END", "session_index.harnessMode")},
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
@@ -2338,10 +2383,7 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   bindings.push(pattern, pattern, pattern);
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);

@@ -94,6 +94,10 @@ export const SHARE_WIDENING_EXPORTS: readonly string[] = [
   "createChatShare",
   "joinChatShare",
   "updateAgentShare",
+  // A read-only copy: made, or given a new snapshot, only by a person or a card.
+  "createReadonlyShare",
+  "updateReadonlyShare",
+  "refreshLiveReadonlyCopy",
   // Files-and-wake's module functions behind Always and the daily limit.
   "setShareChatAlways",
   "setShareChatBudgetLimit",

@@ -1,12 +1,16 @@
+import { createPinsHandlers } from "../agents/pins/pins-rpc.js";
 import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { loadConfig } from "../config/config.js";
+import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { createArcApprovalHandlers } from "../sessions/arc-approval-rpc.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
+import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
@@ -18,6 +22,7 @@ import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.j
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
 import { a2aHandlers } from "./server-methods/a2a.js";
+import { accountTestHandlers } from "./server-methods/account-test.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentHandlers } from "./server-methods/agent.js";
@@ -28,7 +33,9 @@ import { channelAllowHandlers } from "./server-methods/channel-allow.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatAppendHandlers } from "./server-methods/chat-append.js";
+import { chatCompactHandlers } from "./server-methods/chat-compact.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
+import { chatMeaningHandlers } from "./server-methods/chat-meaning.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
@@ -41,7 +48,7 @@ import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
 import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
 import { deviceHandlers } from "./server-methods/devices.js";
-import { doctorHandlers } from "./server-methods/doctor.js";
+import { embeddingProbeHandlers } from "./server-methods/embedding-probe.js";
 import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
 import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
@@ -51,8 +58,11 @@ import { foldHandlers } from "./server-methods/fold.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { inboxHandlers } from "./server-methods/inbox.js";
 import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
+import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
+import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
+import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -68,17 +78,20 @@ import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
+import { providerPlacesHandlers } from "./server-methods/providers-places.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
   rejectReservedEngramGatewayMutation,
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
+import { routingKindListsHandlers } from "./server-methods/routing-kind-lists.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
+import { sessionsCompactionHandlers } from "./server-methods/sessions-compaction.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { signedRequestsHandlers } from "./server-methods/signed-requests.js";
@@ -193,14 +206,25 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPanelsHandlers({ service: getPanelsService }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
+  // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
+  ...createTeamsHandlers(),
+  // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): append and query.
+  ...createJournalHandlers(),
+  // Pins on a session, for the operator's own surfaces: list, add, remove (agents/pins/pins-service.ts).
+  ...createPinsHandlers(),
+  // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from their own connection.
+  ...createArcApprovalHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,
   ...chatReportsHandlers,
+  ...chatCompactHandlers,
+  ...sessionsCompactionHandlers,
   ...memorySystemsHandlers,
   ...contextConnectionsHandlers,
   ...foldHandlers,
   ...foldSourcesHandlers,
+  ...memoryAccountsHandlers,
   ...searchEventsHandlers,
   ...sessionIndexHandlers,
   ...trashHandlers,
@@ -208,20 +232,25 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...webhookHandlers,
   ...debugHandlers,
   ...deviceHandlers,
-  ...doctorHandlers,
   ...engramHandlers,
   ...execApprovalsHandlers,
   ...webHandlers,
   ...modelsHandlers,
   ...modelPurposesHandlers,
+  ...judgeProbeHandlers,
+  ...embeddingProbeHandlers,
+  ...chatMeaningHandlers,
   ...routingHandlers,
+  ...routingKindListsHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,
   // The platform link (private-repo/1p/plans/platform-sign-in/): the control plane's upgrade
   // status for this instance, and the operator's button to start one.
   ...platformUpgradeHandlers,
   ...providersHandlers,
+  ...providerPlacesHandlers,
   ...providerHealthHandlers,
+  ...accountTestHandlers,
   ...observeHandlers,
   ...operatorHandlers,
   ...projectsHandlers,
@@ -249,6 +278,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...systemHandlers,
   ...systemResourcesHandlers,
   ...maintenanceTasksHandlers,
+  ...locksHandlers,
   ...updateHandlers,
   ...nodeHandlers,
   ...nodePendingHandlers,

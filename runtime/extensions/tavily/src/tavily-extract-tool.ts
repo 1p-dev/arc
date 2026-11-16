@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { jsonResult, readNumberParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
-import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/plugin-entry";
+import { resolveWebToolConnection } from "player-one/plugin-sdk/provider-web-search";
 import { runTavilyExtract } from "./tavily-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
@@ -44,7 +45,8 @@ const TavilyExtractToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createTavilyExtractTool(api: PlayerOnePluginApi) {
+/** The tool runs on the Tavily connection, read when it runs; not connected, it answers why. */
+export function createTavilyExtractTool(ctx: { config?: PlayerOneConfig }) {
   return {
     name: "tavily_extract",
     label: "Tavily Extract",
@@ -66,9 +68,20 @@ export function createTavilyExtractTool(api: PlayerOnePluginApi) {
       }
       const includeImages = rawParams.include_images === true;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
+      const resolved = await resolveWebToolConnection({
+        tool: "tavily_extract",
+        provider: "tavily",
+        config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
+      });
+      if (!resolved.ok) {
+        return jsonResult(resolved.result);
+      }
       return jsonResult(
         await runTavilyExtract({
-          cfg: api.config,
+          connection: resolved.connection,
           urls,
           query,
           extractDepth,

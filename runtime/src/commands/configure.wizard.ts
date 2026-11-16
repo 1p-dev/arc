@@ -136,38 +136,18 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
   const existingFetch = nextConfig.tools?.web?.fetch;
   const {
     resolveSearchProviderOptions,
-    resolveExistingKey,
-    hasExistingKey,
-    applySearchKey,
+    resolveDefaultSearchProvider,
     applySearchProviderSelection,
-    hasKeyInEnv,
+    describeSearchProviderConnection,
+    searchProviderHint,
+    searchProviderReady,
   } = await import("./onboard-search.js");
   const searchProviderOptions = resolveSearchProviderOptions(nextConfig);
-  const defaultProvider = searchProviderOptions[0]?.id;
-
-  const hasKeyForProvider = (provider: string): boolean => {
-    const entry = searchProviderOptions.find((e) => e.id === provider);
-    if (!entry) {
-      return false;
-    }
-    if (entry.requiresCredential === false) {
-      return true;
-    }
-    return hasExistingKey(nextConfig, provider) || hasKeyInEnv(entry);
-  };
-
-  const existingProvider = (() => {
-    const stored = existingSearch?.provider;
-    if (stored && searchProviderOptions.some((e) => e.id === stored)) {
-      return stored;
-    }
-    return searchProviderOptions.find((e) => hasKeyForProvider(e.id))?.id ?? defaultProvider;
-  })();
 
   note(
     [
       "Web search lets your agent look things up online using the `web_search` tool.",
-      "Choose a provider. Some providers need an API key, and some work key-free.",
+      "Choose a provider. Each runs on that provider's connection from the Accounts page; some need none.",
     ].join("\n"),
     "Web search",
   );
@@ -175,7 +155,8 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
   const enableSearch = guardCancel(
     await confirm({
       message: "Enable web_search?",
-      initialValue: existingSearch?.enabled ?? searchProviderOptions.some((e) => hasKeyForProvider(e.id)),
+      initialValue:
+        existingSearch?.enabled ?? searchProviderOptions.some((entry) => searchProviderReady(entry, nextConfig)),
     }),
     runtime,
   );
@@ -200,84 +181,32 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
         enabled: false,
       };
     } else {
-      const providerOptions = searchProviderOptions.map((entry) => {
-        const configured = hasKeyForProvider(entry.id);
-        return {
-          value: entry.id,
-          label: entry.label,
-          hint:
-            entry.requiresCredential === false
-              ? `${entry.hint} · key-free`
-              : configured
-                ? `${entry.hint} · configured`
-                : entry.hint,
-        };
-      });
-
       const providerChoice = guardCancel(
         await select({
           message: "Choose web search provider",
-          options: providerOptions,
-          initialValue: existingProvider,
+          options: searchProviderOptions.map((entry) => ({
+            value: entry.id,
+            label: entry.label,
+            hint: searchProviderHint(entry, nextConfig),
+          })),
+          initialValue: resolveDefaultSearchProvider(nextConfig, searchProviderOptions),
         }),
         runtime,
       );
 
-      nextSearch = { ...nextSearch, provider: providerChoice };
-
+      // A provider runs on its provider's connection, so no key is asked for:
+      // choosing it is the whole step (plan one-provider-connection, phase 4).
       const entry = searchProviderOptions.find((e) => e.id === providerChoice)!;
-      const credentialLabel = entry.credentialLabel?.trim() || `${entry.label} API key`;
-      const existingKey = resolveExistingKey(nextConfig, providerChoice);
-      const keyConfigured = hasExistingKey(nextConfig, providerChoice);
-      const envAvailable = entry.envVars.some((k) => Boolean(process.env[k]?.trim()));
-      const envVarNames = entry.envVars.join(" / ");
-      const needsCredential = entry.requiresCredential !== false;
-
-      if (!needsCredential) {
-        workingConfig = applySearchProviderSelection(workingConfig, providerChoice);
-        nextSearch = { ...workingConfig.tools?.web?.search };
-        note(
-          [
-            `${entry.label} works without an API key.`,
-            "Player One enabled the plugin and selected it as your web_search provider.",
-            ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
-          ].join("\n"),
-          "Web search",
-        );
-      } else {
-        const keyInput = guardCancel(
-          await text({
-            message: keyConfigured
-              ? envAvailable
-                ? `${credentialLabel} (leave blank to keep current or use ${envVarNames})`
-                : `${credentialLabel} (leave blank to keep current)`
-              : envAvailable
-                ? `${credentialLabel} (paste it here; leave blank to use ${envVarNames})`
-                : credentialLabel,
-            placeholder: keyConfigured ? "Leave blank to keep current" : entry.placeholder,
-          }),
-          runtime,
-        );
-        const key = (keyInput ?? "").trim();
-
-        if (key || existingKey) {
-          workingConfig = applySearchKey(workingConfig, providerChoice, (key || existingKey)!);
-          nextSearch = { ...workingConfig.tools?.web?.search };
-        } else if (keyConfigured || envAvailable) {
-          workingConfig = applySearchProviderSelection(workingConfig, providerChoice);
-          nextSearch = { ...workingConfig.tools?.web?.search };
-        } else {
-          nextSearch = { ...nextSearch, provider: providerChoice };
-          note(
-            [
-              "No key stored yet — web_search won't work until a key is available.",
-              `Store your ${credentialLabel} here or set ${envVarNames} in the Gateway environment.`,
-              `Get your API key at: ${entry.signupUrl}`,
-            ].join("\n"),
-            "Web search",
-          );
-        }
-      }
+      workingConfig = applySearchProviderSelection(workingConfig, providerChoice);
+      nextSearch = { ...nextSearch, ...workingConfig.tools?.web?.search, provider: providerChoice };
+      note(
+        [
+          ...describeSearchProviderConnection(entry, nextConfig),
+          `Player One selected ${entry.label} as your web_search provider.`,
+          ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
+        ].join("\n"),
+        "Web search",
+      );
     }
   }
 

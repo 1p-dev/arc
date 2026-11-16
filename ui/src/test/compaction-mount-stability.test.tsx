@@ -1,15 +1,15 @@
-import { render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The compaction episode mounts ONCE.
  *
  * The operator's requirement of 2026-09-16: "make sure the ui mounts all of
  * that in a stable way, so it doesnt jump or re-draw as the transitions and
- * events happen." The episode component is a 40 px shell wrapping a canvas
- * whose clock lives for the life of the mount, so a remount is not a cosmetic
- * detail: it restarts the sweep, replays the width transition from zero and
- * shows as a blink in the middle of the transcript.
+ * events happen." The open card holds a ribbon whose CSS animation runs for
+ * as long as its element does, so a remount is not a cosmetic detail: it
+ * restarts the sweep from its first frame and shows as a blink in the middle
+ * of the transcript.
  *
  * `compaction-episode.test.tsx` already pins the component against a `rerender`
  * with a hand-built episode prop. This file pins the layer above it -- the real
@@ -20,9 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * same rows as fresh objects, a reconnect, and a refetch that duplicates or
  * reorders rows.
  *
- * Mounts are counted two ways, because either alone can lie: the DOM node
- * identity of the shell and its canvas (a remount replaces both), and the
- * number of 2D contexts taken (the engine takes exactly one per mount).
+ * Mounts are counted by DOM node identity: the episode's root and its light (a
+ * remount replaces both). The row stays under the result pill, so the light
+ * keeps its identity through the outcome too.
  */
 
 const holder = vi.hoisted(() => ({ MessageContext: undefined as unknown as React.Context<unknown> }));
@@ -72,11 +72,11 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 import type { ReactElement } from "react";
 import { InlineSystemTimeline, SystemMessage } from "@/components/assistant-ui/thread/SystemMessage";
 import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import type { LiveCompaction } from "@/lib/compaction-episode";
 import {
   findThreadEntryElement,
   findThreadNavigationTargetByEntryId,
 } from "@/components/assistant-ui/thread/thread-navigation";
-import { installCanvasDouble } from "./compaction-bar-doubles";
 
 const REDUCTION = { sourcePrefixTokens: 394_423, replacementTokens: 6_573, savingsTokens: 387_850 };
 
@@ -164,8 +164,8 @@ function refetched(rows: RawChatMessage[]): RawChatMessage[] {
  * rendered by the real `SystemMessage` and the folded system markers by the
  * real `InlineSystemTimeline`.
  */
-function MiniThread({ rows }: { rows: RawChatMessage[] }): ReactElement {
-  const messages = convertToThreadMessages(rows);
+function MiniThread({ rows, live }: { rows: RawChatMessage[]; live?: LiveCompaction | null }): ReactElement {
+  const messages = convertToThreadMessages(rows, { liveCompaction: live ?? null });
   const Provider = (holder.MessageContext as React.Context<unknown>).Provider;
   return (
     <div data-testid="thread">
@@ -179,13 +179,9 @@ function MiniThread({ rows }: { rows: RawChatMessage[] }): ReactElement {
 }
 
 const shell = () => document.querySelector<HTMLElement>("[data-compaction-episode]");
-const surface = () => document.querySelector<HTMLCanvasElement>("[data-compaction-episode] canvas");
+const ribbon = () => document.querySelector<HTMLElement>("[data-compaction-episode] .compaction-ribbon-glow");
 
 describe("the compaction episode mounts once", () => {
-  let canvasDouble: ReturnType<typeof installCanvasDouble>;
-  let contexts: number;
-  let restoreCount: () => void;
-
   beforeEach(() => {
     gateway.request.mockReset();
     gateway.request.mockResolvedValue({ reports: [] });
@@ -193,29 +189,9 @@ describe("the compaction episode mounts once", () => {
     thread.isRunning = false;
     compactionFlags.live = false;
     compactionFlags.banner = false;
-    canvasDouble = installCanvasDouble();
-    // One 2D context per engine, one engine per mount: this is the instance
-    // counter. It sits over the double so the recorded context still answers.
-    contexts = 0;
-    const doubled = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function getContext(
-      this: HTMLCanvasElement,
-      ...args: unknown[]
-    ) {
-      contexts += 1;
-      return (doubled as (...a: unknown[]) => unknown).apply(this, args);
-    } as unknown as typeof HTMLCanvasElement.prototype.getContext;
-    restoreCount = () => {
-      HTMLCanvasElement.prototype.getContext = doubled;
-    };
   });
 
-  afterEach(() => {
-    restoreCount();
-    canvasDouble.restore();
-  });
-
-  it("survives every event of a live episode with one DOM node and one canvas", () => {
+  it("survives every event of a live episode with one DOM node and one ribbon", () => {
     // Unique ids and seqs per scenario: the converter's cache is module-level.
     const base = [
       assistantRow({ entryId: "a-live-1", seq: 100, text: "Earlier reply." }),
@@ -244,16 +220,16 @@ describe("the compaction episode mounts once", () => {
     thread.isRunning = true;
     const { rerender } = render(<MiniThread rows={[...base, requested]} />);
     const node = shell();
-    const canvas = surface();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-live-req");
+    const sweep = ribbon();
+    expect(node).toHaveAttribute("data-compaction-episode", "op-live");
     expect(node).toHaveAttribute("data-phase", "compacting");
-    expect(canvas).not.toBeNull();
-    expect(contexts).toBe(1);
+    expect(sweep).not.toBeNull();
 
+    // The root never changes, and neither does the light: the result fades
+    // its row out under the pill rather than replacing it.
     const stillTheSame = (why: string) => {
       expect(shell(), why).toBe(node);
-      expect(surface(), why).toBe(canvas);
-      expect(contexts, why).toBe(1);
+      expect(ribbon(), why).toBe(sweep);
     };
 
     // The running edge.
@@ -331,7 +307,6 @@ describe("the compaction episode mounts once", () => {
     compactionFlags.live = true;
     const { container, rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
-    expect(contexts).toBe(1);
 
     const whole = [...base, requested, running, marker, completed];
     compactionFlags.live = false;
@@ -357,17 +332,15 @@ describe("the compaction episode mounts once", () => {
     compactionFlags.live = true;
     const { rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
-    const canvas = surface();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-order-req");
-    expect(contexts).toBe(1);
+    const sweep = ribbon();
+    expect(node).toHaveAttribute("data-compaction-episode", "op-order");
 
     // The same two edges, the running one first. The episode's identity is the
     // REQUEST's, wherever the request sits in the delivered page.
     rerender(<MiniThread rows={[...base, running, requested]} />);
     expect(shell(), "out-of-order refetch").toBe(node);
-    expect(surface(), "out-of-order refetch").toBe(canvas);
-    expect(contexts, "out-of-order refetch").toBe(1);
-    expect(shell()).toHaveAttribute("data-compaction-episode", "s-order-req");
+    expect(ribbon(), "out-of-order refetch").toBe(sweep);
+    expect(shell()).toHaveAttribute("data-compaction-episode", "op-order");
   });
 
   it("keeps one node when a refetch duplicates the request row", () => {
@@ -384,14 +357,12 @@ describe("the compaction episode mounts once", () => {
     compactionFlags.live = true;
     const { rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
-    const canvas = surface();
-    expect(contexts).toBe(1);
+    const sweep = ribbon();
 
     rerender(<MiniThread rows={[...base, requested, refetched([requested])[0], running]} />);
     expect(document.querySelectorAll("[data-compaction-episode]"), "one card per episode").toHaveLength(1);
     expect(shell(), "duplicated request row").toBe(node);
-    expect(surface(), "duplicated request row").toBe(canvas);
-    expect(contexts, "duplicated request row").toBe(1);
+    expect(ribbon(), "duplicated request row").toBe(sweep);
   });
 
   it("keeps the card through the gap between the end event and the completed entry", () => {
@@ -423,25 +394,109 @@ describe("the compaction episode mounts once", () => {
     thread.isRunning = false;
     const { rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
-    const canvas = surface();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-gap-req");
-    expect(contexts).toBe(1);
+    const sweep = ribbon();
+    expect(node).toHaveAttribute("data-compaction-episode", "op-gap");
 
     // The end event lands first. The transcript has not moved yet.
     compactionFlags.live = false;
     rerender(<MiniThread rows={[...base, requested, running]} />);
     expect(shell(), "the end event arrives before the completed entry").toBe(node);
-    expect(surface(), "the end event arrives before the completed entry").toBe(canvas);
-    expect(contexts, "the end event arrives before the completed entry").toBe(1);
+    expect(ribbon(), "the end event arrives before the completed entry").toBe(sweep);
 
     // Then the boundary, then the outcome.
     rerender(<MiniThread rows={[...base, requested, running, marker]} />);
     expect(shell(), "boundary after the end event").toBe(node);
     rerender(<MiniThread rows={[...base, requested, running, marker, completed]} />);
     expect(shell(), "outcome after the end event").toBe(node);
-    expect(surface(), "outcome after the end event").toBe(canvas);
-    expect(contexts, "outcome after the end event").toBe(1);
     expect(node).toHaveAttribute("data-phase", "completed");
+  });
+
+  it("keeps one node from the live card, through the entries that replace it, to the result", () => {
+    // A run that only compacts writes its entries after its call, so the card is first drawn from the tab's live
+    // record (hooks/useLiveCompaction.ts), keyed by the episode's operation id, which is the id the entries carry.
+    // The hand-over to them must not remount it: that restarts the light and fades the row out and in again, at the
+    // most visible moment of the compaction.
+    const base = [
+      assistantRow({ entryId: "a-handoff-1", seq: 600, text: "Earlier reply." }),
+      userRow({ entryId: "u-handoff-1", seq: 601, text: "/compact" }),
+    ];
+    const live: LiveCompaction = { operationId: "op-handoff", stage: "running", requestSource: "user" };
+    const requested = statusRow({
+      entryId: "s-handoff-req",
+      seq: 602,
+      state: "requested",
+      operationId: "op-handoff",
+      requestSource: "user",
+    });
+    const running = statusRow({ entryId: "s-handoff-run", seq: 603, state: "running", operationId: "op-handoff" });
+    const marker = markerRow({ entryId: "cmp-handoff", seq: 604 });
+    const completed = statusRow({
+      entryId: "s-handoff-done",
+      seq: 605,
+      state: "completed",
+      operationId: "op-handoff",
+      reductiveness: REDUCTION,
+    });
+
+    compactionFlags.live = true;
+    thread.isRunning = false;
+    const { rerender } = render(<MiniThread rows={base} live={live} />);
+    const node = shell();
+    const sweep = ribbon();
+    expect(node).toHaveAttribute("data-compaction-episode", "op-handoff");
+    expect(node).toHaveAttribute("data-phase", "compacting");
+    expect(document.querySelectorAll("[data-compaction-episode]"), "one card").toHaveLength(1);
+
+    // The entries land (the live record has not been cleared yet): the live row yields, the card stays.
+    rerender(<MiniThread rows={[...base, requested, running]} live={live} />);
+    expect(shell(), "the first entries land").toBe(node);
+    expect(ribbon(), "the first entries land").toBe(sweep);
+    expect(document.querySelectorAll("[data-compaction-episode]"), "one card, not two").toHaveLength(1);
+
+    // The record is cleared with the entries still open, then the compaction and its outcome.
+    rerender(<MiniThread rows={[...base, requested, running]} live={null} />);
+    expect(shell(), "the record clears").toBe(node);
+    rerender(<MiniThread rows={[...base, requested, running, marker, completed]} live={null} />);
+    expect(shell(), "the outcome").toBe(node);
+    expect(ribbon(), "the outcome").toBe(sweep);
+    expect(node).toHaveAttribute("data-phase", "completed");
+  });
+
+  it("keeps one node when the live record names its episode after the card is drawn, and a stage changes", () => {
+    const base = [userRow({ entryId: "u-named-1", seq: 610, text: "/compact" })];
+    compactionFlags.live = true;
+    thread.isRunning = false;
+    const { rerender } = render(<MiniThread rows={base} live={{ operationId: "op-named", stage: "requested" }} />);
+    const node = shell();
+    const sweep = ribbon();
+
+    // The runtime's start moves the same episode to its running stage: a CSS cross-fade, not a new element.
+    rerender(<MiniThread rows={base} live={{ operationId: "op-named", stage: "running", requestSource: "user" }} />);
+    expect(shell()).toBe(node);
+    expect(ribbon()).toBe(sweep);
+    expect(node).toHaveAttribute("data-phase", "compacting");
+    expect(screen.getByRole("status")).toHaveTextContent("Compacting");
+  });
+
+  it("draws one card, and no second, when the live record has not named its episode yet", () => {
+    const base = [userRow({ entryId: "u-unnamed-1", seq: 620, text: "/compact" })];
+    compactionFlags.live = true;
+    const { rerender } = render(<MiniThread rows={base} live={{ stage: "requested", requestSource: "user" }} />);
+    expect(document.querySelectorAll("[data-compaction-episode]")).toHaveLength(1);
+
+    // Naming the episode is the one time the key changes: one card still, never two.
+    rerender(<MiniThread rows={base} live={{ operationId: "op-unnamed", stage: "running", requestSource: "user" }} />);
+    expect(document.querySelectorAll("[data-compaction-episode]")).toHaveLength(1);
+    expect(shell()).toHaveAttribute("data-compaction-episode", "op-unnamed");
+  });
+
+  it("draws the live card although no turn runs, because the chat says a compaction does", () => {
+    // The stale guard stands an open durable row down when nothing says it is live. The live record is what says so.
+    const base = [userRow({ entryId: "u-guard-1", seq: 630, text: "/compact" })];
+    thread.isRunning = false;
+    compactionFlags.live = true;
+    render(<MiniThread rows={base} live={{ operationId: "op-guard", stage: "running" }} />);
+    expect(shell()).not.toBeNull();
   });
 
   it("stands down an open episode that has never been live", () => {
@@ -462,10 +517,8 @@ describe("the compaction episode mounts once", () => {
     thread.isRunning = false;
     const { rerender } = render(<MiniThread rows={rows} />);
     expect(shell()).toBeNull();
-    expect(contexts).toBe(0);
     rerender(<MiniThread rows={refetched(rows)} />);
     expect(shell(), "a refetch does not make a dead episode live").toBeNull();
-    expect(contexts, "a refetch does not make a dead episode live").toBe(0);
   });
 
   it("still retires a stale open episode a later durable row proves dead", () => {
@@ -487,13 +540,10 @@ describe("the compaction episode mounts once", () => {
     thread.isRunning = false;
     render(<MiniThread rows={rows} />);
     expect(shell()).toBeNull();
-    expect(contexts).toBe(0);
   });
 });
 
 describe("the compaction episode does not redraw on unrelated thread traffic", () => {
-  let canvasDouble: ReturnType<typeof installCanvasDouble>;
-
   beforeEach(() => {
     gateway.request.mockReset();
     gateway.request.mockResolvedValue({ reports: [] });
@@ -501,11 +551,6 @@ describe("the compaction episode does not redraw on unrelated thread traffic", (
     thread.isRunning = false;
     compactionFlags.live = false;
     compactionFlags.banner = false;
-    canvasDouble = installCanvasDouble();
-  });
-
-  afterEach(() => {
-    canvasDouble.restore();
   });
 
   it("renders once per episode state and not at all for the thread's own traffic", () => {

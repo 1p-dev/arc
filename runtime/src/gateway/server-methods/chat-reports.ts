@@ -1,4 +1,5 @@
 import { isChatUiClient, isGatewayCliClient } from "../../utils/message-channel.js";
+import { withCompactionReportFacts } from "../compaction-report-facts.js";
 import { listCompactionReportsPage, listSessionCompactionReports } from "../compaction-reports-store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
@@ -40,9 +41,11 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+      // One session's list carries what started each compaction and its
+      // sizes, so the chat settings modal reads one list and not the transcript.
       respond(true, {
         sessionKey,
-        reports: listSessionCompactionReports(sessionKey),
+        reports: withCompactionReportFacts(sessionKey, listSessionCompactionReports(sessionKey)),
         eventuallyConsistent: true,
       });
       return;

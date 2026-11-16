@@ -2,7 +2,7 @@
 
 This page explains how [Agents](https://docs.1p.dev/parts/agents/) works.
 
-An agent is three things held apart on purpose: a registration record, a workspace of files, and a capability profile the rest of the platform reasons over. Only the first confers existence. A directory, a profile card or a stale project link can each describe an unregistered agent, and none of them admits one.
+An agent is three things held apart on purpose: a registration record, a workspace of files, and a capability card the rest of the platform reasons over. Beside them sits its agent profile, a row in 1p.db that says what kind of agent it is ([Agent profiles](#agent-profiles)). Only the registration confers existence. A directory, a profile card or a stale project link can each describe an unregistered agent, and none of them admits one.
 
 ## Registration is the only authority
 
@@ -10,11 +10,73 @@ An agent exists when a valid `<state>/agents/<id>/agent.json` composes into `age
 
 An entry may carry only the keys in `ALLOWED_AGENT_KEYS` (`runtime/src/agents/registry/agent-entry-canon.ts`), among them `workspace`, `agentDir`, `model`, `skills`, `identity`, `subagents`, `sandbox` and `tools`. The boot sweep strips anything else: the schema is strict, so an entry carrying a stray key cannot be written at all.
 
-## The profile
+## The card
 
 Beside the registration sits `<state>/agents/<id>/profile.json`: the routing card, holding `capabilities`, `strengths`, `antiPatterns`, `searchKeywords`, `preloadSkills`, `role` and `domain`. `runtime/src/agents/agent-registry.ts` reads it per call and revalidates by one stat on mtime, size, ctime and inode, so a write from another process is visible immediately. It is deliberately neither a module-scoped map, which hid out-of-process creations until the next restart, nor a file watcher, which once exhausted inotify.
 
 A profile never manufactures an agent. An orphaned card stays inert, and when the authority cannot be read, profile metadata must not become a fallback roster. The two reserved system agents run the other way: `engram` and `passthrough` resolve to fixed built-ins whether registered or not, and a card on disk cannot override them.
+
+## Agent profiles
+
+An agent profile says what an agent of one kind starts with: the tool group it may use, the tools loaded from its first call, the skills force-loaded and hinted, which default `prompt-config.json` it seeds, and which base prompt blocks it has. The profiles are one table, `AGENT_PROFILES` in `runtime/src/agents/agent-profiles/table.ts`: `main`, `coordinator`, `worker`, `coding`, `public`, `engram` and `passthrough`. The nano-skill layers and tool kernels they are built from are in `layers.ts`. The role tables in `prompt-config/config.ts` and the role-to-group mapping in `registry/provision-tool-policy.ts` read these lists and keep no copy, and `table.one-owner.test.ts` holds them to that. A worker's kind (`coder`, `writer`, `designer`, `researcher`, `sysadmin`, `debugger`, `general`, `flowdown-compiler`) is the worker profile with that kind's domain skills (`worker-kinds.ts`). The design is in [private-repo/1p/plans/agent-profiles/PLAN.md](https://github.com/example-org/private-repo/blob/main/1p/plans/agent-profiles/PLAN.md).
+
+The word has two older meanings that this leaves alone: the card above (`profile.json`, the `AgentProfile` type), and a tool policy's `tools.profile`, the base list a tool group starts from ([Tools and tool policy](../runtime/tools.md#groups-profiles-and-lists)).
+
+### The row
+
+Which profile an agent has is its row of `agent_profiles` in `1p.db`, schema version 60, created by `ensureAgentProfilesSchema` in `runtime/src/player-one-db/agent-profiles-schema.ts`. `runtime/src/agents/agent-profiles/store.ts` is the only module that reads or writes it, and `store.one-owner.test.ts` holds the tree to that.
+
+| Column | Holds |
+|---|---|
+| `agent_id` | the key: the registered id as a turn spells it (`agentProfileRowKey`, through `normalizeAgentId`). Not a foreign key, because registrations are files |
+| `profile` | the profile's id. No CHECK, so a row a later image writes survives a rollback: the store reads an id it does not know as no row |
+| `worker_kind` | a worker's kind, when it has one |
+| `provenance` | `chosen`, a profile somebody gave the agent, or `guessed`, one worked out from its facts |
+| `created_at`, `updated_at` | timestamps |
+
+There is no project column. An agent's projects are its `project_links` rows in the same database, and a project's profiles are a join on them. The backup census carries the rows in the `instance` part; a single agent's export does not carry its row.
+
+`resolveAgentProfileId` (`resolve.ts`) answers an agent's profile in this order:
+
+1. `engram` or `passthrough`, by the reserved id;
+2. `public`, when the agent is jailed, read live through `isAgentJailed`, which counts the instance's default jail and fails closed while the registrations cannot be read;
+3. its row, chosen or guessed, when the row names a profile this image knows. A guessed `public` row is no row, so a guess cannot keep an agent public once its jail is lifted; a chosen `public` row stands;
+4. otherwise the inference, `guessAgentProfileId` (`guess.ts`), which follows the tool policy's own facts: the agent's own sandbox block, its stored tool group, the registration's `default` flag and its `tools.profile`.
+
+This runs on every prompt build, so a row that cannot be read is no row: the agent is answered by the inference, and the failure is logged once an interval. Nothing that takes authority from a profile may take that fallback for the answer, because the inference can be wider than the profile somebody chose.
+
+Every agent has its row from the moment it is registered (below). The boot step `fillGuessedAgentProfiles` (`fill.ts`, run after core agents are provisioned) writes a guessed row for a registered agent whose row gives no profile, removes the guessed rows of agents no longer registered, never touches a chosen row and never rewrites a row that gives a profile: a guessed row is written once and not refreshed from the facts. Every boot it runs it logs `[agent-profiles] evt=agent-profile-rows agents=<n> differ=<n>`, and one `evt=agent-profile-row-differs agent=<id> row=<profile> facts=<profile>` line for each agent whose guessed row decides another profile than its facts alone would, such as one whose registration was edited by hand.
+
+### What a profile decides
+
+- **The base prompt blocks**, for every agent (`resolveAgentPromptBlocks`): the cards guidance, the toolsets table, the operator card, the chat-surface skills and the site and project instruction files. Every profile but `coding` allows them all ([Prompt assembly](../runtime/prompt-assembly.md)).
+- **Skills and the tools loaded from the first call**, only for a profile marked `exact`, which today is `coding` (`exactAgentProfile` in `row.ts`). Its lists are the whole of what the agent starts with: the shared nano layer is not merged back, a skill list in the agent's own `prompt-config.json` adds to them, and a stored tool list replaces the profile's, as it does for every agent. Every other agent's skills and loaded tools are still looked up by its id, as before profiles. The jail is read first in both readers, so a jailed agent's lists are the jail's whatever its row says.
+- **Who may join a team**: a customer-facing agent, which is one jailed or one whose profile is `public`, is refused ([Teams](teams.md)).
+
+Tools are not read from the row. A profile's tool group, and what it leaves out, are stored as the agent's tool override in `plugin-state.json` at creation, which the boot sweep and every `TOOL_CONFIG_VERSION` reconcile rebuild the same policy from.
+
+### Creating with a profile
+
+`agent_create` and `agent_forge` take `profile` and `tools: { deny }`, checked once at the boundary (`parseCreationProfile` in `choice.ts`, `planCreationProfile` in `creation.ts`). A creating agent chooses among the lean profiles only (`CREATABLE_AGENT_PROFILE_IDS`): `worker`, `coding`, and `public` only with `sandbox: true`. `main` and `coordinator` are refused with `profile_operator_creates`, since the agents that talk with the operator are the operator's to create; `engram` and `passthrough` are fixed by their ids; a near spelling is refused with the id to use and never mapped. `tools` takes `deny` and nothing else, denied names must be tools the instance knows and are reduced to the spelling the policy matches, wildcards and `group:` entries are refused, and `tools` without `profile` is refused. On an instance whose default is a jail, a profile or tools are refused (`profile_under_default_jail`), because the new agent is jailed whatever it is called. With neither argument, creation is as it was before profiles.
+
+A choice gives no agent a tool that creation without one would not have given it: a chosen profile registers its group's template less the denied names, and nothing can be added. The one exception is a profile's own `inPlaceOf`, a narrower tool given in place of one of the group's. So nothing compares the new agent with its creator and nobody is asked.
+
+### The coding profile
+
+`coding` is for background coding work: "almost no base prompt", no major tools or skills and "nothing of the web interface" (the owner, 2026-11-10).
+
+- **Tools:** the worker group less the web-interface tools (`WEB_INTERFACE_TOOLS`: `ui_show`, `ui_update`, `panels`, `panel_command`, `chat_folders`, `team_chat_display`, `avatar_browse`, `avatar_set`), stored as a deny, and `teammate_send` in place of `teammate`. Loaded from the first call (`CODING_TOOL_KERNEL`): `context_search`, `tools_load`, `skills_load`, `read`, `edit`, `write` and `exec`.
+- **Skills:** seven force-loaded (`NANO_CODING` and `SECURITY`), none hinted.
+- **Blocks:** no cards guidance, toolsets table, operator card or chat-surface skill. It keeps the instruction files, ROLE.md, the host rules, the system paths and its workspace and runtime lines.
+- **Role:** `runtime/assets/workspace-templates/roles/coding.md`, which tells it to read a repository's `AGENTS.md` and `CLAUDE.md` before changing anything. A coding creation writes it over a ROLE.md a kept workspace already holds.
+
+### The Tools tab and the row
+
+A group change on the Tools tab, or a permission request that changes the group, records that group's profile as a chosen row (`recordProfileOfChosenToolGroup` in `tool-group-change.ts`); a save that keeps the group records nothing, so a coding agent given one tool back stays a coding agent. A reset (`agent.tools.set` with `clear: true`) records the guessed profile again, except for an agent whose chosen profile narrows its group, `coding` today: its reset stores the override its creation stored and keeps the row, so it returns to the coding profile's tools rather than becoming a plain worker. A row that cannot be read refuses the reset with `clear_failed`, so a coding agent is never widened on a guess.
+
+### A worker's kind
+
+`declaredWorkerKind` (`worker-kinds.ts`) is the one rule: the agent's id when it names a kind, else the kind whose domain skill is `job-worker-<domain>` for the domain its card declares (`code`, `writing`, `creative`, `research`, `sysadmin`), else `general`. No domain makes a debugger: that kind is the Debugger agent, by its id. Nothing reads a kind from the words of a title or description. The forge seeds a forged agent's skills from its domain and profile (`buildForgedSkillsConfig`), and a worker's row records the kind its declared domain gives.
 
 ## Strengths, and how the coordinator reads them
 
@@ -71,8 +133,20 @@ Three rules govern them. `skills.yaml` holds slug arrays only, and the loader re
 | Skill allow-list | `agents.list[].skills`. |
 | Preloaded skills | `profile.json`, mirrored into `plugin-state.json`. |
 | Prompt assembly | `prompt-config.json` in the workspace. |
+| Agent profile | Its row of `agent_profiles` in 1p.db ([Agent profiles](#agent-profiles)). |
 
-The groups are `main` (profile `full`), `coordinator` (`messaging`), `worker` (`coding`), `coder` (deprecated, resolves to `worker`), `support` (an exclusive allow-list), `engram` (clamped) and `passthrough` (`deny: ["*"]`).
+The tool groups are `main` (tool profile `full`), `coordinator` (`messaging`), `worker` (`coding`, the tool policy's base list and not the coding agent profile), `support` (an exclusive allow-list), `engram` (clamped) and `passthrough` (`deny: ["*"]`).
+
+## One door for what is stored about an agent
+
+What is stored about an agent sits in several places with no transaction across them, so two functions own every path in and out of it (`runtime/src/agents/agent-record/`).
+
+- **`settleNewAgentRecord`** (`settle.ts`) runs once the registration is durable, and so only for the call that made it, on every path that registers an agent: `agent_create`, the `agents.create` RPC, the CLI's `agents add`, an import, the backup applier, core provisioning and the dev-fake agents (`agent-profiles/store.one-owner.test.ts` holds each to it). It clears what an earlier agent of the same id left in `plugin-state.json` and its contact card, stores a chosen profile's tool override, writes the agent's row (the chosen profile, or the guess), and puts a `prompt-config.json` already in its workspace through the boot's own pass. A built-in agent keeps what is stored under its id, since a registration file that fails its schema is missing for that boot and comes back as the same agent. It never throws; a chosen profile it could not store comes back as a note for the creator.
+- **`removeAgentRecord`** (`remove.ts`) is the one removal every delete shares: the `agent.delete` teardown (behind the `agent_delete` tool and a failed creation's rollback), the `agents.delete` RPC, the CLI's `agents delete` with no gateway running, and the removal of an imported agent. It attempts each place in `STORED_PLACES` whatever the others did: the workspace rows, applied updates, tags, contact card and legacy context defaults in the orchestration store; project links, sandbox suggestions, the profile row and team memberships in 1p.db; the five agent-keyed sections of `plugin-state.json` in one write; the agent's entry in `exec-approvals.json`; and the card. It never throws, and a place that failed is reported by name in its `steps`. The registration prune comes before it in the caller, and the workspace is kept or trashed by the caller's choice.
+
+`plugin-state.json` holds five sections about agents: `toolConfig` with `toolConfigVersion`, `ownerAgent`, `agentTitle`, `preloadSkills` and `agentUsage`. `plugin-state-file.ts` is its one reader and writer (`plugin-state-file.one-owner.test.ts`): every write is one read, change and rename, queued in the process, under a file lock other processes honour (`plugin-state.json.write-lock`) and read fresh inside it, and a change that leaves the document as it was writes nothing. A file that is there and does not parse as a JSON object refuses every write with `PluginStateUnreadableError` and is left byte for byte, logged once a process as `evt=plugin_state_unreadable`; an empty file reads as no file.
+
+The CLI's `agents delete` asks this instance's gateway to do the delete (`agent.delete`) when one answers, because the stores are the gateway's while it runs. It deletes by itself only when nothing is listening at the gateway's address, or when the config names a remote gateway, which is not this instance's; when something is listening and does not answer, it deletes nothing and says so (`runtime/src/commands/agents.delete-gateway.ts`).
 
 ## How the coordinator differs
 
@@ -82,7 +156,7 @@ Jobs bind to it structurally: `job_create` sets `team.coordinator.agentId` to th
 
 ## Where they are seen
 
-Setup here is agent-first: agents are created by asking the main assistant, not on a form. Manage > Agents (`/agents`) is where they are seen and adjusted, and **New agent** there opens a forge chat with the gallery beside it. An agent's own page is `/agents/<name>`, with `info`, `skills`, `workspace`, `task`, `projects` and `advanced` tabs. Advanced opens on its Permissions sub-tab (`/agents/<name>/advanced/permissions`, the agent's [permission mode](../runtime/tools.md#permission-modes-and-command-approvals) and its allowed and blocked programs), followed by Models, Voice, Tools, Prompt (hidden for an agent with no base prompt), Memory and Dangerous (`ui/src/pages/agents/agent-advanced-tabs.ts`). The reserved Engram agent shows Models alone.
+Setup here is agent-first: agents are created by asking the main assistant, not on a form. Manage > Agents (`/agents`) is where they are seen and adjusted, and **New agent** there opens a forge chat with the gallery beside it. An agent's own page is `/agents/<name>`, with `info` (labelled with the agent's name), `workspace`, `skills`, `settings`, `projects` and `advanced` tabs, the menu at the top and a submenu under it for a tab with sections. Settings opens on Permissions (`/agents/<name>/settings/permissions`, the agent's [permission mode](../runtime/tools.md#permission-modes-and-command-approvals) and its allowed and blocked programs), followed by Models, Voice and Memory (`ui/src/pages/agents/agent-settings-tabs.ts`); Advanced holds Tools, Prompt (hidden for an agent with no base prompt) and Dangerous (`agent-advanced-tabs.ts`). Links from before Settings existed (`/advanced/permissions` and the like) are rewritten to their new place (`agentPageLocation` in `agent-page-subtabs.ts`). The reserved Engram agent shows Settings > Models alone.
 
 ## Related
 

@@ -37,6 +37,7 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { listMemorySystems } from "../../knowledge/memory-systems.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { systemAgentRefusal } from "../policy/system-agents.js";
 import { isCoreAgentId } from "../registry/agent-entry-canon.js";
 import { teardownAgentRegistration } from "../registry/delete.js";
 
@@ -168,7 +169,7 @@ export function createAgentDeleteTool() {
     name: "agent_delete",
     label: "Delete Agent",
     description:
-      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit 1p.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fail closed until repointed or deleted); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, and core-provisioned agents (boot re-creates those).",
+      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit 1p.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fail closed until repointed or deleted); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, system agents (`protected_system_agent`), and core-provisioned agents (boot re-creates those).",
     parameters: {
       type: "object",
       required: ["agentId"],
@@ -193,6 +194,10 @@ export function createAgentDeleteTool() {
 
       if (agentId === "main") {
         return err("protected_agent", "main is the platform's own agent and cannot be deleted.");
+      }
+      const systemRefusal = systemAgentRefusal(agentId, "delete");
+      if (systemRefusal) {
+        return err(systemRefusal.error, systemRefusal.message);
       }
       if (isCoreAgentId(agentId)) {
         return err(
@@ -230,8 +235,7 @@ export function createAgentDeleteTool() {
         (orphanCron.length
           ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.`
           : "");
-      const teamNote =
-        " If this instance runs teams, remove the agent from its team via the team-management skill (roster in the owning team skill; this tool does not edit skills).";
+      const teamNote = " Its team memberships go with it.";
 
       // ── The confirm lock ────────────────────────────────────────────────
       if (params.confirm !== agentId) {

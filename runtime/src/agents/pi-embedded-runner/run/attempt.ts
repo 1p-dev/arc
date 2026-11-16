@@ -16,7 +16,8 @@ import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
-import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
+import { getSessionEntry, resolveStorePath, updateSessionStoreEntry } from "../../../config/sessions.js";
+import type { ModelInitiatedBy } from "../../../config/sessions/types.js";
 import type { ModelCompatConfig } from "../../../config/types.models.js";
 import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
 import {
@@ -33,6 +34,7 @@ import {
 } from "../../../infra/net/undici-global-dispatcher.js";
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
@@ -70,35 +72,49 @@ import {
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../../bootstrap-files.js";
 import { createCacheTrace } from "../../cache-trace.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../../channel-tools.js";
+import { isMeasuredBasePrompt, readSessionBasePrompt } from "../../compaction-base-prompt.js";
 import {
   estimateCompactionImmutablePromptTokens,
   resolveCompactionBoundaries,
   type CompactionBoundaries,
 } from "../../compaction-boundaries.js";
+import type { CompactionCacheCallTransport } from "../../compaction-cache-call-transport.js";
 import {
   createPlayerOneCompactionScheduler,
   isPlayerOneCompactionSafeSeamPause,
-  pauseForPendingPlayerOneCompaction,
   type PlayerOneCompactionRequest,
   type PlayerOneCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
+import { resolveCompactionSettings } from "../../compaction-settings.js";
+import { resolveCompactionSummarySize } from "../../compaction-summary-size.js";
 import {
   createCompactionWarningMonitor,
   emitCompactionWarning,
   resolveCompactionWarningRuntimeState,
 } from "../../compaction-warning.js";
 import { resolveCompactionCharsPerToken } from "../../compaction.js";
+import {
+  type ContextNoticeActions,
+  createContextNoticeMonitor,
+  emitContextNotice,
+  turnMayPin,
+  warmContextNoticeDelivery,
+} from "../../context-notices.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
-import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
 import { isAgentRunTimeoutUnbounded } from "../../lanes.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
+import { resolveImageSanitizationLimits } from "../../model-image-limits.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
 import { supportsModelTools } from "../../model-tool-support.js";
 import { createConfiguredOllamaStreamFn } from "../../ollama-stream.js";
-import { createOpenAIWebSocketStreamFn, releaseWsSession } from "../../openai-ws-stream.js";
+import {
+  createOpenAIWebSocketStreamFn,
+  OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT,
+  releaseWsSession,
+} from "../../openai-ws-stream.js";
 import { resolveOwnerDisplaySetting } from "../../owner-display.js";
 import { createHeadlessAgentSession } from "../../pi-agent-session.runtime.js";
 import { streamSimple } from "../../pi-api-registry.js";
@@ -122,7 +138,9 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { isTurnFromInside } from "../../pins/turn-from-inside.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
+import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -146,6 +164,7 @@ import { createTestHarnessContextWrapper } from "../../test-harness/stream-wrapp
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
+import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
@@ -153,13 +172,11 @@ import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
-import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
 import { persistPendingChatAbortToSessionManager } from "../chat-abort-persistence.js";
 import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
-import { appendContextGuardCutIfChanged, readPersistedTrimPosition } from "../context-guard-cut-entry.js";
 import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
@@ -171,12 +188,14 @@ import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-disc
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
+import { preparePinnedFiles } from "../pinned-files-context.js";
+import { resolvePromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
-import { isRunToolPlanActive } from "../run-tool-plan.js";
+import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
@@ -193,7 +212,7 @@ import { queueTrailingTeamChatGuidance } from "../team-chat-guidance.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "../team-chat-model-context.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
-import { installToolResultContextGuard, rememberedTrimPosition } from "../tool-result-context-guard.js";
+import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
 import {
   carriesEphemeralModelContent,
@@ -202,7 +221,7 @@ import {
 } from "../trailing-model-context.js";
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
-import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import { flushPendingToolResultsAfterIdle, resolveTeardownIdleWaitMs } from "../wait-for-idle-before-flush.js";
 import { createXaiResponsesFallbackWrapper } from "../xai-responses-fallback.js";
 import {
   captureTurnInputBoundary,
@@ -210,6 +229,12 @@ import {
   stripSilentAbortedTurn,
   type TurnInputBoundary,
 } from "./aborted-turn.js";
+import {
+  agentCompactionHoldsSeam,
+  registerRunAgentCompaction,
+  requestAgentCompaction,
+} from "./agent-compaction-seam.js";
+import { attachPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import {
   dispatchAttemptPluginObservation,
@@ -230,7 +255,6 @@ import {
 } from "./attempt.context-engine-helpers.js";
 import { buildLoadableToolNameSet, wrapStreamFnAutoLoadUnloadedToolCalls } from "./attempt.progressive-tools.js";
 import {
-  appendAttemptCacheTtlIfNeeded,
   capturePlayerOneCompactionSafeSeamSnapshot,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
@@ -239,6 +263,13 @@ import {
   type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { NO_BUNDLE_MCP_TURN_TOOLS, splitBundleMcpTools, withLoadableMcpTools } from "./bundle-mcp-turn.js";
+import { decideCompactOnlyCall, type CompactOnlySkipReason } from "./compact-only.js";
+import {
+  attemptEndedRefusedForSize,
+  runAttemptCompactionCacheCall,
+  type CompactionCacheCallCheckpoint,
+} from "./compaction-cache-call-seam.js";
+import { openCompactionCallSignal } from "./compaction-call-signal.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
   resolveRunTimeoutDuringCompaction,
@@ -246,6 +277,12 @@ import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
+import {
+  type AttemptCompactionThreshold,
+  createAttemptCompactionThreshold,
+  createCompactionTriggerObservers,
+  isEndOfTurnTrigger,
+} from "./compaction-trigger.js";
 import {
   continueFailedTurn,
   prepareFallbackTransitionContext,
@@ -269,21 +306,28 @@ import {
   registerRunModelSwitch,
   wrapStreamFnModelSwitchSeam,
 } from "./model-switch-seam.js";
+import { nextTurnToolNames } from "./next-turn-tool-order.js";
 import { createPromptDryRunCapture } from "./prompt-dry-run.js";
 import {
   createEmbeddedRunQueueHandle,
   isAgentSessionStreaming,
   resolveRunSteeringClosure,
+  settleStoppedRunPrompt,
   stopEmbeddedRun,
 } from "./queue-handle.js";
+import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
-import {
-  resolveSessionsYieldAbortSettleTimeoutMs,
-  waitForSessionsYieldAbortSettle,
-} from "./sessions-yield-abort-settle.js";
+import { createRunHandlers } from "./run-handlers.js";
+import { waitForSessionsYieldAbortSettle } from "./sessions-yield-abort-settle.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
-import { applyTurnToolsFilter, resolveTurnToolsFailClosed, resolveTurnToolsFilter } from "./turn-tools-filter.js";
+import {
+  applyTurnToolsFilter,
+  classifyEmptyToolDecision,
+  resolveTurnDispatchExtras,
+  resolveTurnToolsFailClosed,
+  resolveTurnToolsFilter,
+} from "./turn-tools-filter.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -321,6 +365,12 @@ type SessionYieldTriggerOptions = {
 type SessionYieldTriggerResult = {
   resumeTask?: string;
 };
+
+// Published by name for code outside the run (auto-yield-after-tools-load).
+const sessionYieldTriggers =
+  createRunHandlers<(message?: string, options?: SessionYieldTriggerOptions) => SessionYieldTriggerResult | void>(
+    "__g1_sessionYieldTriggers",
+  );
 
 export function resolveToolsLoadContinuationResumeTask(params: {
   trigger?: string;
@@ -1577,7 +1627,6 @@ export async function resolvePromptBuildHookResult(params: {
 }
 
 export {
-  appendAttemptCacheTtlIfNeeded,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
   resolveAttemptSpawnWorkspaceDir,
@@ -1848,7 +1897,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
       ...(params.spawnedBy ? { spawnedBy: params.spawnedBy } : {}),
       ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
-      ...(params.teamChat?.record.chain ? { teamChatChain: params.teamChat.record.chain } : {}),
+      runId: params.runId,
+      ...(params.inputProvenance?.kind ? { inputProvenanceKind: params.inputProvenance.kind } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
     // the entries about them its chat already holds either (#810): the same
@@ -1861,7 +1911,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       messageProvider: params.messageProvider ?? undefined,
       channelId: params.messageChannel ?? params.messageProvider ?? undefined,
       telephonyTurn: params.telephonyTurn,
-      teamChatChain: params.teamChat?.record.chain,
+      runId: params.runId,
     });
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
@@ -1896,6 +1946,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // plugin/patches/auto-yield-after-tools-load.md.
     let yieldTriggerCleanup: (() => void) | null = null;
     let modelSwitchCleanup: (() => void) | undefined;
+    let agentCompactionCleanup: (() => void) | undefined;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const toolsRaw = params.disableTools
@@ -2045,15 +2096,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ? NO_BUNDLE_MCP_TURN_TOOLS
       : splitBundleMcpTools(bundleMcpRuntime, gatheredToolVisibilityInputs);
     const toolVisibilityInputs = withLoadableMcpTools(gatheredToolVisibilityInputs, bundleMcpTurnTools.loadable);
-    const turnToolPlan = resolveSessionToolPlan({
-      sessionKey: params.sessionKey,
-      inputs: toolVisibilityInputs,
-      options: turnToolUniverseOptions,
-      // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
-      // so a declared universe would trip it; its surface is a clamp, not a
-      // universe to declare. Sandboxed agents are excluded inside the resolver.
-      eligible: !engramPromptBuild,
-    });
     // One decision, both facts: the kernel (which is the allow list, and the
     // order the prefix cache depends on) and the already-declared names this
     // session has loaded, which have to stay dispatchable without joining it.
@@ -2064,32 +2106,75 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // caught, a runner that rejected, no hook at all), is "no filter" for the
     // operator's own turn and NO TOOL for a turn somebody else drives: a
     // visitor on a public link, a connected instance's chat, a remote peer.
-    // Asked only on that path, so every other turn pays nothing
-    // (run/turn-tools-filter.ts).
+    // Inputs with an empty decision are asked the same question, and answered
+    // by classifyEmptyToolDecision. Asked only on those two paths, so every
+    // other turn pays nothing (run/turn-tools-filter.ts).
+    const decisionIsEmpty = !turnToolDispatch || turnToolDispatch.kernel.length === 0;
     const toolsFailClosed =
-      toolVisibilityInputs || engramPromptBuild || !toolsEnabled
+      !decisionIsEmpty || engramPromptBuild || !toolsEnabled
         ? null
         : resolveTurnToolsFailClosed({
             sessionKey: params.sessionKey,
             inputProvenanceKind: params.inputProvenance?.kind,
             senderIsOwner: params.senderIsOwner,
           });
-    if (toolsFailClosed) {
+    if (toolsFailClosed && !toolVisibilityInputs) {
       log.warn(
         `tiered-tools-visibility: the tools phase handed over no visibility inputs on a ${toolsFailClosed} turn; ` +
           `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
       );
     }
+    // Who sent the turn, by the rule pins uses: the origin its run holds.
+    // Asked only of an empty decision, and the answer to it unless a chat or
+    // the jail answered first.
+    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? isTurnFromInside(params.runId) : undefined;
+    const emptyToolDecision =
+      toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
+        ? classifyEmptyToolDecision({
+            inputs: toolVisibilityInputs,
+            failClosed: toolsFailClosed,
+            fromInside: turnFromInside === true,
+          })
+        : undefined;
+    if (emptyToolDecision && emptyToolDecision !== "unfiltered") {
+      // A degraded turn, at info and once per agent and answer in five minutes:
+      // the decider found no tool for an agent that should have a kernel
+      // (turn-tools-filter.ts says when that happens).
+      getTaggedLogger("tools-visibility").infoDedup({
+        evt: "empty-tool-decision",
+        run: params.runId,
+        session: params.sessionKey,
+        agent: sessionAgentId,
+        answer: emptyToolDecision,
+        whose: toolsFailClosed ?? (toolVisibilityInputs?.isSandbox ? "jailed" : turnFromInside ? "inside" : "outsider"),
+        sig: `${sessionAgentId}:${emptyToolDecision}`,
+      });
+    }
+    // The run tool plan, after the answer above: a turn that failed closed
+    // declares no deferred universe either, or its definitions would reach the
+    // provider as `defer_loading` entries the turn's own list withholds.
+    const turnToolPlan = resolveSessionToolPlan({
+      sessionKey: params.sessionKey,
+      inputs: toolVisibilityInputs,
+      options: turnToolUniverseOptions,
+      // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
+      // so a declared universe would trip it; its surface is a clamp, not a
+      // universe to declare. Sandboxed agents are excluded inside the resolver.
+      eligible: !engramPromptBuild && emptyToolDecision !== "failed_closed",
+    });
     const toolsFilter = resolveTurnToolsFilter({
       toolsPhaseResult,
       decidedAllow: turnToolDispatch?.kernel,
       failClosed: toolsFailClosed,
+      fromInside: turnFromInside,
     });
-    // A bundle's host-side tools never reach a turn that failed closed, nor a
+    // A bundle's host-side tools never reach a turn that failed closed (no
+    // inputs, or an empty decision for a jailed agent or an outsider), nor a
     // public link's turn: a jailed agent never built them, and one that left
     // the jail after the visitor's message was admitted is answered with no
     // tool, which a host process must not undo.
-    const withholdBundleTools = toolsFailClosed !== null || toolVisibilityInputs?.openTurn !== undefined;
+    const withholdBundleTools =
+      toolsFailClosed !== null || emptyToolDecision === "failed_closed" || toolVisibilityInputs?.openTurn !== undefined;
     // The run's tool universe: what the allow list filters, live attach and
     // the deferred block resolve from, and what a load may name. The loadable
     // MCP tools are in it, so they reach the turn exactly as a registry tool
@@ -2160,6 +2245,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ? getSessionEntry(resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }), params.sessionKey)
       : undefined;
     const sessionLoadedToolNames = (sessionStoreEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [];
+    // The session's compaction settings, read once for the whole attempt: the
+    // turn, the compactor and the compaction call all take them from here.
+    const compactionSettings = resolveCompactionSettings({
+      config: params.config,
+      sessionKey: params.sessionKey,
+      entry: sessionStoreEntry,
+    });
     const allowedToolNames = collectAllowedToolNames({
       tools: effectiveTools,
       clientTools,
@@ -2179,14 +2271,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // unflagged model every dispatchable name is already in `effectiveTools`,
     // so this adds nothing and the run takes exactly the path it took before.
     const allToolNames = runTools.map((tool) => tool.name);
-    if (turnToolDispatch) {
-      const dispatchableHere = new Set(allToolNames);
-      const deniedHere = new Set(toolsFilter?.deny ?? []);
-      for (const name of turnToolDispatch.dispatchable) {
-        if (dispatchableHere.has(name) && !deniedHere.has(name)) {
-          allowedToolNames.add(name);
-        }
-      }
+    // A turn whose empty decision failed closed dispatches nothing, the
+    // session's earlier loads included: the same answer as its tool list.
+    for (const name of resolveTurnDispatchExtras({
+      dispatchable: turnToolDispatch?.dispatchable,
+      emptyToolDecision,
+      runToolNames: allToolNames,
+      deny: toolsFilter?.deny,
+    })) {
+      allowedToolNames.add(name);
     }
     const loadableToolNames = engramPromptBuild
       ? new Set<string>()
@@ -2194,6 +2287,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           allToolNames,
           allowedToolNames,
         });
+    // Tool results are masked of stored secrets only where this turn can undo
+    // it: `tools_load` dispatchable and `tool_result_unmask` reachable through
+    // it, neither denied by the turn's filter (tool-result-mask/).
+    const toolResultMaskScope = turnCanUnmask({
+      allowed: allowedToolNames,
+      loadable: loadableToolNames,
+      deny: toolsFilter?.deny,
+    })
+      ? { sessionKey: sandboxSessionKey }
+      : undefined;
     logToolSchemasForGoogle({ tools: effectiveTools, provider: params.provider });
 
     const machineName = await getMachineDisplayName();
@@ -2379,9 +2482,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
+    let removePinnedFiles: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
+    /** How the run ended, for the teardown's wait (`resolveTeardownIdleWaitMs`). */
+    let teardownRun: { aborted: boolean; timedOut: boolean; abortSignalReason: unknown } | undefined;
     try {
       await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
@@ -2494,12 +2600,34 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           params.contextTokenBudget ?? params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
         ),
       );
+      // The summary size the session's settings come to on this window and
+      // model: the size the compaction call asks for and its reply room, and
+      // the summary in the boundary resolver's floor.
+      const compactionSummarySize = resolveCompactionSummarySize({
+        summary: compactionSettings.summary,
+        contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+        maxOutputTokens: params.model.maxTokens, // secret-scan-ok -- token count
+      });
       const warningSessionKey = params.sessionKey?.trim();
       let compactionBoundaries: CompactionBoundaries | undefined;
       let estimatedImmutablePromptTokens = 0;
       let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
       let playerOneCompactionScheduler: ReturnType<typeof createPlayerOneCompactionScheduler> | undefined;
+      // The session's trigger on this window, counted above its measured base (run/compaction-trigger.ts).
+      let compactionThreshold: AttemptCompactionThreshold | undefined;
+      let onCompactionThresholdMoved: (() => void) | undefined;
       let playerOneCompactionPaused = false;
+      // True while this attempt sends its own compaction call: the one-off request is not a turn's,
+      // so the size observers and the pause capture leave it alone.
+      let compactionCacheCallInFlight = false;
+      let compactionCacheCallCheckpoint: CompactionCacheCallCheckpoint | undefined;
+      // Why a run that only compacts made no checkpoint (run/compact-only.ts).
+      let compactOnlySkipReason: CompactOnlySkipReason | undefined;
+      // Set where the stream installed below keeps state between requests, so the call asks it for a whole one.
+      let compactionCacheCallTurnTransport: CompactionCacheCallTransport | undefined;
+      // The run was handed fewer turns than the transcript holds (a channel's history limit):
+      // a summary of what the model saw would not cover what the compaction replaces.
+      let historyLimitedForRun = false;
       let playerOneCompactionPausedRequest: PlayerOneCompactionRequest | undefined;
       let playerOneCompactionPausePropagated = false;
       let playerOneCompactionSafeSeamSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
@@ -2510,6 +2638,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let modelSwitchPausePropagated = false;
       let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
+      // Whether another model call follows the observation the monitor is
+      // reading: always at a seam, and at a reply only when the turn goes on.
+      // The warning joins the turn only then, and is never a turn of its own.
+      let warningCallFollows = true;
+      // The context notices at 60/80/90% (context-notices.ts): decided at each
+      // reply's measurement, given to the session without starting a turn.
+      let contextNoticeMonitor: ReturnType<typeof createContextNoticeMonitor> | undefined;
+      let observeContextNotice: ((projectedTokens: number, callFollows: boolean) => void) | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
         cfg: params.config,
@@ -2540,6 +2676,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             authProfileId: params.authProfileId,
             sessionKey: params.sessionKey,
             runId: params.runId,
+            compactionSettings,
           });
       const resourceLoader = await createEmbeddedResourceLoader({
         agentId: sessionAgentId,
@@ -2553,6 +2690,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const { customTools } = splitSdkTools({
         tools: effectiveTools,
         sandboxEnabled: !!sandbox?.enabled,
+        maskScope: toolResultMaskScope,
       });
 
       // Add client tools (OpenResponses hosted tools) to customTools
@@ -2592,11 +2730,28 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           return splitSdkTools({
             tools: universeDefs,
             sandboxEnabled: !!sandbox?.enabled,
+            maskScope: toolResultMaskScope,
           }).customTools;
         },
         allowedToolNames,
         loadableToolNames,
         toolPlan: turnToolPlan,
+        // Where the next turn renders a tool loaded now, so the attach puts it
+        // there and the next turn, and a compaction, read the cache. A model
+        // with a declared universe appends nothing, and keeps its own order.
+        ...(isRunToolPlanActive(turnToolPlan)
+          ? {}
+          : {
+              nextTurnToolOrder: (attached: readonly string[]) =>
+                nextTurnToolNames({
+                  inputs: toolVisibilityInputs,
+                  options: turnToolUniverseOptions,
+                  attached,
+                  toolsPhaseResult,
+                  runToolNames: allToolNames,
+                  bundleToolNames: bundleTools.map((tool) => tool.name),
+                }),
+            }),
         runId: params.runId,
         sessionKey: params.sessionKey,
       });
@@ -2628,6 +2783,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const resolved = splitSdkTools({
           tools: runTools.filter((tool) => wantedSet.has(tool.name)),
           sandboxEnabled: !!sandbox?.enabled,
+          maskScope: toolResultMaskScope,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));
         // Plan order, so the array pi hands us is already the order the
@@ -2698,6 +2854,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const activeSession = session;
       const activeSessionManager = sessionManager;
       const capturePlayerOneCompactionPause = (pause: PlayerOneCompactionSafeSeamPause) => {
+        if (compactionCacheCallInFlight) {
+          return;
+        }
         playerOneCompactionPausedRequest = pause.request;
         playerOneCompactionPaused = true;
         playerOneCompactionSafeSeamSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
@@ -2705,7 +2864,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionManager: activeSessionManager,
         });
       };
+      // Only a reply's measured size raises the session's trigger; the seam
+      // before each model call pauses for what is pending and reads no size.
+      const compactionTriggerObservers = createCompactionTriggerObservers({
+        scheduler: () => playerOneCompactionScheduler,
+        boundaries: () => compactionBoundaries,
+        threshold: () => compactionThreshold,
+        onThresholdMoved: () => onCompactionThresholdMoved?.(),
+        onPause: (pause) => {
+          // Pi deliberately converts transformContext failures into a
+          // zero-usage assistant error. Capture the control signal at
+          // its source so the later message_end observation cannot
+          // erase the pending request before run.ts receives it.
+          capturePlayerOneCompactionPause(pause);
+        },
+      });
       const captureModelSwitchPause = () => {
+        if (compactionCacheCallInFlight) {
+          return;
+        }
         modelSwitchPaused = true;
         modelSwitchSnapshot = capturePlayerOneCompactionSafeSeamSnapshot({
           session: activeSession,
@@ -2723,6 +2900,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             modelSwitchPending = undefined;
             return { accepted: false, reason: "unchanged" };
           }
+          // The agent asked this turn to compact first: the seam is the
+          // compaction's, and the switch applies from the next run.
+          if (agentCompactionHoldsSeam(playerOneCompactionScheduler)) {
+            return { accepted: false, reason: "compaction_pending" };
+          }
           modelSwitchPending = target;
           log.info(
             `model switch offered mid-turn: ${current.provider}/${current.model}[${params.thinkLevel ?? "-"}] -> ` +
@@ -2730,6 +2912,26 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `runId=${params.runId} sessionKey=${params.sessionKey ?? "?"}`,
           );
           return { accepted: true };
+        });
+      }
+      // A compaction asked for while the turn runs, by its agent
+      // (`oc_subagents` action `compact`) or by the operator
+      // (agents/compaction-request.ts), through run/agent-compaction-seam.ts:
+      // a request on this attempt's scheduler, compacted at the next safe seam
+      // by the same path as every other. A run that only compacts has no seam.
+      if (!engramCompactionSession && !params.compactOnly) {
+        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], (cause) => {
+          const offer = requestAgentCompaction({
+            switchPending: modelSwitchPending !== undefined,
+            scheduler: playerOneCompactionScheduler,
+            boundaries: compactionBoundaries,
+            cause,
+          });
+          log.info(
+            `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
+              `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
+          );
+          return offer;
         });
       }
       let fallbackSystemEntry = params.resumeFailedTurn
@@ -2754,11 +2956,27 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // messages are queued, they all land at the first seam together rather
       // than trickling out across successive tool calls.
       activeSession.agent.steeringMode = "all";
+      // The files pinned to this session (arc), read now because the seam that
+      // delivers them is synchronous. A session with none reads nothing and
+      // installs nothing.
+      const pinnedFiles = await preparePinnedFiles({
+        cfg: params.config,
+        sessionKey: params.sessionKey,
+        entry: sessionStoreEntry,
+      });
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         agent: activeSession.agent,
       });
+      // After the reply-time context and before the trailing context, so a
+      // call that gets all three reads: time line, pinned files, trailing copy.
+      if (pinnedFiles) {
+        removePinnedFiles = attachPinnedFiles(activeSession.agent, {
+          prepared: pinnedFiles,
+          sessionKey: params.sessionKey,
+        });
+      }
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
@@ -2777,11 +2995,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // announce-suppression auto-bump marker.
       // See plugin/patches/auto-yield-after-tools-load.md.
       {
-        const g = globalThis as Record<string, unknown>;
-        const registry = (g.__g1_sessionYieldTriggers ??= new Map()) as Map<
-          string,
-          (message?: string, options?: SessionYieldTriggerOptions) => SessionYieldTriggerResult | void
-        >;
         const resumeTask = resolveToolsLoadContinuationResumeTask(params);
         const trigger = (message?: string, options?: SessionYieldTriggerOptions): SessionYieldTriggerResult | void => {
           if (yieldDetected) {
@@ -2801,54 +3014,35 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           abortSessionForYield?.();
           return resumeTask ? { resumeTask } : undefined;
         };
-        const keys = Array.from(new Set([params.sessionKey, sandboxSessionKey].filter((k): k is string => !!k)));
-        for (const k of keys) {
-          registry.set(k, trigger);
-        }
-        yieldTriggerCleanup = () => {
-          for (const k of keys) {
-            if (registry.get(k) === trigger) {
-              registry.delete(k);
-            }
-          }
-        };
+        yieldTriggerCleanup = sessionYieldTriggers.register([params.sessionKey, sandboxSessionKey], trigger);
       }
       removeToolResultContextGuard = installToolResultContextGuard({
         agent: activeSession.agent,
         contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok
-        // Sizes the request from this chat's own last usage on this model, in
-        // its tokenizer's ratio, and keeps any trim stable across turns (#783).
-        model: { provider: params.model.provider, id: params.model.id },
-        charsPerToken: resolveCompactionCharsPerToken(params.model),
-        fixedPromptTokens: () => estimatedImmutablePromptTokens,
-        sessionId: params.sessionId,
-        loadPersistedPosition: () => readPersistedTrimPosition(sessionManager),
         allowProviderOverflowConfirmation: () => preflightImpossibleFitReason !== undefined,
         ...(!engramCompactionSession
           ? {
               onContextEstimate: ({ estimatedContextChars }) => {
+                if (compactionCacheCallInFlight) {
+                  return;
+                }
                 refreshCompactionBoundaryInputs?.();
                 const warningMonitor = compactionWarningMonitor;
                 if (!warningMonitor) {
                   return;
                 }
-                const projectedTokens =
-                  /* secret-scan-ok -- token count */ warningMonitor.observeEstimatedContextChars(
-                    estimatedContextChars,
-                    estimatedImmutablePromptTokens,
-                    preflightImpossibleFitReason !== undefined,
-                  );
-                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                // The estimate between replies feeds the warning only: it
+                // never starts a compaction. A model call follows this seam.
+                warningCallFollows = true;
+                warningMonitor.observeEstimatedContextChars(
+                  estimatedContextChars,
+                  estimatedImmutablePromptTokens,
+                  preflightImpossibleFitReason !== undefined,
+                );
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Player One can compact outside the active Pi session, then resume.
-                pauseForPendingPlayerOneCompaction(playerOneCompactionScheduler, (pause) => {
-                  // Pi deliberately converts transformContext failures into a
-                  // zero-usage assistant error. Capture the control signal at
-                  // its source so the later message_end observation cannot
-                  // erase the pending request before run.ts receives it.
-                  capturePlayerOneCompactionPause(pause);
-                });
+                compactionTriggerObservers.atSeam();
               },
             }
           : {}),
@@ -2899,6 +3093,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
             signal: runAbortController.signal,
           });
+          compactionCacheCallTurnTransport = OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT;
         } else {
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
           activeSession.agent.streamFunction = streamSimple;
@@ -2995,7 +3190,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // can still modify the context before the public Pi allowance clamp sees it.
       if (managedCompactionSession) {
         activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(activeSession.agent.streamFunction, {
-          getScheduler: () => playerOneCompactionScheduler,
+          // Not during the attempt's own compaction call: that request is cut to leave room,
+          // and the guard would turn a pending request into a forced one.
+          getScheduler: () => (compactionCacheCallInFlight ? undefined : playerOneCompactionScheduler),
           getBoundaries: () => compactionBoundaries,
           onPause: capturePlayerOneCompactionPause,
         });
@@ -3011,7 +3208,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       // pi 0.82 renamed Agent.streamFn -> streamFunction; applyExtraParamsToAgent
       // still mutates a structural `streamFn` slot, so bridge it with accessors.
-      applyExtraParamsToAgent(
+      // It returns what each request asks for, which sets the route's cache lifetime.
+      const requestParams = applyExtraParamsToAgent(
         {
           get streamFn(): StreamFn {
             return activeSession.agent.streamFunction;
@@ -3031,7 +3229,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.thinkLevel,
         sessionAgentId,
         effectiveWorkspace,
-        turnToolPlan,
+        // The session's loads as this run began, read where the dispatch set
+        // was: a tool written to the row before the run (the reply tool a
+        // delivery gives) has no transcript reference, so the payload wrapper
+        // must not declare it deferred.
+        withSessionLoads(turnToolPlan, toolVisibilityInputs?.loadedTools ?? []),
+        // The tripwire for a tool name the plan does not read: one line an attempt.
+        (drift) =>
+          getTaggedLogger("tools-visibility").warn(
+            runToolPlanDriftFields({
+              runId: params.runId,
+              sessionKey: params.sessionKey,
+              model: `${params.provider}/${params.modelId}`,
+              drift,
+            }),
+          ),
       );
       // xAI on Responses falls back to Chat Completions for an account the
       // Responses surface refuses before any output (HTTP 403), re-entering the
@@ -3133,6 +3345,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         runAbortController.signal,
       );
+      // Once the provider refuses a request as too long, no later call of this
+      // attempt sends the history again: each gets a copy of the refusal, and
+      // only the attempt's own compaction call passes
+      // (`refusal-for-size-stream-guard.ts`).
+      activeSession.agent.streamFunction = guardStreamAfterRefusalForSize(activeSession.agent.streamFunction, {
+        passes: () => compactionCacheCallInFlight,
+      });
 
       // Some models emit tool names with surrounding whitespace (e.g. " read ").
       // pi-agent-core dispatches tool calls with exact string matching, so normalize
@@ -3301,7 +3520,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 getSessionEntry(
                   resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
                   params.sessionKey,
-                ) as { modelInitiatedBy?: "agent" } | undefined
+                ) as { modelInitiatedBy?: ModelInitiatedBy } | undefined
               )?.modelInitiatedBy
             : undefined,
           // Session-level vocabulary (not the mapped pi level): the transcript
@@ -3321,6 +3540,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           validated,
           getDmHistoryLimitFromSessionKey(params.sessionKey, params.config),
         );
+        historyLimitedForRun = truncated.length < validated.length;
         // Re-run tool_use/tool_result pairing repair after truncation, since
         // limitHistoryTurns can orphan tool_result blocks by removing the
         // assistant message that contained the matching tool_use.
@@ -3464,14 +3684,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         onAssistantMessageStart: params.suppressAssistantDisplay ? undefined : params.onAssistantMessageStart,
         ...(!engramCompactionSession
           ? {
-              onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
+              onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number, reply: { callFollows: boolean }) => {
                 const warningMonitor = compactionWarningMonitor;
                 if (!warningMonitor) {
                   return;
                 }
+                // The provider's count, the one figure the trigger reads. First,
+                // so the warning and the notices see the boundaries it settles.
+                compactionTriggerObservers.atReply(promptTokens);
+                warningCallFollows = reply.callFollows;
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
-                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                // At a reply, where it is known whether the turn goes on.
+                observeContextNotice?.(projectedTokens, reply.callFollows);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
             }
@@ -3522,6 +3747,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // An owner turn, a scheduled task's run and a passive system-entry
         // turn take no other message mid-turn (`resolveRunSteeringClosure`).
         closedToSteering: resolveRunSteeringClosure(params),
+        // The owner's turn: a harness session's report is not steered into it.
+        ownerTurn: params.senderIsOwner === true,
         runAbortSignal: runAbortController.signal,
       });
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
@@ -3536,7 +3763,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           () => {
             const timeoutAction = resolveRunTimeoutDuringCompaction({
               isCompactionPendingOrRetrying: subscription.isCompacting(),
-              isCompactionInFlight: activeSession.isCompacting,
+              isCompactionInFlight: activeSession.isCompacting || compactionCacheCallInFlight,
               graceAlreadyUsed: compactionGraceUsed,
             });
             if (timeoutAction === "extend") {
@@ -3711,7 +3938,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // trailing-model-context.ts. Speak back's "call audio_say first"
           // block leaves the next copy once audio_say has spoken (#748).
           const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
-          if (trailingModelContext) {
+          // Written after a turn's input, so a run that only compacts, which has none, writes none.
+          if (trailingModelContext && !params.compactOnly) {
             removeTrailingModelContext = attachTrailingModelContext(activeSession.agent, {
               runId: params.runId,
               trailingModelContext,
@@ -3727,10 +3955,47 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const modelContextWindow =
             params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ?? params.model.contextWindow;
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
-          const compactionKeepRecentTokens =
-            /* secret-scan-ok -- token count */ managedCompactionSession
-              ? settingsManager.getCompactionKeepRecentTokens()
-              : undefined;
+          const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
+            ? settingsManager.getCompactionKeepRecentTokens()
+            : undefined;
+          // The session's trigger on this window, from its measured base or the
+          // default one. A base found unrecorded on the transcript, or measured
+          // at this attempt's first reply, is recorded on the session once.
+          const compactionStorePath = resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId });
+          const compactionSessionKey = params.sessionKey?.trim();
+          compactionThreshold = managedCompactionSession
+            ? createAttemptCompactionThreshold({
+                trigger: compactionSettings.trigger,
+                contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+                base: readSessionBasePrompt({
+                  recorded: sessionStoreEntry?.measuredBasePrompt,
+                  readBranch: () => sessionManager?.getBranch() ?? [],
+                }),
+                baseRecorded: isMeasuredBasePrompt(sessionStoreEntry?.measuredBasePrompt),
+                runsOn: { provider: params.provider, id: params.modelId },
+                charsPerToken: /* secret-scan-ok -- a ratio function */ resolveCompactionCharsPerToken,
+                recordBase: (base) => {
+                  if (!compactionSessionKey) {
+                    return;
+                  }
+                  void updateSessionStoreEntry({
+                    storePath: compactionStorePath,
+                    sessionKey: compactionSessionKey,
+                    update: async (entry) =>
+                      isMeasuredBasePrompt(entry.measuredBasePrompt) ? null : { measuredBasePrompt: base },
+                  })
+                    .then(() => {
+                      log.info(
+                        `evt=compaction_base_prompt_recorded tokens=${base.tokens} ` +
+                          `model=${base.provider}/${base.model} runId=${params.runId}`,
+                      );
+                    })
+                    .catch((error: unknown) => {
+                      log.warn(`compaction base prompt not recorded: ${describeUnknownError(error)}`);
+                    });
+                },
+              })
+            : undefined;
           const resolveAttemptCompactionBoundaries = (
             nextEstimatedImmutablePromptTokens: number,
           ): CompactionBoundaries =>
@@ -3747,29 +4012,37 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     estimatedImmutablePromptTokens:
                       /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens,
                     compactionKeepRecentTokens,
-                    checkpointOutputAllowanceTokens:
-                      params.config?.agents?.defaults?.compaction?.checkpointOutputAllowanceTokens,
+                    // The session's summary size: a larger summary raises the
+                    // lowest trigger that still frees something.
+                    checkpointOutputAllowanceTokens: compactionSummarySize.targetTokens, // secret-scan-ok -- token count
                   }
                 : {}),
-              compactionTriggerTokens:
-                /* secret-scan-ok -- token count */ managedCompactionSession
-                  ? params.config?.agents?.defaults?.compaction?.triggerTokens
-                  : undefined,
-              // Safeguard mode disables Pi's reserve threshold. Player One observes
-              // only an explicit early trigger and the precise output guard.
-              // Explicit default mode keeps Pi-native reserve behavior.
+              // Safeguard mode disables Pi's reserve threshold. Player One
+              // compacts at the session's trigger, measured at each reply
+              // (absent for "full", which compacts when a request no longer
+              // fits), at the precise output guard and at the agent's own
+              // request. The resolver clamps the trigger. Explicit default mode
+              // keeps Pi-native reserve behavior.
+              ...(managedCompactionSession
+                ? { compactionTriggerTokens: compactionThreshold?.triggerTokens() } // secret-scan-ok -- token count
+                : {}),
               automaticCompactionEnabled: managedCompactionSession ? true : settingsManager.getCompactionEnabled(),
               openAIResponsesServerCompactionEnabled,
             });
           const compactionSystemPrompt = systemPromptText;
-          estimatedImmutablePromptTokens =
-            /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
-              systemPrompt: compactionSystemPrompt,
-              tools: activeSession.agent.state.tools,
-            });
+          estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+            systemPrompt: compactionSystemPrompt,
+            tools: activeSession.agent.state.tools,
+          });
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
+          const applyManagedCompactionBoundaries = () => {
+            const nextBoundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
+            compactionBoundaries = nextBoundaries;
+            preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
+            compactionWarningMonitor?.updateBoundaries(nextBoundaries);
+          };
           refreshCompactionBoundaryInputs = () => {
             const nextEstimatedImmutablePromptTokens =
               /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
@@ -3780,21 +4053,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               return;
             }
             estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens;
-            if (!managedCompactionSession) {
-              return;
+            if (managedCompactionSession) {
+              applyManagedCompactionBoundaries();
             }
-            const nextBoundaries = resolveAttemptCompactionBoundaries(nextEstimatedImmutablePromptTokens);
-            compactionBoundaries = nextBoundaries;
-            preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
-            compactionWarningMonitor?.updateBoundaries(nextBoundaries);
           };
+          // The session's first request was measured at this reply: the trigger
+          // now counts from the measured base, not the default one.
+          onCompactionThresholdMoved = managedCompactionSession ? applyManagedCompactionBoundaries : undefined;
           playerOneCompactionScheduler =
             managedCompactionSession && !preflightImpossibleFitReason
               ? createPlayerOneCompactionScheduler({
                   boundaries,
-                  thresholdEnabled:
-                    params.config?.agents?.defaults?.compaction?.triggerTokens !== undefined &&
-                    !params.suppressPlayerOneCompaction,
+                  measuredTrigger: compactionSettings.trigger !== "full",
+                  // After the trigger's own compaction paused this turn, it
+                  // waits for a reply measured under the threshold.
+                  measuredTriggerArmed: params.compactionTriggerDisarmed !== true,
                 })
               : undefined;
 
@@ -3813,6 +4086,51 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
             );
           }
+          if (warningRuntime && warningSessionKey && generation && !preflightImpossibleFitReason) {
+            const noticeMonitor = createContextNoticeMonitor({
+              getBoundaries: () => compactionBoundaries,
+              generation,
+              scan: warningRuntime.scan,
+              warningGiven: warningRuntime.initialState.emitted,
+            });
+            contextNoticeMonitor = noticeMonitor;
+            void warmContextNoticeDelivery().catch(() => undefined);
+            // Name only what this session can do, now or through `tools_load`
+            // (review finding 3): a jailed agent or a public link hears the
+            // figures alone.
+            const reachable = (name: string) =>
+              allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name));
+            observeContextNotice = (projectedTokens, callFollows) => {
+              // Nothing while a compaction is pending: it would describe a
+              // context about to be replaced.
+              const notice = playerOneCompactionScheduler?.getPendingRequest()
+                ? undefined
+                : noticeMonitor.observe(projectedTokens);
+              if (!notice) {
+                return;
+              }
+              const actions: ContextNoticeActions = {
+                compact: playerOneCompactionScheduler !== undefined && reachable("oc_subagents"),
+                save: reachable("save_memory"),
+                pin: reachable("pins") && turnMayPin({ runId: params.runId }),
+                skill: reachable("write"),
+              };
+              log.info(
+                `context notice: mark=${notice.mark} pct=${notice.pct} used=${notice.usedTokens} ` +
+                  `limit=${notice.compactionTriggerTokens} callFollows=${callFollows} runId=${params.runId}`,
+              );
+              emitContextNotice({
+                sessionKey: warningSessionKey,
+                sessionFile: params.sessionFile,
+                generation,
+                compactionMarker: warningRuntime.compactionMarker,
+                model: `${params.provider.trim()}/${params.modelId.trim()}`,
+                notice,
+                actions,
+                callFollows,
+              });
+            };
+          }
           compactionWarningMonitor = preflightImpossibleFitReason
             ? undefined
             : createCompactionWarningMonitor({
@@ -3820,16 +4138,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 estimatedImmutablePromptTokens,
                 ...(warningRuntime ? { initialState: warningRuntime.initialState } : {}),
                 onWarning: (projectedTokens) => {
-                  if (!warningSessionKey || !generation) {
+                  // The last rung: no context notice follows it in this generation.
+                  contextNoticeMonitor?.noteWarningGiven();
+                  // Nothing once a compaction is pending, as for the notices:
+                  // the reply that crossed the warning crossed the trigger too,
+                  // and the compaction it would warn of is already coming.
+                  if (!warningSessionKey || !generation || playerOneCompactionScheduler?.getPendingRequest()) {
                     return;
                   }
                   emitCompactionWarning({
                     sessionKey: warningSessionKey,
+                    sessionFile: params.sessionFile,
                     generation,
+                    compactionMarker: warningRuntime?.compactionMarker ?? "none",
                     provider: params.provider,
                     model: params.modelId,
                     projectedTokens,
                     boundaries: compactionBoundaries ?? boundaries,
+                    callFollows: warningCallFollows,
                   });
                 },
               });
@@ -3845,7 +4171,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
-        if (!params.resumeFailedTurn && closeInterruptedTurnIfNeeded(sessionManager)) {
+        // A run that only compacts writes nothing of a turn's: a `/compact`
+        // typed in the chat is a trailing user row it must leave alone.
+        if (
+          !params.resumeFailedTurn &&
+          !params.compactOnly &&
+          closeInterruptedTurnIfNeeded(sessionManager, {
+            resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
+          })
+        ) {
           const sessionContext = sessionManager.buildSessionContext();
           activeSession.agent.state.messages = sessionContext.messages;
           log.warn(
@@ -3881,7 +4215,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 model: params.model,
                 existingImages: params.images,
                 maxBytes: MAX_IMAGE_BYTES,
-                maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
+                imageSanitization: resolveImageSanitizationLimits(params.config, params.model),
                 workspaceOnly: effectiveFsWorkspaceOnly,
                 // Enforce sandbox path restrictions when sandbox is enabled
                 sandbox:
@@ -3917,7 +4251,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           dispatchAttemptPluginObservation({
             agentId: sessionAgentId,
             // A dry run sends nothing, so it reports nothing as sent.
-            hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_input") === true,
+            hasHook: () =>
+              !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("llm_input") === true,
             invoke: () =>
               genericHookRunner!.runLlmInput(
                 {
@@ -3953,163 +4288,173 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             ...(promptForModel ? { inFlightPrompt: promptForModel } : {}),
           });
 
-          // Deliver system-provided request context as a HIDDEN entry immediately
-          // before the turn. Go through the
-          // LIVE session -- NOT appendSystemEntry, which opens a second
-          // SessionManager and would fork the parentId chain mid-run -- so it
-          // lands in both the model's in-memory context (seen this turn) and the
-          // transcript (seen on replay), ordered [context][turn]. display:false
-          // keeps it out of the UI. Prompt-isolated Engram runs never receive
-          // this ordinary context. Skip when continuing a persisted turn: the
-          // first attempt already injected it.
-          // Durable facts the prompt build asked to record (the Sidekick
-          // lines, written only when they changed for this chat): first, so
-          // the order is [facts][request context][turn] and the operator's
-          // message stays the newest thing the model reads (#789, #810).
-          persistAttemptTranscriptSystemEntries({
-            agentId: sessionAgentId,
-            entries: hookResult?.transcriptSystemEntries,
-            resumeFailedTurn: params.resumeFailedTurn,
-            runId: params.runId,
-            sessionManager,
-            agent: activeSession.agent,
-            warn: (message) => log.warn(message),
-          });
-          await injectAttemptInboundSystemContext({
-            agentId: sessionAgentId,
-            inboundSystemContext: params.inboundSystemContext,
-            resumeFailedTurn: params.resumeFailedTurn,
-            session: activeSession,
-          });
-          // This turn's own typed entries (the inbound media note) last, so
-          // the order is [facts][request context][this message's note][turn],
-          // the note sitting where it sat when it opened the message.
-          persistAttemptTranscriptSystemEntries({
-            agentId: sessionAgentId,
-            entries: params.inboundSystemEntries,
-            resumeFailedTurn: params.resumeFailedTurn,
-            runId: params.runId,
-            sessionManager,
-            agent: activeSession.agent,
-            warn: (message) => log.warn(message),
-          });
-
-          // Canon dispatch seam, class O (fault injection): an active fault
-          // short-circuits HERE -- the last point before a provider request
-          // starts -- with a synthetic canonical failure whose assessment
-          // rides ON the error, so it flows the runner's REAL failure path
-          // (promptError -> seam classification -> rotation) while the
-          // injected provenance keeps the durable-write refusal holding.
-          const dispatchFault = consultDispatchFault({
-            provider: params.provider,
-            modelId: params.modelId,
-            profileId: params.authProfileId,
-          });
-          if (dispatchFault) {
-            throw dispatchFault.error;
-          }
-
-          // The last point before this turn appends anything of its own. A
-          // phone turn's input is an ordinary user message with no idempotency
-          // key, so this position is how the silent-abort discard below
-          // recognizes the row this run appended (see aborted-turn.ts);
-          // nothing else reads it.
-          turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
-
-          // Only pass images option if there are actually images to pass
-          // This avoids potential issues with models that don't expect the images parameter
-          if (params.resumeFailedTurn) {
-            if (params.inputSystemEntry) {
-              const retryMessages = prepareInputSystemEntryRetryForModel({
-                messages: activeSession.agent.state.messages,
-                input: params.inputSystemEntry,
-                disableTools: params.disableTools,
-              });
-              if (retryMessages !== activeSession.agent.state.messages) {
-                activeSession.agent.state.messages = retryMessages;
-                // The notice lives only in the model-bound copy, so this
-                // message's text no longer matches the persisted one. Register
-                // it as ephemeral and the shared placement rule keeps the final
-                // cache breakpoint off it. See trailing-model-context.ts.
-                const innerStreamFn = activeSession.agent.streamFunction;
-                activeSession.agent.streamFunction = (model, context, options) =>
-                  innerStreamFn(
-                    model,
-                    withEphemeralModelContent(context, [SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE]),
-                    options,
-                  );
-              }
-            }
-            fallbackSystemEntry = prepareGuardedFallbackContinuation({
-              session: activeSession,
-              sessionManager,
-              preDispatchFallbackTransition: params.preDispatchFallbackTransition,
-              fallbackTransition: params.fallbackTransition,
+          // A run that only compacts (run/compact-only.ts) sends no message
+          // of its own and writes none: no hidden entries, no input, no prompt.
+          // The compaction call below is its one request.
+          if (!params.compactOnly) {
+            // Deliver system-provided request context as a HIDDEN entry immediately
+            // before the turn. Go through the
+            // LIVE session -- NOT appendSystemEntry, which opens a second
+            // SessionManager and would fork the parentId chain mid-run -- so it
+            // lands in both the model's in-memory context (seen this turn) and the
+            // transcript (seen on replay), ordered [context][turn]. display:false
+            // keeps it out of the UI. Prompt-isolated Engram runs never receive
+            // this ordinary context. Skip when continuing a persisted turn: the
+            // first attempt already injected it.
+            // Durable facts the prompt build asked to record (the Sidekick
+            // lines, written only when they changed for this chat): first, so
+            // the order is [facts][request context][turn] and the operator's
+            // message stays the newest thing the model reads (#789, #810).
+            persistAttemptTranscriptSystemEntries({
+              agentId: sessionAgentId,
+              entries: hookResult?.transcriptSystemEntries,
+              resumeFailedTurn: params.resumeFailedTurn,
               runId: params.runId,
-              sessionAgentId,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
             });
-            await abortable(
-              continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
-            );
-          } else if (params.inputSystemEntries) {
-            await abortable(
-              runInputSystemEntryBatchTurn({
+            await injectAttemptInboundSystemContext({
+              agentId: sessionAgentId,
+              inboundSystemContext: params.inboundSystemContext,
+              resumeFailedTurn: params.resumeFailedTurn,
+              session: activeSession,
+            });
+            // This turn's own typed entries (the inbound media note) last, so
+            // the order is [facts][request context][this message's note][turn],
+            // the note sitting where it sat when it opened the message.
+            persistAttemptTranscriptSystemEntries({
+              agentId: sessionAgentId,
+              entries: params.inboundSystemEntries,
+              resumeFailedTurn: params.resumeFailedTurn,
+              runId: params.runId,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
+            });
+
+            // Canon dispatch seam, class O (fault injection): an active fault
+            // short-circuits HERE -- the last point before a provider request
+            // starts -- with a synthetic canonical failure whose assessment
+            // rides ON the error, so it flows the runner's REAL failure path
+            // (promptError -> seam classification -> rotation) while the
+            // injected provenance keeps the durable-write refusal holding.
+            const dispatchFault = consultDispatchFault({
+              provider: params.provider,
+              modelId: params.modelId,
+              profileId: params.authProfileId,
+            });
+            if (dispatchFault) {
+              throw dispatchFault.error;
+            }
+
+            // The last point before this turn appends anything of its own. A
+            // phone turn's input is an ordinary user message with no idempotency
+            // key, so this position is how the silent-abort discard below
+            // recognizes the row this run appended (see aborted-turn.ts);
+            // nothing else reads it.
+            turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
+
+            // Only pass images option if there are actually images to pass
+            // This avoids potential issues with models that don't expect the images parameter
+            if (params.resumeFailedTurn) {
+              if (params.inputSystemEntry) {
+                const retryMessages = prepareInputSystemEntryRetryForModel({
+                  messages: activeSession.agent.state.messages,
+                  input: params.inputSystemEntry,
+                  disableTools: params.disableTools,
+                });
+                if (retryMessages !== activeSession.agent.state.messages) {
+                  activeSession.agent.state.messages = retryMessages;
+                  // The notice lives only in the model-bound copy, so this
+                  // message's text no longer matches the persisted one. Register
+                  // it as ephemeral and the shared placement rule keeps the final
+                  // cache breakpoint off it. See trailing-model-context.ts.
+                  const innerStreamFn = activeSession.agent.streamFunction;
+                  activeSession.agent.streamFunction = (model, context, options) =>
+                    innerStreamFn(
+                      model,
+                      withEphemeralModelContent(context, [SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE]),
+                      options,
+                    );
+                }
+              }
+              fallbackSystemEntry = prepareGuardedFallbackContinuation({
                 session: activeSession,
                 sessionManager,
-                inputs: params.inputSystemEntries,
-                disableTools: params.disableTools,
-                runAbortSignal: runAbortController.signal,
-                onCanonicalEntry: (input, entry) => {
-                  const identity = resolveEngramSessionContextCatalogIdentity({
-                    agentId: sessionAgentId,
-                    sessionKey: params.sessionKey,
-                    sessionId: params.sessionId,
-                    input,
-                  });
-                  if (identity) {
+                preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+                fallbackTransition: params.fallbackTransition,
+                runId: params.runId,
+                sessionAgentId,
+              });
+              await abortable(
+                continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
+              );
+            } else if (params.inputSystemEntries) {
+              await abortable(
+                runInputSystemEntryBatchTurn({
+                  session: activeSession,
+                  sessionManager,
+                  inputs: params.inputSystemEntries,
+                  disableTools: params.disableTools,
+                  runAbortSignal: runAbortController.signal,
+                  onCanonicalEntry: (input, entry) => {
+                    const identity = resolveEngramSessionContextCatalogIdentity({
+                      agentId: sessionAgentId,
+                      sessionKey: params.sessionKey,
+                      sessionId: params.sessionId,
+                      input,
+                    });
+                    if (identity) {
+                      recordEngramSessionContextChat({
+                        ...identity,
+                        activityAtMs: entry.timestamp,
+                      });
+                    }
+                  },
+                }),
+              );
+            } else if (params.inputSystemEntry) {
+              // runEmbeddedPiAgent has already enforced the active Engram
+              // admission. Record only its canonical context entry, after the
+              // append succeeds and before the privileged model call begins.
+              const engramCatalogIdentity = resolveEngramSessionContextCatalogIdentity({
+                agentId: sessionAgentId,
+                sessionKey: params.sessionKey,
+                sessionId: params.sessionId,
+                input: params.inputSystemEntry,
+              });
+              const onEngramCanonicalEntry = engramCatalogIdentity
+                ? (entry: { timestamp: number }) => {
                     recordEngramSessionContextChat({
-                      ...identity,
+                      ...engramCatalogIdentity,
                       activityAtMs: entry.timestamp,
                     });
                   }
-                },
-              }),
-            );
-          } else if (params.inputSystemEntry) {
-            // runEmbeddedPiAgent has already enforced the active Engram
-            // admission. Record only its canonical context entry, after the
-            // append succeeds and before the privileged model call begins.
-            const engramCatalogIdentity = resolveEngramSessionContextCatalogIdentity({
-              agentId: sessionAgentId,
-              sessionKey: params.sessionKey,
-              sessionId: params.sessionId,
-              input: params.inputSystemEntry,
-            });
-            const onEngramCanonicalEntry = engramCatalogIdentity
-              ? (entry: { timestamp: number }) => {
-                  recordEngramSessionContextChat({
-                    ...engramCatalogIdentity,
-                    activityAtMs: entry.timestamp,
-                  });
-                }
-              : undefined;
-            await abortable(
-              runInputSystemEntryTurn({
-                session: activeSession,
-                sessionManager,
-                input: params.inputSystemEntry,
-                disableTools: params.disableTools,
-                runAbortSignal: runAbortController.signal,
-                onCanonicalEntry: onEngramCanonicalEntry,
-              }),
-            );
-          } else {
-            await abortable(
-              activeSession.prompt(
+                : undefined;
+              await abortable(
+                runInputSystemEntryTurn({
+                  session: activeSession,
+                  sessionManager,
+                  input: params.inputSystemEntry,
+                  disableTools: params.disableTools,
+                  runAbortSignal: runAbortController.signal,
+                  onCanonicalEntry: onEngramCanonicalEntry,
+                }),
+              );
+            } else {
+              const prompting = activeSession.prompt(
                 effectivePrompt,
                 resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
-              ),
-            );
+              );
+              // Stopped before it began (its caller left while it waited in
+              // the lane): pi's prompt still runs to its end behind the stream
+              // guard, so the caller's words land before the teardown.
+              if (runAbortController.signal.aborted) {
+                await settleStoppedRunPrompt(prompting);
+              }
+              await abortable(prompting);
+            }
           }
         } catch (err) {
           // Yield-triggered abort is intentional — treat as clean stop, not error.
@@ -4222,6 +4567,85 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             await params.onBlockReplyFlush();
           }
 
+          // The compaction this attempt hands to run.ts is made here when it
+          // can be, while the session is alive: the call is then the turn's
+          // own request and the provider reads the conversation from its
+          // cache. Without a checkpoint the separate compactor makes the
+          // summary, as it does when the model was not shown the whole history.
+          // Two cases hand one over: a compaction waiting at the pause, and a
+          // request the provider refused as too long, which run.ts's overflow
+          // branch compacts for when this attempt did not compact already.
+          const pendingCompactionRequest =
+            playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest();
+          const lastMessage = activeSession.messages.at(-1) as { role?: unknown; stopReason?: unknown } | undefined;
+          // The trigger crossed on the turn's last reply is compacted by a run
+          // queued after this one (run/end-of-turn-compaction.ts): no call here
+          // holds up the reply.
+          const callForPendingCompaction =
+            pendingCompactionRequest !== undefined &&
+            !isEndOfTurnTrigger({
+              request: pendingCompactionRequest,
+              paused: playerOneCompactionPaused,
+              sessionKey: params.sessionKey,
+            }) &&
+            !promptError &&
+            (playerOneCompactionPaused || lastMessage?.role !== "assistant" || lastMessage.stopReason !== "error");
+          const callForRefusalForSize =
+            pendingCompactionRequest === undefined &&
+            getCompactionCount() === 0 &&
+            attemptEndedRefusedForSize({ promptError, lastMessage });
+          // A run that only compacts makes the call in place of the model call
+          // it never made (run/compact-only.ts): its request is the one this
+          // session's next turn would send, cut where the last turn's was measured.
+          const compactOnlyCall = params.compactOnly
+            ? decideCompactOnlyCall({
+                managed: playerOneCompactionScheduler !== undefined && compactionBoundaries !== undefined,
+                historyLimited: historyLimitedForRun,
+                sidekickEntriesHidden,
+              })
+            : undefined;
+          if (compactOnlyCall && !compactOnlyCall.call) {
+            compactOnlySkipReason = compactOnlyCall.reason;
+          }
+          if (
+            (callForPendingCompaction || callForRefusalForSize || compactOnlyCall?.call === true) &&
+            !aborted &&
+            !timedOut &&
+            !yieldAborted &&
+            !historyLimitedForRun &&
+            !sidekickEntriesHidden
+          ) {
+            // The chat shows a compaction from here, not only once run.ts
+            // starts it (run/compaction-call-signal.ts).
+            openCompactionCallSignal({ sessionKey: params.sessionKey, runId: params.runId });
+            compactionCacheCallCheckpoint = await abortable(
+              runAttemptCompactionCacheCall({
+                agent: activeSession.agent,
+                readBranch: () => sessionManager?.getBranch() ?? [],
+                contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+                cacheLifetime: resolvePromptCacheLifetime({
+                  provider: activeSession.agent.state.model.provider,
+                  modelId: activeSession.agent.state.model.id,
+                  api: activeSession.agent.state.model.api,
+                  requestParams,
+                }),
+                compaction: params.config?.agents?.defaults?.compaction,
+                summarySize: compactionSummarySize,
+                reachableTool: (name) =>
+                  allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),
+                turnTransport: compactionCacheCallTurnTransport,
+                signal: runAbortController.signal,
+                runId: params.runId,
+                setCallInFlight: (inFlight) => {
+                  compactionCacheCallInFlight = inFlight;
+                },
+              }),
+            ).catch(() => undefined);
+          }
+          if (params.compactOnly && !compactionCacheCallCheckpoint && compactOnlySkipReason === undefined) {
+            compactOnlySkipReason = "call_not_made";
+          }
+
           // Skip compaction wait when yield aborted the run — the signal is
           // already tripped and abortable() would immediately reject.
           const compactionRetryWait = yieldAborted
@@ -4260,31 +4684,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // compactions that complete during activeSession.prompt() before the delta
         // baseline is sampled.
         const compactionOccurredThisAttempt = getCompactionCount() > 0;
-        // Append cache-TTL timestamp AFTER prompt + compaction retry completes.
-        // Previously this was before the prompt, which caused a custom entry to be
-        // inserted between compaction and the next prompt — breaking the
-        // prepareCompaction() guard that checks the last entry type, leading to
-        // double-compaction.
-        // Skip when timed out during compaction — session state may be inconsistent.
-        // Also skip when compaction ran this attempt — appending a custom entry
-        // after compaction would break the guard again. See: #28491
-        appendAttemptCacheTtlIfNeeded({
-          sessionManager,
-          timedOutDuringCompaction,
-          compactionOccurredThisAttempt,
-          config: params.config,
-          provider: params.provider,
-          modelId: params.modelId,
-          isCacheTtlEligibleProvider,
-        });
-        // Under the same rule as the cache-TTL entry: after the prompt, never after a compaction.
-        appendContextGuardCutIfChanged({
-          sessionManager,
-          position: rememberedTrimPosition(params.sessionId),
-          timedOutDuringCompaction,
-          compactionOccurredThisAttempt,
-        });
-
         // If timeout occurred during compaction, use pre-compaction snapshot when available
         // (compaction restructures messages but does not add user/assistant turns).
         const snapshotSelection = selectCompactionTimeoutSnapshot({
@@ -4386,7 +4785,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Run even on compaction timeout so plugins can log/cleanup
         dispatchAttemptPluginObservation({
           agentId: sessionAgentId,
-          hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("agent_end") === true,
+          hasHook: () =>
+            !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("agent_end") === true,
           invoke: () =>
             genericHookRunner!.runAgentEnd(
               {
@@ -4419,6 +4819,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             `run cleanup: runId=${params.runId} sessionId=${params.sessionId} aborted=${aborted} timedOut=${timedOut}`,
           );
         }
+        teardownRun = { aborted, timedOut, abortSignalReason: runAbortController.signal.reason };
         try {
           turnPersistenceObserver.unsubscribe();
           unsubscribe();
@@ -4462,7 +4863,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       dispatchAttemptPluginObservation({
         agentId: sessionAgentId,
-        hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_output") === true,
+        hasHook: () =>
+          !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("llm_output") === true,
         invoke: () =>
           genericHookRunner!.runLlmOutput(
             {
@@ -4552,6 +4954,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         playerOneCompactionRequest:
           playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
         playerOneCompactionPaused: playerOneCompactionPaused || undefined,
+        ...(compactionCacheCallCheckpoint ? { compactionCacheCallCheckpoint } : {}),
+        ...(compactOnlySkipReason ? { compactOnlySkipReason } : {}),
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,
@@ -4573,6 +4977,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // synthetic "missing tool result" errors and causing silent agent failures.
       removeReplyTimeContext?.();
       removeTrailingModelContext?.();
+      removePinnedFiles?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
@@ -4580,9 +4985,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // call into this attempt's (now disposed) abort controller.
       yieldTriggerCleanup?.();
       modelSwitchCleanup?.();
-      const toolFlushTimeoutMs = yieldDetected
-        ? resolveSessionsYieldAbortSettleTimeoutMs(yieldSettleTimeoutMs)
-        : undefined;
+      agentCompactionCleanup?.();
+      const toolFlushTimeoutMs = resolveTeardownIdleWaitMs({
+        yieldDetected,
+        yieldSettleTimeoutMs,
+        run: teardownRun,
+      });
       await flushPendingToolResultsAfterIdle({
         agent: session?.agent,
         sessionManager,
@@ -4593,6 +5001,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         persistPendingChatAbortToSessionManager({
           runId: params.runId,
           sessionId: params.sessionId,
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
           sessionFile: params.sessionFile,
           sessionManager,
         });

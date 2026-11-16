@@ -1,5 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import { DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
+import { DECISIONS_META_KEYS } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
@@ -30,14 +30,16 @@ type ProviderConfig = ProvidersMap[string];
 
 /**
  * A connection's non-secret meta, as the overlay spreads it. A decisions
- * endpoint's model list is the judge's (judge/decisions-endpoints.ts), never a
- * config key. For Amazon Bedrock the endpoint keys (`baseUrl`, `api`,
- * `endpoint`) are dropped: only the checked top-level fields may name where its
- * key is sent (bedrock-connection.ts).
+ * endpoint's model list, wire and rank are the judge's
+ * (judge/decisions-endpoints.ts), never config keys. For Amazon Bedrock the
+ * endpoint keys (`baseUrl`, `api`, `endpoint`) are dropped: only the checked
+ * top-level fields may name where its key is sent (bedrock-connection.ts).
  */
 function overlayMeta(id: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  if (meta && DECISIONS_MODELS_META_KEY in meta) {
-    const { [DECISIONS_MODELS_META_KEY]: _decisionModels, ...rest } = meta;
+  if (meta && DECISIONS_META_KEYS.some((key) => key in meta)) {
+    const rest = Object.fromEntries(
+      Object.entries(meta).filter(([key]) => !(DECISIONS_META_KEYS as readonly string[]).includes(key)),
+    );
     return overlayMeta(id, rest);
   }
   if (!meta || id !== AMAZON_BEDROCK_PROVIDER_ID) {

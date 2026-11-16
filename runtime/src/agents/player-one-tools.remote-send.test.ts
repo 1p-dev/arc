@@ -42,6 +42,24 @@ describe("remote_send registration", () => {
   });
 });
 
+// `teammate_send`, the send-only form a coding agent holds in teammate's
+// place, is built beside it for every run, as teammate is; which agent keeps
+// it is its tool policy's to say (`tools/teammate-send-tool.ts`).
+describe("teammate_send registration", () => {
+  it("is built beside teammate under its own unprefixed name", () => {
+    const ordinary = names("agent:coder:main");
+    expect(ordinary).toContain("teammate");
+    expect(ordinary).toContain("teammate_send");
+    expect(ordinary).not.toContain("oc_teammate_send");
+    expect(ordinary.filter((name) => name === "teammate_send")).toHaveLength(1);
+  });
+
+  it("is not on the jail floor, any more than teammate is", () => {
+    expect(SANDBOX_BUILTINS).not.toContain("teammate_send");
+    expect(JAIL_FLOOR.has("teammate_send")).toBe(false);
+  });
+});
+
 describe("remote_send on the sandbox allowlist", () => {
   it("is on the authoritative floor and its invoke-gate mirror", () => {
     expect(SANDBOX_BUILTINS).toContain("remote_send");

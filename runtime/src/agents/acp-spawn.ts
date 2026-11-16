@@ -33,9 +33,12 @@ import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
+import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
+import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import {
   deliveryContextFromSession,
   formatConversationTarget,
@@ -51,10 +54,14 @@ import {
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
+import { readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
+
+/** The `sourceTool` of a harness's first task: the door every ACP spawn comes through. */
+const ACP_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export const ACP_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnAcpMode = (typeof ACP_SPAWN_MODES)[number];
@@ -81,6 +88,16 @@ export type SpawnAcpParams = {
   thread?: boolean;
   sandbox?: SpawnAcpSandboxMode;
   streamTo?: SpawnAcpStreamTarget;
+  /**
+   * A harness started as a worker in the tree (`teammate` start with
+   * `harness`, `team-chat/start-harness.ts`): a persistent chat under its
+   * starter, never bound to the starter's channel thread and never delivering
+   * to it. Its result reaches the starter by the parent relay, and its
+   * reports by `manager_respond`.
+   */
+  inTree?: boolean;
+  /** The model the harness runs on, already checked by the caller; absent, its harness route decides. */
+  model?: string;
 };
 
 export type SpawnAcpContext = {
@@ -96,6 +113,12 @@ export type SpawnAcpContext = {
    * the requester's session and channel are judged with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /**
+   * Run once the new session's row exists, before its harness starts and
+   * inside the spawn's rollback: a throw removes the session. A start into
+   * the tree records the session's place in its team here.
+   */
+  afterCreate?: (sessionKey: string) => Promise<void>;
 };
 
 export type SpawnAcpResult = {
@@ -543,6 +566,7 @@ async function initializeAcpSpawnRuntime(params: {
   runtimeMode: AcpRuntimeSessionMode;
   resumeSessionId?: string;
   cwd?: string;
+  model?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -574,6 +598,7 @@ async function initializeAcpSpawnRuntime(params: {
     mode: params.runtimeMode,
     resumeSessionId: params.resumeSessionId,
     cwd: params.cwd,
+    ...(params.model ? { model: params.model } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -778,11 +803,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
 
-  const threadRequested = params.thread === true;
+  // A harness in the tree is a persistent chat linked to its starter, as a
+  // webchat child is.
+  const threadRequested = params.thread === true || params.inTree === true;
   // Webchat already represents the ACP child as a first-class linked session
   // through spawnedBy/childSessionKeys. It has no external channel adapter and
   // therefore must not be sent through the channel thread-binding service.
-  const requestThreadBinding = threadRequested && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
+  const requestThreadBinding =
+    threadRequested && params.inTree !== true && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
   const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
@@ -797,7 +825,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   }
 
   const spawnMode = resolveSpawnMode({
-    requestedMode: params.mode,
+    requestedMode: params.inTree ? "session" : params.mode,
     threadRequested,
   });
   if (spawnMode === "session" && !threadRequested) {
@@ -882,9 +910,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       agentId: targetAgentId,
     });
     if (SessionStore.isLabelTaken(labelStorePath, parsedLabel.label)) {
+      const inTrash = trashedLabelHolderNote({
+        storePath: labelStorePath,
+        agentId: targetAgentId,
+        label: parsedLabel.label,
+      });
       return {
         status: "error",
-        error: `label already in use: ${parsedLabel.label}`,
+        error: `label already in use: ${parsedLabel.label}${inTrash ? `. ${inTrash}` : ""}`,
       };
     }
   }
@@ -915,23 +948,21 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     preparedBinding = prepared.binding;
   }
 
+  // Where the turn that starts it came from, for good: stamped on the session
+  // with its parentage, and on its first task (mirrors subagent-spawn).
+  const spawningTurnOrigin =
+    ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
   let binding: SessionBindingRecord | null = null;
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
   try {
-    // A session a turn that may not reach the operator's paired devices
-    // starts keeps that for good, stamped with its parentage (mirrors
-    // subagent-spawn).
-    const operatorDeviceDenial = resolveOperatorDeviceDenial(
-      ctx.operatorDeviceTurn ?? { sessionKey: requesterInternalKey, messageChannel: ctx.agentChannel },
-    );
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
         spawnedBy: requesterInternalKey,
-        ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
+        messageOrigin: originToRecord(spawningTurnOrigin),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).
@@ -955,6 +986,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     // (sidebar, Workspaces, Memory) show it next to its parent instead of
     // falling back to Default Project (mirrors subagent-spawn).
     inheritSessionProjectId(requesterInternalKey, sessionKey);
+    await ctx.afterCreate?.(sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.
     try {
@@ -976,6 +1008,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       runtimeMode,
       resumeSessionId: params.resumeSessionId,
       cwd: spawnCwd,
+      model: params.model,
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
@@ -1004,13 +1037,16 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
 
-  const deliveryPlan = resolveAcpSpawnBootstrapDeliveryPlan({
-    spawnMode,
-    requestThreadBinding,
-    effectiveStreamToParent,
-    requester: requesterState,
-    binding,
-  });
+  // A harness in the tree answers its starter, never the starter's channel.
+  const deliveryPlan: AcpSpawnBootstrapDeliveryPlan = params.inTree
+    ? { useInlineDelivery: false }
+    : resolveAcpSpawnBootstrapDeliveryPlan({
+        spawnMode,
+        requestThreadBinding,
+        effectiveStreamToParent,
+        requester: requesterState,
+        binding,
+      });
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey
@@ -1047,6 +1083,15 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         idempotencyKey: childIdem,
         deliver: deliveryPlan.useInlineDelivery,
         label: params.label || undefined,
+        // The first task is the starting session's, as a helper's is: left
+        // undeclared, the `agent` method takes the runtime's own call for a
+        // person's, and the harness chat's first bubble read as the operator's.
+        // Naming the starter is also what tags it for the harness as its
+        // manager's (`acp/harness-manager.ts`).
+        inputProvenance: stampInputProvenanceOrigin(
+          runtimeNoticeInputProvenance(ACP_SPAWN_SOURCE_TOOL, requesterInternalKey),
+          spawningTurnOrigin.origin,
+        ),
       },
       timeoutMs: 10_000,
     });

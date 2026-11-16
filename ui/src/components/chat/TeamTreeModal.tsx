@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -7,8 +7,10 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { acpHarnessAgentLike } from "@/lib/acp-harness";
 import { formatRelative } from "@/lib/automations";
 import { ArrowDown } from "lucide-react";
-import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { PanViewport } from "@/components/PanViewport";
 import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
+import { SessionRoleBadge, sessionRoleWord } from "./SessionPlace";
+import { rememberSessions } from "@/hooks/useKnownSession";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
@@ -26,9 +28,9 @@ import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
  * strip, the same popup, and the open chat ringed and centred.
  *
  * The dialog is as big as the map plus its padding, capped at the viewport;
- * only a map larger than the cap scrolls, and then the view pans as the
- * pointer approaches an edge, so a wide team is reachable without a scrollbar
- * to aim at.
+ * only a map larger than the cap scrolls, inside the shared `PanViewport`:
+ * dragged by its board or moved by the wheel, opened on the open chat, with no
+ * scrollbar to aim at.
  */
 
 /** A node's face: half again the strip's 32 px, so faces read on a wide map
@@ -52,10 +54,6 @@ export const TREE_MARKER_PX = 30;
  *  than the tree it holds and every map scrolled by that much (operator,
  *  2026-09-16). The dialog's size counts the border. */
 export const TREE_DIALOG_BORDER_PX = 2;
-/** A scroll range smaller than this is not worth moving: the map barely
- *  overflows, and panning or centring it would only jitter the edges
- *  (operator, 2026-09-15). */
-const MIN_SCROLL_RANGE_PX = 20;
 /** The board grid's cell size. */
 const BOARD_CELL_PX = 24;
 const BOARD_GRID = `url("data:image/svg+xml,${encodeURIComponent(
@@ -98,6 +96,12 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
 }
 
 type Node = SessionTeamRow & { x: number; y: number };
+
+/** The face the map opens on: the open chat's, else the first on the map. */
+function currentFace(viewport: HTMLElement): Element | null {
+  return viewport.querySelector('[data-testid="team-tree-node"][data-current="true"]')
+    ?? viewport.querySelector('[data-testid="team-tree-node"]');
+}
 
 export type TeamLayout = { nodes: Node[]; width: number; height: number };
 
@@ -203,16 +207,6 @@ export function TeamTreeModal({
   const agents = useAgentList();
   const gw = useContext(GatewayContext);
   const now = Date.now();
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  // The viewport as state too: the dialog's content lives in a portal that
-  // mounts a commit after the dialog opens, so an effect keyed on `visible`
-  // alone ran before the viewport existed and never centred the map
-  // (operator, 2026-09-15: "you are here" must be in view on open).
-  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const setViewportRef = useCallback((node: HTMLDivElement | null) => {
-    viewportRef.current = node;
-    setViewport(node);
-  }, []);
   const [tree, setTree] = useState<TreeState>({ status: "idle" });
   // How far the title bar has dragged the dialog from its centred place
   // (operator, 2026-09-15: the panel should be able to move). Applied as a
@@ -273,6 +267,8 @@ export function TeamTreeModal({
           keep();
           return;
         }
+        // The whole tree's rows also say who each session is to the team-chat cards.
+        rememberSessions(gw, rows);
         settle({ status: "ready", rows, truncated: payload?.tree?.truncated === true });
       })
       .catch(keep);
@@ -335,93 +331,6 @@ export function TeamTreeModal({
     };
   }, [rows, agents]);
   const truncated = tree.status === "ready" && tree.truncated;
-
-  // Centre on the current chat when the map exceeds the cap, not on the
-  // tree's middle: a team of forty helpers would otherwise open somewhere the
-  // operator is not. Re-runs when the full tree replaces the slice.
-  // Centred on the open chat both ways, where the axis has room (operator,
-  // 2026-09-15: centred horizontally and vertically, if the axis permits).
-  // Once per open: a refresh must not move the view under the pointer.
-  const centredRef = useRef(false);
-  useLayoutEffect(() => {
-    if (!visible) {
-      centredRef.current = false;
-      return;
-    }
-    if (!viewport || centredRef.current) return;
-    centredRef.current = true;
-    const current = layout.nodes.find((node) => node.key === currentKey) ?? layout.nodes[0];
-    if (!current) return;
-    if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) {
-      viewport.scrollLeft = Math.max(0, current.x + TREE_PAD_PX - viewport.clientWidth / 2);
-    }
-    if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) {
-      viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX + markerTop - viewport.clientHeight / 2);
-    }
-  }, [visible, viewport, layout, currentKey, markerTop]);
-
-
-  // Grab to scroll (operator, 2026-09-16): a press on the board itself, not
-  // on a face, drags the map under the pointer. The dialog's own drag lives
-  // on the title bar.
-  const grabRef = useRef<{ pointerId: number; startX: number; startY: number; left: number; top: number } | null>(null);
-  const [grabbing, setGrabbing] = useState(false);
-  const onViewportPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    if ((event.target as Element).closest("button, a")) return;
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    grabRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
-    viewport.setPointerCapture(event.pointerId);
-    setGrabbing(true);
-  };
-  const endGrab = () => {
-    grabRef.current = null;
-    setGrabbing(false);
-  };
-  const onViewportPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    const grab = grabRef.current;
-    if (!grab || grab.pointerId !== event.pointerId) return;
-    endGrab();
-  };
-  // A grab lets go on ANY pointer-up, a cancelled pointer, lost capture or
-  // the window losing focus, not only on the one delivered to the captured
-  // board: a release the board never saw (over a face's tooltip, over the
-  // dialog's own title row, outside the window) left the map stuck to the
-  // pointer until the next click (operator, 2026-09-16).
-  useEffect(() => {
-    if (!grabbing) return;
-    const release = () => {
-      grabRef.current = null;
-      setGrabbing(false);
-    };
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", release, true);
-    window.addEventListener("blur", release);
-    return () => {
-      window.removeEventListener("pointerup", release, true);
-      window.removeEventListener("pointercancel", release, true);
-      window.removeEventListener("blur", release);
-    };
-  }, [grabbing]);
-
-  // The board moves only under a grab (operator, 2026-09-16: the drag
-  // supersedes the old edge panning) or the wheel.
-  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const viewport = viewportRef.current;
-    const grab = grabRef.current;
-    if (!viewport || !grab || grab.pointerId !== event.pointerId) return;
-    // A move with no button down is a release this window never saw: past
-    // the browser edge, or out of the Sidekick panel into the extension's own
-    // chrome, the pointer-up went to another window and no up, cancel or
-    // blur reached us (operator, 2026-09-16: the drag stuck to the pointer).
-    if (event.buttons === 0) {
-      endGrab();
-      return;
-    }
-    viewport.scrollLeft = grab.left - (event.clientX - grab.startX);
-    viewport.scrollTop = grab.top - (event.clientY - grab.startY);
-  };
 
   const onTitlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -516,35 +425,31 @@ export function TeamTreeModal({
             <span className="text-xs font-normal text-muted-foreground">First {rows.length} shown</span>
           ) : null}
         </DialogTitle>
-        {/* The map's scrollbars are overlays that fade in while it scrolls
-            and out after, taking no space (operator, 2026-09-15), one per
-            axis; the native ones are hidden (scrollbar-none). */}
-        <div className="relative min-h-0 flex-1">
-        <div
-          ref={setViewportRef}
+        {/* The map moves inside the shared viewport: overlay scrollbars that
+            fade in while it scrolls and take no space (operator, 2026-09-15),
+            a grab on the board, the wheel and a trackpad. It opens centred on
+            the current chat, not the tree's middle, both ways where the axis
+            has room (a team of forty helpers would otherwise open somewhere
+            the operator is not), once per open: a refresh must not move the
+            view under the pointer. Still while the dialog pops in, so the
+            appearance never moves the scroll under the pointer. */}
+        <PanViewport
           data-testid="team-tree-viewport"
-          onPointerDown={onViewportPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onViewportPointerUp}
-          onPointerCancel={onViewportPointerUp}
-          onLostPointerCapture={onViewportPointerUp}
+          className="min-h-0 flex-1"
+          viewportClassName="h-full w-full"
           // A light dashed grid behind the map, a work board (operator,
           // 2026-09-15). One SVG tile, the top and left edge of each cell
           // dashed; the colour is fixed at low alpha so it reads on both
           // themes, since a data URI cannot take currentColor.
-          // scrollbar-none: the map has no scrollbars to draw (operator,
-          // 2026-09-15); the wheel, a trackpad and a grab move it.
-          className={cn(
-            "scrollbar-none relative h-full w-full touch-none select-none",
-            settling ? "overflow-hidden" : "overflow-auto",
-            grabbing ? "cursor-grabbing" : "cursor-grab",
-          )}
-          style={{
+          viewportStyle={{
             padding: TREE_PAD_PX,
             paddingTop: TREE_PAD_PX + markerTop,
             backgroundImage: BOARD_GRID,
             backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px`,
           }}
+          focus={currentFace}
+          focusKey={visible ? currentKey : null}
+          frozen={settling}
         >
           {/* Centred when the map is wider than the tree (the dialog has a
               floor of 32 rem); a wider tree scrolls from its left edge. */}
@@ -608,7 +513,9 @@ export function TeamTreeModal({
                       data-testid="team-tree-node"
                       data-current={isCurrent ? "true" : undefined}
                       aria-current={isCurrent ? "true" : undefined}
-                      aria-label={node.displayName ?? node.label ?? node.key}
+                      aria-label={[node.displayName ?? node.label ?? node.key, sessionRoleWord(node)]
+                        .filter(Boolean)
+                        .join(", ")}
                       onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
                       onClick={() => {
                         // The open chat's own face closes the map and goes
@@ -647,6 +554,14 @@ export function TeamTreeModal({
                           </>
                         )}
                       </span>
+                      {/* The role on the face's bottom edge (operator, 2026-11-11:
+                          every face is the same agent, so say main, manager or worker).
+                          Centred by layout, never a transform, which blurs small text. */}
+                      {sessionRoleWord(node) && (
+                        <span className="pointer-events-none absolute inset-x-0 top-full z-10 -mt-2 flex justify-center">
+                          <SessionRoleBadge session={node} className="bg-card" />
+                        </span>
+                      )}
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top" arrow className="p-3">
@@ -657,10 +572,7 @@ export function TeamTreeModal({
             })}
             </TooltipProvider>
           </div>
-        </div>
-        <OverlayScrollbar scrollRef={viewportRef} axis="y" />
-        <OverlayScrollbar scrollRef={viewportRef} axis="x" />
-        </div>
+        </PanViewport>
       </DialogContent>
     </Dialog>
   );

@@ -458,6 +458,40 @@ describe("context connections service", () => {
     });
   });
 
+  // What the project has and how many there are, so a header can read "3 of 7
+  // in project" and keep reading it while the list narrows to a filter, a
+  // search or one page. `total` stays the matching rows the cursor pages through.
+  it.each([
+    ["agents", { linked: 3, all: 4 }, "agent a"],
+    ["memory_spaces", { linked: 2, all: 4 }, "public"],
+    ["workspaces", { linked: 2, all: 3 }, "global"],
+    ["sources", { linked: 1, all: 6 }, "source 2"],
+  ] as const)("reports both totals for %s, whatever the filter, the search and the page", async (kind, totals, search) => {
+    const { service } = makeHarness();
+    const ask = (input: { membership?: "linked" | "available" | "all"; query?: string; limit?: number }) =>
+      service.inspect({ project: "p1", kind, ...input }, { actor: "ui" });
+
+    const everything = await ask({});
+    expect(everything.totals).toEqual(totals);
+    expect(everything.total).toBe(totals.all);
+
+    const linked = await ask({ membership: "linked" });
+    expect(linked.total).toBe(totals.linked);
+    expect(linked.totals).toEqual(totals);
+
+    const available = await ask({ membership: "available" });
+    expect(available.total).toBe(totals.all - totals.linked);
+    expect(available.totals).toEqual(totals);
+
+    const searched = await ask({ query: search });
+    expect(searched.total).toBe(1);
+    expect(searched.totals).toEqual(totals);
+
+    const onePage = await ask({ limit: 1 });
+    expect(onePage.items).toHaveLength(1);
+    expect(onePage.totals).toEqual(totals);
+  });
+
   it("does not offer a jailed agent context it has no tool to reach", async () => {
     // A sandboxed agent's reach is exactly its grants: memory systems through
     // jailReadAccess, workspaces through sandbox_workspace_shares. Sources the

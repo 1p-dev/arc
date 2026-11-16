@@ -13,77 +13,34 @@ export function voiceProviderIds(models: VoiceModelCatalogue | null, ...stored: 
   return [...listed, ...new Set(extra)];
 }
 
-/**
- * How a voice key is got, as the credential dialog says it: the text before
- * the link, the link, the text after it, and the key field's placeholder.
- */
-export type VoiceKeyHelp = {
-  lead: string;
-  link?: { href: string; text: string };
-  tail: string;
-  placeholder: string;
-};
-
 type VoiceProviderFacts = {
   label: string;
-  keyHelp: VoiceKeyHelp;
   /** The voice a call uses when none is set, where the UI has always filled one in. */
   defaultVoice?: string;
 };
 
-// The UI's own facts about each voice provider: its name, where its key is
-// made, and the voice filled in when none is set.
-// Follow-up (C6, 2026-09-24): the label and key page move to `voice.models`
-// once {L8}'s R1 adds a per-provider `label` (the canon's voiceProviderLabel)
-// and `keysUrl` (the catalogue's `links.keys`); the pages then prefer those,
-// and this map keeps only what the catalogue does not state.
+// The UI's own facts about each voice provider: its name and the voice filled
+// in when none is set. Voice keeps no key of its own: a provider is connected
+// once, on the Accounts page (its card says where its key is made).
 const VOICE_PROVIDER_FACTS: Record<string, VoiceProviderFacts> = {
   elevenlabs: {
     label: "ElevenLabs",
-    keyHelp: {
-      lead: "Create a free ",
-      link: { href: "https://elevenlabs.io", text: "ElevenLabs" },
-      tail: " account, copy your API key from the dashboard, and paste it below.",
-      placeholder: "sk_...",
-    },
     // Alice, a premade voice a free plan renders: the runtime's house voice
     // (HOUSE_SPEECH_VOICES), pinned by voice-speech-models.test.ts.
     defaultVoice: "Xb7hH8MSUJpSbSDYk0k2",
   },
   openai: {
     label: "OpenAI",
-    keyHelp: {
-      lead: "Copy your API key from the ",
-      link: { href: "https://platform.openai.com/api-keys", text: "OpenAI dashboard" },
-      tail: " and paste it below.",
-      placeholder: "sk-...",
-    },
     defaultVoice: "alloy",
   },
-  // docs.x.ai, read 2026-09-24: the key is made on the API Keys page, no key
-  // prefix is documented, and xAI's voice docs name only API keys.
   xai: {
     label: "xAI",
-    keyHelp: {
-      lead: "Create an API key on xAI's ",
-      link: { href: "https://console.x.ai/team/default/api-keys", text: "API Keys page" },
-      tail: " and paste it below. It must be an xAI API key: a SuperGrok sign-in does not work here, because voice keeps its own keys.",
-      placeholder: "Paste your xAI API key",
-    },
   },
 };
 
 /** A voice provider's name, as people know it: the model families' name where the map has none. */
 export function voiceProviderLabel(provider: string): string {
   return VOICE_PROVIDER_FACTS[provider]?.label ?? resolveProviderFamily(provider).label;
-}
-
-/** How the credential dialog says to get a provider's key; a provider the UI knows nothing about gets a plain line. */
-export function voiceKeyHelp(provider: string): VoiceKeyHelp {
-  const known = VOICE_PROVIDER_FACTS[provider]?.keyHelp;
-  if (known) return known;
-  const label = voiceProviderLabel(provider);
-  return { lead: `Copy your ${label} API key and paste it below.`, tail: "", placeholder: `Paste your ${label} API key` };
 }
 
 /** The voice filled in when none is set, or undefined to leave the choice to the runtime. */

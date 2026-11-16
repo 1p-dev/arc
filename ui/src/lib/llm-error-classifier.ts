@@ -48,7 +48,7 @@ export type TerminalModelFailurePresentation = {
     // "/" is the chat itself: a malformed-conversation failure is fixed by
     // starting a new thread, not on an admin page (#529). Mirrors
     // runtime/src/agents/model-fallback-failure.ts.
-    path: "/admin/providers" | "/admin/models" | "/";
+    path: "/admin/accounts" | "/admin/models" | "/";
   };
   attempts: ModelFailureAttempt[];
   availableProviders: Array<{ provider: string; label: string }>;
@@ -75,7 +75,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
     return null;
   }
   const path = value.action.path;
-  if (path !== "/admin/providers" && path !== "/admin/models") {
+  if (path !== "/admin/accounts" && path !== "/admin/models") {
     return null;
   }
   if (
@@ -408,13 +408,19 @@ function extractAbortReason(text: string): string | undefined {
   return undefined;
 }
 
-/** Mirror of the runtime's describeAbortReason for slugs that reach the UI raw. */
+/**
+ * Mirror of the runtime's describeAbortReason for slugs that reach the UI raw.
+ * Pinned against the runtime's reason list by
+ * runtime/src/agents/abort-reason.ui-parity.test.ts.
+ */
 function describeAbortReasonSlug(slug: string): string {
   switch (slug) {
     case "user_stop":
       return "You stopped this response.";
     case "stop_command":
       return "Stopped by command.";
+    case "manager_stop":
+      return "Stopped by the session that manages it.";
     case "superseded":
       return "Replaced by a newer message.";
     case "request_timeout":
@@ -427,6 +433,12 @@ function describeAbortReasonSlug(slug: string): string {
       return "Timed out while compacting the conversation.";
     case "connection_lost":
       return "The connection dropped.";
+    case "disk_safeguard":
+      return "Stopped by the low-disk safeguard.";
+    case "engram_safety":
+      return "Stopped by the Engram safety circuit.";
+    case "voice_call_ended":
+      return "The voice call ended before it was ready.";
     default:
       return "Stopped (reason unknown).";
   }

@@ -742,7 +742,6 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain("Never wait for or infer an automatic completion reply");
     expect(prompt).toContain("spawned by the main agent");
     expect(prompt).toContain("reported to the main agent");
-    expect(prompt).toContain("[compacted: tool output removed to free context]");
     expect(prompt).toContain("[truncated: output exceeded context limit]");
     expect(prompt).toContain("offset/limit");
     expect(prompt).toContain("instead of full-file `cat`");

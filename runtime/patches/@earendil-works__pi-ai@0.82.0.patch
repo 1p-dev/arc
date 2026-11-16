@@ -7,7 +7,23 @@ index 70ead54dbbbea64daff7350b70ce1c23352cd208..c7cf11b26c38002ff26c8c2f72af15f5
  }
  // Stealth mode: Mimic Claude Code's tool naming exactly
 -const claudeCodeVersion = "2.1.75";
-+const claudeCodeVersion = "2.1.280";
++const claudeCodeVersion = "2.1.290";
  // Claude Code 2.x tool names (canonical casing)
  // Source: https://cchistory.mariozechner.at/data/prompts-2.1.11.md
  // To update: https://github.com/badlogic/cchistory
+diff --git a/dist/api/bedrock-converse-stream.js b/dist/api/bedrock-converse-stream.js
+index 5201c712c57e548a04e87a64950afd577a4d9a24..1330a3ee2eef7d7b319672b9f8b7feaba6f10592 100644
+--- a/dist/api/bedrock-converse-stream.js
++++ b/dist/api/bedrock-converse-stream.js
+@@ -54,3 +54,3 @@ export const stream = (model, context, options = {}) => {
+             options.apiKey ||
+-            getProviderEnvValue("AWS_BEARER_TOKEN_BEDROCK", options.env) ||
++            // Player One: a Bedrock API key comes only from the call (the provider's connection), never from AWS_BEARER_TOKEN_BEDROCK in the environment.
+             undefined;
+@@ -111,2 +111,6 @@ export const stream = (model, context, options = {}) => {
+         }
++        else {
++            // Player One: the AWS SDK prefers bearer auth, with the token from the environment, whenever AWS_BEARER_TOKEN_BEDROCK is set; sign with the host's other AWS credentials instead.
++            config.authSchemePreference = ["sigv4"];
++        }
+         try {

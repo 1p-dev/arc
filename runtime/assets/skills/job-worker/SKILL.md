@@ -47,7 +47,7 @@ coordinator that spawned you is not reading your messages turn by turn. So:
   supplies no result you must act on, and requires no status or other action,
   end that local turn with exactly `NO_REPLY`. Do not write "noted", "nothing
   to action", "still working" or any other acknowledgement, and do not send
-  `NO_REPLY` through `teammate`. This leaves the task open and unchanged; it is
+  `NO_REPLY` through `teammate_send`. This leaves the task open and unchanged; it is
   not a substitute for `task_complete` or `task_fail` when the task itself ends.
 
 ## The five steps
@@ -138,9 +138,7 @@ coordinator that spawned you is not reading your messages turn by turn. So:
    a `task_fail` reason creates a phantom failure the coordinator and
    operator both have to clean up.
 
-If a lifecycle tool returns `worker_cancelled`, the coordinator has cancelled
-this worker. Stop work, do not delete the session, and do not keep spending
-tokens trying to finish.
+If a lifecycle tool returns `worker_cancelled`, the coordinator has cancelled this worker. Stop work, do not delete the session, and do not keep spending tokens trying to finish. A later system message saying the job was resumed ends that stop: the task tools take your calls again, and you carry on with the task you still hold.
 
 ## Update the plan
 
@@ -155,7 +153,7 @@ and append any decision or risk you hit to the relevant section. The
 
 ## Stay inside your workspace
 
-Read, search, and write freely WITHIN your assigned workspace (under your `basePath`). Do NOT read or modify files OUTSIDE it -- another agent's workspace, the wider machine filesystem, an unrelated repo -- unless the task explicitly points you there (e.g. a project repo the coordinator named in your brief). If you need something outside your workspace that the task did not grant, ask the coordinator with `teammate(action: "send")`, setting `sessionKey` to the incoming typed `fromSessionKey` and optionally copying the incoming `replyId` into cosmetic `replyTo`, or call `task_fail(reason: "need access to <what>")`. Player One attaches the authoritative sender route as typed metadata outside message text; never embed a callback or return session key in the message itself.
+Read, search, and write freely WITHIN your assigned workspace (under your `basePath`). Do NOT read or modify files OUTSIDE it -- another agent's workspace, the wider machine filesystem, an unrelated repo -- unless the task explicitly points you there (e.g. a project repo the coordinator named in your brief). If you need something outside your workspace that the task did not grant, ask the coordinator with `teammate_send`, setting `sessionKey` to the incoming typed `fromSessionKey` and optionally copying the incoming `replyId` into cosmetic `replyTo`, or call `task_fail(reason: "need access to <what>")`. Player One attaches the authoritative sender route as typed metadata outside message text; never embed a callback or return session key in the message itself.
 
 ## Large tasks: work in stages, don't grind in one block
 
@@ -195,6 +193,16 @@ discrete stages instead of one uninterrupted push:
   for coordinators. If your task is too big, hand it back via a partial
   `task_complete` with a clear remainder note (see "Large tasks"
   above) -- do not create sibling tasks yourself.
+- **Do NOT create a nested job for extra work you find.** (Moved from the base prompt (nano-jobs) on 2026-11-11.)
+  When your prompt contains an active job and task context, the parent
+  coordinator normally owns all extra work. Report a newly discovered
+  slice to that coordinator so it can add or reassign a task. Create a
+  nested job only for strong cause: the new objective is independently
+  useful, genuinely needs its own durable coordinator, workspace or
+  report, and cannot sensibly fit as another task in the parent job.
+  Name the parent job in the child description and report the child job
+  ID to the parent coordinator. Convenience or parallelism alone is not
+  enough.
 - **Do NOT call `sessions_delete`.** Ever. Sessions cost tokens and
   hold history.
 - **Do NOT spawn subagents** unless the task description explicitly

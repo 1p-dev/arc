@@ -1,7 +1,8 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
-import { coerceToolModelConfig, type ToolModelConfig } from "./model-config.helpers.js";
+import { type ToolModelConfig } from "./model-config.helpers.js";
 
 export type ImageModelConfig = ToolModelConfig;
 
@@ -51,8 +52,27 @@ export function coerceImageAssistantText(params: {
   throw new Error(`Image model returned no text (${params.provider}/${params.model}).`);
 }
 
-export function coerceImageModelConfig(cfg?: PlayerOneConfig): ImageModelConfig {
-  return coerceToolModelConfig(cfg?.agents?.defaults?.imageModel);
+/**
+ * The image models the operator chose: the rows they placed in the Vision
+ * tab's Images routable list (media-understanding/media-kind.ts) that can serve
+ * now, in their order. Empty when none was placed, which is the catalogue's
+ * default order, not a choice. The one-pick setting this read
+ * (`agents.defaults.imageModel`) was read into the list once, at the upgrade.
+ */
+export function coerceImageModelConfig(cfg?: PlayerOneConfig, agentDir?: string): ImageModelConfig {
+  const order = mediaKindOrder("image-description", { cfg: cfg ?? {}, ...(agentDir ? { agentDir } : {}) });
+  const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
+  const [primary, ...fallbacks] = order.candidates.map((row) => row.key).filter((key) => placed.has(key));
+  return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : {};
+}
+
+/** Every image model that can serve now, in the Images routable list's order. */
+export function listedImageModelConfig(cfg?: PlayerOneConfig, agentDir?: string): ImageModelConfig {
+  const [primary, ...fallbacks] = mediaKindOrder("image-description", {
+    cfg: cfg ?? {},
+    ...(agentDir ? { agentDir } : {}),
+  }).candidates.map((row) => row.key);
+  return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : {};
 }
 
 export function resolveProviderVisionModelFromConfig(params: {

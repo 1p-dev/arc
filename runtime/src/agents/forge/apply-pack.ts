@@ -3,6 +3,7 @@ import * as nodePath from "path";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { profileRoleText } from "../agent-profiles/creation.js";
 import { normaliseAvatarImage } from "../avatar-upload.js";
 import type { AgentSpec } from "./agent-spec.js";
 
@@ -136,7 +137,6 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   const title = (draft.title ?? "").trim();
   const description = (draft.description ?? "").trim();
   const roleBody = (draft.roleBody ?? "").trim();
-  const draftId = (draft.id ?? "").trim();
 
   // 1) Overwrite ROLE.md with the draft body, prepended with a
   //    first-person identity anchor so the agent knows its own name.
@@ -155,8 +155,12 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     // write a thin-but-real "# Role" from the spec's description/domain. This
     // is the lightweight stand-in for the deferred blank-shell guard (operator:
     // "some definition is enough") -- every forged agent gets identity + a role.
+    // A chosen profile's own role (the coding profile's) stands in when the
+    // creator wrote none, ahead of the thin one.
+    const profileRole = roleBody ? undefined : profileRoleText(draft.profile);
     const roleDefinition =
       roleBody ||
+      (profileRole ? `\n${profileRole.trim()}\n` : "") ||
       ["", "# Role", "", description || `A ${(draft.domain ?? "general").trim() || "general"} specialist.`, ""].join(
         "\n",
       );
@@ -209,22 +213,17 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       buildForgedSkillsConfig,
     } = await import("../prompt-config/config.js");
     const existing = await readPromptConfig(workspaceDir);
-    const promptRoleHint = inferPromptConfigRoleHint({
-      agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,
-      domain: draft.domain,
-      title,
-      description,
-      sandbox: !!draft.sandbox,
-    });
-    const base = existing ?? getDefaultConfig(promptRoleHint);
+    const base =
+      existing ?? getDefaultConfig(inferPromptConfigRoleHint({ agentId: newAgentId, sandbox: !!draft.sandbox }));
+    // The worker kind is the one the new agent's id or the pack's declared
+    // domain names, never words in its title or description.
     const mergedSkillsConfig = buildForgedSkillsConfig({
-      agentId: draft.sourceTemplateId ?? draftId ?? newAgentId,
+      agentId: newAgentId,
       domain: draft.domain,
-      title,
-      description,
       sandbox: !!draft.sandbox,
       forceLoaded,
       hinted,
+      profile: draft.profile,
     });
     await writePromptConfig(workspaceDir, {
       ...base,

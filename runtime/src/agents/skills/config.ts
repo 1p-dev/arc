@@ -7,6 +7,7 @@ import {
   resolveRuntimePlatform,
 } from "../../shared/config-eval.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
+import { providerAccessStatus } from "../providers/provider-access.js";
 import { resolveSkillKey } from "./frontmatter.js";
 import type { SkillEligibilityContext, SkillEntry } from "./types.js";
 
@@ -19,6 +20,15 @@ export { hasBinary, resolveConfigPath, resolveRuntimePlatform };
 
 export function isConfigPathTruthy(config: PlayerOneConfig | undefined, pathStr: string): boolean {
   return isConfigPathTruthyWithDefaults(config, pathStr, DEFAULT_CONFIG_VALUES);
+}
+
+/**
+ * A skill's `requires.providers`: the provider's connection serves now, by the
+ * provider access seam's status (the same answer its tools get), so a
+ * provider's skill is listed exactly while the provider is connected.
+ */
+export function isSkillProviderConnected(config: PlayerOneConfig | undefined, provider: string): boolean {
+  return providerAccessStatus({ provider, cfg: config }).ok;
 }
 
 export function resolveSkillConfig(config: PlayerOneConfig | undefined, skillKey: string): SkillConfig | undefined {
@@ -96,5 +106,6 @@ export function shouldIncludeSkill(params: {
         (skillConfig?.apiKey && entry.metadata?.primaryEnv === envName),
       ),
     isConfigPathTruthy: (configPath) => isConfigPathTruthy(config, configPath),
+    isProviderConnected: (provider) => isSkillProviderConnected(config, provider),
   });
 }

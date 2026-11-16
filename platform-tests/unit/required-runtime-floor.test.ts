@@ -16,7 +16,10 @@ import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runt
  * edit to the shared predicates changes an asserted literal here rather than
  * shifting both consumers in silent agreement.
  *
- * The cases are the seam test's original eight, outputs written out in full.
+ * The cases are the seam test's original eight, outputs written out in full,
+ * and six for `teammate_send`, the send-only form a coding agent holds in
+ * teammate's place: for that one policy shape, and for no other, the floor
+ * keeps the send-only form where it kept teammate.
  */
 
 type Policy = { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] } | null;
@@ -62,6 +65,56 @@ const CASES: Array<{
     agentId: "scout",
     sandboxed: false,
     policy: { allow: ["context_search", "teammate"] },
+    expected: ["tools_load", "operator_notify", "teammate"],
+  },
+  {
+    // A deny alone never takes teammate off an ordinary agent.
+    name: "profile-backed agent that denies teammate",
+    agentId: "scout",
+    sandboxed: false,
+    policy: { profile: "coding", alsoAllow: ["read"], deny: ["teammate"] },
+    expected: ["tools_load", "operator_notify", "teammate"],
+  },
+  {
+    // The coding profile: the send-only form in teammate's place answers a
+    // teammate, so the floor keeps nothing of teammate and protects the
+    // send-only form instead: the agent cannot be left with neither
+    // (runtime/src/agents/tools/policy/teammate-tools.ts).
+    name: "agent that holds teammate_send in place of teammate",
+    agentId: "scout",
+    sandboxed: false,
+    policy: { profile: "coding", alsoAllow: ["read", "teammate_send"], deny: ["teammate"] },
+    expected: ["tools_load", "operator_notify", "teammate_send"],
+  },
+  {
+    // The same pair granted through an exclusive `allow`: still the one shape.
+    name: "exclusive allowlist that holds teammate_send in place of teammate",
+    agentId: "scout",
+    sandboxed: false,
+    policy: { allow: ["context_search", "teammate_send"], deny: ["teammate"] },
+    expected: ["tools_load", "operator_notify", "teammate_send"],
+  },
+  {
+    // The floor is the ordinary agent's. A jailed run that carries the pair
+    // gets no floor at all, the send-only form included.
+    name: "a sandboxed run whose policy holds teammate_send in place of teammate",
+    agentId: "scout",
+    sandboxed: true,
+    policy: { profile: "coding", alsoAllow: ["read", "teammate_send"], deny: ["teammate"] },
+    expected: [],
+  },
+  {
+    name: "agent granted teammate_send beside teammate",
+    agentId: "scout",
+    sandboxed: false,
+    policy: { profile: "coding", alsoAllow: ["teammate", "teammate_send"] },
+    expected: ["tools_load", "operator_notify", "teammate"],
+  },
+  {
+    name: "agent that denies teammate and teammate_send both",
+    agentId: "scout",
+    sandboxed: false,
+    policy: { profile: "coding", alsoAllow: ["read"], deny: ["teammate", "teammate_send"] },
     expected: ["tools_load", "operator_notify", "teammate"],
   },
   {

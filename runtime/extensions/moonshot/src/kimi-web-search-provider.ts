@@ -21,40 +21,25 @@
  * is a 401 (https://platform.kimi.ai/docs/api/errors). A Kimi Code
  * subscription key is not a platform key.
  *
- * The key, first found wins (#850):
- * 1. The connected Kimi API account, read through the chat provider's own
- *    credential path (its auth profile, a vault reference resolved), sent to
- *    that connection's base URL, the host chat sends the same key to: a China
- *    account searches on api.moonshot.cn, and a key for a private proxy never
- *    leaves the proxy.
- * 2. A dedicated search key (`tools.web.search.kimi.apiKey`, or the plugin's
- *    `webSearch.apiKey`), sent to `tools.web.search.kimi.baseUrl` or the
- *    international platform.
- * 3. `MOONSHOT_API_KEY`, the same way, unless an account is connected but
- *    unusable: that is reported, never covered by the environment's key.
- *
- * A connected account also counts as Kimi's search key for `models.purposes`
- * (`hasConnectedAccount`), so Settings shows Kimi as ready. Auto-detect never
- * picks Kimi on the account alone: `tools.web.search.provider: "kimi"` does.
+ * The key and the platform come from the Moonshot connection (Settings,
+ * Providers) and from nothing else: the core hands the search that
+ * connection's key and endpoint through the provider access seam when it runs
+ * (plan one-provider-connection, phase 4). The endpoint is the connection's
+ * providers-store row's base URL, else the international platform, so a China
+ * account, whose row carries api.moonshot.cn, searches on the China platform
+ * with its own key, and a key for a private proxy never leaves the proxy. No
+ * key or base URL is read from the config or the environment.
  */
 import { Type } from "@sinclair/typebox";
 import {
-  ensureAuthProfileStore,
-  listProfilesForProvider,
-  resolveApiKeyForProvider,
-  type PlayerOneConfig,
-} from "player-one/plugin-sdk/provider-auth";
-import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
+  connectionEndpoint,
   DEFAULT_SEARCH_COUNT,
-  getScopedCredentialValue,
   MAX_SEARCH_COUNT,
   mergeScopedSearchConfig,
   readCachedSearchPayload,
-  readConfiguredSecretString,
   readNumberParam,
-  readProviderEnvValue,
   readResponseText,
   readStringParam,
   resolveProviderWebSearchPluginConfig,
@@ -62,16 +47,15 @@ import {
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
   resolveSiteName,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
   type SearchConfigRecord,
+  type WebSearchConnection,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
-import { MOONSHOT_PROVIDER_ID, resolveConfiguredMoonshotProvider } from "../configured-provider.js";
+import { MOONSHOT_PROVIDER_ID } from "../configured-provider.js";
 import { MOONSHOT_BASE_URL } from "../provider-catalog.js";
 
 /** Moonshot's ceiling for `timeout_seconds`. */
@@ -87,8 +71,6 @@ const KIMI_SEARCH_PATHS: Record<KimiSearchMode, string> = {
 };
 
 type KimiConfig = {
-  apiKey?: string;
-  baseUrl?: string;
   mode?: string;
   // `model` is deprecated and ignored: the search APIs run no model.
 };
@@ -121,93 +103,15 @@ function resolveKimiConfig(searchConfig?: SearchConfigRecord): KimiConfig {
   return kimi && typeof kimi === "object" && !Array.isArray(kimi) ? (kimi as KimiConfig) : {};
 }
 
-type KimiCredential = { apiKey: string; baseUrl: string };
-
-type KimiCredentialResolution = {
-  credential?: KimiCredential;
-  /** Why a connected Kimi API account could not be used, when one is connected and could not. */
-  accountProblem?: string;
-};
-
-/**
- * Whether a Kimi API account is connected: an API-key auth profile for Moonshot,
- * what the providers card stores. The search reads its key first, and the web
- * search credential check counts it as Kimi's key (`hasConnectedAccount`), so
- * the two cannot disagree.
- */
-function isKimiApiAccountConnected(store = ensureAuthProfileStore()): boolean {
-  return listProfilesForProvider(store, MOONSHOT_PROVIDER_ID).some(
-    (profileId) => store.profiles[profileId]?.type === "api_key",
-  );
-}
-
-/**
- * The connected Kimi API account's key and its connection's base URL. Empty
- * when no account is connected, or when the chat path picks no account (every
- * one switched off); `accountProblem` when one is connected and its key cannot
- * be read, or its platform cannot be told.
- */
-async function resolveConnectedMoonshotAccount(config?: PlayerOneConfig): Promise<KimiCredentialResolution> {
-  try {
-    const store = ensureAuthProfileStore();
-    if (!isKimiApiAccountConnected(store)) {
-      return {};
-    }
-    const connection = resolveConfiguredMoonshotProvider(config?.models?.providers);
-    if (connection.ambiguous) {
-      return {
-        accountProblem:
-          "two Kimi API connections name different base URLs, so the platform its key belongs to is unknown",
-      };
-    }
-    const auth = await resolveApiKeyForProvider({
-      provider: MOONSHOT_PROVIDER_ID,
-      cfg: config,
-      store,
-      apiKeyOnly: true,
-      allowProviderPlugins: false,
-    });
-    // Only an account counts here: an environment key the chat path fell back to is step 3's.
-    const apiKey = auth.profileId ? auth.apiKey?.trim() : undefined; // secret-scan-ok
-    return apiKey ? { credential: { apiKey, baseUrl: connection.provider?.baseUrl?.trim() || MOONSHOT_BASE_URL } } : {};
-  } catch (error) {
-    const reason = (error instanceof Error ? error.message : String(error)).trim().replace(/\.+$/, "");
-    return { accountProblem: reason || "its key could not be read" };
-  }
-}
-
-/** The key and base URL a search uses, in the order the header gives. */
-async function resolveKimiCredential(kimi: KimiConfig, config?: PlayerOneConfig): Promise<KimiCredentialResolution> {
-  const account = await resolveConnectedMoonshotAccount(config);
-  if (account.credential) {
-    return account;
-  }
-  const baseUrl = resolveKimiBaseUrl(kimi);
-  const configured = readConfiguredSecretString(kimi.apiKey, "tools.web.search.kimi.apiKey");
-  if (configured) {
-    return { credential: { apiKey: configured, baseUrl } };
-  }
-  if (account.accountProblem) {
-    return account;
-  }
-  const fromEnv = readProviderEnvValue(["MOONSHOT_API_KEY"]);
-  return fromEnv ? { credential: { apiKey: fromEnv, baseUrl } } : {};
-}
-
 /** Pro unless the config asks for Basic. */
 function resolveKimiMode(kimi?: KimiConfig): KimiSearchMode {
   const mode = typeof kimi?.mode === "string" ? kimi.mode.trim().toLowerCase() : "";
   return mode === "basic" ? "basic" : "pro";
 }
 
-/** The base URL a dedicated search key or `MOONSHOT_API_KEY` goes to. */
-function resolveKimiBaseUrl(kimi?: KimiConfig): string {
-  const baseUrl = typeof kimi?.baseUrl === "string" ? kimi.baseUrl.trim() : "";
-  return baseUrl || MOONSHOT_BASE_URL;
-}
-
-function resolveKimiEndpoint(baseUrl: string, mode: KimiSearchMode): string {
-  return `${baseUrl.replace(/\/+$/, "")}${KIMI_SEARCH_PATHS[mode]}`;
+/** The connection's endpoint, else the international platform, with the mode's path after it. */
+function resolveKimiEndpoint(connection: WebSearchConnection, mode: KimiSearchMode): string {
+  return `${connectionEndpoint(connection, MOONSHOT_BASE_URL)}${KIMI_SEARCH_PATHS[mode]}`;
 }
 
 function buildKimiSearchBody(params: { query: string; count: number; timeoutSeconds: number }) {
@@ -274,21 +178,20 @@ async function describeKimiSearchError(res: Response): Promise<string> {
 async function runKimiSearch(params: {
   query: string;
   count: number;
-  apiKey: string;
-  baseUrl: string;
+  connection: WebSearchConnection;
   mode: KimiSearchMode;
   timeoutSeconds: number;
 }): Promise<KimiSearchResponse> {
   return withTrustedWebSearchEndpoint(
     {
-      url: resolveKimiEndpoint(params.baseUrl, params.mode),
+      url: resolveKimiEndpoint(params.connection, params.mode),
       timeoutSeconds: params.timeoutSeconds,
       init: {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${params.apiKey}`,
+          Authorization: `Bearer ${params.connection.apiKey}`,
         },
         body: JSON.stringify(buildKimiSearchBody(params)),
       },
@@ -320,43 +223,28 @@ function createKimiSchema() {
   });
 }
 
-function createKimiToolDefinition(
-  searchConfig?: SearchConfigRecord,
-  config?: PlayerOneConfig,
-): WebSearchProviderToolDefinition {
+function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using the Kimi search API. Returns titles, URLs, sites, dates and snippets, and in Pro mode (the default) the page passages most relevant to the query.",
     parameters: createKimiSchema(),
-    execute: async (params) => {
+    execute: async (params, connection) => {
+      if (!connection) {
+        throw new Error("web_search (kimi) ran without its connection");
+      }
       const unsupportedResponse = buildUnsupportedSearchFilterResponse(params, "kimi");
       if (unsupportedResponse) {
         return unsupportedResponse;
       }
 
       const kimiConfig = resolveKimiConfig(searchConfig);
-      const { credential, accountProblem } = await resolveKimiCredential(kimiConfig, config);
-      if (!credential && accountProblem) {
-        return {
-          error: "kimi_account_key_unavailable",
-          message: `web_search (kimi) could not use the connected Kimi API account: ${accountProblem}. Reconnect the account under Settings → Providers, or configure tools.web.search.kimi.apiKey.`,
-        };
-      }
-      if (!credential) {
-        return {
-          error: "missing_kimi_api_key",
-          message: `web_search (kimi) needs a Kimi Open Platform API key (pay as you go), from ${KIMI_KEY_PAGES}. Connect a Kimi API account under Settings → Providers, configure tools.web.search.kimi.apiKey, or set MOONSHOT_API_KEY in the Gateway environment. A Kimi Code subscription key does not work.`,
-        };
-      }
-      const { apiKey, baseUrl } = credential;
-
       const query = readStringParam(params, "query", { required: true });
       const count = resolveSearchCount(
         readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined,
         DEFAULT_SEARCH_COUNT,
       );
       const mode = resolveKimiMode(kimiConfig);
-      const cacheKey = buildSearchCacheKey(["kimi", mode, query, count, baseUrl]);
+      const cacheKey = buildSearchCacheKey(["kimi", mode, query, count, resolveKimiEndpoint(connection, mode)]);
       const cached = readCachedSearchPayload(cacheKey);
       if (cached) {
         return cached;
@@ -366,8 +254,7 @@ function createKimiToolDefinition(
       const data = await runKimiSearch({
         query,
         count,
-        apiKey,
-        baseUrl,
+        connection,
         mode,
         timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
       });
@@ -406,21 +293,9 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
   return {
     id: "kimi",
     label: "Kimi API",
-    hint: "Requires a pay-as-you-go Kimi API key",
-    credentialLabel: "Kimi API key",
-    envVars: ["MOONSHOT_API_KEY"],
-    placeholder: "sk-...",
-    signupUrl: "https://platform.kimi.ai/console/api-keys",
+    hint: "Runs on the Moonshot connection (a pay-as-you-go Kimi API key)",
+    connection: MOONSHOT_PROVIDER_ID,
     autoDetectOrder: 40,
-    credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.moonshot.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "kimi"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "kimi", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "moonshot")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "moonshot", "apiKey", value);
-    },
-    hasConnectedAccount: () => isKimiApiAccountConnected(),
     createTool: (ctx) =>
       createKimiToolDefinition(
         mergeScopedSearchConfig(
@@ -428,15 +303,12 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
           "kimi",
           resolveProviderWebSearchPluginConfig(ctx.config, "moonshot"),
         ) as SearchConfigRecord | undefined,
-        ctx.config,
       ),
   };
 }
 
 export const __testing = {
-  resolveKimiCredential,
   resolveKimiMode,
-  resolveKimiBaseUrl,
   resolveKimiEndpoint,
   buildKimiSearchBody,
   mapKimiResults,

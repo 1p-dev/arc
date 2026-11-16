@@ -12,6 +12,7 @@ import type {
 } from "../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
+import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
@@ -21,6 +22,7 @@ import type { ReplyPayload } from "../auto-reply/types.js";
 import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
+import type { ModelsJsonProviderConfig } from "../config/types.models.js";
 import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
 import type { InternalHookHandler } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
@@ -288,9 +290,10 @@ export type ProviderCatalogContext = {
   };
 };
 
+/** Catalog entries go to models.json, which carries a provider's registration marker. */
 export type ProviderCatalogResult =
-  | { provider: ModelProviderConfig }
-  | { providers: Record<string, ModelProviderConfig> }
+  | { provider: ModelsJsonProviderConfig }
+  | { providers: Record<string, ModelsJsonProviderConfig> }
   | null
   | undefined;
 
@@ -412,10 +415,8 @@ export type ProviderResolveUsageAuthContext = {
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
   provider: string;
-  resolveApiKeyFromConfigAndStore: (params?: {
-    providerIds?: string[];
-    envDirect?: Array<string | undefined>;
-  }) => string | undefined;
+  /** The provider's usage key from its connection (its stored account); never the environment or the config. */
+  resolveApiKeyFromConfigAndStore: (params?: { providerIds?: string[] }) => string | undefined;
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
 };
 
@@ -490,17 +491,6 @@ export type ProviderPrepareExtraParamsContext = {
  */
 export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
   streamFn?: StreamFn;
-};
-
-/**
- * Provider-owned prompt-cache eligibility.
- *
- * Return `true` or `false` to override Player One's built-in provider cache TTL
- * detection for this provider. Return `undefined` to fall back to core rules.
- */
-export type ProviderCacheTtlEligibilityContext = {
-  provider: string;
-  modelId: string;
 };
 
 /**
@@ -769,13 +759,6 @@ export type ProviderPlugin = {
     ctx: ProviderFetchUsageSnapshotContext,
   ) => Promise<ProviderUsageSnapshot | null | undefined> | ProviderUsageSnapshot | null | undefined;
   /**
-   * Provider-owned cache TTL eligibility.
-   *
-   * Use this when a proxy provider supports Anthropic-style prompt caching for
-   * only a subset of upstream models.
-   */
-  isCacheTtlEligible?: (ctx: ProviderCacheTtlEligibilityContext) => boolean | undefined;
-  /**
    * Provider-owned missing-auth message override.
    *
    * Return a custom message when the provider wants a more specific recovery
@@ -878,10 +861,24 @@ export type ProviderPlugin = {
 
 export type WebSearchProviderId = string;
 
+/**
+ * The key and endpoint a search runs with: the connection (Admin → Accounts)
+ * of the provider the plugin names in `connection`, handed over by the provider
+ * access seam just before the call. Never a key from the environment or the
+ * config (plan one-provider-connection, phase 4).
+ */
+export type WebSearchConnection = { apiKey: string; baseUrl?: string };
+
 export type WebSearchProviderToolDefinition = {
   description: string;
   parameters: Record<string, unknown>;
-  execute: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /**
+   * Runs one search. A provider that names a `connection` is called with it,
+   * resolved by the core (web-search/runtime.ts); when the connection cannot
+   * serve, the core answers with the reason and `execute` is never called. A
+   * keyless provider is called with none.
+   */
+  execute: (args: Record<string, unknown>, connection?: WebSearchConnection) => Promise<Record<string, unknown>>;
 };
 
 export type WebSearchProviderContext = {
@@ -890,50 +887,28 @@ export type WebSearchProviderContext = {
   runtimeMetadata?: RuntimeWebSearchMetadata;
 };
 
-export type WebSearchCredentialResolutionSource = "config" | "secretRef" | "env" | "missing";
-
-export type WebSearchRuntimeMetadataContext = {
-  config?: PlayerOneConfig;
-  searchConfig?: Record<string, unknown>;
-  runtimeMetadata?: RuntimeWebSearchMetadata;
-  resolvedCredential?: {
-    value?: string;
-    source: WebSearchCredentialResolutionSource;
-    fallbackEnvVar?: string;
-  };
-};
-
 export type WebSearchProviderPlugin = {
   id: WebSearchProviderId;
   label: string;
   hint: string;
-  requiresCredential?: boolean;
-  credentialLabel?: string;
-  envVars: string[];
-  placeholder: string;
-  signupUrl: string;
+  /**
+   * The provider whose connection the search runs on (`google` for Gemini,
+   * `brave` for Brave): its key and endpoint, through the provider access seam.
+   * Connecting it is all a search needs, and "auto" considers a provider only
+   * while its connection can serve. Absent for a search that needs no key
+   * (DuckDuckGo).
+   */
+  connection?: string;
   docsUrl?: string;
   autoDetectOrder?: number;
-  credentialPath: string;
-  inactiveSecretPaths?: string[];
-  getCredentialValue: (searchConfig?: Record<string, unknown>) => unknown;
-  setCredentialValue: (searchConfigTarget: Record<string, unknown>, value: unknown) => void;
-  getConfiguredCredentialValue?: (config?: PlayerOneConfig) => unknown;
-  setConfiguredCredentialValue?: (configTarget: PlayerOneConfig, value: unknown) => void;
-  /**
-   * Whether a connected provider account (Settings → Providers) gives this
-   * provider a key to search with, the account its `createTool` searches with
-   * (Kimi: the connected Kimi API account). It makes the provider keyed, so a
-   * configured `tools.web.search.provider` runs on it, but auto-detect never
-   * picks a provider on it: no silent switch to a paid search provider. Read
-   * live; the account's key is read when a search runs, not here.
-   */
-  hasConnectedAccount?: (config?: PlayerOneConfig) => boolean;
   applySelectionConfig?: (config: PlayerOneConfig) => PlayerOneConfig;
-  resolveRuntimeMetadata?: (
-    ctx: WebSearchRuntimeMetadataContext,
-  ) => Partial<RuntimeWebSearchMetadata> | Promise<Partial<RuntimeWebSearchMetadata>>;
   createTool: (ctx: WebSearchProviderContext) => WebSearchProviderToolDefinition | null;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };
 
 export type PluginWebSearchProviderEntry = WebSearchProviderPlugin & {
@@ -947,10 +922,24 @@ export type SpeechProviderPlugin = {
   aliases?: string[];
   models?: readonly string[];
   voices?: readonly string[];
-  isConfigured: (ctx: SpeechProviderConfiguredContext) => boolean;
+  /**
+   * The provider whose connection it speaks on (`openai`, `elevenlabs`): its
+   * key and endpoint, through the provider access seam, handed to each call as
+   * `connection`. The provider is configured while that connection can serve.
+   * Absent for a voice that needs no key (Microsoft's).
+   */
+  connection?: string;
+  /** Whether a provider that names no `connection` is set up; absent: it is. */
+  isConfigured?: (ctx: SpeechProviderConfiguredContext) => boolean;
   synthesize: (req: SpeechSynthesisRequest) => Promise<SpeechSynthesisResult>;
   synthesizeTelephony?: (req: SpeechTelephonySynthesisRequest) => Promise<SpeechTelephonySynthesisResult>;
   listVoices?: (req: SpeechListVoicesRequest) => Promise<SpeechVoiceOption[]>;
+  /**
+   * The provider's own test of one account, run by Test on the Accounts page
+   * (account-test/contract.ts): a free key check where the API has one, else
+   * the cheapest real call of its kind, saying which it ran.
+   */
+  testAccount?: ProviderAccountTest;
 };
 
 export type PluginSpeechProviderEntry = SpeechProviderPlugin & {
@@ -1366,7 +1355,7 @@ export type PlayerOnePluginApi = {
   /** Register a context engine implementation (exclusive slot — only one active at a time). */
   registerContextEngine: (id: string, factory: import("../context-engine/registry.js").ContextEngineFactory) => void;
   /** Register the system prompt section builder for this memory plugin (exclusive slot). */
-  registerMemoryPromptSection: (builder: import("../memory/prompt-section.js").MemoryPromptSectionBuilder) => void;
+  registerMemoryPromptSection: (builder: import("./memory-prompt-section.js").MemoryPromptSectionBuilder) => void;
   resolvePath: (input: string) => string;
   /** Register a lifecycle hook handler */
   on: <K extends PluginHookName>(hookName: K, handler: PluginHookHandlerMap[K], opts?: { priority?: number }) => void;
@@ -1478,16 +1467,22 @@ export type PluginHookAgentContext = {
   /** Channel identifier (e.g. "telegram", "discord", "whatsapp"). */
   channelId?: string;
   /**
-   * The run's owner verdict and a helper's parent chat, as the device tools
-   * receive them: the prompt build asks the operator-device decider
-   * (`agents/tools/policy/operator-devices.ts`) the same question they do.
-   * With them, whether this is a phone call's turn, and the causal chain of the
-   * team-chat message that started it.
+   * A helper's parent chat, whether this is a phone call's turn and the run
+   * the turn executes in, as the device tools receive them: the prompt build
+   * asks the operator-device decider (`agents/tools/policy/operator-devices.ts`)
+   * the same question they do, on the origin the run holds. The run's owner
+   * verdict rides beside them for a voice turn.
    */
   senderIsOwner?: boolean;
   spawnedBy?: string;
   telephonyTurn?: boolean;
-  teamChatChain?: { id: string; hop: number; deviceDenial?: string };
+  runId?: string;
+  /**
+   * The kind of the input this run answers (`sessions/input-provenance.ts`):
+   * `external_user` when a person sent it. The prompt build reads which
+   * surface a helper's turn is on from it (`routing/turn-surface.ts`).
+   */
+  inputProvenanceKind?: string;
 };
 
 // before_model_resolve hook

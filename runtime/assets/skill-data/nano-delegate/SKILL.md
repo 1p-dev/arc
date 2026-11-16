@@ -23,10 +23,9 @@ Every session is a context window, and it only grows: each turn re-sends everyth
 
 ## Who
 
-- Match on **domain, not keywords** ("website builder" fits "build me a landing page"). Narrowest specialist wins; generalists are the fallback. Use `General` as the fallback, not `main`.
-- `oc_agents_list` is the authoritative roster (one line per agent; only `dispatchable: true` can take work). `context_search` ranks, so an agent's absence there proves nothing.
-- Agent already warm on this topic? Suggest continuing there. Two good fits? Ask in one line. No good fit? Do it yourself or flag the gap; a bad delegation is worse than none.
-- Template but no agent: offer to forge one (main), or ask main (worker). Coordinators assign only to live agents and never forge mid-job.
+- Outside an arc, leave `agentId` off and the work is placed (inside one, name the agent): the decision model reads the start's title, description and message and chooses from this chat's team, else your teams, else any agent you can start, with General when nothing fits.
+- Name an agent when you know better: the operator named one, or one is already warm on this topic.
+- Read the result's `placement`: who was chosen, from which team and as what, and who came next. It never widens the search by itself; when no one fits, it names the wider choice and you decide.
 
 ## How
 

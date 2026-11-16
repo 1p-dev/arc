@@ -1,15 +1,17 @@
 import { Squiggle } from "./CompactionDivider";
 import { providerAccountTypeLabel } from "@/components/modelProviders";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
+import { MODEL_SWITCH_ACTOR_WORDS, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 
 interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
   credentialType?: string;
-  /** Set only when the AGENT moved the session, via its own `models` tool. The
-   *  operator has no other way to tell that apart from their own picker change,
-   *  and the switch is not gated, so the divider has to say it (#331). */
-  initiatedBy?: "agent";
+  /** Set only when the AGENT moved the session, via its own `models` tool, or
+   *  Auto chose the model for a chat started on Auto. The operator has no other
+   *  way to tell that apart from their own picker change, and the switch is not
+   *  gated, so the divider has to say it (#331). */
+  initiatedBy?: ModelInitiatedBy;
   animateEntrance?: boolean;
   /** Effort level in effect at the switch point — shown as "· <level>" so the
    *  one squiggle tells the whole story. A simultaneous model+effort change is
@@ -43,11 +45,11 @@ export function ModelSwitchDivider({ provider, modelId, credentialType, initiate
       })
     : undefined;
   const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
-  const byAgent = initiatedBy === "agent";
+  const actor = initiatedBy ? MODEL_SWITCH_ACTOR_WORDS[initiatedBy] : undefined;
   return (
     <div
       className="my-3 flex items-center gap-3 select-none"
-      title={`${provider && modelId ? `${provider}/${modelId}` : label}${accountType ? ` · ${accountType}` : ""}${effort ? ` · effort: ${effort}` : ""}${byAgent ? " · switched by the agent" : ""}`}
+      title={`${provider && modelId ? `${provider}/${modelId}` : label}${accountType ? ` · ${accountType}` : ""}${effort ? ` · effort: ${effort}` : ""}${actor ? ` · ${actor}` : ""}`}
     >
       <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -64,10 +66,10 @@ export function ModelSwitchDivider({ provider, modelId, credentialType, initiate
             <span className="font-medium text-foreground/70">{effort}</span>
           </>
         )}
-        {byAgent && (
+        {actor && (
           <>
             {" · "}
-            <span className="font-medium text-foreground/70">by the agent</span>
+            <span className="font-medium text-foreground/70">{actor}</span>
           </>
         )}
       </span>

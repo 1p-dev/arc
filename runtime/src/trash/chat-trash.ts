@@ -188,6 +188,25 @@ function normaliseTreeItems(rootKey: string, items: TrashChatTreeItem[]): TrashC
   return [...byKey.values()];
 }
 
+/**
+ * A chat the tree names that nothing else knows: no catalogue row, no Trash
+ * record and no runtime session. It is the dangling link a parent's
+ * `childSessionKeys` keeps for a child that failed to start (roll 40: a Claude
+ * child whose row never landed). There is nothing to move and nothing to
+ * clean, so a tree move treats it as already absent. A probe that fails proves
+ * nothing, so it is not absent.
+ */
+function hasNoRowAnywhere(key: string, agentId: string): boolean {
+  if (indexedChat(key) || getTrashItem(CHAT_TRASH_TYPE, key)) {
+    return false;
+  }
+  try {
+    return runtimeChat(agentId, key) === undefined;
+  } catch {
+    return false;
+  }
+}
+
 function authoritativeTrashSubtree(
   rootKey: string,
   group: AuthoritativeChatTrashGroup,
@@ -277,9 +296,29 @@ function assertAuthoritativeTrashTree(
   if (!group) {
     throw new Error(`trash_chat_tree_runtime_missing:${stage}:${rootKey}`);
   }
-  const submitted = new Map(items.map((item) => [item.key, item]));
   const authoritative = authoritativeTrashSubtree(rootKey, group);
-  const missing = [...authoritative.keys()].filter((key) => !submitted.has(key)).toSorted();
+  // A chat already in the Trash left the live tree when it went there, and the
+  // group leaves it out, so it is neither missing when left out nor extra when
+  // named: its Trash record stays as it is.
+  const submitted = new Map(
+    items
+      .filter((item) => authoritative.has(item.key) || !getTrashItem(CHAT_TRASH_TYPE, item.key))
+      .map((item) => [item.key, item]),
+  );
+  // A member nothing knows (see hasNoRowAnywhere) is neither missing from a
+  // caller that left it out nor held to a session id it never had. One the
+  // caller named a session id for is still checked like any other.
+  const isAbsentMember = (key: string): boolean => {
+    const member = authoritative.get(key);
+    return (
+      key !== rootKey &&
+      member !== undefined &&
+      !member.sessionId?.trim() &&
+      !submitted.get(key)?.sessionId &&
+      hasNoRowAnywhere(key, member.agentId)
+    );
+  };
+  const missing = [...authoritative.keys()].filter((key) => !submitted.has(key) && !isAbsentMember(key)).toSorted();
   const extra = [...submitted.keys()].filter((key) => !authoritative.has(key)).toSorted();
   if (missing.length > 0 || extra.length > 0) {
     throw new Error(
@@ -290,6 +329,9 @@ function assertAuthoritativeTrashTree(
   for (const [key, item] of submitted) {
     const member = authoritative.get(key)!;
     const sessionId = member.sessionId?.trim() || "";
+    if (isAbsentMember(key)) {
+      continue;
+    }
     if (!sessionId) {
       throw new Error(`trash_chat_tree_session_id_missing:${stage}:${key}`);
     }
@@ -730,6 +772,7 @@ export function trashChatMoveTreeResult(
     input: TrashItemInput;
     title: string | null;
     existing: boolean;
+    noRow?: boolean;
   }> = [];
   for (const item of items) {
     const existing = getTrashItem(CHAT_TRASH_TYPE, item.key);
@@ -763,7 +806,12 @@ export function trashChatMoveTreeResult(
     }
     const indexed = indexedChat(item.key);
     const input = trashInputForItem({ item, indexed, inheritedProjectId, deletedAt });
-    prepared.push({ input, title: indexed?.title ?? item.title ?? null, existing: false });
+    prepared.push({
+      input,
+      title: indexed?.title ?? item.title ?? null,
+      existing: false,
+      noRow: item.key !== rootKey && !indexed && !item.sessionId && input.snapshot.currentSessionId === "",
+    });
   }
 
   assertNothingNamesAGenerationFor(
@@ -774,7 +822,15 @@ export function trashChatMoveTreeResult(
     loadAuthoritativeGroup,
   );
 
-  const absent = prepared.filter((entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent");
+  let absent = prepared.filter((entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent");
+  // A child with no row anywhere beside chats that do exist is already absent,
+  // and the rest move. Every other absent chat keeps the refusal below.
+  if (absent.length > 0 && absent.length < prepared.length && absent.every((entry) => entry.noRow)) {
+    for (const entry of absent) {
+      prepared.splice(prepared.indexOf(entry), 1);
+    }
+    absent = [];
+  }
   if (absent.length > 0) {
     if (absent.length !== prepared.length) {
       throw new Error("trash_chat_tree_partially_missing");

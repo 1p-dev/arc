@@ -1,7 +1,7 @@
 ---
 name: ui-active-agents
-description: "The Active agents page (/manage/active-agents/by-project): live agent conversations by project, the turn-queue panel with Pause and Resume, and Stop agent. Load when the operator asks who is working now, why work is queued or paused, or wants the chat behind a running agent."
-tags: [active-agents, running, live, queue, queued, turn-queue, concurrency, budget, pause, paused, resume, stop, streaming, preview, sort, timing, monitor, grouped, chat-links, message-previews, selectors, pause-reasons]
+description: "The Active Agents page (/manage/active-agents/by-project): live agent conversations by project, the turn-queue panel with Pause and Resume, and Stop agent. Load when the operator asks who is working now, why work is queued or paused, or wants the chat behind a running agent."
+tags: [active-agents, running, live, queue, queued, turn-queue, concurrency, budget, pause, paused, resume, stop, streaming, preview, sort, timing, monitor, grouped, chat-links, message-previews, selectors, pause-reasons, shared-with-you]
 parent: ui-manage
 metadata:
   player-one:
@@ -9,9 +9,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Active agents (web UI)
+# Active Agents (web UI)
 
-The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It sits under Dashboard in the sidebar, after Scheduled. The page follows the project selected in the sidebar's project row; choosing **All projects** there groups each conversation under the project that owns the chat. Its first row carries Refresh, with the icon, title and live scope description immediately below, followed by the project/agent/sort filters. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
+The Active Agents page is the operator's live view of conversations that are running now. It is the last page in the Dashboard section of the sidebar, after Scheduled; the Dashboard's **Agents** and **Commands** figures open it. The page follows the project selected in the sidebar's project row; choosing **All projects** there groups each conversation under the project that owns the chat. **Refresh** re-reads the list, and the agent and sort selectors narrow it. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
 
 ## Linking to the right view
 
@@ -25,7 +25,7 @@ Use a real project ID from the project tools. Do not substitute the project's di
 
 ## What each card means
 
-- The large avatar and name identify the agent currently working.
+- The avatar and name identify the agent currently working; an agent shared from another instance wears a **Shared with you** badge, because it runs there.
 - The centre names the chat and shows its latest user or agent line. While the agent is replying, this becomes the moving live reply.
 - Run started is how long the current work has been active. Chat created and Last updated describe the conversation itself.
 - **Open chat** preserves the exact conversation and goes to its normal chat page.
@@ -35,7 +35,7 @@ Project scope comes only from the global project dropdown; the page has no scope
 
 ## The queue panel
 
-Above the conversation list, a queue panel appears whenever this instance has a turn concurrency budget or work is queued or paused. The budget caps how many agent turns execute at once (derived from the instance's CPU allocation, or set by `agents.defaults.maxConcurrentTurns`); excess runs queue and start automatically when a slot frees — queued work is never dropped and needs no retry.
+Above the conversation list, a queue panel appears whenever this instance has a turn concurrency budget or work is queued or paused. The budget caps how many agent turns execute at once (derived from the instance's CPU allocation, or set by `agents.defaults.maxConcurrentTurns`); excess runs queue and start automatically when a slot frees; queued work is never dropped and needs no retry.
 
 - The status line shows slots in use against the budget and how many runs are queued; a few slots are always reserved for chat, so chat turns never wait behind background work.
 - A stats strip shows the envelope the cap is defending: turn slots, CPU (with throttling, or the core count when nothing is throttled), memory used against the limit, and disk. Each colours amber or red as its own pressure state rises, so the operator can see whether to pause, wait, or free something. Values read "unknown" rather than zero when the monitor has no fresh reading.

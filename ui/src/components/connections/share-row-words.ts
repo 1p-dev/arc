@@ -1,13 +1,8 @@
 import type { ShareView } from "@/components/sharing/share-types";
 import type { A2aChatInviteRow } from "@/lib/a2a-connections";
-import type { ShareKind, ShareState } from "@/lib/sharing-vocabulary";
+import type { ShareState } from "@/lib/sharing-vocabulary";
 
-/** What the Sharing page calls each kind of share. "Public link" is the `agent` kind's name everywhere. */
-export const SHARE_KIND_LABELS: Record<ShareKind, string> = {
-  files: "Files",
-  agent: "Public link",
-  chat: "Chat invite",
-};
+import type { SharingTone } from "./ConnectionsSection";
 
 const STATE_WORDS: Record<ShareState, string> = {
   asked: "Waiting for its owner",
@@ -29,6 +24,17 @@ export function shareStateWords(share: Pick<ShareView, "state" | "ownerHost" | "
     return share.ownerHost ? `Waiting for ${share.ownerHost}` : STATE_WORDS.asked;
   }
   return STATE_WORDS[share.state];
+}
+
+/**
+ * The tone of a share's state badge: live is the success tone, waiting on
+ * somebody else the warning tone, and everything that has stopped (ended,
+ * left, expired, used up, turned down) the quiet neutral one.
+ */
+export function shareStateTone(share: Pick<ShareView, "state" | "chat">): SharingTone {
+  if (share.state === "active") return share.chat?.state === "used_up" ? "neutral" : "success";
+  if (share.state === "asked") return "warning";
+  return "neutral";
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

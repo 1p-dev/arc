@@ -1092,6 +1092,82 @@ describe("createOpenAIWebSocketStreamFn", () => {
     expect(inputTypes).toHaveLength(1);
   });
 
+  describe("what a request on the chain sends", () => {
+    /**
+     * The first request sends "Run ls" and the server answers it with a tool
+     * call; the second request's messages are `second`. Returns the second
+     * request as it was sent.
+     */
+    async function secondRequest(second: FakeMessage[]) {
+      const sessionId = "sess-incremental";
+      const streamFn = createOpenAIWebSocketStreamFn("sk-test", sessionId);
+      const send = async (messages: FakeMessage[], response: ResponseObject) => {
+        const context = { systemPrompt: "You are helpful.", messages, tools: [] };
+        const stream = streamFn(modelStub as Parameters<typeof streamFn>[0], context as Parameters<typeof streamFn>[1]);
+        await new Promise((r) => setImmediate(r));
+        const manager = MockManager.lastInstance!;
+        manager.setPreviousResponseId(response.id);
+        manager.simulateEvent({ type: "response.completed", response });
+        for await (const _ of await resolveStream(stream)) {
+          // consume
+        }
+      };
+      await send([userMsg("Run ls")], makeResponseObject("resp_turn1", undefined, "exec"));
+      await send(second, makeResponseObject("resp_turn2", "Here are the files."));
+      const manager = MockManager.lastInstance!;
+      expect(manager.sentEvents).toHaveLength(2);
+      return manager.sentEvents[1] as { previous_response_id?: string; input: Array<Record<string, unknown>> };
+    }
+
+    const reply = () => assistantMsg([], [{ id: "call_1", name: "exec", args: { cmd: "ls" } }]);
+
+    it("sends a message steered in after the tool results, chained to the reply they answer", async () => {
+      const sent = await secondRequest([
+        userMsg("Run ls"),
+        reply(),
+        toolResultMsg("call_1", "file.txt"),
+        userMsg("and the hidden files too"),
+      ]);
+
+      expect(sent.previous_response_id).toBe("resp_turn1");
+      expect(sent.input).toEqual([
+        expect.objectContaining({ type: "function_call_output", call_id: "call_1", output: "file.txt" }),
+        { type: "message", role: "user", content: "and the hidden files too" },
+      ]);
+    });
+
+    it("sends a message that follows a reply with no tool calls, chained to that reply", async () => {
+      const sent = await secondRequest([userMsg("Run ls"), assistantMsg(["Done."]), userMsg("now count them")]);
+
+      expect(sent.previous_response_id).toBe("resp_turn1");
+      expect(sent.input).toEqual([{ type: "message", role: "user", content: "now count them" }]);
+    });
+
+    it("sends a whole request, unchained, when its new messages do not start with the reply", async () => {
+      // The history was rewritten under the chain: what follows the first request is not its reply.
+      const sent = await secondRequest([userMsg("a summary of the work"), userMsg("carry on")]);
+
+      expect(sent).not.toHaveProperty("previous_response_id");
+      expect(sent.input).toEqual([
+        { type: "message", role: "user", content: "a summary of the work" },
+        { type: "message", role: "user", content: "carry on" },
+      ]);
+    });
+
+    it("sends a whole request, unchained, when a second reply follows the one the server holds", async () => {
+      const sent = await secondRequest([
+        userMsg("Run ls"),
+        reply(),
+        toolResultMsg("call_1", "file.txt"),
+        assistantMsg(["a reply the server never sent"]),
+        userMsg("go on"),
+      ]);
+
+      expect(sent).not.toHaveProperty("previous_response_id");
+      expect(sent.input).toHaveLength(5);
+    });
+  });
+
   it("sends instructions (system prompt) in each request", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-tools");
     const ctx = {

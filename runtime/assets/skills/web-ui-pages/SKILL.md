@@ -31,7 +31,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/` | New chat | Start a fresh chat with the main agent. Hidden in **All projects**; navigating here restores the last valid concrete project or Default Project first. |
+| `/` | New chat | Start a fresh chat with the main agent. Navigating here in **All projects** restores the last valid concrete project or Default Project first. |
+| `/new-chat` | Choose a project for a new chat | Where the sidebar's New chat goes in **All projects**: the projects to pick from, and New project. Picking one switches the sidebar to it and opens a blank chat there. Link it when the operator in All projects wants a new chat in a project they have not named. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
 | `/sidekick`, `/sidekick/<agentId>`, `/sidekick/<agentId>/<sessionId>` | Sidekick panel | The side panel the Sidekick app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
 | `/sidekick/view` | Sidekick preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
@@ -44,13 +45,17 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/all` | All agents (site-wide instructions) | View and edit `ALL-AGENTS.md`, the instructions loaded for every agent on this site, ahead of the project file and each agent's own `AGENTS.md`. Reached from **All agents** in the gallery's **...** menu. The static `all` segment is matched before `/agents/<name>`, so it is never an agent id. |
 | `/agents` (the **New agent** button) | Agent Forge | The New agent button on the gallery starts a forge chat with the template gallery beside it. There is no `/agents/new` route; never link one. |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
-| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. Info, Skills and Advanced take a sub-tab segment: `/agents/<name>/info/agents` (`/info` is Role), `/agents/<name>/skills/strengths` or `/skills/import` (`/skills` is Select), and `/agents/<name>/advanced/<sub>` with `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous` (`/advanced` is Permissions, what the agent may run). There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
+| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info` (labelled with the agent's name), `workspace`, `skills`, `settings`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. Info, Skills, Settings and Advanced take a section segment: `/agents/<name>/info/instructions` or `/info/strengths` (`/info` is Role), `/agents/<name>/skills/import` (`/skills` is Select), `/agents/<name>/settings/<section>` with `models`, `voice` or `memory` (`/settings` is Permissions, what the agent may run), and `/agents/<name>/advanced/<section>` with `prompt` or `dangerous` (`/advanced` is Tools). Older links (`/advanced/permissions`, `/advanced/voice`, `/skills/strengths`, `/info/agents`) still open the right place. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
+| `/manage/teams` | Teams | Named groups of agents, each with a role: one row a team in the selected project (every team in **All projects**), with its member count and a warning when members are not in the project. **New team** opens a sheet and needs a project chosen; a row opens its team, and its menu has **Delete team**. A **Teams** row in the Manage menu, right after Agents. |
+| `/manage/teams/<teamId>` | Team | One team's first tab, labelled with the team's name: the team with **Edit team**, its description and projects, then its members as rows with **Add member**, beside a small read-only chart of who reports to whom. A row or a chart member opens the member's sheet, written on **Save**. |
+| `/manage/teams/<teamId>/<tab>` | Team tab | The one other tab is `projects`, when Projects is on (the projects the team is in). Any other segment, `members` included, opens the team's first tab. |
 | `/project` | Manage Project: Overview | Overview of the currently selected concrete project: edit its name, description and avatar; review recent chats, metrics, and membership counts. No per-project URL and no all-projects list page: switch, pin, or create projects from the sidebar's project row. Hidden in **All projects**; direct `/project/*` navigation returns to the Dashboard. Feature-gated: only present when Projects is enabled. |
 | `/project/agents` | Manage Project: Agents | Add or remove ordinary agents from the selected project. Adding one also brings its primary Memory Space and canonical Workspace. Required `main` and System agents remain locked. |
 | `/project/automations` | Manage Project: Automations Jobs | Search and bulk-move Jobs into the selected project. Jobs belong to one project at a time. |
 | `/project/automations/flows` | Manage Project: Automations Flows | Add or remove Flows for the selected project. |
 | `/project/automations/scheduled-tasks` | Manage Project: Automations Scheduled Tasks | Search and bulk-move Scheduled Tasks into the selected project. Scheduled Tasks belong to one project at a time. |
 | `/project/manage` | Manage Project: Resources Contact Lists | Add or remove Contact Lists for the selected project. |
+| `/project/manage/team` | Manage Project: Resources Teams | Add or remove Teams for the selected project. A team may be in several projects, and its members need not be in this one. |
 | `/project/manage/skills` | Manage Project: Skills | The project's own skills library: browse, search, and preview its skills; set each searchable skill's visibility (Always loaded / Hinted / Searchable — routed children stay routed-only); create, import, or edit through the assistant; remove to recoverable trash. Project skills override same-named shared skills inside the project; `/admin/skills` remains the shared catalogue. |
 | `/project/knowledge` | Manage Project: Knowledge Memory Spaces | Connect shared Memory Spaces to the selected project as `use` or `manage`. Agent-owned Memory Spaces follow their agent. |
 | `/project/knowledge/workspaces` | Manage Project: Knowledge Workspaces | Connect standalone Workspaces to the selected project as `use` or `manage`. Agent-owned and Memory-Space-owned Workspaces follow their owner. |
@@ -123,7 +128,7 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/connections` | Connections (under **Communications** in the Admin menu) | The accounts and apps agents can reach (Google, Microsoft, Dropbox, OneDrive, Box, and every messaging and email app), each with what it gives, who is signed in and its terms. Connect, reconnect and disconnect, drawn from the `connections` catalogue; its messaging apps section holds every messaging and email app with live status, set up, repair, test, inbound routing, who may message a bot, and disconnect |
 | `/admin/phone-lines` | Phone lines | The telephone lines agents answer and call from, under Communications: each line's provider, numbers, where callers' words go, the model and webhook URLs with copy buttons, Test, Edit and Remove; below, the recent calls newest first with how each ended, Open chat and Hang up on a live one. Registering a line is the assistant's job (the `phone-lines` skill). |
 | `/admin/agent-sharing` | Sharing (first under **Communications**) | Everything this installation shares: files, public links, chat invites, join requests, shares joined, and agents paired with other installations. Each tab is a route: `/admin/agent-sharing/requests`, `/admin/agent-sharing/shared-with-you`, `/admin/agent-sharing/pairing`, `/admin/agent-sharing/people` (`/admin/agent-sharing` is Shared by you). |
-| `/admin/mcp` | MCP | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to this installation: a key, the harness's setup, and the line that has it watch its inbox. Its keys are listed on `/admin/api-keys/mcp`. |
+| `/admin/mcp` | MCP | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to this installation, in tabs: Access (the key), `/admin/mcp/harnesses` (its setup), `/admin/mcp/watch` (the line that has it watch its inbox) and `/admin/mcp/permissions`; and `/admin/mcp/signed-connections`, the outside services its agents sign in to. Its keys are listed on `/admin/api-keys/mcp`. |
 | `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
 | `/admin/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
@@ -131,7 +136,7 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and assigned access; stored values remain hidden. |
 | `/admin/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
 | `/admin/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
-| `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
+| `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history for one item. |
 | `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, a storage breakdown per mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
@@ -150,19 +155,21 @@ Everything the operator configures or supervises about their installation lives 
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
-| `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. |
+| `/admin` | Admin | The Admin landing page: the installation's name, runtime and version, then every section as a panel of its most-used pages and the rest. |
+| `/admin/<section>` | A section's hub | Each section's own page, with its most-used pages as tiles and the rest under More in <section>: `/admin/installation`, `/admin/ai-providers`, `/admin/communications`, `/admin/security`, `/admin/memory`, `/admin/developer`. Send the operator here when they want a section rather than one page. |
+| `/admin/accounts` | Accounts | Connect an account with each AI provider (OAuth or API key) and manage it. Drag to set the order, which decides which is tried first. |
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing`, `simulate` and `web-search` are their own routes. |
-| `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the model that describes images agents are sent, is its own route, `/admin/images/vision`. |
-| `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
+| `/admin/images` | Image Models | Generation: the model that creates new images. Its Vision tab, the models that describe the images, videos and PDFs agents are sent, is its own route, `/admin/images/vision`. |
+| `/admin/gateway` | Runtime | Connection and live status, component versions, Flush caches and Restart runtime, and the Advanced and Development switches. |
 | `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance tasks: when each last ran, how long it took and whether it failed, with Pause, Resume and Run now on each. Where to look when something in the background seems slow or keeps failing. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
 | `/admin/branding` | Branding | The installation name, logo and app icon: what everyone sees. |
-| `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local theme. |
+| `/admin/user` | User | The operator as their contact card shows them, with Open your contact card (their name, line, picture, timezone and notes for agents live there), plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
-| `/admin/fold` | Fold | Search indexing across Fold items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
+| `/admin/fold` | Fold Community | The open-source Fold this instance runs or connects to: its server, and search indexing across its items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
+| `/admin/chat-meaning` | Search chats by meaning | The switch that embeds chat titles and summaries so agents find chats by meaning, its progress, and the model it is built on. |
 | `/admin/backups` | Backups | Back up, move or restore the whole instance. Restore is `/admin/backups/restore`, the Log is `/admin/backups/log`, and each section of its "..." menu is its own route. |
 
 ## Deep-link patterns — quick reference
@@ -177,14 +184,14 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Scheduled job** — `/cron/<jobId>` (its own page, with its runs); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
 - **Restore**: one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
-- **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
+- **Fold Community** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
 - **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Storage `/admin/resources#disk` · Browser `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: current global scope `/manage/active-agents/by-project` · seed All projects `/manage/active-agents/by-project?scope=all` · seed one exact project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment; restores a concrete project when entered from All projects)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments; preserves All projects)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision)
+- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`, `/admin/models/web-search`; the Image Models tabs are `/admin/images` (Generation) and `/admin/images/vision` (Vision); the Voice Models tabs are `/admin/voice` (Speech), `/admin/voice/transcription`, `/admin/voice/calls` (Live calls) and `/admin/voice/health`
 
 ## Rules
 

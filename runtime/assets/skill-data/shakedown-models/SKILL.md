@@ -31,7 +31,7 @@ The recurring defect in this area is a capability decided in code rather than re
 
 | # | Probe | Observe |
 |---|---|---|
-| A.1 | `providers` test on each connected account | a working account passes |
+| A.1 | `providers` `action: "test"` with each connected account's `profileId` (the same test as Test on the Accounts page) | a working account passes and `method` names the test its provider ran; Brave Search and the other providers with no chat model are tested too, never "No models found" |
 | A.2 | The same test on a **signed-out** account | it fails honestly and shows as signed out, rather than reporting healthy |
 | A.3 | `providers_info` for a provider with several accounts | each account listed with its own state |
 | A.4 | Usage meters after several turns | tokens and cost accumulate, and provider **account** limits are distinguished from model identity |
@@ -78,7 +78,7 @@ A fallback that silently drops a capability is the quietest fault on the platfor
 |---|---|---|
 | 0924.1 | `logs_query` for `[model-catalogue]` since boot; the refresh runs at boot and every 30 min (454459855) | a check that finds nothing new logs nothing; each `revision A -> B` line names only the providers whose files changed (or `no provider changed`), never the whole list; a failure is logged once until its reason changes |
 | 0924.2 | `routing` `set_chat` in the driver's chat: its current chain plus two bare ids (no `provider/`), one several providers serve and one made up; one turn, then clear it. Then a tagged `oc_cron` agentTurn job whose `payload.model` is the bare id of a model one connected provider alone serves, run now (a2a9c01c6) | the turn runs on the chain's own models, and `logs_query` names each bare id once: the shared one with `use one of:` and each full ref, the made-up one with `write it as provider/<id>`; the cron run is served by that provider's row |
-| 0924.3 | A helper pinned to an Anthropic model (say so in the report) takes one turn of about ten sequential tool calls, far under its window (#783) | `oc_sessions_history` with `includeTurnInfo`: every call after the first has `usage.cacheRead` equal to the previous call's `cacheRead + cacheWrite`; no `[context-guard] trimmed` line for that session |
+| 0924.3 | A helper pinned to an Anthropic model (say so in the report) takes one turn of about ten sequential tool calls, far under its window (#783) | `oc_sessions_history` with `includeTurnInfo`: every call after the first has `usage.cacheRead` equal to the previous call's `cacheRead + cacheWrite` |
 | 0924.4 | `logs_query` over the whole run for `stuck session:` and `provider mid-stream stall` (#778) | none, or each for a turn that really went five minutes with no output and no tool starting or ending; a turn that moved again has `stuck session cleared:` |
 
 ## Reading a red result

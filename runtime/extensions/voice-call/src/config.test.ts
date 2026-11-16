@@ -4,6 +4,7 @@ import {
   normalizeVoiceCallConfig,
   resolveVoiceCallConfig,
   type VoiceCallConfig,
+  VoiceCallConfigSchema,
 } from "./config.js";
 import { createVoiceCallBaseConfig } from "./test-fixtures.js";
 
@@ -202,11 +203,7 @@ describe("normalizeVoiceCallConfig", () => {
       tts: {
         provider: "elevenlabs",
         elevenlabs: {
-          apiKey: {
-            source: "env",
-            provider: "elevenlabs",
-            id: "ELEVENLABS_API_KEY",
-          },
+          voiceId: "fixture-voice",
           voiceSettings: {
             speed: 1.1,
           },
@@ -216,11 +213,18 @@ describe("normalizeVoiceCallConfig", () => {
 
     const { tts, elevenlabs } = requireElevenLabsTtsConfig(normalized);
     expect(tts.provider).toBe("elevenlabs");
-    expect(elevenlabs.apiKey).toEqual({
-      source: "env",
-      provider: "elevenlabs",
-      id: "ELEVENLABS_API_KEY",
-    });
+    expect(elevenlabs.voiceId).toBe("fixture-voice");
     expect(elevenlabs.voiceSettings).toEqual({ speed: 1.1 });
+  });
+
+  it("refuses the retired speech and Realtime keys: the calls speak and listen on the provider's connection", () => {
+    // One provider connection, phase 6: a stored copy is removed on load (config/retired-voice-keys.ts).
+    for (const config of [
+      { tts: { provider: "openai", openai: { apiKey: "fixture-key" } } }, // secret-scan-ok: inert fixture
+      { tts: { elevenlabs: { baseUrl: "https://speech-proxy.example" } } },
+      { streaming: { enabled: true, openaiApiKey: "fixture-key" } }, // secret-scan-ok: inert fixture
+    ]) {
+      expect(VoiceCallConfigSchema.safeParse(config).success, JSON.stringify(Object.keys(config))).toBe(false);
+    }
   });
 });

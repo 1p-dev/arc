@@ -6,6 +6,7 @@ import {
   inheritedCovers,
   knowledgeMembershipMatches,
   knowledgeRowState,
+  knowledgeTotals,
   parseInheritanceUpdate,
   passOnField,
   sortKnowledgeItems,
@@ -721,6 +722,7 @@ export function createContextConnectionsService(
       query,
       items: page,
       total: filtered.length,
+      totals: knowledgeTotals(items),
       nextCursor: nextOffset < filtered.length ? encodeCursor(nextOffset, signature) : null,
     };
   }

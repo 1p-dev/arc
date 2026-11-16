@@ -213,10 +213,6 @@ describe("program routes", () => {
     await expectRunFalse(["config", "get"], ["node", "1p", "config", "get", "--mystery", "value", "update.channel"]);
   });
 
-  it("returns false for memory status route when --agent value is missing", async () => {
-    await expectRunFalse(["memory", "status"], ["node", "1p", "memory", "status", "--agent"]);
-  });
-
   it("returns false for models list route when --provider value is missing", async () => {
     await expectRunFalse(["models", "list"], ["node", "1p", "models", "list", "--provider"]);
   });

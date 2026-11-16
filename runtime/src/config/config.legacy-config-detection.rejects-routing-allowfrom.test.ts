@@ -204,76 +204,20 @@ describe("legacy config detection", () => {
     });
     expect((res.config as { agent?: unknown }).agent).toBeUndefined();
   });
-  it("migrates top-level memorySearch to agents.defaults.memorySearch", async () => {
+  it("removes a top-level memorySearch, retired with the per-agent memory index, beside agents.defaults' own", async () => {
     const res = migrateLegacyConfig({
-      memorySearch: {
-        provider: "local",
-        fallback: "none",
-        query: { maxResults: 7 },
-      },
+      memorySearch: { provider: "local", query: { maxResults: 7 } },
+      agents: { defaults: { memorySearch: { provider: "openai" }, pdfMaxPages: 9 } },
     });
-    expect(res.changes).toContain("Moved memorySearch → agents.defaults.memorySearch.");
-    expect(res.config?.agents?.defaults?.memorySearch).toMatchObject({
-      provider: "local",
-      fallback: "none",
-      query: { maxResults: 7 },
-    });
-    expect((res.config as { memorySearch?: unknown }).memorySearch).toBeUndefined();
-  });
-  it("merges top-level memorySearch into agents.defaults.memorySearch", async () => {
-    const res = migrateLegacyConfig({
-      memorySearch: {
-        provider: "local",
-        fallback: "none",
-        query: { maxResults: 7 },
-      },
-      agents: {
-        defaults: {
-          memorySearch: {
-            provider: "openai",
-            model: "text-embedding-3-small",
-          },
-        },
-      },
-    });
-    expect(res.changes).toContain(
-      "Merged memorySearch → agents.defaults.memorySearch (filled missing fields from legacy; kept explicit agents.defaults values).",
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Removed retired memorySearch"),
+        expect.stringContaining("Removed retired agents.defaults.memorySearch"),
+      ]),
     );
-    expect(res.config?.agents?.defaults?.memorySearch).toMatchObject({
-      provider: "openai",
-      model: "text-embedding-3-small",
-      fallback: "none",
-      query: { maxResults: 7 },
-    });
-  });
-  it("keeps nested agents.defaults.memorySearch values when merging legacy defaults", async () => {
-    const res = migrateLegacyConfig({
-      memorySearch: {
-        query: {
-          maxResults: 7,
-          minScore: 0.25,
-          hybrid: { enabled: true, textWeight: 0.8, vectorWeight: 0.2 },
-        },
-      },
-      agents: {
-        defaults: {
-          memorySearch: {
-            query: {
-              maxResults: 3,
-              hybrid: { enabled: false },
-            },
-          },
-        },
-      },
-    });
-
-    expect(res.config?.agents?.defaults?.memorySearch).toMatchObject({
-      query: {
-        maxResults: 3,
-        minScore: 0.25,
-        hybrid: { enabled: false, textWeight: 0.8, vectorWeight: 0.2 },
-      },
-    });
+    expect((res.config as { memorySearch?: unknown }).memorySearch).toBeUndefined();
+    expect(res.config?.agents?.defaults).not.toHaveProperty("memorySearch");
+    expect(res.config?.agents?.defaults?.pdfMaxPages).toBe(9);
   });
   it("migrates tools.bash to tools.exec", async () => {
     const res = migrateLegacyConfig({

@@ -89,7 +89,7 @@ here:
   (the skill-fit pass in `agent-router`) before creating; surface any gap in chat.
 - Sandbox questions (channel, knowledge, test-vs-prod, owner) only when
   `sandbox` and you don't already know -- bundle into one message.
-- For a trusted internal agent, if the instance runs teams (a `team-skill` exists), include the which-team ask in the same bundled message (registration itself is `agent-create-worker`'s team step). Never ask this for a sandboxed agent.
+- For a trusted internal agent, if this project has teams (`team_list`), include the which-team ask in the same bundled message (adding it is `agent-create-worker`'s team step). Never ask this for a sandboxed agent.
 - Name the current Project and ask, in the same message, which available shared Workspaces or Memory Spaces the agent needs, whether it needs its own primary Memory Space, and which saved accounts or credentials its work requires. Explain that shared resource connections apply to the whole Project.
 - Create on an explicit go-ahead, not while they're still browsing.
 
@@ -114,7 +114,7 @@ then build. Ask only what you don't already know:
    agent should *already know* on day one -- the hydration sources
    (`agent-memory-setup`): existing docs, policies, FAQs, account context, facts
    you hold.
-7. **Team?** Only for a trusted internal agent when the instance runs teams (a `team-skill` exists): propose which team the agent joins, usually obvious from its role and the roster. A sandboxed agent is standalone, so never ask. No team skill on the instance? Skip this question entirely; don't introduce teams here.
+7. **Team?** Only for a trusted internal agent when this project has teams (`team_list`): propose which team the agent joins and its role there, usually obvious from its purpose and the team's members. A sandboxed agent cannot be a member, so never ask. No teams? Skip this question entirely; don't introduce teams here.
 
 Everything else -- ID, tools -- you derive or default. Don't show a card for minor fields; ask in chat.
 

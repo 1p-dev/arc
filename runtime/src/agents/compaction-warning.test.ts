@@ -2,9 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { appendSystemEntryToSessionManager } from "../gateway/system-entry.js";
 import { estimateCompactionImmutablePromptTokens, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { appendCompactionStatusToLiveSession, readLatestCompletedCompactionMarker } from "./compaction-status.js";
@@ -14,11 +13,8 @@ import {
   emitCompactionWarning,
   resolveCompactionWarningRuntimeState,
 } from "./compaction-warning.js";
-import { SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE } from "./pi-embedded-runner/run/input-system-entry.js";
-import { runInputSystemEntryTurn } from "./pi-embedded-runner/run/input-system-entry.js";
 import { createStubSessionHarness } from "./pi-embedded-subscribe.e2e-harness.js";
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
-import { type DeliverSessionInputParams, toInputSystemEntry } from "./session-input/types.js";
 
 const boundaries: CompactionBoundaries = {
   contextWindowTokens: 200_000,
@@ -27,14 +23,43 @@ const boundaries: CompactionBoundaries = {
   reasons: [],
 };
 
-function queuedResult(_params: DeliverSessionInputParams) {
-  return Promise.resolve({ deliveryId: "delivery-1", status: "queued" as const });
+type PassiveEntry = { idempotencyKey: string; type: string; text: string; data?: Record<string, unknown> };
+
+/**
+ * The passive delivery the warning uses, faked: whether it was steered into a
+ * running turn or appended with no turn, and what each carried. Nothing here
+ * can start a turn, which is the point.
+ */
+function passiveDeps(options: { marker?: string; steerTakes?: boolean } = {}) {
+  const steered: PassiveEntry[] = [];
+  const appended: PassiveEntry[] = [];
+  const deps = {
+    resolveSessionId: (sessionKey: string) => ({ sessionId: "session-1", canonicalKey: sessionKey }),
+    readMarker: () => options.marker ?? "none",
+    steer: vi.fn((_sessionId: string, entry: PassiveEntry) => {
+      steered.push(entry);
+      return options.steerTakes ?? true;
+    }),
+    append: vi.fn(async (entry: PassiveEntry, opts?: { beforeTranscriptWrite?: () => void }) => {
+      try {
+        opts?.beforeTranscriptWrite?.();
+      } catch (error) {
+        return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+      }
+      appended.push(entry);
+      return { ok: true as const };
+    }),
+  };
+  return { deps: deps as never, steered, appended, steer: deps.steer, append: deps.append };
 }
 
-async function waitForMicrotasks() {
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-}
+const WARNING_AT = {
+  sessionKey: "agent:main:chat",
+  sessionFile: "/state/session.jsonl",
+  compactionMarker: "none",
+  provider: "test",
+  model: "model-a",
+} as const;
 
 function appendAssistantPromptObservation(params: {
   sessionManager: SessionManager;
@@ -61,104 +86,121 @@ function appendAssistantPromptObservation(params: {
   } as AssistantMessage);
 }
 
-function createIdleSession(messages: unknown[] = []) {
-  const appended: unknown[] = [];
-  const state = {
-    get messages() {
-      return messages;
-    },
-    set messages(nextMessages: unknown[]) {
-      appended.push(nextMessages.at(-1));
-      messages.splice(0, messages.length, ...nextMessages);
-    },
-  };
-  const session = {
-    agent: {
-      state,
-      continue: vi.fn(async () => undefined),
-      hasQueuedMessages: () => false,
-    },
-    waitForRetry: vi.fn(async () => undefined),
-  } as unknown as AgentSession;
-  return { session, appended };
-}
-
 describe("emitCompactionWarning", () => {
-  it("delivers the exact hidden typed interrupt shape", async () => {
-    const deliver = vi.fn(queuedResult);
+  // The emitter loads its passive delivery lazily; load it once here, so a
+  // busy runner's first import is not counted against each wait below.
+  beforeAll(async () => {
+    await import("./session-input/passive-entry.runtime.js");
+  }, 60_000);
+
+  it("joins a running turn as a hidden typed entry when another model call follows, and starts nothing", async () => {
+    const passive = passiveDeps();
 
     emitCompactionWarning({
-      sessionKey: "agent:main:chat",
+      ...WARNING_AT,
       generation: "op-1:test/model-a",
-      provider: "test",
-      model: "model-a",
+      compactionMarker: "op-1",
       projectedTokens: 171_500,
       boundaries,
-      deliver,
+      callFollows: true,
+      deps: passive.deps,
     });
-    await waitForMicrotasks();
+    await vi.waitFor(() => expect(passive.steered).toHaveLength(1), { timeout: 10_000 });
 
-    expect(deliver).toHaveBeenCalledWith({
-      sessionKey: "agent:main:chat",
-      idempotencyKey: "compaction-warning:agent:main:chat:op-1:test/model-a",
-      steerMode: "interrupt",
-      input: {
-        kind: "system",
-        type: "compaction-warning",
-        text: `[Pre-compaction notice]
-Automatic context compaction is approaching. About 8500 input tokens remain before the platform-managed trigger.
+    expect(passive.append).not.toHaveBeenCalled();
+    expect(passive.steered[0]).toEqual({
+      type: "compaction-warning",
+      // The same figures a context notice shows, of the point where
+      // compaction starts (180k here, below the 200k window); no tool named.
+      text: `[Pre-compaction notice]
+Automatic context compaction is near: your context is 95% full, about 171,500 of 180,000 tokens, the point set for automatic compaction (the model's window is 200,000), and about 8,500 remain before the platform compacts it. It cannot be deferred or cancelled.
 
 If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
 
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
-
-The platform controls compaction. Do not attempt to start, defer or cancel it.`,
-        severity: "warn",
-        rollupKey: "compaction:warning",
-        modelContextLimit: 1,
-        data: {
-          projectedTokens: 171_500,
-          contextWindowTokens: 200_000,
-          warningBoundaryTokens: 170_000,
-          compactionTriggerTokens: 180_000,
-          remainingTokens: 8_500,
-          model: "test/model-a",
-          mechanism: "local",
-          generation: "op-1:test/model-a",
-        },
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`,
+      severity: "warn",
+      rollupKey: "compaction:warning",
+      modelContextLimit: 1,
+      data: {
+        projectedTokens: 171_500,
+        contextWindowTokens: 200_000,
+        warningBoundaryTokens: 170_000,
+        compactionTriggerTokens: 180_000,
+        remainingTokens: 8_500,
+        model: "test/model-a",
+        mechanism: "local",
+        generation: "op-1:test/model-a",
       },
+      idempotencyKey: "compaction-warning:agent:main:chat:op-1:test/model-a",
     });
+  });
+
+  it("is recorded with no turn when crossed on a turn's last reply, never steered into the ending run", async () => {
+    const passive = passiveDeps();
+
+    emitCompactionWarning({
+      ...WARNING_AT,
+      generation: "none:test/model-a",
+      projectedTokens: 171_000,
+      boundaries,
+      callFollows: false,
+      deps: passive.deps,
+    });
+    await vi.waitFor(() => expect(passive.appended).toHaveLength(1), { timeout: 10_000 });
+
+    // A steer after the last reply would make the run call the model again: a turn by another name.
+    expect(passive.steer).not.toHaveBeenCalled();
+    expect(passive.appended[0]).toMatchObject({ type: "compaction-warning", rollupKey: "compaction:warning" });
+  });
+
+  it("is dropped when a compaction has replaced the context it describes", async () => {
+    const passive = passiveDeps({ marker: "op-2" });
+
+    emitCompactionWarning({
+      ...WARNING_AT,
+      generation: "op-1:test/model-a",
+      compactionMarker: "op-1",
+      projectedTokens: 171_000,
+      boundaries,
+      callFollows: false,
+      deps: passive.deps,
+    });
+    await vi.waitFor(() => expect(passive.append).toHaveBeenCalledOnce(), { timeout: 10_000 });
+
+    expect(passive.appended).toEqual([]);
   });
 
   it("never throws when delivery is unavailable outside the gateway process", async () => {
     const logWarn = vi.fn();
+    const passive = passiveDeps();
+    passive.append.mockImplementationOnce(async () => {
+      throw new Error("gateway binding unavailable");
+    });
     expect(() =>
       emitCompactionWarning({
-        sessionKey: "agent:main:chat",
+        ...WARNING_AT,
         generation: "none:test/model-a",
-        provider: "test",
-        model: "model-a",
         projectedTokens: 170_000,
         boundaries,
-        deliver: vi.fn(async () => {
-          throw new Error("gateway binding unavailable");
-        }),
+        callFollows: false,
+        deps: passive.deps,
         logWarn,
       }),
     ).not.toThrow();
 
-    await vi.waitFor(() => {
-      expect(logWarn).toHaveBeenCalledWith("compaction warning delivery failed: gateway binding unavailable");
-    });
+    await vi.waitFor(
+      () => {
+        expect(logWarn).toHaveBeenCalledWith("compaction warning delivery failed: gateway binding unavailable");
+      },
+      { timeout: 10_000 },
+    );
   });
 
   it("records the immutable prompt estimate for point-in-time boundary evidence", async () => {
-    const deliver = vi.fn(queuedResult);
+    const passive = passiveDeps();
     emitCompactionWarning({
-      sessionKey: "agent:main:chat",
+      ...WARNING_AT,
       generation: "none:test/model-a",
-      provider: "test",
-      model: "model-a",
       projectedTokens: 171_000,
       boundaries: {
         ...boundaries,
@@ -173,52 +215,55 @@ The platform controls compaction. Do not attempt to start, defer or cancel it.`,
           reasons: ["compaction_trigger:model_relative_viability_floor"],
         },
       },
-      deliver,
+      callFollows: true,
+      deps: passive.deps,
     });
-    await waitForMicrotasks();
+    await vi.waitFor(() => expect(passive.steered).toHaveLength(1), { timeout: 10_000 });
 
-    expect(deliver.mock.calls[0]?.[0].input).toMatchObject({
-      kind: "system",
-      data: { estimatedImmutablePromptTokens: 25_000 },
-    });
+    expect(passive.steered[0]?.data).toMatchObject({ estimatedImmutablePromptTokens: 25_000 });
   });
+});
 
-  it("keeps an idle warning turn tool-free only in the model copy", async () => {
-    const deliver = vi.fn(queuedResult);
-    emitCompactionWarning({
-      sessionKey: "agent:main:chat",
-      generation: "none:test/model-a",
+describe("the warning is written only when a reply's own growth crosses its point", () => {
+  function chatThatEndedAt(promptTokens: number) {
+    const sessionManager = SessionManager.inMemory();
+    appendAssistantPromptObservation({ sessionManager, provider: "test", model: "model-a", promptTokens });
+    return sessionManager;
+  }
+
+  it("arms a chat that ended its last turn below the point, so this turn's growth past it warns once", () => {
+    const state = resolveCompactionWarningRuntimeState({
+      sessionManager: chatThatEndedAt(150_000),
       provider: "test",
       model: "model-a",
-      projectedTokens: 170_000,
       boundaries,
-      deliver,
     });
-    await waitForMicrotasks();
-    const delivered = deliver.mock.calls[0]?.[0];
-    expect(delivered?.input.kind).toBe("system");
-    if (!delivered || delivered.input.kind !== "system") {
-      throw new Error("warning was not delivered as a system input");
-    }
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({ boundaries, onWarning, initialState: state.initialState });
 
-    const sessionManager = SessionManager.inMemory();
-    const { session, appended } = createIdleSession();
-    await runInputSystemEntryTurn({
-      session,
-      sessionManager,
-      input: toInputSystemEntry(delivered.input, delivered.idempotencyKey),
-      disableTools: true,
-    });
+    monitor.observeAssistantPromptTokens(171_000);
+    monitor.observeAssistantPromptTokens(172_000);
 
-    const canonical = sessionManager.getEntries().at(-1);
-    expect(canonical).toMatchObject({
-      type: "message",
-      message: {
-        playerOneSystem: { type: "compaction-warning" },
-      },
+    expect(state.initialState.armed).toBe(true);
+    expect(onWarning).toHaveBeenCalledOnce();
+  });
+
+  it("writes nothing for a chat its point moved under: a trigger lowered with no reply growing past it", () => {
+    // The chat ended at 175k; its trigger was then lowered, so the point (170k) sits under it.
+    const state = resolveCompactionWarningRuntimeState({
+      sessionManager: chatThatEndedAt(175_000),
+      provider: "test",
+      model: "model-a",
+      boundaries,
     });
-    expect(JSON.stringify(canonical)).not.toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
-    expect(JSON.stringify(appended.at(-1))).toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({ boundaries, onWarning, initialState: state.initialState });
+
+    monitor.observeEstimatedContextChars(176_000 * 4);
+    monitor.observeAssistantPromptTokens(176_500);
+
+    expect(state.initialState).toMatchObject({ armed: false, emitted: false });
+    expect(onWarning).not.toHaveBeenCalled();
   });
 });
 
@@ -532,13 +577,13 @@ describe("compaction warning monitor seams", () => {
     emit({ type: "message_end", message: assistantMessage });
 
     expect(onAssistantPromptTokens).toHaveBeenCalledOnce();
-    expect(onAssistantPromptTokens).toHaveBeenCalledWith(125);
+    expect(onAssistantPromptTokens).toHaveBeenCalledWith(125, { callFollows: false });
   });
 });
 
 describe("compaction warning generations", () => {
   it("re-arms on a model change but keeps the same key for a same-model retry", async () => {
-    const deliver = vi.fn(queuedResult);
+    const passive = passiveDeps();
     const generationA = buildCompactionWarningGeneration({
       compactionMarker: "op-1",
       provider: "test",
@@ -561,18 +606,18 @@ describe("compaction warning generations", () => {
       [changedModel, "model-b"],
     ] as const) {
       emitCompactionWarning({
-        sessionKey: "agent:main:chat",
+        ...WARNING_AT,
         generation,
-        provider: "test",
         model,
         projectedTokens: 171_000,
         boundaries,
-        deliver,
+        callFollows: true,
+        deps: passive.deps,
       });
     }
-    await waitForMicrotasks();
+    await vi.waitFor(() => expect(passive.steered).toHaveLength(3), { timeout: 10_000 });
 
-    const keys = deliver.mock.calls.map((call) => call[0].idempotencyKey);
+    const keys = passive.steered.map((entry) => entry.idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[0]);
   });

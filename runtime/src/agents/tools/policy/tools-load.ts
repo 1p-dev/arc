@@ -39,16 +39,18 @@
  * `source: "plugin"` -- is unchanged by the move.
  */
 
+import { readToolsLoadCall, readToolsLoadNameList } from "../../../canon/tools-load-call.js";
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
+import { teammateToolOfSession } from "../../team-chat/reply-tool.js";
 import { payloadTextResult } from "../common.js";
 import { searchTools } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { loadTools } from "./session-loaded-tools.js";
-import { readToolsLoadCall, readToolsLoadNameList } from "./tools-load-call.js";
+import { spareTeammateToolOfToolsets } from "./teammate-tools.js";
 import { gateToolLoad, resolveToolNames } from "./tools-load-gate.js";
 
 function ok(data: Record<string, unknown>) {
@@ -369,6 +371,19 @@ export function createToolsLoadTool(
         // order the gates run. A sandboxed agent has no tools_load
         // (requiresToolLoader), and the runtime's own dispatch gate stays
         // fail-closed regardless of what this loader accepts.
+        // The allowlist with the agent's permitted MCP tools on it, and their
+        // owner-only verdict beside the registry's (mcp-tools.ts).
+        const ceiling = await readAgentToolLoadCeiling(agentId);
+        // A toolset naming both teammate tools loads the one this session takes.
+        const spareTeammate = spareTeammateToolOfToolsets(
+          expandedFromToolsets,
+          acceptedTools,
+          () => teammateToolOfSession({ agentId, sessionKey, allowlist: ceiling }),
+          ceiling,
+        );
+        if (spareTeammate) {
+          expandedFromToolsets.delete(spareTeammate);
+        }
         const toLoadAll = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         // The names above are checked against the GLOBAL registry and the
         // agent's own MCP tools; the agent's dispatch registry is further
@@ -376,9 +391,7 @@ export function createToolsLoadTool(
         const gate = gateToolLoad({
           names: toLoadAll,
           agentId,
-          // The allowlist with the agent's permitted MCP tools on it, and their
-          // owner-only verdict beside the registry's (mcp-tools.ts).
-          allowlist: await readAgentToolLoadCeiling(agentId),
+          allowlist: ceiling,
           isOwner: registrationSenderIsOwner === true,
           isOwnerOnly: agentToolIsOwnerOnly(agentId),
         });
@@ -403,12 +416,25 @@ export function createToolsLoadTool(
         // found" at call time with no way for the model to tell why -- filter
         // here and say so instead.
         const unavailableTools = gate.unavailable;
-        if (gate.afterAllowlist.length === 0 && unavailableTools.length > 0) {
+        // A name of the teammate pair this agent does not hold while it holds
+        // the other is not the operator's to add: say which one it has. The
+        // gate leaves it out of this list when the call asked for both.
+        const heldInPlaceText = gate.heldInPlace
+          .map(({ name, held }) => `${name} is not in your role's tool policy: ${policyDeniedRemedy(name, held)}.`)
+          .join(" ");
+        if (gate.afterAllowlist.length === 0 && (unavailableTools.length > 0 || heldInPlaceText)) {
           return err(
             "unavailable_for_agent",
-            `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
-              "These tools exist on the platform but your role's tool policy does not include them. " +
-              `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`,
+            [
+              unavailableTools.length > 0
+                ? `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
+                  "These tools exist on the platform but your role's tool policy does not include them. " +
+                  `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
+                : "",
+              heldInPlaceText,
+            ]
+              .filter(Boolean)
+              .join(" "),
           );
         }
 
@@ -473,9 +499,10 @@ export function createToolsLoadTool(
         // requested tools are silently dropped (reported as `unavailableTools`).
         // SHOW the agent exactly which tools were policy-denied and what to do,
         // so it doesn't keep blindly retrying a tool its role can't load.
-        const unavailNote = unavailableTools.length
-          ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
-          : "";
+        const unavailNote =
+          (unavailableTools.length
+            ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
+            : "") + (heldInPlaceText ? ` NOTE: ${heldInPlaceText}` : "");
 
         // `unknownTools` rode in the payload with nothing in the message to
         // explain it, so a name that does not exist got the "already attached"

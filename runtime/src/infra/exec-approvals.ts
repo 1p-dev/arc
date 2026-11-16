@@ -724,6 +724,128 @@ export function addAllowlistEntry(approvals: ExecApprovalsFile, agentId: string 
   saveExecApprovals(approvals);
 }
 
+/**
+ * Take one agent's entry out of the file: its permission mode, its security
+ * and ask settings and its always-allow list. For a delete
+ * (`agents/agent-record/remove.ts`): the entry is keyed by the agent's id and
+ * read by that id alone, so one left behind is what the next agent of the id
+ * is given, a wide mode and every command its predecessor was always allowed.
+ *
+ * Answers whether there was an entry. The match is exact, so the `*` entry
+ * and other agents' entries stay, and a file with no entry for the id is not
+ * written. A file that is absent or cannot be parsed reads as no entry, as it
+ * does for every reader, and `ensureExecApprovals` rewrites such a file at its
+ * next read.
+ */
+export function forgetExecApprovalsAgent(agentId: string): boolean {
+  const file = loadExecApprovals();
+  if (!file.agents || !Object.hasOwn(file.agents, agentId)) {
+    return false;
+  }
+  const { [agentId]: _gone, ...agents } = file.agents;
+  saveExecApprovals({ ...file, agents });
+  return true;
+}
+
+/** The approvals file is on disk and this build cannot read it: it cannot be opened or parsed, or is not version 1. */
+export class ExecApprovalsUnreadableError extends Error {
+  constructor() {
+    super("the exec approvals file cannot be read or parsed");
+    this.name = "ExecApprovalsUnreadableError";
+  }
+}
+
+/**
+ * Keys of `agents` that are no one agent's own: `*`, which every agent reads;
+ * `main`, the entry read when no agent is named; and `default`, that entry
+ * under its older name, which every read merges into it.
+ */
+const SHARED_AGENT_KEYS: ReadonlySet<string> = new Set(["*", DEFAULT_AGENT_ID, "default"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The file as stored, before any normalising, or null when there is none.
+ * Every reader takes a file it cannot parse as empty, and the next ensure
+ * writes over it; a change of many entries must not be the write that does.
+ */
+function readStoredExecApprovals(): ExecApprovalsFile | null {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(resolveExecApprovalsPath(), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw new ExecApprovalsUnreadableError();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new ExecApprovalsUnreadableError();
+  }
+  if (!isPlainRecord(parsed) || parsed.version !== 1) {
+    throw new ExecApprovalsUnreadableError();
+  }
+  return parsed as ExecApprovalsFile;
+}
+
+function ownAgentEntries(file: ExecApprovalsFile | null): Array<[string, unknown]> {
+  const agents: unknown = file?.agents;
+  return isPlainRecord(agents) ? Object.entries(agents).filter(([key]) => !SHARED_AGENT_KEYS.has(key)) : [];
+}
+
+/**
+ * The ids with an entry of their own in the file: not `*`, `main` or
+ * `default`. Throws `ExecApprovalsUnreadableError` for a file that is there
+ * and cannot be read.
+ */
+export function listExecApprovalsAgentIds(): string[] {
+  return ownAgentEntries(readStoredExecApprovals()).map(([agentId]) => agentId);
+}
+
+/** An entry taken out, as a log line counts it: never the commands themselves. */
+export type ForgottenExecApprovalsEntry = { agentId: string; hadMode: boolean; commands: number };
+
+/**
+ * Take out the entry of every agent `isGone` names, in one write, for the
+ * one-time clear of what deleted agents left behind
+ * (`migrations/2026-11-11-stranded-exec-approvals.ts`). Everything else is
+ * written back as it was read, not normalised: the defaults, the socket, the
+ * `*`, `main` and `default` entries and every other agent's entry. `isGone`
+ * is asked about each id as the write is made. Nothing is written when
+ * nothing goes, and a file that is there and cannot be read throws
+ * `ExecApprovalsUnreadableError` and is not written over. A delete takes its
+ * agent's entry with `forgetExecApprovalsAgent`.
+ */
+export function forgetExecApprovalsAgentsWhere(isGone: (agentId: string) => boolean): ForgottenExecApprovalsEntry[] {
+  const file = readStoredExecApprovals();
+  const forgotten: ForgottenExecApprovalsEntry[] = [];
+  for (const [agentId, entry] of ownAgentEntries(file)) {
+    if (!isGone(agentId)) {
+      continue;
+    }
+    const allowlist = isPlainRecord(entry) ? entry.allowlist : undefined;
+    forgotten.push({
+      agentId,
+      hadMode: isPlainRecord(entry) && entry.mode !== undefined,
+      commands: Array.isArray(allowlist) ? allowlist.length : 0,
+    });
+  }
+  if (!file || forgotten.length === 0) {
+    return [];
+  }
+  const gone = new Set(forgotten.map(({ agentId }) => agentId));
+  // Built from the entries, so a key such as `__proto__` stays a key and is
+  // never assigned as an object's prototype.
+  const agents = Object.fromEntries(Object.entries(file.agents ?? {}).filter(([key]) => !gone.has(key)));
+  saveExecApprovals({ ...file, agents });
+  return forgotten;
+}
+
 export function minSecurity(a: ExecSecurity, b: ExecSecurity): ExecSecurity {
   const order: Record<ExecSecurity, number> = { deny: 0, allowlist: 1, full: 2 };
   return order[a] <= order[b] ? a : b;

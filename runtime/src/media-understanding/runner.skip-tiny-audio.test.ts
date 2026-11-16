@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { MIN_AUDIO_FILE_BYTES } from "./defaults.js";
@@ -9,9 +9,25 @@ import {
   buildProviderRegistry,
   createMediaAttachmentCache,
   normalizeMediaAttachments,
-  runCapability,
+  runCapability as runCapabilityRaw,
 } from "./runner.js";
+import { withPlacedRows } from "./runner.test-utils.js";
 import type { AudioTranscriptionRequest } from "./types.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
+
+// Only OpenAI is connected: a transcription call takes its key from the
+// provider's connection, through the provider access seam (one-provider-connection,
+// phase 5). Another connected provider would be tried first, and would reach for
+// its own endpoint.
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">([["openai", "ok"]]),
+  fallback: "not-connected" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
 
 async function withAudioFixture(params: {
   filePrefix: string;
@@ -45,16 +61,8 @@ async function withAudioFixture(params: {
   }
 }
 
-const AUDIO_CAPABILITY_CFG = {
-  models: {
-    providers: {
-      openai: {
-        apiKey: "test-key", // pragma: allowlist secret
-        models: [],
-      },
-    },
-  },
-} as unknown as PlayerOneConfig;
+// No config key: a provider connected on the Accounts page is all transcription needs.
+const AUDIO_CAPABILITY_CFG = {} as unknown as PlayerOneConfig;
 
 async function runAudioCapabilityWithTranscriber(params: {
   ctx: MsgContext;

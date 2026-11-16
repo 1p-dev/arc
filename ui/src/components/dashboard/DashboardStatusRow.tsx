@@ -291,7 +291,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
   const attentionHref = onlyAutomationAttention
     ? attentionCards[0].href
     : onlyProviderCategory
-      ? "/admin/providers"
+      ? "/admin/accounts"
       : dashboardWorkHref("active");
 
   const snapshot = resources.data?.snapshot ?? null;
@@ -372,7 +372,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
             : onlyProviderCategory
               ? onlyProviderAttention
                 ? `Open provider issue: ${providerAttention[0].title}`
-                : "Open providers needing attention"
+                : "Open accounts needing attention"
               : "Open items needing attention"}
           icon={attentionCount === 0
             ? <CheckCircle2 className="h-4 w-4" />
@@ -391,10 +391,10 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
               ariaLabel: "Open work needing attention",
             },
             {
-              label: "Providers",
+              label: "Accounts",
               value: providerAttentionCount ?? "–",
-              href: "/admin/providers",
-              ariaLabel: "Open providers needing attention",
+              href: "/admin/accounts",
+              ariaLabel: "Open accounts needing attention",
             },
           ]}
         />

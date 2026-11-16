@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { isAgentTurnContextMessage } from "../system-message-context.js";
+import { isRedeliveredContextMessage } from "../system-message-context.js";
 
 const THREAD_SUFFIX_REGEX = /^(.*)(?::(?:thread|topic):\d+)$/i;
 
@@ -15,8 +15,9 @@ function stripThreadSuffix(value: string): string {
  *
  * A trailing-context copy is not a turn: it is the runtime's own context, one
  * after the operator's message whenever that context changed, and counting it
- * would shrink the window by a turn each time (#888). A cut therefore always
- * lands on a real user message, with its copy kept behind it.
+ * would shrink the window by a turn each time (#888). A pinned-files copy is
+ * not one either. A cut therefore always lands on a real user message, with
+ * its copies kept behind it.
  */
 export function limitHistoryTurns(messages: AgentMessage[], limit: number | undefined): AgentMessage[] {
   if (!limit || limit <= 0 || messages.length === 0) {
@@ -27,7 +28,7 @@ export function limitHistoryTurns(messages: AgentMessage[], limit: number | unde
   let lastUserIndex = messages.length;
 
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "user" && !isAgentTurnContextMessage(messages[i])) {
+    if (messages[i].role === "user" && !isRedeliveredContextMessage(messages[i])) {
       userCount++;
       if (userCount > limit) {
         return messages.slice(lastUserIndex);

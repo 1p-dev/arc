@@ -219,6 +219,30 @@ export const SIDEKICK_MODE_CAP_PREFIX = "sidekick.mode:";
 export const SIDEKICK_SHELL_CAP_PREFIX = "sidekick.shell:";
 
 /**
+ * The account a command runs as, as `sidekick.account:sidekick`, and what sudo
+ * that account has without a password, as `sidekick.sudo:all`, `:some` or
+ * `:none`: every command, the commands `sudo -n -l` lists, or nothing.
+ *
+ * A Linux server's service runs as an account of its own, with root from a
+ * sudoers drop-in an administrator can narrow or delete
+ * (`private-repo/1p/plans/sidekick/sections/10-linux.md`, "The account and
+ * sudo"). The agent cannot tell which account its shell is, or whether
+ * `sudo -n` will answer, without trying, so the standing line says both after
+ * the shell: `[Sidekick on web-01: Full access, bash, as sidekick, sudo without
+ * a password]`.
+ *
+ * Descriptive, like the shell and the hardware phrase: neither is authority,
+ * the device signature does not cover caps, and the computer's own sudo is the
+ * answer when this and reality disagree. A companion that sends neither signs,
+ * pairs and renders exactly as before. Caps are fixed for a connection, so a
+ * changed sudo state reaches the line when the computer next connects.
+ */
+export const SIDEKICK_ACCOUNT_CAP_PREFIX = "sidekick.account:";
+export const SIDEKICK_SUDO_CAP_PREFIX = "sidekick.sudo:";
+export const SIDEKICK_SUDO_STATES = ["all", "some", "none"] as const;
+export type SidekickSudoState = (typeof SIDEKICK_SUDO_STATES)[number];
+
+/**
  * A granted folder, as `sidekick.files:<r|rw>:<folder name>`.
  *
  * The companion advertises its grants so the standing line can read
@@ -259,6 +283,52 @@ export const SIDEKICK_FILES_CAP_PREFIX = "sidekick.files:";
 export const SIDEKICK_FILES_ALL_CAP_PREFIX = "sidekick.files.all:";
 export const SIDEKICK_FILE_ACCESS = ["r", "rw"] as const;
 export type SidekickFileAccess = (typeof SIDEKICK_FILE_ACCESS)[number];
+
+/**
+ * What a companion's build takes beyond the verbs it lists, advertised on connect since Sidekick 1.1.0
+ * (`sidekick_mode::feature_caps` in `core/crates/mode/src/lib.rs`). They describe the build, not the mode, so they
+ * go out in every mode. A companion from before 1.1.0 sends none of them and ignores an input param it does not
+ * know: sent `replace` it types the text after the field's old value. So the `nodes` tool sends `path`, `replace`
+ * and `batched` only to a computer that advertises them.
+ *
+ * - `sidekick.input:path`: `input.drag` takes `path`, the whole stroke in place of `from` and `to`.
+ * - `sidekick.input:replace`: `input.type` takes `replace`, which sets the field's value.
+ * - `sidekick.input:batched`: the input verbs take `batched`, pacing for a step another follows at once.
+ * - `sidekick.input:strict`: the input verbs refuse any param outside `SIDEKICK_INPUT_PARAMS_BY_VERB` with
+ *   `SIDEKICK_INVALID_PARAMS`, naming it.
+ * - `sidekick.windows:owner`: `windows.list` rows carry `enabled` and `owner`. Windows only.
+ *
+ * Since Sidekick 1.1.1 (`docs/capture-shape-2026-11-15.md` in the Sidekick repository):
+ *
+ * - `sidekick.capture:shape`: `screen.capture` takes `maxLongEdge`, `format` (`png` or `jpeg`), `quality` and
+ *   `region`, refuses any other param it does not know, and answers with `captureId`, `bytes`, `region`,
+ *   `targetSize`, `pixelScale`, `tookMs` and `note` besides the old fields. The browser extension advertises the
+ *   same cap for the same params on its screenshot, in every mode.
+ * - `sidekick.input:capture`: `input.click` and `input.drag` take `capture`, a capture's id, and then read every
+ *   point in the call as that capture's image pixels.
+ */
+export const SIDEKICK_CAPTURE_SHAPE_CAP = "sidekick.capture:shape";
+export const SIDEKICK_INPUT_CAPTURE_CAP = "sidekick.input:capture";
+export const SIDEKICK_INPUT_PATH_CAP = "sidekick.input:path";
+export const SIDEKICK_INPUT_REPLACE_CAP = "sidekick.input:replace";
+export const SIDEKICK_INPUT_BATCHED_CAP = "sidekick.input:batched";
+export const SIDEKICK_INPUT_STRICT_CAP = "sidekick.input:strict";
+export const SIDEKICK_WINDOWS_OWNER_CAP = "sidekick.windows:owner";
+
+/** The params every input verb takes (`INPUT_COMMON_FIELDS` in Sidekick's `core/crates/dispatch/src/control.rs`). */
+export const SIDEKICK_INPUT_COMMON_PARAMS = ["window", "background", "takeover", "batched"] as const;
+
+/**
+ * Each input verb's own params (`INPUT_VERB_FIELDS` there), which with `SIDEKICK_INPUT_COMMON_PARAMS` are all a
+ * companion advertising `sidekick.input:strict` accepts. Player One never sends a verb anything else.
+ */
+export const SIDEKICK_INPUT_PARAMS_BY_VERB = {
+  "input.click": ["element", "x", "y", "button", "capture"],
+  "input.type": ["text", "element", "replace"],
+  "input.key": ["keys"],
+  "input.scroll": ["dx", "dy"],
+  "input.drag": ["from", "to", "path", "button", "durationMs", "capture"],
+} as const satisfies Record<(typeof SIDEKICK_VERBS_BY_TOOL.act)[number], readonly string[]>;
 
 /** What a companion declares itself to be. It cannot ask to be anything else. */
 export const SIDEKICK_CLIENT = {

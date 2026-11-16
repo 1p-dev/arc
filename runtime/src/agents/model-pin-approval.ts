@@ -1,0 +1,163 @@
+/**
+ * An agent asks before it pins itself, or something it starts, to a model the
+ * operator keeps out of automatic use (routable model lists plan, phase 3;
+ * Frank's decision 3: "an agent asks before pinning itself, or what it starts,
+ * to a not-routable model; a one-off call naming a model is allowed").
+ *
+ * "Kept out" is the one rule's answer for chat (canon/model-routability.ts,
+ * asked through routing/chat-row-routability.ts): the model is blocked, or its
+ * account is kept out of chat and the model was not allowed one by one (the
+ * routing experience, lane 2). So an agent's pin on a model of a kept-out key
+ * asks first, as a pin on a blocked model does.
+ *
+ * A not-routable model is the one an operator would not have Player One pick by
+ * itself, usually because it bills per token. A pin outlasts one call, so an
+ * agent's pin to one is the operator's to allow, on the approval card
+ * (permission-requests kind `model-pin`). The operator's yes is stored as a
+ * grant that ONE pin of that model redeems within `MODEL_PIN_GRANT_TTL_MS`.
+ *
+ * This is the write-time arm for an agent's pin, raised by the one pin writer
+ * (`gateway/sessions-patch.ts`, which every spawn, teammate start,
+ * `models(action=switch)` and `session_status` goes through) and by the cron
+ * tool for a job's model. An operator's own pin never meets it.
+ *
+ * The instance switch "Agents can ask to use models outside routing"
+ * (canon/agent-model-choice.ts) comes first: while it is off, no agent pins
+ * such a model at all, and no card asks. While it is on, a grant lets one pin
+ * through: the operator's yes on the card, or the `models` tool's own when
+ * words the operator is recorded as writing name the model (agents/agent-model-choice.ts).
+ */
+
+import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import type { NotRoutableLevel } from "../canon/model-routability.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { modelKey } from "./model-key.js";
+import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
+import { readChatRowJudge } from "./routing/chat-row-routability.js";
+import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "./routing/store.js";
+import { outsideRoutingSwitchOffRefusal } from "./tools/routing-row-words.js";
+
+/** How long the operator's yes to one pin stays good. */
+export const MODEL_PIN_GRANT_TTL_MS = 30 * 60 * 1000;
+
+export type AgentNotRoutablePinRefusal = {
+  kind: "MODEL_NOT_ROUTABLE";
+  /** Provider-qualified model id. */
+  candidate: string;
+  message: string;
+};
+
+/**
+ * The one sentence every surface says, naming the way on. `level` is the rule's: the model's switch, or its
+ * account's place. With the switch off (`agentsMayAsk` false) there is no way on for an agent: the operator picks it.
+ */
+export function formatNotRoutablePinRefusal(
+  candidate: string,
+  level: NotRoutableLevel = "model",
+  agentsMayAsk = true,
+): string {
+  if (!agentsMayAsk) {
+    return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`);
+  }
+  const why =
+    level === "account"
+      ? "its account's Chat switch is off in its Used for panel on Accounts"
+      : "the operator switched it off for chat on Agent Models";
+  return (
+    `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
+    `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
+    `reason="<one sentence the operator reads on the card>"); when the operator's recorded words name it (their ` +
+    `message in this turn, a scheduled job they wrote, or, in an arc they approved, your pinned brief), no card is ` +
+    `needed. Try again once ` +
+    `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval.`
+  );
+}
+
+/**
+ * Null when an agent may pin this model: it is routable, or the operator has
+ * approved a pin of it. NEVER spends the grant: the pin writer asks this early
+ * and spends the grant (`spendAgentNotRoutablePinGrant`) only when the pin is
+ * actually written, so a later refusal (the context-fit guard, a failed
+ * `cron.add`) does not cost the operator's yes. Fails open on a store that
+ * cannot be read, so trouble in the store never refuses every pin.
+ */
+export function resolveAgentNotRoutablePinRefusal(params: {
+  provider: string;
+  model: string;
+}): AgentNotRoutablePinRefusal | null {
+  const candidate = modelKey(params.provider, params.model);
+  try {
+    const verdict = readChatRowJudge()(params);
+    if (verdict.routable) {
+      return null;
+    }
+    // The switch first: off, no grant lets an agent's pin through (one granted before it was turned off included).
+    const agentsMayAsk = readAgentsMayAskOutsideRouting();
+    if (agentsMayAsk && hasModelPinGrant(candidate)) {
+      return null;
+    }
+    return {
+      kind: "MODEL_NOT_ROUTABLE",
+      candidate,
+      message: formatNotRoutablePinRefusal(candidate, verdict.level, agentsMayAsk),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Spend the operator's yes for a pin that is now written. A model that is not
+ * kept out has none to spend. False when the grant was spent between the check
+ * and now (another agent's pin got there first): the caller then refuses.
+ */
+export function spendAgentNotRoutablePinGrant(params: { provider: string; model: string }): boolean {
+  const candidate = modelKey(params.provider, params.model);
+  try {
+    return readChatRowJudge()(params).routable || redeemModelPinGrant(candidate);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A model a tool was handed as written (`provider/model`, an alias or a bare
+ * id, a level on it), read the way the router reads a chain entry, then asked
+ * like a pin. Null when it names no row, or the row is not kept out or is
+ * approved. Does not spend the grant: `spendAgentNotRoutableRefGrant` does,
+ * once the tool has done its work.
+ */
+export function resolveAgentNotRoutableRefRefusal(
+  rawModel: unknown,
+  cfg?: PlayerOneConfig,
+): AgentNotRoutablePinRefusal | null {
+  const resolved = resolveRefFromTool(rawModel, cfg);
+  return resolved ? resolveAgentNotRoutablePinRefusal(resolved) : null;
+}
+
+export function spendAgentNotRoutableRefGrant(rawModel: unknown, cfg?: PlayerOneConfig): void {
+  const resolved = resolveRefFromTool(rawModel, cfg);
+  if (resolved) {
+    spendAgentNotRoutablePinGrant(resolved);
+  }
+}
+
+/** A model as a tool was handed it, as the router reads a chain entry: its provider and id, or null when it names none. */
+export function resolveRefFromTool(
+  rawModel: unknown,
+  cfg?: PlayerOneConfig,
+): { provider: string; model: string } | null {
+  if (typeof rawModel !== "string" || !rawModel.trim()) {
+    return null;
+  }
+  const ref = splitTrailingThinkingLevel(rawModel.trim()).ref;
+  try {
+    const resolved = resolveModelRefFromString({
+      raw: ref,
+      ...(cfg ? { cfg, aliasIndex: buildModelAliasIndex({ cfg }) } : {}),
+    });
+    return resolved ? { provider: resolved.ref.provider, model: resolved.ref.model } : null;
+  } catch {
+    return null;
+  }
+}

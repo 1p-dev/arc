@@ -74,12 +74,17 @@ describe("agent-tool-config resolves plugin-state.json through the canon", () =>
     }
   });
 
-  it("imports the path from the canon and restates no literal layout", () => {
+  it("opens no file of its own: the file's one owner finds the path through the canon and restates no layout", () => {
     const source = fs.readFileSync(path.join(here, "agent-tool-config.ts"), "utf-8");
-    expect(source).toContain('from "../../../canon/paths.js"');
-    expect(source).toContain("playerOneStatePath(PLUGIN_STATE_BASENAME)");
-    expect(source).not.toMatch(/homedir\(/);
-    expect(source).not.toMatch(/~\/\.1p|~\/\.1p|\/data\/state|\.1p\//);
-    expect(source).not.toMatch(/from "(node:)?os"/);
+    expect(source).toContain('from "../../agent-record/plugin-state-file.js"');
+    expect(source).not.toMatch(/from "(node:)?fs/);
+    const owner = fs.readFileSync(path.join(here, "../../agent-record/plugin-state-file.ts"), "utf-8");
+    expect(owner).toContain('from "../../canon/paths.js"');
+    expect(owner).toContain("playerOneStatePath(PLUGIN_STATE_BASENAME)");
+    for (const text of [source, owner]) {
+      expect(text).not.toMatch(/homedir\(/);
+      expect(text).not.toMatch(/~\/\.1p|~\/\.1p|\/data\/state|\.1p\//);
+      expect(text).not.toMatch(/from "(node:)?os"/);
+    }
   });
 });

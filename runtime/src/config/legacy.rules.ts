@@ -1,7 +1,24 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
+import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
+import {
+  hasMemorySearch,
+  RETIRED_MEMORY_INDEX_NOTE,
+  retiredMemoryBackendKeysIn,
+  stripMemorySearch,
+  stripRetiredMemoryBackendKeys,
+  stripRetiredPostIndexSync,
+} from "./retired-memory-search-keys.js";
+import { RETIRED_ONE_PICK_DEFAULTS_KEYS, RETIRED_ONE_PICK_KEYS_NOTE } from "./retired-one-pick-keys.js";
+import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
+import { RETIRED_VOICE_KEYS_NOTE, retiredVoiceKeyPathsUnder } from "./retired-voice-keys.js";
+import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function getRecord(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
 }
 
 function hasLegacyThreadBindingTtl(value: unknown): boolean {
@@ -51,6 +68,153 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     path: ["agents", "defaults", "compaction", "memoryFlush"],
     message: "agents.defaults.compaction.memoryFlush was retired and is removed automatically on load.",
   },
+  {
+    path: ["agents", "defaults", "contextPruning"],
+    message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
+  },
+  {
+    path: ["agents", "defaults", "compaction", "checkpointOutputAllowanceTokens"],
+    message:
+      "agents.defaults.compaction.checkpointOutputAllowanceTokens moved to agents.defaults.compaction.summary.tokens (auto-migrated on load).",
+  },
+  {
+    path: ["agents", "defaults", "compaction", "triggerTokens"],
+    message:
+      "agents.defaults.compaction.triggerTokens was removed and is stripped automatically on load; agents.defaults.compaction.trigger takes a percentage instead.",
+  },
+  // The per-agent memory index's settings, retired with it on 2026-11-15 (retired-memory-search-keys.ts): accepted on
+  // load, so an upgraded config loads before the boot's migration write removes them.
+  {
+    path: ["agents", "defaults", "memorySearch"],
+    message: `agents.defaults.memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root) =>
+      stripMemorySearch(getRecord(getRecord(root.agents)?.defaults)) ? [["agents", "defaults", "memorySearch"]] : [],
+  },
+  {
+    path: ["agents", "list"],
+    message: `agents.list[].memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    match: (value) => Array.isArray(value) && value.some(hasMemorySearch),
+    acceptOnLoad: (root) => {
+      const list = getRecord(root.agents)?.list;
+      return (Array.isArray(list) ? list : []).flatMap((entry, index) =>
+        stripMemorySearch(entry) ? [["agents", "list", String(index), "memorySearch"]] : [],
+      );
+    },
+  },
+  {
+    path: ["memorySearch"],
+    message: `top-level memorySearch was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root) => (stripMemorySearch(root) ? [["memorySearch"]] : []),
+  },
+  {
+    path: ["memory"],
+    message: `memory.backend and memory.qmd were retired (${RETIRED_MEMORY_INDEX_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredMemoryBackendKeysIn(value).length > 0,
+    acceptOnLoad: (root) => stripRetiredMemoryBackendKeys(root.memory).map((key) => ["memory", key]),
+  },
+  {
+    path: ["agents", "defaults", "compaction", "postIndexSync"],
+    message: `agents.defaults.compaction.postIndexSync was retired (${RETIRED_MEMORY_INDEX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root) =>
+      stripRetiredPostIndexSync(getRecord(getRecord(getRecord(root.agents)?.defaults)?.compaction))
+        ? [["agents", "defaults", "compaction", "postIndexSync"]]
+        : [],
+  },
+  // The one-pick model settings (routable model lists, phase 8): one rule per key, so the boot sanitizer, should the
+  // migration not reach it, drops only that key. Retired in 4.0.29 and accepted on load: the boot seed carries each
+  // value into its kind's list from the config as stored, and only then does the legacy migration remove it.
+  ...RETIRED_ONE_PICK_DEFAULTS_KEYS.map((key) => ({
+    path: ["agents", "defaults", key],
+    message: `agents.defaults.${key} was retired (${RETIRED_ONE_PICK_KEYS_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root: Record<string, unknown>) => {
+      const defaults = getRecord(getRecord(root.agents)?.defaults);
+      if (!defaults || !(key in defaults)) {
+        return [];
+      }
+      delete defaults[key];
+      return [["agents", "defaults", key]];
+    },
+  })),
+  // One rule per retired path, so an issue names the exact key and the boot
+  // sanitizer, should the migration not reach it (a `$include`d file), drops
+  // only that key and never a whole block such as plugins.entries.
+  ...RETIRED_WEB_SEARCH_KEY_PATHS.map((path) => ({
+    path: path.split("."),
+    message: `${path} was retired (${RETIRED_WEB_SEARCH_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
+  // Media understanding's and image generation's endpoint and header settings
+  // (phase 5). They sit in lists and under provider ids, so each rule matches
+  // its block; the strict schema names each key on its own should the
+  // migration not reach it.
+  {
+    path: ["tools", "media"],
+    message: `tools.media baseUrl and headers (on each capability and each models[] entry) were retired (${RETIRED_MEDIA_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredMediaBlockKeys(value).length > 0,
+  },
+  {
+    path: ["models", "providers"],
+    message: `models.providers.*.imageBaseUrl was retired (${RETIRED_MEDIA_KEYS_NOTE}; a custom connection generates images at its own endpoint) and is removed automatically on load.`,
+    match: (value) => retiredProviderImageKeys(value).length > 0,
+  },
+  // The last own keys, endpoints and provider choices (phase 7). The inline
+  // keys sit under provider ids, so their rule matches the providers block; the
+  // strict provider schema names each key on its own should the migration not
+  // reach it. The plugins' keys are not in the core schema, so each is a rule
+  // of its own, and a retired skill's entry is one rule each.
+  {
+    path: ["models", "providers"],
+    message: `models.providers.*.apiKey, and a provider's or model's header named for a credential (api-key, Authorization), were retired (${RETIRED_PROVIDER_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredProviderKeyPathsUnder("models", { providers: value }).length > 0,
+  },
+  ...[
+    ["memory-lancedb", "embedding", "apiKey"],
+    ["memory-lancedb", "embedding", "baseUrl"],
+    ["llm-task", "defaultProvider"],
+    ["llm-task", "defaultModel"],
+    ["llm-task", "defaultAuthProfileId"],
+  ].map(([plugin, ...key]) => ({
+    path: ["plugins", "entries", plugin, "config", ...key],
+    message: `plugins.entries.${plugin}.config.${key.join(".")} was retired (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
+  ...["sag", "openai-whisper-api"].map((skill) => ({
+    path: ["skills", "entries", skill],
+    message: `skills.entries.${skill} was retired with its skill (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
+  // Voice's own key and endpoint settings (phase 6). Each rule matches the
+  // smallest block it can name; the strict speech and Talk schemas name each
+  // key on its own should the migration not reach it.
+  {
+    path: ["messages", "tts"],
+    message: `messages.tts.elevenlabs and .openai apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("messages", { tts: value }).length > 0,
+  },
+  {
+    path: ["channels", "discord"],
+    message: `channels.discord voice.tts (and each account's) elevenlabs and openai apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("channels", { discord: value }).length > 0,
+  },
+  {
+    path: ["talk", "apiKey"],
+    message: `talk.apiKey was retired (${RETIRED_VOICE_KEYS_NOTE}) and is removed automatically on load.`,
+  },
+  {
+    path: ["talk", "providers"],
+    message: `talk.providers.*.apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("talk", { providers: value }).length > 0,
+  },
+  // The telephony plugin's config is not in the core schema, so each key is
+  // a rule of its own: a boot that must drop one drops that key, never the
+  // plugin's speech or streaming block.
+  ...[
+    ["tts", "elevenlabs", "apiKey"],
+    ["tts", "elevenlabs", "baseUrl"],
+    ["tts", "openai", "apiKey"],
+    ["tts", "openai", "baseUrl"],
+    ["streaming", "openaiApiKey"],
+  ].map((key) => ({
+    path: ["plugins", "entries", "voice-call", "config", ...key],
+    message: `plugins.entries.voice-call.config.${key.join(".")} was retired (${RETIRED_VOICE_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
   {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",
@@ -147,10 +311,6 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     path: ["agent"],
     message:
       "agent.* was moved; use agents.defaults (and tools.* for tool/elevated/exec settings) instead (auto-migrated on load).",
-  },
-  {
-    path: ["memorySearch"],
-    message: "top-level memorySearch was moved; use agents.defaults.memorySearch instead (auto-migrated on load).",
   },
   {
     path: ["tools", "bash"],

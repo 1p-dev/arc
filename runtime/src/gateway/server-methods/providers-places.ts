@@ -1,0 +1,310 @@
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import {
+  clearAccountPlace,
+  confirmAccountPlaces,
+  placeAccountForKind,
+} from "../../agents/auth-profiles/account-place.js";
+import { accountUsedFor, type AccountUsedForRow } from "../../agents/auth-profiles/routability.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { readTurnedOffModelsOfProvider } from "../../agents/routing/store.js";
+import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { providerFromProfileId } from "../../canon/provider-account-subject.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  ErrorCodes,
+  errorShape,
+  formatValidationErrors,
+  validateProvidersConfirmPlacesParams,
+  validateProvidersRedeemPlaceGrantParams,
+  validateProvidersSetAccountPlaceParams,
+  validateProvidersUsedForParams,
+} from "../protocol/index.js";
+import { redeemRoutableGrant } from "../routable-keys-notice.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
+import { currentProviderOrders, forgetProviderOrders, providerPosition } from "./kind-positions.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+/**
+ * An account's place for each kind: set it, read what an account is used for,
+ * confirm the last step of adding it, and the grant an agent redeems
+ * (routing experience, section 05; routable model lists plan, phase 1).
+ *
+ * WHO MAY MOVE ONE UP. Moving an account DOWN is open to an agent (the
+ * `providers` tool's set_place). Moving one UP (a place of "routable", or null,
+ * which takes it back to the default, and the default is routable) makes a
+ * per-token key a failover, or an automatic use, whenever it can: the
+ * operator's call, from Admin → Accounts, for ONE kind at a time. An
+ * agent makes a key routable for chat only through `providers.redeemPlaceGrant`,
+ * with the one-time grant the notice's chat holds; no grant covers any other kind.
+ */
+
+const placeLog = createSubsystemLogger("gateway/providers");
+
+const OPERATOR_ONLY_UP =
+  "making an account routable is the operator's: they do it in Admin → Accounts, or hand an agent the notice's grant";
+
+const OPERATOR_ONLY_CONFIRM =
+  "confirming what an account is used for is the operator's: they do it in the last step of adding it, on the Accounts page";
+
+function store() {
+  return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
+}
+
+/**
+ * The Used for rows with where the account's provider comes in each kind's
+ * order, for a use that is on ("First choice"): the kind resolver's order, as
+ * every kind's page reads it.
+ */
+/**
+ * A Used for row with what the kind's page adds for this provider: its place in the kind's provider order, and the
+ * models of the provider the operator turned off for the kind (`turnedOff`), which serve nothing there while the
+ * account still serves the kind's other models.
+ */
+type UsedForRowWithList = AccountUsedForRow & { position?: number; turnedOff?: string[] };
+
+async function withPositions(profileId: string, rows: AccountUsedForRow[]): Promise<UsedForRowWithList[]> {
+  const provider = store().profiles?.[profileId]?.provider ?? providerFromProfileId(profileId); // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!provider) {
+    return rows;
+  }
+  // Chat has no off of its own (a model the operator never wants there is ignored).
+  const marked: UsedForRowWithList[] = rows.map((row) => {
+    const turnedOff = row.kind === "chat" ? [] : readTurnedOffModelsOfProvider(row.kind, provider);
+    return turnedOff.length > 0 ? { ...row, turnedOff } : row;
+  });
+  if (!marked.some((row) => row.routable)) {
+    return marked;
+  }
+  const orders = await currentProviderOrders();
+  return marked.map((row) => {
+    const position = row.routable ? providerPosition(orders, row.kind, provider) : undefined;
+    return position ? { ...row, position } : row;
+  });
+}
+
+async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
+  return await withPositions(profileId, accountUsedFor({ store: store(), profileId }) ?? []);
+}
+
+/**
+ * The operator said Allow on an `account-place` card (the `providers` tool's use_for): the account is used
+ * automatically for those kinds, written exactly as the last step of adding it writes them while that step is open
+ * (the step then closes, and a held use the card did not name stays off), or as its Used for switches do once it is
+ * closed. Returns false when the account is gone.
+ */
+export async function switchOnAccountUses(
+  profileId: string,
+  kinds: readonly RoutableKind[],
+  shown?: { phrase?: string },
+): Promise<"ok" | "gone" | "changed"> {
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  // Asked again at Allow: the card was raised a while ago, and the account under its id may have changed since.
+  const rows = accountUsedFor({ store: store(), profileId });
+  if (!rows) {
+    return "gone";
+  }
+  if (kinds.some((kind) => !rows.some((row) => row.kind === kind && (!shown?.phrase || row.phrase === shown.phrase)))) {
+    return "changed";
+  }
+  if (store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined) {
+    const places = Object.fromEntries(kinds.map((kind) => [kind, "routable" as const]));
+    const result = await confirmAccountPlaces({ profileId, places, agentDir });
+    if (!result.found) {
+      return "gone";
+    }
+  } else {
+    for (const kind of kinds) {
+      if (!(await placeAccountForKind({ profileId, kind, place: "routable", agentDir })).found) {
+        return "gone";
+      }
+    }
+  }
+  forgetProviderOrders();
+  emitCatalogChanged("permission.account-place");
+  placeLog.info(
+    `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kinds.join(",")} place=routable via=card`,
+  );
+  return "ok";
+}
+
+export const providerPlacesHandlers: GatewayRequestHandlers = {
+  "providers.setAccountPlace": async ({ params, respond, client }) => {
+    if (!validateProvidersSetAccountPlaceParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.setAccountPlace params: ${formatValidationErrors(
+            validateProvidersSetAccountPlaceParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, place } = params as { profileId: string; place: AccountPlace | null };
+    const kind: RoutableKind = params.kind ?? "chat";
+    // A use that cannot add to a bill (in a plan, included, free) is anyone's to switch on (`providers` use_for).
+    const cannotBill =
+      place === "routable" &&
+      accountUsedFor({ store: store(), profileId })?.find((row) => row.kind === kind)?.canBill === false;
+    if (place !== "not_routable" && !cannotBill && !isOperatorCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
+      return;
+    }
+    try {
+      const agentDir = resolvePlayerOneCodingAgentDir();
+      let clearedAllowed: string[] = [];
+      if (place === null) {
+        await clearAccountPlace({ profileId, kind, agentDir });
+      } else {
+        const written = await placeAccountForKind({ profileId, kind, place, agentDir });
+        if (!written.found) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+          return;
+        }
+        clearedAllowed = written.clearedAllowed;
+      }
+      forgetProviderOrders();
+      emitCatalogChanged("providers.setAccountPlace");
+      placeLog.info(
+        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kind} place=${place ?? "default"} cleared_allowed=${clearedAllowed.length}`,
+      );
+      respond(true, { ok: true, profileId, kind, place, clearedAllowed }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // What an account is used for, kind by kind, with how each use bills.
+  "providers.usedFor": async ({ params, respond }) => {
+    if (!validateProvidersUsedForParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.usedFor params: ${formatValidationErrors(validateProvidersUsedForParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const { profileId } = params;
+    try {
+      const rows = accountUsedFor({ store: store(), profileId });
+      if (!rows) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      const stepOpen = store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
+      respond(true, { ok: true, profileId, stepOpen, rows: await withPositions(profileId, rows) }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // The last step of adding an account: the person's switches are stored and the
+  // step closes. It is the operator's alone: switching a use on (one that can
+  // bill, or one the operator moved down) is their yes, and an account an agent
+  // connected stays held, with the step offered again, until they confirm it.
+  "providers.confirmPlaces": async ({ params, respond, client }) => {
+    if (!isOperatorCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_CONFIRM));
+      return;
+    }
+    if (!validateProvidersConfirmPlacesParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.confirmPlaces params: ${formatValidationErrors(validateProvidersConfirmPlacesParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const { profileId } = params;
+    try {
+      const current = accountUsedFor({ store: store(), profileId });
+      if (!current) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      const places: Partial<Record<RoutableKind, AccountPlace>> = {};
+      for (const entry of params.places) {
+        places[entry.kind] = entry.place;
+      }
+      const result = await confirmAccountPlaces({ profileId, places, agentDir: resolvePlayerOneCodingAgentDir() });
+      if (!result.found) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      forgetProviderOrders();
+      emitCatalogChanged("providers.confirmPlaces");
+      placeLog.info(
+        `evt=account_places_confirmed provider=${providerFromProfileId(profileId) ?? "unknown"} closed=${result.closed} on=${
+          Object.values(result.places).filter((place) => place === "routable").length
+        }`,
+      );
+      respond(true, { ok: true, profileId, closed: result.closed, rows: await usedForRows(profileId) }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // An agent may not move an API key into the routable list on its own: it
+  // billed per token whenever a subscription is at its limit. The chat the
+  // routable-keys notice's button opens holds a one-time grant for exactly the
+  // accounts the notice named; this redeems it and places the account, for chat.
+  "providers.redeemPlaceGrant": async ({ params, respond }) => {
+    if (!validateProvidersRedeemPlaceGrantParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.redeemPlaceGrant params: ${formatValidationErrors(
+            validateProvidersRedeemPlaceGrantParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, grant } = params as { profileId: string; grant: string };
+    try {
+      // Check first, use it up only once the account is placed: an unknown account
+      // must not burn the grant.
+      if (!(await redeemRoutableGrant({ token: grant, profileId, dryRun: true }))) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "that grant does not cover this account: the operator makes a key routable with the notice's button or on the Accounts page",
+          ),
+        );
+        return;
+      }
+      const written = await placeAccountForKind({
+        profileId,
+        kind: "chat",
+        place: "routable",
+        agentDir: resolvePlayerOneCodingAgentDir(),
+      });
+      if (!written.found) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      await redeemRoutableGrant({ token: grant, profileId });
+      forgetProviderOrders();
+      emitCatalogChanged("providers.redeemPlaceGrant");
+      placeLog.info(
+        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=chat place=routable via=grant`,
+      );
+      respond(true, { ok: true, profileId, place: "routable" }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+};

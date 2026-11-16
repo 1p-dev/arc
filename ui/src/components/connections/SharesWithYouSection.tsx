@@ -1,8 +1,16 @@
-import { useRef } from "react";
+import { useId } from "react";
 import { Link } from "react-router-dom";
-import { Inbox, LogOut, MessageSquare } from "lucide-react";
+import { FileText, Inbox, LogOut, MessageSquare } from "lucide-react";
 
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount } from "@/components/SectionHeader";
+import {
+  ConnectionsEmpty,
+  ConnectionsList,
+  ConnectionsSection,
+  SharingKindIcon,
+  SharingStateBadge,
+} from "@/components/connections/ConnectionsSection";
+import { refocusSection } from "@/components/connections/refocus-section";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { PeerText } from "@/components/sharing/PeerText";
@@ -13,12 +21,15 @@ import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { shareRefusalSentence } from "@/lib/sharing-vocabulary";
 import { toast } from "sonner";
 
-import { shareStateWords } from "./share-row-words";
+import { shareStateTone, shareStateWords } from "./share-row-words";
+import { SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
  * Shared with you: the shares this installation has joined or asked to join
  * (private-repo/1p/plans/shared-documents/ PLAN.md part one).
  *
+ * The files another installation shares with this one: its agent works on
+ * them with this installation's agent in the chat the share is filed in here.
  * Each says who shared it, "Shared by <installation>", and where it stands in
  * words. A share still being asked about names only the host it waits on and
  * no share name, because the owner has not answered and the ask's answer
@@ -33,7 +44,7 @@ export function SharesWithYouSection({
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const { confirm, dialog } = useConfirmDialog();
   const joined = shares.filter((share) => share.role === "member" && share.kind === "files");
 
@@ -71,20 +82,25 @@ export function SharesWithYouSection({
         ),
       );
       await onChanged();
-      heading.current?.focus();
+      refocusSection(headingId);
     } catch (error) {
       toast.error(shareRefusalSentence(shareErrorCode(error)));
     }
   };
 
   return (
-    <ConnectionsSection title="Shares you joined" headingRef={heading}>
+    <ConnectionsSection
+      headingId={headingId}
+      title="Shares you joined"
+      count={joined.length > 0 ? <SectionCount value={joined.length} label={joined.length === 1 ? "share" : "shares"} /> : undefined}
+      description="Files another installation shares with you. Their agent and yours work on them together in the chat the share is filed in here."
+    >
       {joined.length === 0 ? (
         <ConnectionsEmpty icon={Inbox} title="Nothing is shared with you yet">
           When somebody sends you a share link, paste it below to ask them to let you in.
         </ConnectionsEmpty>
       ) : (
-        <ul className="space-y-2" aria-label="Shares you joined">
+        <ConnectionsList label="Shares you joined">
           {joined.map((share) => {
             const asked = share.state === "asked";
             const by = share.ownerInstallation || share.ownerDisplayName || share.ownerHost;
@@ -93,21 +109,27 @@ export function SharesWithYouSection({
             return (
               <li
                 key={share.shareId}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border bg-card p-3"
+                className={SHARING_ROW_CLASS}
                 data-share-row={share.shareId}
                 data-share-state={share.state}
               >
-                <div className="min-w-0">
-                  {asked ? null : (
-                    <p className="truncate text-sm font-medium text-foreground">
-                      <PeerText value={share.name} />
+                <div className="flex min-w-0 items-start gap-3">
+                  <SharingKindIcon icon={FileText} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {asked ? null : (
+                        <p className="min-w-0 break-words text-sm font-semibold text-foreground">
+                          <PeerText value={share.name} />
+                        </p>
+                      )}
+                      <SharingStateBadge tone={shareStateTone(share)}>{shareStateWords(share)}</SharingStateBadge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {asked ? "Your ask has not been answered yet." : <>Shared by <PeerText value={by} /></>}
                     </p>
-                  )}
-                  <p className="text-[11px] text-muted-foreground">
-                    {asked ? shareStateWords(share) : `Shared by ${by} · ${shareStateWords(share)}`}
-                  </p>
+                  </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div className={SHARING_ROW_ACTIONS_CLASS}>
                   {chat && !asked ? (
                     <RowAction asChild>
                       <Link to={chatPathForSessionKey(chat)}>
@@ -125,7 +147,7 @@ export function SharesWithYouSection({
               </li>
             );
           })}
-        </ul>
+        </ConnectionsList>
       )}
       {dialog}
     </ConnectionsSection>

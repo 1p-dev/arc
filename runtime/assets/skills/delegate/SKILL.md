@@ -1,7 +1,7 @@
 ---
 name: delegate
 tags: [delegate, helper, teammate, background, sub-agent, slice, transcript, handoff]
-description: "Handing one self-contained slice of work to a background helper or sub-agent with the teammate tool so it runs in parallel or off this chat: pick a specialist agent (oc_agents_list), write its brief, send follow-ups to the same helper, check on it or read its transcript when it seems stuck, stand it down to take the work back, and consult an agent on another connected instance. Multi-part work needing a plan or several coordinated agents is a job (work-router). Not for job workers."
+description: "Handing one self-contained slice of work to a background helper or sub-agent with the teammate tool so it runs in parallel or off this chat: pick a specialist agent (oc_agents_list) or leave the choice to placement, write its brief, send follow-ups to the same helper, check on it or read its transcript when it seems stuck, stand it down to take the work back, and consult an agent on another connected instance. Multi-part work needing a plan or several coordinated agents goes to work-router. Not for job workers."
 metadata:
   player-one:
     emoji: "\U0001F6F0"
@@ -20,8 +20,9 @@ Treat it as a first-class default: when a slice is heavy, slow, noisy, or parall
 Call `teammate({ action: "start", agentId, message })`. It returns after durable acceptance with the new `sessionKey` and a cosmetic `replyId`. **Keep the `sessionKey`** so you can continue or inspect that chat.
 
 - **`message`** -- the full standalone brief. The helper cannot see this conversation, so include the relevant paths, IDs, constraints and definition of done. Keep return or callback session keys out of the brief: the runtime attaches the authoritative sender route as typed metadata outside the message text.
-- **`agentId`** -- the specialist to start. Use `oc_agents_list`, which returns every agent you can start here with its `role`, `domain` and a one-line `description`. Only start one marked `dispatchable: true`; the others cannot reply.
-- **`model`** and **`effort`** -- optional, `start` only, and omitted for nearly every slice. Name one only when the operator asked for a particular model or effort, or when a skill, brief, `AGENTS.md` or team page you are following names one for this work; absent either, leave both off and let the helper's own routing decide. Never pick a model because the slice feels hard or a dearer one might do better. When one of those cases does apply, they pin the session you are creating exactly as an operator pinning it from the dashboard would, so the helper STARTS on that model and never has to switch itself, and the choice is strict: any model in this instance's catalogue can be named, one that is not is refused BY NAME and no helper is started, and an unknown effort level is refused before anything is created. `models(action=list)` shows what this instance carries.
+- **`agentId`** -- the specialist to start. Use `oc_agents_list`, which returns every agent you can start here with its `role`, `domain` and a one-line `description`. Only start one marked `dispatchable: true`; the others cannot reply. Leave it off and the work is placed from your teams, else any agent you can start, else General; the result's `placement` says who and why (`team-router`).
+- **`model`** and **`effort`** -- optional, `start` only, and omitted for nearly every slice. Name one only when the operator asked for a particular model or effort, or when a skill, brief or `AGENTS.md` you are following names one for this work; absent either, leave both off and let the helper's own routing decide. Never pick a model because the slice feels hard or a dearer one might do better. When one of those cases does apply, they pin the session you are creating exactly as an operator pinning it from the dashboard would, so the helper STARTS on that model and never has to switch itself, and the choice is strict: any model in this instance's catalogue can be named, one that is not is refused BY NAME and no helper is started, and an unknown effort level is refused before anything is created. `models(action=list)` shows what this instance carries.
+- **`auto: true`** -- optional, `start` only, and the other way to choose the helper's model: before its first turn the decision model reads your `message` and picks the model and effort for it, from the connected models and the operator's routing. Use it when the operator asked for Auto, or a skill, brief or `AGENTS.md` you are following says to; otherwise leave it off. Never with `model` or `effort`. It needs a decision model connected: without one it is refused and no helper is started, so start the helper without it.
 
 **Find a specialist first.** Before you spawn, search for an agent that already owns this work rather than cloning yourself -- a specialist (researcher, designer, ...) does its domain better because it carries that domain's memories. Your `context_search` can surface team agents, but it is a RANKED search -- an agent missing from it has not been shown to be absent. `oc_agents_list` is the authoritative roster of who you can actually spawn as, with a description for each. If one fits, pass it as `agentId`; if nothing fits, spawn as yourself.
 
@@ -42,7 +43,7 @@ A helper's session is just a continuable chat file. When the next ask is a **con
 
 `teammate({ action: "send", sessionKey, message: "Also do bikes, same shape as the cars." })`
 
-- `model` and `effort` belong to `start` alone -- `send` refuses them, because a live session's model is its own to change with `models(action=switch)`.
+- `model`, `effort` and `auto` belong to `start` alone -- `send` refuses them, because a live session's model is its own to change with `models(action=switch)`.
 - `send` returns when the durable queue accepts the message. Its later reply is injected here automatically.
 - Lost the key after compaction? Find the child chat with `oc_sessions_list` or `context_search`.
 - Reuse **only for the same line of work** -- the test is whether the prior context would help or just confuse. A genuinely different task gets its own helper.
@@ -91,5 +92,5 @@ At the limit the send is refused and nothing is delivered. Stop there: write dow
 
 ## Keep it shallow, and who it is not for
 
-- A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, it is a JOB, so route via `work-router`.
-- **Job workers:** inside a job the coordinator owns orchestration. Surface extra slices or parallel helpers through a task update or completion summary. `nano-jobs` owns the exceptional nested-job rule.
+- A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, route via `work-router`, which decides between leading them from this chat and a job.
+- **Job workers:** inside a job the coordinator owns orchestration. Surface extra slices or parallel helpers through a task update or completion summary. `job-coordinator` and `job-worker` own the exceptional nested-job rule.

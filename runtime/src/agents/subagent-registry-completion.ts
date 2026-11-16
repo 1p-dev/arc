@@ -32,7 +32,11 @@ export function resolveLifecycleOutcomeFromRunOutcome(
   if (outcome?.status === "error") {
     return SUBAGENT_ENDED_OUTCOME_ERROR;
   }
-  if (outcome?.status === "timeout") {
+  // An operator's Stop keeps the hook's outcome it always had. Jobs reads
+  // `killed` as the coordinator's own kill and would never release the stopped
+  // worker's task as the operator's stop (#502; review of the operator's Stop,
+  // must-fix 2). Only the row, the registry, the relay and the tree say stopped.
+  if (outcome?.status === "timeout" || outcome?.status === "stopped") {
     return SUBAGENT_ENDED_OUTCOME_TIMEOUT;
   }
   return SUBAGENT_ENDED_OUTCOME_OK;

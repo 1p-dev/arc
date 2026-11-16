@@ -10,6 +10,7 @@ import {
   restoreRoleRefsForTarget,
   withRendererDiagnosis,
 } from "./pw-session.js";
+import { friendlyError } from "./pw-tools-core.friendly-error.js";
 import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
 import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
@@ -104,7 +105,7 @@ export async function clickViaPlaywright(opts: {
       });
     }
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -124,7 +125,7 @@ export async function hoverViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -153,6 +154,7 @@ export async function dragViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
+    // No box: the element that blocked it may be the drop target as well as the one dragged.
     throw toAIFriendlyError(err, `${startLabel} -> ${endLabel}`);
   }
 }
@@ -177,7 +179,7 @@ export async function selectOptionViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -228,7 +230,7 @@ export async function typeViaPlaywright(opts: {
       await locator.press("Enter", { timeout });
     }
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -259,7 +261,7 @@ export async function fillFormViaPlaywright(opts: {
       try {
         await locator.setChecked(checked, { timeout });
       } catch (err) {
-        throw toAIFriendlyError(err, ref);
+        throw await friendlyError(err, ref, locator, page);
       }
       continue;
     }
@@ -840,8 +842,8 @@ async function executeSingleAction(
         targetId: effectiveTargetId,
       });
       break;
-    case "batch":
-      await batchViaPlaywright({
+    case "batch": {
+      const nested = await batchViaPlaywright({
         cdpUrl,
         targetId: effectiveTargetId,
         actions: action.actions,
@@ -849,7 +851,13 @@ async function executeSingleAction(
         evaluateEnabled,
         depth: depth + 1,
       });
+      // A nested batch that failed inside is a failed action here, not an ok one.
+      const failed = nested.results.find((result) => !result.ok);
+      if (failed) {
+        throw new Error(`nested batch failed: ${failed.error ?? "an action failed"}`);
+      }
       break;
+    }
     default:
       throw new Error(`Unsupported batch action kind: ${(action as { kind: string }).kind}`);
   }

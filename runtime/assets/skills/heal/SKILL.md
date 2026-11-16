@@ -22,6 +22,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Stuck reply, vanished run or runtime restart | `active-runs` |
 | An email inbox that went quiet, or a mail account reported as `restart-exhausted` | `heal-troubleshooting` |
 | Model, provider, credential, quota, cache or outage | `heal-models-providers` |
+| A feature that lost its provider in an update (embeddings, decision models), or the re-add notice | `providers-readd` |
 | Legacy vault entry, ENV/file consumer, credential conversion or migration repair | `heal-vault-migration` |
 | Hosted site, process, port or public URL | `heal-hosting` |
 | Job, worker, cancellation or duplicate work | `job-debugger` |

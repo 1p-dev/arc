@@ -63,8 +63,8 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
-        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+        "default": "high",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (Z.ai's default is max).",
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
@@ -93,8 +93,8 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
-        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+        "default": "high",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (Z.ai's default is max).",
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's first natively multimodal GLM-5, at flash price",

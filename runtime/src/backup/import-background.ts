@@ -468,6 +468,18 @@ function requirePreviewSummary(rec: ImportRecord): ImportPreviewSummary {
 
 /** `backup.import.plan`: builds and keeps the plan, and returns its digest and counts. */
 export function planImportV7(importId: string, resolutionV7: ImportResolutionV7): ImportPlanResponse {
+  return planImportV7WithOperations(importId, resolutionV7).response;
+}
+
+/**
+ * `planImportV7`, with each entity's operation as well: what the agent's
+ * confirm card names by kind (`backup/agent-tools/import-confirm-card.ts`), so
+ * the operator sees which kinds of thing a press adds or replaces.
+ */
+export function planImportV7WithOperations(
+  importId: string,
+  resolutionV7: ImportResolutionV7,
+): { response: ImportPlanResponse; operations: Array<{ sourceKey: string; operation: string }> } {
   const rec = requirePreviewed(importId);
   const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
@@ -480,7 +492,7 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
   for (const entity of plan?.entities ?? []) {
     counts[entity.operation]++;
   }
-  return {
+  const response: ImportPlanResponse = {
     planDigest,
     counts: {
       ...counts,
@@ -492,6 +504,11 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
       .filter((project) => project.create)
       .map((project) => project.sourceProjectId),
   };
+  const operations = (plan?.entities ?? []).map((entity) => ({
+    sourceKey: entity.sourceKey,
+    operation: entity.operation,
+  }));
+  return { response, operations };
 }
 
 // ---------------------------------------------------------------------------

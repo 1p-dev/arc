@@ -102,7 +102,7 @@ let sessionKey: string;
 function config(): PromptConfig {
   return {
     version: 2,
-    basePrompt: { mode: "full" },
+    basePrompt: { mode: "custom" },
     bootstrap: { standard: {}, custom: [] },
     plugin: { jobContext: false, skillPreload: true },
     skills: { forceLoaded: [], hinted: [] },

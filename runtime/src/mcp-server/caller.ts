@@ -1,7 +1,16 @@
 import { isMcpScope, type McpScope } from "../canon/api-key-scopes.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
+import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { MCP_ANY_SCOPE, type McpToolDefinition } from "./tool-definition.js";
+
+/**
+ * Who authenticated a `/mcp` request: a harness's API key, or the credential
+ * of a harness session Player One started (`harness-session/credential.ts`).
+ */
+export type McpPrincipal =
+  | { kind: "key"; key: ApiKeyRecord }
+  | { kind: "harness-session"; session: HarnessSessionPrincipal };
 
 /**
  * The tools a key's scopes open, in the order `tools/list` shows them. A tool

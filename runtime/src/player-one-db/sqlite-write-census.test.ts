@@ -78,7 +78,7 @@ const WRITE_STATEMENT =
 const TRANSACTION_CONTROL = /\.exec\(\s*[`"'](?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
 /** A module reaching the asynchronous write slot rather than the pragma. */
-const WRITE_SLOT_CALL = /run(?:PlayerOneDb|Orchestration|SessionsDb|Routing|Sqlite)Write/;
+const WRITE_SLOT_CALL = /run(?:PlayerOneDb|Orchestration|SessionsDb|Routing|Sqlite|JournalDb)Write/;
 
 /**
  * Contention class: can a process OTHER than the gateway hold this file's WAL
@@ -144,6 +144,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       writable: true,
       contention: "cross-process-observed",
       note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
+    },
+  ],
+  "journal/database.ts": [
+    {
+      file: "journal.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "gateway-only",
+      note: "The arc journal's own file (private-repo/1p/plans/arc/). Only the gateway opens it; no CLI command or other process does. Every write goes through runJournalDbWrite, the write slot, so the pragma's busy wait is never paid on the event loop by its own writers.",
     },
   ],
   "agents/routing/store.ts": [
@@ -301,24 +310,6 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       writable: true,
       contention: "gateway-only",
       note: "No busy_timeout: a contended write throws at once. Fail-open by design (a dropped sample, a warning), so it cannot block the loop.",
-    },
-  ],
-  "memory/manager-sync-ops.ts": [
-    {
-      file: "<memory store>.sqlite",
-      busyTimeoutMs: 5_000,
-      writable: true,
-      contention: "cross-process-observed",
-      note: "Traced: `1p memory search` opens this read-write from the CLI and executes sixteen write statements including a whole-index rebuild through a tmp file -- a genuinely long lock hold, and agents run `1p memory` from sandboxes. This is the ninth store of the class; the 0.3.193 record listed `qmd` in its place, which is opened readOnly and never writes. Its writes all sit inside `async` methods, so converting them is local -- named for a lane of its own.",
-    },
-  ],
-  "memory/qmd-manager.ts": [
-    {
-      file: "<qmd index>",
-      busyTimeoutMs: 1_000,
-      writable: false,
-      contention: "none",
-      note: "readOnly. Counted as a member of the class by the 0.3.193 record; it is not one.",
     },
   ],
   "vault/store.ts": [
@@ -494,6 +485,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "sharing/store-documents.ts": { store: "1p.db", route: "slot" },
   "sharing/store-requests.ts": { store: "1p.db", route: "slot" },
   "sharing/store-roster.ts": { store: "1p.db", route: "slot" },
+  "sharing/readonly/store.ts": { store: "1p.db", route: "slot" },
   "sharing/sends.ts": { store: "1p.db", route: "slot" },
   "sharing/files/budget-store.ts": { store: "1p.db", route: "slot" },
   "sharing/files/wake-cards.ts": { store: "1p.db", route: "slot" },
@@ -502,10 +494,66 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/share-kinds-schema.ts": { store: "1p.db", route: "sync" },
+  "player-one-db/share-readonly-schema.ts": { store: "1p.db", route: "sync" },
   "player-one-db/project-parents-schema.ts": {
     store: "1p.db",
     route: "sync",
     note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "player-one-db/agent-profiles-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for agent profiles: creates agent_profiles and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "player-one-db/teams-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for teams: creates teams, team_members and the members' agent index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "player-one-db/locks-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for locks: creates locks and its two indexes (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "locks/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "the installation's locks (locks): every write is one BEGIN IMMEDIATE, or one statement, through the slot, when a session claims, waits for or releases a lock, the operator breaks one, a time-out falls due, an owed wake is accepted, or ended rows past their week are pruned. Agent-paced; nothing on a turn writes but the lock tool itself.",
+  },
+  "player-one-db/machines-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for machines: creates machines (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "machines/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "the list of machines work can run on (machines): every write is one BEGIN IMMEDIATE through the slot, when an agent or the operator adds a server, records what it found on a machine, or removes one. Agent-paced; nothing on a turn writes but the machines tool itself.",
+  },
+  "player-one-db/seat-keys-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for seat keys: creates seat_keys and its two indexes (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "seat-keys/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "seat keys (seat_keys): every write is one statement through the slot, when an agent has a key made for a seat it holds, the key ends (its seat ended, its holder was halted, the switch went off, the operator revoked it, it lapsed) or its vault item is removed. Agent- and operator-paced; a model call only reads it.",
+  },
+  "player-one-db/memory-accounts-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for memory accounts: creates memory_accounts and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
+  "memory-providers/accounts/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "memory accounts (memory_accounts): every write is one statement, or a read and one statement, through the slot, when the operator adds a Fold Community server or Fold, answers its last step, switches its place or removes it. Operator-paced; nothing on a turn writes.",
+  },
+  "teams/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "teams and their members (teams, team_members): every write is one BEGIN IMMEDIATE, or one statement, through the slot, when the operator or an agent changes a team, an agent is deleted, or the boot sweep removes the memberships of agents no longer registered. Operator- and agent-paced; nothing on a turn writes.",
   },
   "engram/store.ts": { store: "1p.db", route: "sync" },
   "engram/state-revision.ts": {
@@ -543,6 +591,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "sync",
     note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's 1p.db connection; operator- and agent-paced, not a hot loop.",
+  },
+  "agents/agent-profiles/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "which profile each agent has (agent_profiles): a chosen profile is one upsert through the slot when an agent is created or its tool group changed, a newly registered agent's guessed row is one upsert through the slot, and the boot fill's guessed rows are one BEGIN IMMEDIATE through the slot, after provisioning, only when a row is missing, stale or orphaned. The deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
   },
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",
@@ -593,19 +646,14 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- history.db (1) ----
   "infra/resource-store.ts": { store: "history.db", route: "sync" },
 
-  // ---- memory-store.db (3) ----
-  "memory/manager-embedding-ops.ts": { store: "memory-store.db", route: "sync" },
-  "memory/manager-sync-ops.ts": { store: "memory-store.db", route: "sync" },
-  "memory/memory-schema.ts": { store: "memory-store.db", route: "sync" },
-
   // ---- orchestration.db (53) ----
   "conversions/easy-instance/steps.ts": {
     store: "orchestration.db",
     route: "sync",
     note: "the Easy-instance conversion's one-transaction Fold path rewrite, plus WAL checkpoints of every state database, in the container pre-flight before the gateway exists, so there is no event loop to block and no other writer. Removed with runtime/src/conversions/.",
   },
+  "agents/agent-record/remove.ts": { store: "orchestration.db", route: "sync" },
   "agents/registry/create.ts": { store: "orchestration.db", route: "sync" },
-  "agents/registry/delete.ts": { store: "orchestration.db", route: "sync" },
   "agents/tags/store.ts": { store: "orchestration.db", route: "sync" },
   "agents/tools/dynamic/executor.ts": { store: "orchestration.db", route: "sync" },
   "backup/apply-entities.ts": { store: "orchestration.db", route: "sync" },
@@ -692,6 +740,23 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
 
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
+
+  // ---- journal.db (4) ----
+  // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
+  // BEGIN IMMEDIATE on the slot; the background prune one bounded batch (prune-batch.ts), then
+  // one bounded incremental_vacuum step, per slot call.
+  "journal/database.ts": { store: "journal.db", route: "slot" },
+  "journal/prune-batch.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the prune's batch statement (one DELETE of at most 100 of the oldest entries past the cap, its file rows cascading), called only from inside journal/store.ts's pruneBatch, which runs it through runJournalDbWrite.",
+  },
+  "journal/store.ts": { store: "journal.db", route: "slot" },
+  "player-one-db/journal-schema.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "the journal database's schema: creates journal_entries, journal_files and their indexes (IF NOT EXISTS) and stamps user_version, once when journal/database.ts opens the file, on the first journal call.",
+  },
 
   // ---- usage.db (1) ----
   "gateway/usage-db/store.ts": { store: "usage.db", route: "sync" },

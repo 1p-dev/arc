@@ -21,6 +21,6 @@ describe("exa plugin", () => {
     const provider = registrations.webSearchProviders[0] as Record<string, unknown>;
     expect(provider.id).toBe("exa");
     expect(provider.autoDetectOrder).toBe(65);
-    expect(provider.envVars).toEqual(["EXA_API_KEY"]);
+    expect(provider.connection).toBe("exa");
   });
 });

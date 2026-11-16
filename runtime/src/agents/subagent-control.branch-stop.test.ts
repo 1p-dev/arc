@@ -1,0 +1,1276 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { getSessionEntry } from "../config/sessions/store.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { createApiKey, listApiKeys, mintApiKeyId } from "../gateway/api-keys-store.js";
+import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
+import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
+import { setLockServiceDepsForTests } from "../locks/service-state.js";
+import { claimLock, releaseLock } from "../locks/service.js";
+import { readLockClaim } from "../locks/validate.js";
+import { insertSeatKeyRow, readSeatKeyRow } from "../seat-keys/store.js";
+import { isPidAlive } from "../shared/pid-alive.js";
+import { readAbortReason } from "./abort-reason.js";
+import {
+  addSession,
+  getFinishedSession,
+  getSession,
+  resetProcessRegistryForTests,
+  type ProcessSession,
+} from "./bash-process-registry.js";
+import { createExecTool } from "./bash-tools.exec.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
+import type { DeliverSessionInputParams } from "./session-input/types.js";
+import {
+  buildSpawnedSessionRunView,
+  killAllControlledSubagentRuns,
+  killControlledSubagentRun,
+  killSubagentRunAdmin,
+  listControlledSubagentRunsAndSessions,
+  resolveSubagentController,
+  stopSessionByKey,
+} from "./subagent-control.js";
+import {
+  addSubagentRunForTests,
+  getSubagentRunByChildSessionKey,
+  markSubagentRunTerminated,
+  resetSubagentRegistryForTests,
+} from "./subagent-registry.js";
+import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { createSubagentsTool } from "./tools/subagents-tool.js";
+import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents-tree-view.js";
+
+/**
+ * Stopping a session stops everything below it, of every kind (arc). Before,
+ * the cascade walked the subagent registry only, so a helper started through
+ * the teammate tool, and a run that helper started, kept working after its
+ * manager was stopped. A coding harness is stopped too: its running turn is
+ * cut through the gateway's stopper, and it keeps its session. A real session
+ * store and catalogue on disk; only the runs are stand-ins, so an abort can be
+ * counted.
+ *
+ *   MAIN > MANAGER (registry) > WORKER (registry) > HELPER (teammate, no registry run)
+ *                                                    > HELPER_RUN (registry, started by HELPER)
+ *          MANAGER > HARNESS (ACP)
+ *   OTHER_ROOT > OUTSIDER, which a stale catalogue row files under MANAGER
+ */
+
+// The config this file's store is read through. Mocked here, where it is
+// hoisted above every import: a mock in a shared helper reaches only modules
+// evaluated after the helper, and exec's imports load the session-lineage
+// stamp first, which then kept the real config (re-check of the
+// background-command halt).
+const configState = vi.hoisted(() => ({ cfg: undefined as unknown }));
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => configState.cfg ?? { session: { mainKey: "main", scope: "per-sender" } },
+}));
+
+const MAIN = "agent:main:main";
+const MANAGER = "agent:main:subagent:manager";
+const WORKER = "agent:main:subagent:worker";
+const HELPER = "agent:writer:subagent:a2a-helper";
+const HELPER_RUN = "agent:main:subagent:helper-run";
+const HARNESS = "agent:codex:acp:harness";
+const OTHER_ROOT = "agent:main:dashboard:other";
+const OUTSIDER = "agent:main:subagent:outsider";
+
+const STORE: Record<string, Partial<SessionEntry>> = {
+  [MAIN]: {},
+  [MANAGER]: { spawnedBy: MAIN },
+  [WORKER]: { spawnedBy: MANAGER },
+  [HELPER]: { spawnedBy: WORKER, parentSessionKey: WORKER },
+  [HELPER_RUN]: { spawnedBy: HELPER },
+  [HARNESS]: {
+    spawnedBy: MANAGER,
+    acp: { agent: "codex", mode: "persistent", state: "running" } as SessionEntry["acp"],
+  },
+  [OTHER_ROOT]: {},
+  [OUTSIDER]: { spawnedBy: OTHER_ROOT },
+};
+
+const REGISTRY: Record<string, string> = {
+  [MANAGER]: MAIN,
+  [WORKER]: MANAGER,
+  [HELPER_RUN]: HELPER,
+  [OUTSIDER]: OTHER_ROOT,
+};
+
+/** Catalogue rows: key, lead, depth. OUTSIDER's is stale: it names MANAGER. */
+const CATALOGUE: Array<[string, string | null, number]> = [
+  [MAIN, null, 0],
+  [MANAGER, MAIN, 1],
+  [WORKER, MANAGER, 2],
+  [HARNESS, MANAGER, 2],
+  [OUTSIDER, MANAGER, 2],
+  [HELPER, WORKER, 3],
+  [HELPER_RUN, HELPER, 4],
+];
+
+let directory = "";
+let cfg: PlayerOneConfig;
+const aborts = new Map<string, number>();
+
+function handleFor(key: string) {
+  return {
+    queueMessage: async () => {},
+    steerCustom: (message: unknown) => message as object,
+    steerMessage: (message: unknown) => message as object,
+    isStreaming: () => true,
+    isCompacting: () => false,
+    abort: () => {
+      aborts.set(key, (aborts.get(key) ?? 0) + 1);
+    },
+  } as Parameters<typeof setActiveEmbeddedRun>[1];
+}
+
+beforeEach(() => {
+  aborts.clear();
+  resetSubagentRegistryForTests({ persist: false });
+  runsTesting.resetActiveEmbeddedRuns();
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-branch-stop-"));
+  const storePath = path.join(directory, "sessions.json");
+  const rows = Object.fromEntries(
+    Object.entries(STORE).map(([key, fields]) => [key, { sessionId: `sid-${key}`, updatedAt: 1, ...fields }]),
+  );
+  fs.writeFileSync(storePath, JSON.stringify(rows, null, 2), "utf-8");
+  cfg = { session: { mainKey: "main", scope: "per-sender", store: storePath } } as PlayerOneConfig;
+  configState.cfg = cfg;
+  setChatCatalogDbPathForTests(path.join(directory, "1p.db"));
+  const insert = getChatCatalogDb().prepare(
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+     VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+  );
+  for (const [key, lead, depth] of CATALOGUE) {
+    insert.run(key, `sid-${key}`, lead, MAIN, depth);
+  }
+  for (const [child, controller] of Object.entries(REGISTRY)) {
+    addSubagentRunForTests({
+      runId: `run-${child}`,
+      childSessionKey: child,
+      controllerSessionKey: controller,
+      requesterSessionKey: controller,
+      requesterDisplayKey: controller,
+      task: `work for ${child}`,
+      cleanup: "keep",
+      createdAt: 1,
+      startedAt: 1,
+    } as SubagentRunRecord);
+  }
+  // A coding harness's turn runs in the ACP manager, never as an embedded run.
+  for (const key of Object.keys(STORE).filter((key) => key !== HARNESS)) {
+    setActiveEmbeddedRun(`sid-${key}`, handleFor(key), key, "main");
+  }
+});
+
+/** The gateway's stopper, with the coding-harness turns in `running` to cut; records each cut. */
+function harnessStopper(running: string[] = [HARNESS]) {
+  const live = new Set(running);
+  const cut: string[] = [];
+  const stopper: SessionStopper = {
+    stopRuns: () => [],
+    cancelHarnessTurn: (sessionKey) => {
+      if (!live.delete(sessionKey)) {
+        return false;
+      }
+      cut.push(sessionKey);
+      return true;
+    },
+    quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+    recordStop: async () => {},
+  };
+  return { stopper, cut };
+}
+
+afterEach(() => {
+  resetProcessRegistryForTests();
+  runsTesting.resetActiveEmbeddedRuns();
+  resetSubagentRegistryForTests({ persist: false });
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+/** The session's row as the store holds it now. */
+function rowOf(key: string): SessionEntry | undefined {
+  return getSessionEntry(String(cfg.session?.store), key);
+}
+
+function managerRun(): SubagentRunRecord {
+  const run = getSubagentRunByChildSessionKey(MANAGER);
+  if (!run) {
+    throw new Error("the manager's run is seeded in beforeEach");
+  }
+  return run;
+}
+
+describe("stopping a manager stops its whole branch", () => {
+  it("reaches the teammate helper and the run it started, which the registry walk missed", async () => {
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+
+    expect(result.status).toBe("ok");
+    for (const key of [MANAGER, WORKER, HELPER, HELPER_RUN]) {
+      expect(aborts.get(key), key).toBe(1);
+    }
+    expect(getSubagentRunByChildSessionKey(HELPER_RUN)?.endedAt).toBeTypeOf("number");
+    expect(result).toMatchObject({ cascadeKilled: 3 });
+  });
+
+  // Arc for coding: "a manager can start a harness at once and stop it at once".
+  it("cuts the coding harness's running turn with the rest, keeps its session and halts it", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+
+      expect(cut).toEqual([HARNESS]);
+      expect(result).toMatchObject({ status: "ok", cascadeKilled: 4 });
+      expect(rowOf(HARNESS)).toMatchObject({ sessionId: `sid-${HARNESS}`, haltedBy: MAIN });
+    } finally {
+      release();
+    }
+  });
+
+  it("never stops a session a stale catalogue row files under the branch", async () => {
+    await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(aborts.get(OUTSIDER)).toBeUndefined();
+    expect(getSubagentRunByChildSessionKey(OUTSIDER)?.endedAt).toBeUndefined();
+  });
+
+  it("the spawner's own kill, with the rule before arc, stops the whole branch too", async () => {
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN }),
+      entry: managerRun(),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+  });
+
+  it("a registry child whose run ended but whose session runs again is stopped, once", async () => {
+    const worker = getSubagentRunByChildSessionKey(WORKER);
+    if (!worker) {
+      throw new Error("the worker's run is seeded in beforeEach");
+    }
+    // Its registry run finished; a later message woke the session, which is
+    // working again with no new run in the registry.
+    worker.endedAt = 2;
+    worker.outcome = { status: "ok" };
+
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+
+    expect(result.status).toBe("ok");
+    expect(aborts.get(WORKER)).toBe(1);
+    expect(aborts.get(HELPER)).toBe(1);
+  });
+
+  it("the operator's admin kill stops the whole branch", async () => {
+    const result = await killSubagentRunAdmin({ cfg, sessionKey: MANAGER });
+    expect(result).toMatchObject({ found: true, killed: true });
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+    expect(aborts.get(OUTSIDER)).toBeUndefined();
+    expect(aborts.get(MAIN)).toBeUndefined();
+  });
+});
+
+// `worker_cancel` names a job worker by its key and has no run in hand: the
+// ledger says it is a worker, not the caller's place above it.
+describe("stopping a session by its key, as worker_cancel does", () => {
+  it("cuts the session's turn and what runs below it, halts it by the caller, and leaves what is above", async () => {
+    const notices: Array<{ sessionKey: string; text: string }> = [];
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async (notice) => {
+        notices.push(notice);
+      },
+    });
+    try {
+      const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+      expect(result).toMatchObject({ abortedRun: true, cascadeKilled: 2 });
+      expect(aborts.get(WORKER)).toBe(1);
+      expect(aborts.get(HELPER)).toBe(1);
+      expect(aborts.get(HELPER_RUN)).toBe(1);
+      expect(aborts.get(MANAGER)).toBeUndefined();
+      expect(aborts.get(MAIN)).toBeUndefined();
+      // Kept, and halted by the session that asked.
+      expect(rowOf(WORKER)).toMatchObject({ sessionId: `sid-${WORKER}`, haltedBy: MANAGER });
+      expect(rowOf(MANAGER)?.haltedAt).toBeUndefined();
+      expect(notices.find((notice) => notice.sessionKey === WORKER)?.text).toContain(
+        "your manager, stopped this session",
+      );
+    } finally {
+      release();
+    }
+  });
+
+  it("cuts a turn a later message started, after the worker's registry run had ended", async () => {
+    const worker = getSubagentRunByChildSessionKey(WORKER);
+    if (!worker) {
+      throw new Error("the worker's run is seeded in beforeEach");
+    }
+    // The run the worker was spawned with finished; a resume or a nudge woke
+    // the session, which is working again with no new run in the registry.
+    worker.endedAt = 2;
+    worker.outcome = { status: "ok" };
+
+    const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+    expect(result.abortedRun).toBe(true);
+    expect(aborts.get(WORKER)).toBe(1);
+  });
+
+  it("reports no turn cut for a session with nothing running, and halts nothing", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+
+    const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+    expect(result).toMatchObject({ abortedRun: false, cascadeKilled: 0 });
+    expect(result.halted).toBeUndefined();
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
+  });
+
+  it("cuts a coding harness's running turn and keeps its session, halted by the caller", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await stopSessionByKey({ cfg, sessionKey: HARNESS, stopperKey: MANAGER });
+
+      expect(result).toMatchObject({ abortedRun: true });
+      expect(cut).toEqual([HARNESS]);
+      expect(rowOf(HARNESS)).toMatchObject({ sessionId: `sid-${HARNESS}`, haltedBy: MANAGER });
+    } finally {
+      release();
+    }
+  });
+});
+
+describe("kill all", () => {
+  it("reads the tree below the caller, not one branch per run it owns, and still stops it all", async () => {
+    // Three more runs of the caller's own, two of them long finished.
+    for (const [index, ended] of [
+      [1, true],
+      [2, true],
+      [3, false],
+    ] as const) {
+      addSubagentRunForTests({
+        runId: `run-extra-${index}`,
+        childSessionKey: `agent:main:subagent:extra-${index}`,
+        controllerSessionKey: MAIN,
+        requesterSessionKey: MAIN,
+        requesterDisplayKey: MAIN,
+        task: "extra",
+        cleanup: "keep",
+        createdAt: 1,
+        startedAt: 1,
+        ...(ended ? { endedAt: 2, outcome: { status: "ok" } } : {}),
+      } as SubagentRunRecord);
+    }
+    // Imported here, not at the top: a static import would load the config
+    // module ahead of the harness that stands in for it.
+    const sessionTeam = await import("../chat-catalog/session-team.js");
+    const reads = vi.spyOn(sessionTeam, "readSessionTeamBranchPages");
+    try {
+      const controller = resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" });
+      const result = await killAllControlledSubagentRuns({
+        cfg,
+        controller,
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+
+      expect(result.status).toBe("ok");
+      expect(new Set(reads.mock.calls.map(([params]) => params.sessionKey))).toEqual(new Set([MAIN]));
+      for (const key of [MANAGER, WORKER, HELPER, HELPER_RUN]) {
+        expect(aborts.get(key), key).toBe(1);
+      }
+    } finally {
+      reads.mockRestore();
+    }
+  });
+});
+
+describe("stopping a coding-harness session itself", () => {
+  /** The harness as the kill tool sees it: a run view built from its row. */
+  const harnessView = () =>
+    buildSpawnedSessionRunView({
+      childSessionKey: HARNESS,
+      controllerSessionKey: MANAGER,
+      entry: { sessionId: `sid-${HARNESS}`, updatedAt: 1 } as SessionEntry & { sessionId: string },
+    });
+
+  // The view above reads ended (its row says nothing of the turn): the cut is asked all the same.
+  it("cuts its running turn even when its row trails the turn", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "ok", sessionKey: HARNESS });
+      expect(cut).toEqual([HARNESS]);
+    } finally {
+      release();
+    }
+  });
+
+  it("is already finished when no turn of it runs", async () => {
+    const { stopper, cut } = harnessStopper([]);
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "done", sessionKey: HARNESS });
+      expect(cut).toEqual([]);
+    } finally {
+      release();
+    }
+  });
+
+  // Roll 52 on mai: the harness queued for a lock and ended its turn, as the
+  // `lock` description says; the kill found nothing pending and left it, and
+  // the grant started it again. A queued claim is pending work: the halt takes
+  // the harness out of the queue, so the release that follows grants no one.
+  it("halts it when it is idle but queued on a lock, and a later release grants no one", async () => {
+    const { stopper } = harnessStopper([]);
+    const release = registerSessionStopper(stopper);
+    const delivered: DeliverSessionInputParams[] = [];
+    setLockServiceDepsForTests({
+      deliver: async (params) => {
+        delivered.push(params);
+        return { deliveryId: `d${delivered.length}`, status: "queued" };
+      },
+    });
+    try {
+      const wait = readLockClaim({ resource: "lc-wait", reason: "roll 52 wait check", ttl_minutes: 10 });
+      if ("error" in wait) {
+        throw new Error(wait.error);
+      }
+      await claimLock({ sessionKey: MANAGER, agentId: "main" }, wait, { queue: false });
+      expect(await claimLock({ sessionKey: HARNESS, agentId: "codex" }, wait, { queue: true })).toMatchObject({
+        status: "queued",
+      });
+
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "done", halted: [{ label: HARNESS, why: ["lock wait"] }] });
+      expect(rowOf(HARNESS)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+      expect((await releaseLock(MANAGER, "lc-wait")).board).toEqual([]);
+      expect(delivered).toEqual([]);
+    } finally {
+      setLockServiceDepsForTests(null);
+      release();
+    }
+  });
+
+  it("reads a harness whose row says a turn runs as active", () => {
+    const view = buildSpawnedSessionRunView({
+      childSessionKey: HARNESS,
+      controllerSessionKey: MANAGER,
+      entry: {
+        sessionId: `sid-${HARNESS}`,
+        updatedAt: 1,
+        acp: { agent: "codex", mode: "persistent", state: "running" },
+      } as SessionEntry & { sessionId: string },
+    });
+    expect(view.endedAt).toBeUndefined();
+  });
+
+  it("stops what runs below a harness too", async () => {
+    addSubagentRunForTests({
+      runId: "run-harness-child",
+      childSessionKey: "agent:main:subagent:harness-child",
+      controllerSessionKey: HARNESS,
+      requesterSessionKey: HARNESS,
+      requesterDisplayKey: HARNESS,
+      task: "started by the harness",
+      cleanup: "keep",
+      createdAt: 1,
+      startedAt: 1,
+    } as SubagentRunRecord);
+    const { stopper } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "ok", cascadeKilled: 1 });
+      expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
+    } finally {
+      release();
+    }
+  });
+});
+
+describe("stopping a branch in a big team", () => {
+  function seedCatalogue(lead: string, depth: number, count: number, prefix: string): void {
+    const db = getChatCatalogDb();
+    const insert = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+    );
+    db.exec("BEGIN");
+    for (let index = 0; index < count; index += 1) {
+      const key = `agent:main:subagent:${prefix}-${String(index).padStart(4, "0")}`;
+      insert.run(key, `sid-${key}`, lead, MAIN, depth);
+    }
+    db.exec("COMMIT");
+  }
+
+  it("reaches its own helpers however many sessions the team holds under another manager", async () => {
+    // A sibling manager with more than one read's worth at the worker's depth,
+    // sorting ahead of it.
+    seedCatalogue(OTHER_ROOT, 2, 1001, "aaa");
+    const result = await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(HELPER)).toBe(1);
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+  });
+
+  /**
+   * More finished helpers than one read holds, nearest level first, and a live
+   * teammate helper one level below the first of them: the case a capped read
+   * never reaches, however often the stop is repeated (re-check probe F).
+   */
+  function seedLiveHelperBehindFinishedOnes(lead: string, depth: number, prefix: string): string {
+    seedCatalogue(lead, depth, 1001, prefix);
+    const finished = `agent:main:subagent:${prefix}-0000`;
+    const live = `agent:writer:subagent:a2a-live-${prefix}`;
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(live, `sid-${live}`, finished, MAIN, depth + 1);
+    // The stored links that prove the live helper below; nothing has read
+    // the store yet in this test, so the file can still be added to.
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[finished] = { sessionId: `sid-${finished}`, updatedAt: 1, spawnedBy: lead };
+    rows[live] = { sessionId: `sid-${live}`, updatedAt: 1, spawnedBy: finished };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+    setActiveEmbeddedRun(`sid-${live}`, handleFor(live), live, "writer");
+    return live;
+  }
+
+  it("a kill reaches a live helper behind more finished ones than one read holds", async () => {
+    const live = seedLiveHelperBehindFinishedOnes(MANAGER, 2, "bbb");
+    await killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+    });
+    expect(aborts.get(live)).toBe(1);
+  });
+
+  it("kill all reaches a live helper behind more finished ones than one read holds", async () => {
+    const live = seedLiveHelperBehindFinishedOnes(MAIN, 1, "aaa");
+    const result = await killAllControlledSubagentRuns({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+    });
+    expect(result.status).toBe("ok");
+    expect(aborts.get(live)).toBe(1);
+  });
+});
+
+// A stopped helper was written up as "LLM request failed" and its chat read as
+// running for 30 s more, because the stop aborted its run with no reason and
+// left the gateway's record of the run alone (arc live test on mai,
+// 2026-11-10). The operator's Stop showed neither: it goes through the
+// gateway's own stop. The gateway's run state is stood in for by real maps.
+describe("a session its manager stops is stopped the way the operator's Stop stops one", () => {
+  it("ends the gateway run with the manager's reason, marks it stopped and takes it off running at once", async () => {
+    const entry = (sessionKey: string, controller: AbortController): ChatAbortControllerEntry => ({
+      controller,
+      sessionId: `sid-${sessionKey}`,
+      sessionKey,
+      startedAtMs: 1,
+      expiresAtMs: Number.MAX_SAFE_INTEGER,
+      origin: "agent",
+    });
+    const helperTurn = new AbortController();
+    const outsiderTurn = new AbortController();
+    const controllers = new Map([
+      ["run-helper-turn", entry(HELPER, helperTurn)],
+      ["run-outsider-turn", entry(OUTSIDER, outsiderTurn)],
+    ]);
+    const stoppedRuns = new Map<string, number>();
+    const frames: unknown[] = [];
+    // How each registry run read at the moment its session was stopped.
+    const endedReasonWhenStopped = new Map<string, string | undefined>();
+    const release = registerSessionStopper({
+      stopRuns: (stop) => {
+        endedReasonWhenStopped.set(stop.sessionKey, getSubagentRunByChildSessionKey(stop.sessionKey)?.endedReason);
+        return abortChatRunsForSessionKey(
+          {
+            chatAbortControllers: controllers,
+            chatRunBuffers: new Map(),
+            chatDeltaSentAt: new Map(),
+            chatDeltaLastBroadcastLen: new Map(),
+            chatAbortedRuns: stoppedRuns,
+            removeChatRun: () => undefined,
+            agentRunSeq: new Map(),
+            broadcast: (_event, payload) => frames.push(payload),
+            nodeSendToSession: () => {},
+          },
+          stop,
+        ).runIds;
+      },
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+
+      expect(result.status).toBe("ok");
+      expect(helperTurn.signal.aborted).toBe(true);
+      expect(readAbortReason(helperTurn.signal.reason)).toBe("manager_stop");
+      // server-chat reads this mark to record the run's end as a stop, not a failure.
+      expect(stoppedRuns.has("run-helper-turn")).toBe(true);
+      // chat.activity reads this map for "running".
+      expect(controllers.has("run-helper-turn")).toBe(false);
+      expect(frames).toContainEqual(
+        expect.objectContaining({ sessionKey: HELPER, state: "aborted", abortReason: "manager_stop" }),
+      );
+      expect(aborts.get(HELPER)).toBe(1);
+      expect(outsiderTurn.signal.aborted).toBe(false);
+      expect(controllers.has("run-outsider-turn")).toBe(true);
+      // Marked killed before it is stopped, so the stopped run's own end finds
+      // the mark and the registry keeps the kill's record (subagent-registry.ts).
+      for (const key of [MANAGER, WORKER, HELPER_RUN]) {
+        expect(endedReasonWhenStopped.get(key), key).toBe("subagent-killed");
+      }
+    } finally {
+      release();
+    }
+  });
+});
+
+// Arc run 1 on mai: the stop ended the running worker, but the halted manager
+// was idle, so nothing of it was reached. Its own timer woke it ten minutes
+// later; nothing told it it had been halted, and it replaced the worker and
+// finished the cancelled work. The gateway's scheduler and transcripts are
+// stood in for by the stopper the gateway registers.
+describe("a manager's stop keeps its branch stopped", () => {
+  function recordingStopper() {
+    const wakesOf = new Map<string, string[]>([
+      [MANAGER, ["timer-manager"]],
+      [WORKER, ["timer-worker"]],
+      [OUTSIDER, ["timer-outsider"]],
+      [MAIN, ["timer-main"]],
+    ]);
+    const cancelled: string[] = [];
+    const notices: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
+    const stopper: SessionStopper = {
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) => {
+        cancelled.push(sessionKey);
+        const wakes = wakesOf.get(sessionKey) ?? [];
+        wakesOf.delete(sessionKey);
+        return { wakes, queuedInputs: 0 };
+      },
+      recordStop: async (notice) => {
+        notices.push(notice);
+      },
+    };
+    return { stopper, wakesOf, cancelled, notices };
+  }
+
+  const noticeTo = (notices: Array<{ sessionKey: string; text: string }>, key: string) =>
+    notices.find((notice) => notice.sessionKey === key)?.text ?? "";
+
+  /** A running background command `sessionKey` started, ended through its owner's kill. */
+  function backgroundCommand(
+    sessionKey: string,
+    remoteKill: ProcessSession["remoteKill"] & ReturnType<typeof vi.fn> = vi.fn(async () => ({ ok: true })),
+  ) {
+    addSession({
+      id: `cmd-${sessionKey}`,
+      command: "npm run dev",
+      sessionKey,
+      startedAt: 1,
+      maxOutputChars: 1_000,
+      totalOutputChars: 0,
+      pendingStdout: [],
+      pendingStderr: [],
+      pendingStdoutChars: 0,
+      pendingStderrChars: 0,
+      aggregated: "",
+      tail: "",
+      exited: false,
+      truncated: false,
+      backgrounded: true,
+      remoteKill,
+    });
+    return remoteKill;
+  }
+
+  // Frank, 2026-11-10: "manager's halt should end background commands yes".
+  it("ends the background commands of every session it halts, the idle manager's included", async () => {
+    const managerCommand = backgroundCommand(MANAGER);
+    const workerCommand = backgroundCommand(WORKER);
+    const outsiderCommand = backgroundCommand(OUTSIDER);
+    const mainCommand = backgroundCommand(MAIN);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+
+    expect(managerCommand).toHaveBeenCalledOnce();
+    expect(workerCommand).toHaveBeenCalledOnce();
+    expect(outsiderCommand).not.toHaveBeenCalled();
+    expect(mainCommand).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ commandsEnded: 2 });
+    expect(result.text).toContain("Ended 2 background commands the stopped sessions had started.");
+    await vi.waitFor(() => {
+      expect(getFinishedSession(`cmd-${MANAGER}`)).toMatchObject({
+        status: "killed",
+        exitFailure: { kind: "branch-halt" },
+      });
+    });
+  });
+
+  it("quiets every session in it and tells each who stopped it, the idle manager included", async () => {
+    const { stopper, wakesOf, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+
+    // The harness is asked too, as every session in the branch is; it had nothing pending, so it is left.
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, HARNESS]));
+    expect(wakesOf.has(MANAGER)).toBe(false);
+    expect(wakesOf.has(WORKER)).toBe(false);
+    expect(new Set(notices.map((notice) => notice.sessionKey))).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
+    for (const notice of notices) {
+      expect(notice.idempotencyKey.startsWith(`manager-stop:${notice.sessionKey}:`)).toBe(true);
+    }
+    // The kill says what the halt removed (arc lane F review, finding 1).
+    expect(result).toMatchObject({ wakesRemoved: 2 });
+    // Arc run 3: "one-shot timers" was printed when a repeating timer had gone
+    // too, and the main chat spent a turn checking whether it had.
+    const text = "text" in result ? result.text : "";
+    expect(text).toContain("Removed 2 pending wakes (timers and scheduled tasks) the stopped sessions had set.");
+    expect(text).not.toContain("one-shot");
+  });
+
+  // Arc lane F review, finding 2: below the first level, the stopper is not
+  // the session's manager, and its own manager is the one who resumes it.
+  it("names the stopper, and each session's own manager as the one who resumes it", async () => {
+    const { stopper, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+
+    expect(noticeTo(notices, MANAGER)).toContain(`"${MAIN}", your manager, stopped this session`);
+    expect(noticeTo(notices, WORKER)).toContain(`"${MAIN}", above you, stopped the branch`);
+    expect(noticeTo(notices, WORKER)).toContain(`your own manager, "${MANAGER}", tells you to resume`);
+    expect(noticeTo(notices, HELPER)).toContain(`your own manager, "${WORKER}", tells you to resume`);
+    expect(noticeTo(notices, HELPER_RUN)).toContain(`a message from "${HELPER}" resumes you`);
+  });
+
+  // Review of the background-command halt, finding 1: a command whose kill
+  // failed (the paired computer is offline) is not counted, and the kill says so.
+  it("says which background commands it could not end", async () => {
+    backgroundCommand(
+      WORKER,
+      vi.fn(async () => {
+        throw new Error("node not connected");
+      }),
+    );
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+    expect(result).toMatchObject({ commandsNotEnded: [`cmd-${WORKER}`] });
+    expect(result).not.toHaveProperty("commandsEnded");
+    expect(result.text).toContain(`Could not end 1 background command (cmd-${WORKER}); it may still be running.`);
+  });
+
+  // End to end with a real process: the worker's command is ended by its
+  // manager's stop, its whole process group gone.
+  it("ends a real background command of a session in the branch", async () => {
+    const tool = createExecTool({ security: "full", ask: "off", sessionKey: WORKER });
+    const started = await tool.execute("call", { command: "sleep 30", background: true });
+    const id = (started.details as { sessionId: string }).sessionId;
+    const pid = getSession(id)?.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killControlledSubagentRun>>;
+    try {
+      result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+    expect(result).toMatchObject({ commandsEnded: 1 });
+    expect(getFinishedSession(id)).toMatchObject({ status: "killed", exitFailure: { kind: "branch-halt" } });
+    expect(isPidAlive(pid)).toBe(false);
+  });
+
+  // Review of the background-command halt, finding 5: kill all reaches a
+  // helper with no live run whose command is still running, the same rule as
+  // a targeted kill, and still leaves a finished helper with nothing running.
+  it("kill all ends an idle helper's running command and halts the helper", async () => {
+    const helper = "agent:writer:subagent:a2a-idle-crawler";
+    const finished = "agent:writer:subagent:a2a-finished-long-ago";
+    const insert = getChatCatalogDb().prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+    );
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    for (const key of [helper, finished]) {
+      insert.run(key, `sid-${key}`, MAIN, MAIN);
+      rows[key] = { sessionId: `sid-${key}`, updatedAt: 1, spawnedBy: MAIN, status: "done" };
+    }
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+    const crawl = backgroundCommand(helper);
+
+    const { stopper, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(crawl).toHaveBeenCalledOnce();
+    expect(rowOf(helper)?.haltedAt).toEqual(expect.any(Number));
+    expect(noticeTo(notices, helper)).toContain(`The halt ended your background commands (cmd-${helper}).`);
+    expect(notices.map((notice) => notice.sessionKey)).not.toContain(finished);
+    expect(rowOf(finished)?.haltedAt).toBeUndefined();
+  });
+
+  // The deploy check: the subagents tool kept the halt's counts only in its
+  // text, and kill-all's text said nothing of the halt at all.
+  it.each([
+    ["kill all", "all"],
+    ["a targeted kill", MANAGER],
+  ])("%s reports the halt's counts as fields and names them in its text", async (_kind, target) => {
+    backgroundCommand(WORKER);
+    const { stopper } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let details: Record<string, unknown>;
+    try {
+      const tool = createSubagentsTool({ agentSessionKey: MAIN });
+      details = (await tool.execute("call-kill", { action: "kill", target })).details as Record<string, unknown>;
+    } finally {
+      release();
+    }
+    expect(details).toMatchObject({ action: "kill", wakesRemoved: 2, commandsEnded: 1 });
+    expect(details.text).toContain(
+      "Removed 2 pending wakes (timers and scheduled tasks) the stopped sessions had set.",
+    );
+    expect(details.text).toContain("Ended 1 background command the stopped sessions had started.");
+    // Arc run 4: each halted session by label, with why and its own wakes.
+    expect(details.halted).toEqual([
+      { label: MANAGER, why: ["running", "timer"], wakesRemoved: 1 },
+      { label: WORKER, why: ["running", "timer", "command"], wakesRemoved: 1 },
+      { label: HELPER, why: ["running"], wakesRemoved: 0 },
+      { label: HELPER_RUN, why: ["running"], wakesRemoved: 0 },
+    ]);
+    expect(details.text).toContain(
+      `Halted "${MANAGER}" (running, 1 wake removed); "${WORKER}" (running, 1 wake removed, command); "${HELPER}" (running); "${HELPER_RUN}" (running).`,
+    );
+  });
+
+  // Arc lane F review, finding 1: kill all does not mark or tell every helper
+  // the session ever started. One that ended with nothing pending is walked
+  // and left as it was.
+  it("kill all leaves a helper that ended with nothing pending", async () => {
+    const idle = "agent:writer:subagent:a2a-finished-long-ago";
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(idle, `sid-${idle}`, MAIN, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[idle] = { sessionId: `sid-${idle}`, updatedAt: 1, spawnedBy: MAIN };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killAllControlledSubagentRuns>>;
+    try {
+      result = await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, HARNESS, idle]));
+    expect(notices.map((notice) => notice.sessionKey)).not.toContain(idle);
+    expect(rowOf(idle)?.haltedAt).toBeUndefined();
+    // Each session once, though the stopped runs' subtrees overlap.
+    expect(notices).toHaveLength(4);
+    expect(result).toMatchObject({ wakesRemoved: 2 });
+  });
+
+  // The arc skills review, must-fix 1: kill all is the emergency brake. An
+  // idle manager waiting on its own timer, with nothing running below it, was
+  // missed, and its timer woke it later: run 1's failure again.
+  it("kill all halts an idle manager waiting on its own timer", async () => {
+    const waiting = "agent:writer:subagent:a2a-waiting-on-its-timer";
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 1, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(waiting, `sid-${waiting}`, MAIN, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[waiting] = { sessionId: `sid-${waiting}`, updatedAt: 1, spawnedBy: MAIN, status: "done" };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+
+    const { stopper, wakesOf, notices } = recordingStopper();
+    wakesOf.set(waiting, ["timer-waiting"]);
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killAllControlledSubagentRuns>>;
+    try {
+      result = await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(wakesOf.has(waiting)).toBe(false);
+    expect(rowOf(waiting)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
+    // The result names it, and says the removed wake was its own (arc run 4).
+    expect("halted" in result ? result.halted : undefined).toContainEqual({
+      label: waiting,
+      why: ["timer"],
+      wakesRemoved: 1,
+    });
+    expect(notices.map((notice) => notice.sessionKey)).toContain(waiting);
+    expect(result).toMatchObject({ wakesRemoved: 3 });
+    // Outside the branch, nothing is touched.
+    expect(wakesOf.get(OUTSIDER)).toEqual(["timer-outsider"]);
+    expect(wakesOf.get(MAIN)).toEqual(["timer-main"]);
+  });
+
+  // Re-check of the lane F review, finding 1(b): an idle manager above a
+  // worker kill-all stopped was left awake, and its timer woke it, as arc
+  // run 1's notes-lead would have been had the operator typed "/kill all".
+  it("kill all halts the idle manager above a worker it stopped", async () => {
+    // The manager's own run ended long ago; its worker is still running.
+    markSubagentRunTerminated({ runId: `run-${MANAGER}`, reason: "ended earlier" });
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of Object.keys(STORE).filter((key) => key !== MANAGER)) {
+      setActiveEmbeddedRun(`sid-${key}`, handleFor(key), key, "main");
+    }
+
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killAllControlledSubagentRuns({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+      });
+    } finally {
+      release();
+    }
+
+    expect(aborts.get(MANAGER)).toBeUndefined();
+    expect(aborts.get(WORKER)).toBe(1);
+    expect(cancelled).toContain(MANAGER);
+    expect(notices.map((notice) => notice.sessionKey)).toContain(MANAGER);
+  });
+
+  // Hostile: the stop keeps only its own branch stopped.
+  it("leaves the wakes of the manager above and of a session outside the branch", async () => {
+    const { stopper, wakesOf, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
+    } finally {
+      release();
+    }
+
+    for (const key of [MAIN, OUTSIDER, OTHER_ROOT]) {
+      expect(cancelled, key).not.toContain(key);
+      expect(
+        notices.map((notice) => notice.sessionKey),
+        key,
+      ).not.toContain(key);
+    }
+    expect(wakesOf.get(MAIN)).toEqual(["timer-main"]);
+    expect(wakesOf.get(OUTSIDER)).toEqual(["timer-outsider"]);
+  });
+
+  it("refused, halts nothing", async () => {
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      // A sibling tree's session is not below MAIN's helper.
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: HELPER, reach: "descendants" }),
+        entry: managerRun(),
+      });
+      expect(result.status).toBe("forbidden");
+    } finally {
+      release();
+    }
+    expect(cancelled).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  // The operator's own Stop (chat.abort) is unchanged: it stops the run and
+  // nothing more, no wakes removed and no notice.
+  it("is not what the operator's Stop does", () => {
+    const helperCommand = backgroundCommand(HELPER);
+    const { stopper, cancelled, notices } = recordingStopper();
+    const release = registerSessionStopper(stopper);
+    const turn = new AbortController();
+    try {
+      const stopped = abortChatRunsForSessionKey(
+        {
+          chatAbortControllers: new Map([
+            [
+              "run-op",
+              {
+                controller: turn,
+                sessionId: `sid-${HELPER}`,
+                sessionKey: HELPER,
+                startedAtMs: 1,
+                expiresAtMs: Number.MAX_SAFE_INTEGER,
+              },
+            ],
+          ]),
+          chatRunBuffers: new Map(),
+          chatDeltaSentAt: new Map(),
+          chatDeltaLastBroadcastLen: new Map(),
+          chatAbortedRuns: new Map(),
+          removeChatRun: () => undefined,
+          agentRunSeq: new Map(),
+          broadcast: () => {},
+          nodeSendToSession: () => {},
+        },
+        { sessionKey: HELPER, stopReason: "rpc", abortReason: "user_stop" },
+      );
+      expect(stopped.runIds).toEqual(["run-op"]);
+    } finally {
+      release();
+    }
+    expect(readAbortReason(turn.signal.reason)).toBe("user_stop");
+    expect(cancelled).toEqual([]);
+    expect(notices).toEqual([]);
+    // A dev server left running on purpose survives the operator's Stop.
+    expect(helperCommand).not.toHaveBeenCalled();
+    expect(rowOf(HELPER)?.haltedAt).toBeUndefined();
+  });
+});
+
+// Arc run 2 on mai: an idle manager halted read `done` with abortedLastRun
+// false, and the tree showed it as done; only its notice said it was halted.
+// A halt is recorded beside the status, which still says how the last run
+// ended, so a worker that had finished cleanly is not called killed.
+describe("a halt is on the row and in the tree", () => {
+  const FINISHED = "agent:writer:subagent:a2a-finished-worker";
+
+  function seedFinishedWorkerUnderManager() {
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'writer', ?, ?, 2, 0, '2026-11-10', '2026-11-10')`,
+      )
+      .run(FINISHED, `sid-${FINISHED}`, MANAGER, MAIN);
+    const storePath = String(cfg.session?.store);
+    const rows = JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, object>;
+    rows[FINISHED] = { sessionId: `sid-${FINISHED}`, updatedAt: 1, spawnedBy: MANAGER, status: "done" };
+    fs.writeFileSync(storePath, JSON.stringify(rows), "utf-8");
+  }
+
+  async function haltManagerBranch(wakesOf: Record<string, string[]> = {}) {
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) => ({ wakes: wakesOf[sessionKey] ?? [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    try {
+      // The manager is idle: its own run has ended, so there is no run to stop.
+      await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: { ...managerRun(), endedAt: 1 },
+      });
+    } finally {
+      release();
+    }
+  }
+
+  const treeLine = (key: string) =>
+    renderSubagentTreeView(buildSubagentTreeView({ sessionKey: MAIN, below: 3 }))
+      .split("\n")
+      .find((line) => line.includes(key)) ?? "";
+
+  it("an idle manager that was halted reads halted, by its stopper", async () => {
+    await haltManagerBranch();
+    expect(rowOf(MANAGER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(treeLine(MANAGER)).toMatch(/, halted\] /);
+  });
+
+  // Arc run 3 on mai: a halt marked the sessions of an earlier run that had
+  // long finished, and they read "halted" in the tree for good. One the stop
+  // did not reach, with nothing pending, keeps its plain status.
+  it("a worker that had finished with nothing pending keeps `done` and is not halted", async () => {
+    seedFinishedWorkerUnderManager();
+    await haltManagerBranch();
+    expect(rowOf(FINISHED)?.haltedAt).toBeUndefined();
+    expect(treeLine(FINISHED)).toContain("[subagent, done]");
+  });
+
+  it("a finished worker whose own timer the halt removed keeps `done` and is halted beside it", async () => {
+    seedFinishedWorkerUnderManager();
+    await haltManagerBranch({ [FINISHED]: ["timer-finished"] });
+    expect(rowOf(FINISHED)).toMatchObject({ status: "done", haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(treeLine(FINISHED)).toContain("[subagent, done, halted]");
+  });
+
+  it("a session outside the branch is not halted, and its tree line is as it was", async () => {
+    await haltManagerBranch();
+    expect(rowOf(OUTSIDER)?.haltedAt).toBeUndefined();
+    expect(rowOf(MAIN)?.haltedAt).toBeUndefined();
+  });
+
+  // A halt leaves lock claims held, so a seat key made for one of the branch's
+  // seats would go on working for a harness on another machine. The halt ends
+  // them, for every session it walked, the finished one it left as `done`
+  // included (private-repo/1p/plans/machines/PLAN.md).
+  it("ends the seat keys of every session it walked, and of none outside the branch", async () => {
+    seedFinishedWorkerUnderManager();
+    const keyOf = new Map<string, string>();
+    for (const [index, key] of [MANAGER, FINISHED, OUTSIDER, MAIN].entries()) {
+      const keyId = mintApiKeyId();
+      createApiKey({ id: keyId, name: `seat ${index}`, scopes: ["completions"], expiresAt: Date.now() + 60_000 });
+      await insertSeatKeyRow({
+        keyId,
+        claimId: `claim-${index}`,
+        resource: `machine:box-${index}`,
+        sessionKey: key,
+        agentId: "main",
+        projectId: "project-a",
+        vaultItemId: `item-${index}`,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      });
+      keyOf.set(key, keyId);
+    }
+    await haltManagerBranch();
+    for (const key of [MANAGER, FINISHED]) {
+      expect(readSeatKeyRow(keyOf.get(key) ?? "")?.endReason, key).toBe("halted");
+      expect(listApiKeys().find((record) => record.id === keyOf.get(key))?.revokedAt, key).not.toBeNull();
+    }
+    for (const key of [OUTSIDER, MAIN]) {
+      expect(readSeatKeyRow(keyOf.get(key) ?? "")?.endedAt, key).toBeUndefined();
+    }
+  });
+});

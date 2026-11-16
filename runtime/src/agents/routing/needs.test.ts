@@ -8,11 +8,13 @@ import {
   AUTO_TITLE_ROUTING_SCOPE,
   BROWSER_LOCATE_ROUTING_SCOPE,
   BUILT_IN_NEEDS,
+  MODEL_RECOMMEND_ROUTING_SCOPE,
   builtInNeed,
   describeDefaultRules,
   FLOWDOWN_LINT_ROUTING_SCOPE,
   SEARCH_RANKING_ROUTING_SCOPE,
   SUMMARISE_FILE_ROUTING_SCOPE,
+  TEAM_PLACEMENT_ROUTING_SCOPE,
 } from "./needs.js";
 
 describe("the built-in needs", () => {
@@ -31,7 +33,19 @@ describe("the built-in needs", () => {
   it("give the browser tool's element locate the fast model (private-repo/1p/plans/browser-locate/)", () => {
     expect(BROWSER_LOCATE_ROUTING_SCOPE).toBe("browser-locate");
     expect(builtInNeed({ scope: BROWSER_LOCATE_ROUTING_SCOPE })).toBe("fast");
-    expect(BUILT_IN_NEEDS).toHaveLength(5);
+    expect(BUILT_IN_NEEDS).toHaveLength(7);
+  });
+
+  it("give a model recommendation's chat fallback the fast model", () => {
+    expect(MODEL_RECOMMEND_ROUTING_SCOPE).toBe("model-recommend");
+    expect(builtInNeed({ scope: MODEL_RECOMMEND_ROUTING_SCOPE })).toBe("fast");
+  });
+
+  // The helper chooser asks for the fast pick (helper-model.runtime.ts), so
+  // the routing page says the same need the chooser takes.
+  it("give team placement's chat model the fast model, as search ranking's (private-repo/1p/plans/teams/)", () => {
+    expect(TEAM_PLACEMENT_ROUTING_SCOPE).toBe("team-placement");
+    expect(builtInNeed({ scope: TEAM_PLACEMENT_ROUTING_SCOPE })).toBe("fast");
   });
 
   it("name nothing for any other run", () => {
@@ -55,6 +69,8 @@ describe("the default rules the routing page lists", () => {
       { id: "scope:summarise-file", job: expect.any(String), need: "cheap", scope: "summarise-file" },
       { id: "scope:search-ranking", job: expect.any(String), need: "fast", scope: "search-ranking" },
       { id: "scope:browser-locate", job: expect.any(String), need: "fast", scope: "browser-locate" },
+      { id: "scope:model-recommend", job: expect.any(String), need: "fast", scope: "model-recommend" },
+      { id: "scope:team-placement", job: expect.any(String), need: "fast", scope: "team-placement" },
     ]);
   });
 

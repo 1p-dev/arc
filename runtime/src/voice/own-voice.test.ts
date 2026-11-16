@@ -1,0 +1,92 @@
+/**
+ * An agent's own voice takes its voice off the Voice Models lists, and "Follow
+ * the voice lists" hands it back (Frank, 2026-11-16: Microsoft first on Speech,
+ * and calls still spoke with the agent's own ElevenLabs voice). Following the
+ * lists clears the provider, voice and model pins, on disk, and keeps what is
+ * not a provider choice.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
+import { followVoiceLists, hasOwnVoice } from "./own-voice.js";
+
+let root: string;
+const previous = { state: process.env.PLAYER_ONE_STATE_DIR, config: process.env.PLAYER_ONE_CONFIG_PATH };
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "player-one-own-voice-"));
+  process.env.PLAYER_ONE_STATE_DIR = root;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
+  writeFileSync(
+    path.join(root, "1p.json"),
+    JSON.stringify({ agents: { list: [{ id: "support", workspace: path.join(root, "ws-support") }] } }),
+    "utf8",
+  );
+});
+
+afterEach(() => {
+  for (const [name, value] of [
+    ["PLAYER_ONE_STATE_DIR", previous.state],
+    ["PLAYER_ONE_CONFIG_PATH", previous.config],
+  ] as const) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("an agent's own voice", () => {
+  it("is any stored provider, voice or model pin, and not speed, language or Fast voice", () => {
+    expect(hasOwnVoice(null)).toBe(false);
+    expect(hasOwnVoice({ ttsSpeed: 1.1, sttLanguage: "en", realtimeMode: true, ttsInstructions: "warm" })).toBe(false);
+    for (const own of [
+      { ttsProvider: "elevenlabs" },
+      { ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK" },
+      { ttsModel: "eleven_v4" },
+      { sttProvider: "elevenlabs" },
+      { sttModel: "scribe_v2_realtime" },
+    ]) {
+      expect(hasOwnVoice(own), JSON.stringify(own)).toBe(true);
+    }
+    expect(hasOwnVoice({ ttsProvider: "  " })).toBe(false);
+  });
+
+  it("is cleared by following the lists, on disk, keeping speed, language, instructions and Fast voice", () => {
+    setAgentVoiceConfig("support", {
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "h8eW5xfRUGVJrZhAFxqK",
+      ttsVoiceName: "Isla",
+      ttsModel: "eleven_v4",
+      narrationModel: "eleven_v4",
+      sttProvider: "elevenlabs",
+      sttModel: "scribe_v2_realtime",
+      ttsSpeed: 1.2,
+      sttLanguage: "en",
+      ttsInstructions: "warm",
+      realtimeMode: false,
+      narrationStability: 0.5,
+    });
+
+    const followed = followVoiceLists("support");
+
+    expect(hasOwnVoice(followed)).toBe(false);
+    const { updatedAt: _stamp, ...onDisk } = getAgentVoiceConfig("support") ?? {};
+    expect(onDisk).toEqual({
+      ttsSpeed: 1.2,
+      sttLanguage: "en",
+      ttsInstructions: "warm",
+      realtimeMode: false,
+      narrationStability: 0.5,
+    });
+  });
+
+  it("can be cleared again, and from an agent that never had a voice, without error", () => {
+    expect(hasOwnVoice(followVoiceLists("support"))).toBe(false);
+    expect(hasOwnVoice(followVoiceLists("support"))).toBe(false);
+  });
+});

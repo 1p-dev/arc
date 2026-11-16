@@ -23,6 +23,7 @@ import { buildSandboxConstraints } from "../../orchestration/sandbox-constraints
 import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { initLocalWorkspace } from "../../workspaces/files.js";
+import { workspaceFailureMessage } from "../../workspaces/tools/failure-message.js";
 import { saveJob } from "../store/jobs.js";
 
 export function workspaceErrorMessage(error: unknown): string {
@@ -56,7 +57,10 @@ export function workspaceErrorMessage(error: unknown): string {
       if (/\bE(ACCES|PERM)\b/.test(error.message)) {
         return "Permission denied — this file is owned by another system user. If it arrived via cloud sync, the rclone daemon is running as the wrong user (it must run as the gateway user).";
       }
-      return error.message || "workspace_operation_failed";
+      // A failed fs call carries the absolute host path in its message. The
+      // caller addresses files by workspace-relative path, so an errno becomes
+      // a sentence and any other absolute path is removed.
+      return error.message ? workspaceFailureMessage(error) : "workspace_operation_failed";
   }
 }
 
@@ -347,7 +351,7 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     "",
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
     ...(contextText ? ["## Memory Context", "", contextText.trim(), ""] : []),
-    "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the default workspace's tmp/ folder.",
+    "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the tmp/ folder of the current project's workspace.",
     "FILE LINK OBLIGATION: workspace:// links MUST use a workspace ID returned by a tool (`workspace_write_file`, `workspace_list`, `workspace_get`) -- it is ALWAYS a UUID. NEVER substitute a workspace name, slug, agent ID, or path segment. The string `main` is the default agent's name, NOT a workspace ID; a link like `workspace://main/...` is broken and shows the operator a \"Workspace main not found\" page. If you delegated work and did not write the file yourself, the only valid link is the `workspaceLink` the worker or coordinator reported back. If you don't have one, describe where the file is in words -- do not invent a link.",
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if you attempted the work and could not complete it. If a task is no longer needed (plan changed, superseded, triviality gate fired), use `task_drop(taskId, jobId, reason)` instead -- `task_fail` is for genuine failures and triggers operator alerts.",
     completionResultInstruction,

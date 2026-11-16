@@ -1138,3 +1138,103 @@ describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", ()
     ).toEqual([]);
   });
 });
+
+describe("a card call the progressive guard carried in tools_load (agents start without the card tools)", () => {
+  /** `tools_load({ tools: [name], call })`, the shape the guard writes when a model calls a tool it has not loaded. */
+  function carried(
+    id: string,
+    parentId: string | null,
+    callId: string,
+    tools: unknown,
+    call: unknown,
+  ): TranscriptEntry {
+    return entry({
+      id,
+      parentId,
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id: callId, name: "tools_load", arguments: { tools, call } }],
+      },
+    });
+  }
+
+  function loadResult(id: string, parentId: string, callId: string, payload: unknown): TranscriptEntry {
+    return entry({
+      id,
+      parentId,
+      message: {
+        role: "toolResult",
+        toolCallId: callId,
+        toolName: "tools_load",
+        content: [{ type: "text", text: JSON.stringify(payload) }],
+      },
+    });
+  }
+
+  const shown = { uiId: UI_ID, status: "waiting", actions: [], final: ["confirm", "cancel"], message: "Card shown." };
+
+  it("rebuilds the card a carried ui_show stored, exactly as a direct call's (mai, 2026-11-09: wiped on the next read)", () => {
+    seq = 0;
+    const entries = [carried("a1", null, "tc1", ["ui_show"], showArgs), loadResult("r1", "a1", "tc1", shown)];
+
+    const cards = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+
+    expect(JSON.stringify(cards)).toBe(JSON.stringify([expectedShown("2026-10-07T12:00:02.000Z")]));
+  });
+
+  it("replays a carried ui_update on a carried card: the close the agent made stays made", () => {
+    seq = 0;
+    const entries = [
+      carried("a1", null, "tc1", ["ui_show"], showArgs),
+      loadResult("r1", "a1", "tc1", shown),
+      carried("a2", "r1", "tc2", ["ui_update"], { uiId: UI_ID, close: true }),
+      loadResult("r2", "a2", "tc2", { uiId: UI_ID, state: "closed", round: 1, revision: 2 }),
+    ];
+
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+
+    expect(card).toMatchObject({ uiId: UI_ID, state: "closed", revision: 2 });
+  });
+
+  it("replays no call that did not run: one beside several names, beside a toolset, or a load with no call", () => {
+    seq = 0;
+    const besideMany = [
+      carried("a1", null, "tc1", ["ui_show", "todo"], showArgs),
+      // A result that names a card cannot make a call that never ran build one.
+      loadResult("r1", "a1", "tc1", shown),
+    ];
+    const besideToolset = [
+      entry({
+        id: "a1",
+        parentId: null,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc1",
+              name: "tools_load",
+              arguments: { tools: ["ui_show"], toolsets: ["cards"], call: showArgs },
+            },
+          ],
+        },
+      }),
+      loadResult("r1", "a1", "tc1", shown),
+    ];
+    const plainLoad = [carried("a1", null, "tc1", ["ui_show"], undefined), loadResult("r1", "a1", "tc1", shown)];
+
+    for (const entries of [besideMany, besideToolset, plainLoad]) {
+      expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+    }
+  });
+
+  it("leaves out a carried ui_show whose result was an error, as it does a direct one", () => {
+    seq = 0;
+    const entries = [
+      carried("a1", null, "tc1", ["ui_show"], showArgs),
+      loadResult("r1", "a1", "tc1", { error: "ui_invalid", errors: [] }),
+    ];
+
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+  });
+});

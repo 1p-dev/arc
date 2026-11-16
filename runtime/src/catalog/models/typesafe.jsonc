@@ -1,8 +1,8 @@
 // TypeSafe is a JUDGMENT-ONLY provider (no chat models), connected with an API key. Jev answers typed questions
 // (choice / score / noul) with calibrated probabilities and generates no text, so its rows are display-only
 // specialists exactly like fal's: no chat `api`, never chat-dispatched, surfaced through loadModelCatalog's curated
-// specialist emission once a TypeSafe credential exists, and executed by the judge service's TypeSafe adapter
-// (src/judge).
+// specialist emission once a TypeSafe credential exists, and executed by the judge service's adapter for the wire
+// `judgementApi` names (src/judge/wires.ts).
 //
 // PIN THE VERSIONED ID. `jev-latest` and `jev-preview` are moving aliases, and customers tune thresholds against one
 // model; a row per pinned version is the only honest shape. TypeSafe's own GET /v1/models lists the aliases only, so
@@ -10,8 +10,8 @@
 //
 // `cost` is the published per-token price (input only; output is free). It is display and accounting data: with no
 // `api` the row can never reach the chat registry, which is what "never grades a dispatchable chat model tool-less"
-// keys on. `contextWindow` is the documented 64k total across state and every question; the adapter also enforces the
-// 32k state-plus-longest-question limit.
+// keys on. `contextWindow` is the documented 64k total across state and every question; `judgementLimits` holds that
+// and the 32k state-plus-longest-question limit, which the judge plans its splits against (judge/budget.ts).
 {
   "provider": "typesafe",
   // The provider's own pages, read 2026-09-24 (research/l9-links.md). TypeSafe publishes its one price on its models
@@ -30,6 +30,9 @@
     "dataUse": "https://typesafe.ai/legal/privacy-policy",
     "modelsEndpoint": { "url": "https://api.typesafe.ai/v1/models", "auth": "key" },
   },
+  // The wire its decision rows speak (judge/wires.ts): TypeSafe's own, at `{base}/systemone` (verified live
+  // 2026-09-17, plans/typesafe/).
+  "judgementApi": "typesafe-decisions",
   "models": [
     {
       "id": "jev-1.13.0",
@@ -37,6 +40,9 @@
       "reasoning": false,
       "input": ["text"],
       "contextWindow": 64000,
+      // TypeSafe's limits for one request, verified live 2026-09-17: 32k tokens for the state plus the longest
+      // question and 64k for the state plus every question; an oversized request is refused, not cut.
+      "judgementLimits": { "maxQuestionInputTokens": 32000, "maxRequestInputTokens": 64000 },
       "cost": { "input": 0.042, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
       "tokenizerFamily": "typesafe",
       "capabilities": {
@@ -52,8 +58,8 @@
         "default": "off",
       },
       "releasedAt": "2026-09-10",
-      "tagline": "Typed judgments with probabilities",
-      "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. Anyone can sign up for a key in the TypeSafe console.",
+      "tagline": "Typed decisions with probabilities",
+      "description": "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A decision specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. Anyone can sign up for a key in the TypeSafe console.",
     },
   ],
   "superseded": {},

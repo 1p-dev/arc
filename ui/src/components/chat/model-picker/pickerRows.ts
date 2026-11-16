@@ -67,6 +67,22 @@ export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
 }
 
 /**
+ * How well a search names a provider family: 0 for its exact label, id or one
+ * of its raw provider ids ("openai", "claude", "anthropic"), 1 when the query
+ * starts one of them or one of the label's words ("goo" for Google, "kimi"
+ * for Kimi Code), null when it names no provider. Models of a family that
+ * names the query all match, so typing a provider lists its models.
+ */
+export function providerQueryRank(family: PickerFamily, query: string): 0 | 1 | null {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return null;
+  const names = [family.label, family.id, ...new Set(family.models.map((m) => m.provider))].map((n) => n.toLowerCase());
+  if (names.includes(needle)) return 0;
+  const starts = names.flatMap((n) => [n, ...n.split(/[\s\-_/.]+/).filter(Boolean)]);
+  return starts.some((n) => n.startsWith(needle)) ? 1 : null;
+}
+
+/**
  * Agentic models first, then the ones graded limited or unsupported for
  * agent loops ("Not agentic", so a specialised model is not picked by
  * accident). The routing model leads whichever list holds it.
@@ -159,7 +175,7 @@ export function modelRowFacts(
   const title = tooSmall
     ? `Compaction needed: this thread is about ${formatContextWindow(effectiveTokens)} and ${name}'s window is ${formatContextWindow(m.contextWindow)}. Click to compact this thread.`
     : availability?.chip?.title ??
-      (isPinned ? "Un-pin: this chat follows routing again" : `Pin ${name} to this chat`);
+      (isPinned ? `${name} is pinned to this chat` : `Select ${name}, then press Use`);
   const top = topEffortLevel(m.effort);
   const ctx = formatContextWindow(m.contextWindow);
   const grade = m.capabilities?.agentic;

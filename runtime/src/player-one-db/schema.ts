@@ -18,9 +18,16 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
+import { ensureLocksSchema } from "./locks-schema.js";
+import { ensureMachinesSchema } from "./machines-schema.js";
+import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
+import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
+import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
+import { ensureTeamsSchema } from "./teams-schema.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
@@ -141,7 +148,47 @@ const SHARE_KINDS_FOLD_SCHEMA_VERSION = SHARING_SCHEMA_VERSION + 1;
  * `ensureProjectParentsSchema` in `project-parents-schema.ts`.
  */
 const PROJECT_PARENTS_SCHEMA_VERSION = SHARE_KINDS_FOLD_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION;
+/**
+ * Agent profiles (private-repo/1p/plans/agent-profiles/PLAN.md): the
+ * `agent_profiles` table and its index, owned by `ensureAgentProfilesSchema`
+ * in `agent-profiles-schema.ts`. A new table only. Chained after project
+ * parents, never a literal.
+ */
+const AGENT_PROFILES_SCHEMA_VERSION = PROJECT_PARENTS_SCHEMA_VERSION + 1;
+/**
+ * Teams (private-repo/1p/plans/teams/PLAN.md): the `teams` and
+ * `team_members` tables and the members' agent index, owned by
+ * `ensureTeamsSchema` in `teams-schema.ts`. New tables only. Chained after
+ * agent profiles, never a literal.
+ */
+const TEAMS_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION + 1;
+/**
+ * Locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
+ * the `locks` table and its two indexes, owned by `ensureLocksSchema` in
+ * `locks-schema.ts`. A new table only. Chained after teams, never a literal.
+ */
+const LOCKS_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION + 1;
+/**
+ * Machines (private-repo/1p/plans/machines/PLAN.md): the `machines` table,
+ * owned by `ensureMachinesSchema` in `machines-schema.ts`. A new table only.
+ * Chained after locks, never a literal.
+ */
+const MACHINES_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION + 1;
+/**
+ * Seat keys (private-repo/1p/plans/machines/PLAN.md, "Inference, usage and
+ * the seat's key"): the `seat_keys` table and its two indexes, owned by
+ * `ensureSeatKeysSchema` in `seat-keys-schema.ts`. A new table only. Chained
+ * after machines, never a literal.
+ */
+const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
+/**
+ * Memory accounts (private-repo/1p/plans/memory-space-providers/sections/
+ * 03-accounts-billing-and-access.md): the `memory_accounts` table and its
+ * index, owned by `ensureMemoryAccountsSchema` in `memory-accounts-schema.ts`.
+ * A new table only. Chained after seat keys, never a literal.
+ */
+const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -259,6 +306,12 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
     // reclassifies it. The derivation is the guard, not the column.
     db.exec("ALTER TABLE session_index ADD COLUMN chatKind TEXT NOT NULL DEFAULT 'chat'");
   }
+  if (!columns.some((column) => column.name === "harnessMode")) {
+    // How a coding-harness chat was started, mirrored from the session row's
+    // `acp.mode`; null on every other chat. A persistent one is a chat the
+    // operator can type into, which the list shows in its default view.
+    db.exec("ALTER TABLE session_index ADD COLUMN harnessMode TEXT");
+  }
   if (!columns.some((column) => column.name === "depth")) {
     // Default 0 so every pre-existing row reads as a lead chat: the sidebar's
     // default view is unchanged until the projection is filled, rather than
@@ -286,8 +339,16 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(lastTextAt DESC, sessionKey) WHERE depth > 0;
     CREATE INDEX IF NOT EXISTS idx_session_index_root_depth_recency
       ON session_index(rootKey, depth, lastTextAt DESC);
+    -- A branch read goes level by level by lead inside its team
+    -- (chat-catalog/session-team.ts): without this, each level scanned the
+    -- whole team and sorted it.
+    CREATE INDEX IF NOT EXISTS idx_session_index_root_lead
+      ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
+    -- The harness chats an agent's chats started (chat-catalog/agent-scope.ts).
+    CREATE INDEX IF NOT EXISTS idx_session_index_harness_root
+      ON session_index(rootKey) WHERE harnessMode IS NOT NULL;
   `);
 }
 
@@ -1298,6 +1359,29 @@ function tableExists(db: DatabaseSync, name: string): boolean {
 }
 
 /**
+ * The schema number an existing 1p.db records, or null when it records none
+ * (a new file, or one no build has migrated yet). Reads and never writes, so
+ * the boot can ask before it migrates (`copyPlayerOneDbBeforeMigration`). An
+ * older build's meta table is read under its own name: the rename is the
+ * migration's first step and has not run yet. NaN when the value is not a
+ * number.
+ */
+export function readStoredPlayerOneDbSchemaVersion(db: DatabaseSync): number | null {
+  for (const metaTable of ["player_one_meta", LEGACY_META_TABLE]) {
+    if (!tableExists(db, metaTable)) {
+      continue;
+    }
+    const row = db.prepare(`SELECT value FROM ${metaTable} WHERE key = 'schema_version'`).get() as
+      | { value: unknown }
+      | undefined;
+    if (row !== undefined && row.value !== null) {
+      return Number(row.value);
+    }
+  }
+  return null;
+}
+
+/**
  * The names an older build gave things inside `1p.db`, renamed the first time
  * this build opens the file (operator ruling 45, planning/rename-player-one/
  * PLAN.md; scripts/rename-player-one/host/RULES.md DB1 to DB3). Stored data
@@ -1731,6 +1815,10 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       -- entirely.
       chatKind      TEXT NOT NULL DEFAULT 'chat'
                     CHECK (chatKind IN ('chat', 'helper', 'scheduled', 'flow', 'api')),
+      -- How a coding-harness chat was started ('persistent' or 'oneshot'),
+      -- mirrored from the session row's acp.mode; null on every other chat.
+      -- chatKind reads it (sessions/session-kind.ts).
+      harnessMode   TEXT,
       -- Other sides of a chat other instances are in; the row's room marker
       -- is derived from it (chat-catalog/session-index.ts sessionRoomOf).
       participantCount INTEGER NOT NULL DEFAULT 0 CHECK (participantCount >= 0),
@@ -2511,12 +2599,19 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureA2aShareProfileColumns(db);
   ensureShareTables(db);
   ensureShareKindTables(db);
+  ensureShareReadonlyTable(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
+  ensureAgentProfilesSchema(db);
+  ensureTeamsSchema(db);
+  ensureLocksSchema(db);
+  ensureMachinesSchema(db);
+  ensureSeatKeysSchema(db);
+  ensureMemoryAccountsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);
@@ -2548,10 +2643,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
 
   const now = new Date().toISOString();
-  const schemaVersionRow = db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as
-    | { value: string }
-    | undefined;
-  const previousSchemaVersion = Number(schemaVersionRow?.value ?? 0);
+  const previousSchemaVersion = readStoredPlayerOneDbSchemaVersion(db) ?? 0;
   db.prepare(
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?)`,

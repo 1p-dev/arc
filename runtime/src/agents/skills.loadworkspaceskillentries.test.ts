@@ -57,11 +57,29 @@ describe("loadWorkspaceSkillEntries", () => {
     await fs.mkdir(managedDir, { recursive: true });
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, {
+      // No plugin: a bundled plugin that is on by default ships its skills too (the next test).
+      config: { plugins: { enabled: false } },
       managedSkillsDir: managedDir,
       bundledSkillsDir: path.join(workspaceDir, ".bundled"),
     });
 
     expect(entries).toEqual([]);
+  });
+
+  // One provider connection, phase 4: the bundled search plugins are on by default, so Tavily's
+  // skill comes with its plugin. It stays gated by its own requirement, and its tools are offered
+  // only while the Tavily connection serves.
+  it("includes a bundled search plugin's skill with its plugin on by default", async () => {
+    const workspaceDir = await createTempWorkspaceDir();
+    const managedDir = path.join(workspaceDir, ".managed");
+    await fs.mkdir(managedDir, { recursive: true });
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, {
+      managedSkillsDir: managedDir,
+      bundledSkillsDir: path.join(workspaceDir, ".bundled"),
+    });
+
+    expect(entries.map((entry) => entry.skill.name)).toEqual(["tavily"]);
   });
 
   it("includes plugin-shipped skills when the plugin is enabled", async () => {

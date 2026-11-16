@@ -57,7 +57,7 @@ function speechAnswer(usable = true) {
         ],
         default: "am-speech-fast",
         usable,
-        ...(usable ? {} : { reason: "no-key" }),
+        ...(usable ? {} : { reason: "needs-api-key" }),
       },
     ],
   };
@@ -115,7 +115,7 @@ describe("resolving a model default", () => {
     state.purposes.speech = speechAnswer(false);
     const refused = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
     expect(refused.ok).toBe(false);
-    expect(refused.ok ? "" : refused.reason).toContain("reads a key of its own");
+    expect(refused.ok ? "" : refused.reason).toContain("needs an API key added to the same provider");
   });
 
   it("refuses a model the provider does not offer for the job, a provider that does not do it, and a bad setting", async () => {
@@ -145,7 +145,7 @@ describe("resolving a model default", () => {
   });
 
   it("carries the kind of account the job would run on, for the approval card", async () => {
-    // A purpose list says it per provider; a key of the job's own (a voice key) is an API key.
+    // A purpose list says it per provider; voice runs on an API-key account of the provider's connection.
     const speech = speechAnswer();
     state.purposes = { ...state.purposes, speech: { providers: [{ ...speech.providers[0], accountKind: "api" }] } };
     const voice = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
@@ -159,66 +159,119 @@ describe("resolving a model default", () => {
     expect(judge.ok ? judge.resolved.change : undefined).not.toHaveProperty("accountKind");
   });
 
-  it("refuses a pick or an image model on a provider with no account", async () => {
-    state.models = [
-      { id: MINI.id, provider: MINI.provider, connected: false },
-      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: false },
-    ];
-    for (const [setting, ref] of [
-      ["cheap", MINI.ref],
-      ["image-generation", IMAGE.ref],
-    ] as const) {
-      const result = await resolveModelDefault({ setting, model: ref });
-      expect(result.ok ? "" : result.reason).toContain("has no account on this instance");
-    }
+  it("refuses a pick on a provider with no account, and an image model on a provider that cannot serve", async () => {
+    state.models = [{ id: MINI.id, provider: MINI.provider, connected: false }];
+    const cheap = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(cheap.ok ? "" : cheap.reason).toContain("has no account on this instance");
+    // Image generation is a purpose: models.purposes says whether its provider can serve.
+    state.purposes["image-generation"] = {
+      providers: [
+        {
+          provider: IMAGE.provider,
+          rows: [{ id: IMAGE.id, name: IMAGE.row.name }],
+          usable: false,
+          reason: "not-connected",
+        },
+      ],
+    };
+    const image = await resolveModelDefault({ setting: "image-generation", model: IMAGE.ref });
+    expect(image.ok ? "" : image.reason).toContain("has no account on this instance");
   });
 });
 
 describe("writing a model default", () => {
   it("writes each setting as its admin page does", async () => {
-    const patch = async (setting: string, model: string, config = {}) => {
+    const patch = async (setting: string, model: string) => {
       const result = await resolveModelDefault({ setting, model });
       if (!result.ok) {
         throw new Error(result.reason);
       }
-      return modelDefaultPatch(result.resolved, { config });
+      return modelDefaultPatch(result.resolved, {});
     };
     expect(await patch("speech", `${VOICE}/am-speech-fast`)).toEqual({
       agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } },
     });
-    expect(await patch("web-search", "fixture-search")).toEqual({
-      tools: { web: { search: { provider: "fixture-search" } } },
-    });
-    expect(await patch("embedding", "fixture-memory/embed-small")).toEqual({
-      agents: { defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small" } } },
-    });
-    expect(
-      await patch("embedding", "player-one-fixture-embed/embed-small", {
-        agents: { defaults: { memorySearch: { outputDimensionality: 1024 } } },
-      }),
-    ).toEqual({
-      agents: {
-        defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small", outputDimensionality: null } },
-      },
-    });
-    state.models = [
-      { id: MINI.id, provider: MINI.provider, connected: true },
-      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: true },
-    ];
-    expect(await patch("image-generation", IMAGE.ref)).toEqual({
-      agents: { defaults: { imageGenerationModel: IMAGE.ref } },
-    });
-    expect(await patch("judgement", JUDGE.ref)).toEqual({ agents: { defaults: { judgementModel: JUDGE.ref } } });
+    state.models = [{ id: MINI.id, provider: MINI.provider, connected: true }];
     expect(await patch("fast", `${MINI.ref}[high]`)).toEqual({
       agents: { defaults: { modelPicks: { fast: `${MINI.ref}[high]` } } },
     });
   });
 
-  it("warns before an embedding change that anything already embedded is embedded again", async () => {
-    const result = await resolveModelDefault({ setting: "embedding", model: "fixture-memory/embed-small" });
-    expect(result.ok ? result.resolved.warning : "").toContain(
-      "anything already embedded is embedded again with the new model",
-    );
+  it("writes decision models and web search as the first row of their lists, never into the config", async () => {
+    const asked = async (setting: string, model: string) => {
+      const result = await resolveModelDefault({ setting, model });
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      loopbackRequest.mockClear();
+      await applyResolvedModelDefault(result.resolved);
+      return loopbackRequest.mock.calls.filter(([method]) => method === "routing.kind.set").map(([, params]) => params);
+    };
+    // The rows the operator placed stay behind the pick, in their order, and the lower list is kept as it is.
+    state.purposes.judgement = {
+      providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
+      lists: {
+        routable: [
+          { key: "other/model-a", placed: true },
+          { key: JUDGE.ref, placed: true },
+          { key: "other/model-b", placed: false },
+        ],
+        notRoutable: [
+          { key: "kept/model-c", placed: true },
+          { key: "offered/model-d", placed: false },
+        ],
+      },
+    };
+    expect(await asked("judgement", JUDGE.ref)).toEqual([
+      { kind: "judgement", routable: [JUDGE.ref, "other/model-a"], notRoutable: ["kept/model-c"] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+    expect(await asked("web-search", "fixture-search")).toEqual([
+      { kind: "web-search", routable: ["fixture-search"], notRoutable: [] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+    // An embedding model is a row of the adapter's own name (`fixture-memory`, not the catalogue's provider).
+    expect(await asked("embedding", "fixture-memory/embed-small")).toEqual([
+      { kind: "embedding", routable: ["fixture-memory/embed-small"], notRoutable: [] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+    // Images, video and transcription are the same: the first row of the kind's routable list.
+    state.purposes["image-generation"] = {
+      providers: [{ provider: IMAGE.provider, rows: [{ id: IMAGE.id, name: IMAGE.row.name }], usable: true }],
+    };
+    expect(await asked("image-generation", IMAGE.ref)).toEqual([
+      { kind: "image-generation", routable: [IMAGE.ref], notRoutable: [] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+  });
+
+  it("refuses to make a row used only when picked the first, naming the level that keeps it out: only the operator moves it up", async () => {
+    state.purposes.judgement = {
+      providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
+      lists: { routable: [], notRoutable: [{ key: JUDGE.ref, placed: true, decidedBy: "blocked" }] },
+    };
+    const refused = await resolveModelDefault({ setting: "judgement", model: JUDGE.ref });
+    expect(refused.ok ? "" : refused.reason).toContain("used only when picked for Decisions: the operator blocked it");
+    expect(refused.ok ? "" : refused.reason).toContain("the operator's alone");
+    state.purposes["web-search"] = {
+      providers: [{ provider: "fixture-search", label: "Fixture Search", rows: [], usable: true }],
+      lists: { routable: [], notRoutable: [{ key: "fixture-search", placed: true, decidedBy: "account" }] },
+    };
+    const search = await resolveModelDefault({ setting: "web-search", model: "fixture-search" });
+    expect(search.ok ? "" : search.reason).toContain("its account is kept out of Web search");
+  });
+
+  it("says when a background pick's row is used only when picked, as models.list answers it", async () => {
+    state.models = [
+      { provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "account" },
+    ];
+    const kept = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(kept.ok ? kept.resolved.keptOutBy : "refused").toBe("account");
+    state.models = [
+      { provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "nothing" },
+    ];
+    const free = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(free.ok ? free.resolved.keptOutBy : "refused").toBeUndefined();
   });
 
   it("writes through config.get then config.patch with the base hash", async () => {

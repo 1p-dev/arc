@@ -27,9 +27,9 @@ const log = createSubsystemLogger("gateway/provider-config-notices");
 //    legacy `agents.defaults.model` / `agents.list[].model` keys get no notice
 //    (schema-accepted, unread, and cleanup-legacy-model-keys still removes
 //    them), and neither does an ordinary `models.providers.<id>` connection
-//    block: it is read, it works, and dispatch auth has always read an inline
-//    config credential as its last source, so retiring the scrub took nothing
-//    away from it.
+//    block. Its inline `apiKey` is retired and removed on load (plan
+//    one-provider-connection, phase 7; config/retired-provider-keys.ts), and the
+//    re-add notice names it, so a key here is one the migration could not reach.
 //
 // The two findings below are the ones where the config content and the platform
 // disagree about something the operator would want to know.
@@ -119,9 +119,9 @@ function hasDispatchApi(model: unknown): boolean {
  * Every path under a provider block whose key names a credential AND whose value
  * is a literal secret. Walks nested objects and arrays, because the credential
  * an operator ends up with is not always a top-level `apiKey`: the custom
- * onboarding flow writes `headers["api-key"]` for Azure
- * (`commands/onboard-custom.ts`), and the retired scrub stripped nested header
- * maps for the same reason.
+ * onboarding flow used to write `headers["api-key"]` for Azure. Both are
+ * retired and removed on load (config/retired-provider-keys.ts), so what this
+ * finds is one the migration could not reach, such as one in an `$include`.
  *
  * The key half is `isCredentialKey`, the runtime's ONE definition of "this is a
  * secret" (agents/providers/schema.ts), shared with the providers-store seed and
@@ -197,15 +197,14 @@ export function findProviderConfigIssues(parsed: unknown): ProviderConfigFinding
  * the same sentence.
  */
 const RECONNECT_REMEDY =
-  "Connecting the provider again under Settings > Providers (the providers.connect RPC) " +
-  "stores the key in the encrypted vault and stamps the account's cutover marker, after " +
-  "which the config copy is no longer read and can be removed.";
+  "Connecting the provider again under Admin → Accounts (the providers.connect RPC) " +
+  "stores the key in the encrypted vault, and the config copy can then be removed.";
 
 export function formatCloudOllamaConfigKeyNotice(): string {
   return (
     `Cloud Ollama's API key is stored in plain text in 1p.json, at ${CLOUD_OLLAMA_KEY_PATH}. ` +
-    "It still works -- registration reads it as its last source -- but anything that can read " +
-    "the config file can read the key, and the gateway no longer copies it out of there. " +
+    "It is not read: a provider's key in the config is retired, and Cloud Ollama runs only on " +
+    "its connection. Anything that can read the config file can read the key. " +
     RECONNECT_REMEDY
   );
 }
@@ -235,11 +234,11 @@ export function formatInjectedCuratedRowsNotice(rows: readonly string[]): string
  * had there for months: nothing about retiring the scrubs changed it, and a
  * notice on every such tenant every boot is the noise this module exists to
  * avoid. A vault-native install is the opposite case. It keeps credentials in
- * the vault by construction, the retired connection scrub used to be what moved
- * a stray inline key out of config, and a live route still puts one there --
- * `commands/onboard-custom.ts` writes `apiKey` (and Azure `headers["api-key"]`)
- * straight into the provider block. So on those installs the key now sits in
- * plain text with nothing coming to collect it, and that is worth one line.
+ * the vault by construction, and the boot's migration removes an inline key
+ * or a credential-named header from the provider block
+ * (config/retired-provider-keys.ts). One it could not reach, such as one in an
+ * `$include`, sits in plain text with nothing coming to collect it, and that
+ * is worth one line.
  */
 export function formatInlineCredentialNotice(paths: readonly string[]): string {
   const listed = paths.slice(0, MAX_LISTED_ROWS).join(", ");

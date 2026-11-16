@@ -138,11 +138,12 @@ describe("providers: the operator disable on an account row", () => {
     render(<ProvidersSection />);
 
     expect(await screen.findByText(/^Off until \d/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT back on" }),
+      screen.getByRole("button", { name: "Turn back on" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Turn ChatGPT off" }),
+      screen.queryByRole("button", { name: "Turn off" }),
     ).not.toBeInTheDocument();
   });
 
@@ -163,16 +164,19 @@ describe("providers: the operator disable on an account row", () => {
 
     render(<ProvidersSection />);
 
-    expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(screen.queryByText(/^Off/)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT off" }),
+      screen.getByRole("button", { name: "Turn off" }),
     ).toBeInTheDocument();
   });
 
   it("sends the chosen duration in milliseconds", async () => {
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "For 2 hours" }));
 
     await waitFor(() => {
@@ -189,6 +193,8 @@ describe("providers: the operator disable on an account row", () => {
   it("omits the duration entirely for a permanent disable", async () => {
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     fireEvent.click(await screen.findByRole("button", { name: "Until I turn it back on" }));
 
     await waitFor(() => {
@@ -203,8 +209,9 @@ describe("providers: the operator disable on an account row", () => {
 
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn ChatGPT back on" }),
+      await screen.findByRole("button", { name: "Turn back on" }),
     );
 
     await waitFor(() => {
@@ -295,13 +302,18 @@ describe("providers: the provider-level switch", () => {
     // The state is reachable without this UI (RPC or CLI), and a provider can
     // drop to one account while off. Without this branch that state would be
     // unrecoverable from the interface that created it.
+    // An account alone in its type has no group header to carry the switch, so the way back is a button on the row.
     state.accountLabels = [PROFILE_ID];
     state.providerOff = true;
 
     render(<ProvidersSection />);
 
-    expect(await screen.findByRole("switch")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).not.toBeDisabled();
+    const switchOn = await screen.findByRole("button", { name: /^Switch ChatGPT on$/ });
+    expect(switchOn).not.toBeDisabled();
+    fireEvent.click(switchOn);
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("providers.setEnabled", { id: "openai-codex", enabled: true });
+    });
   });
 
   it("appears once for a multi-account provider, above its cards", async () => {
@@ -376,7 +388,8 @@ describe("providers: the provider-level switch", () => {
     render(<ProvidersSection />);
     await screen.findByRole("switch");
 
-    const cards = document.querySelectorAll("div[data-reorder-item]");
+    // The account rows, not the placeholder of an empty list.
+    const cards = document.querySelectorAll("div[role='listitem'][data-reorder-item]");
     expect(cards.length).toBeGreaterThan(0);
     for (const card of Array.from(cards)) {
       // Asserted against the exported constant, not its literal value: a

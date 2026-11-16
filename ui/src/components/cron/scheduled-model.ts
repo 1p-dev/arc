@@ -505,6 +505,7 @@ export function deliveryWords(job: CronJob): string {
     return where ? `Posted to ${where}` : "Posted to its chat's channel";
   }
   if (delivery?.mode === "webhook") return "Sent to a webhook";
+  if (delivery?.mode === "chat") return "Posted into the chat it was made in";
   return "Kept in its run history";
 }
 

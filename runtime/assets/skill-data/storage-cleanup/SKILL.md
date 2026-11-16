@@ -28,7 +28,7 @@ Only these. Each is regenerable or already condemned by a retention rule.
 | `$PLAYER_ONE_TOOLS/uv/cache` | uv download cache -- **the `cache` subdirectory only** | rebuilt on next install |
 | `$PLAYER_ONE_TOOLS/yarn/cache` | yarn cache -- **the `cache` subdirectory only** | rebuilt on next install |
 | Browser **cache** dirs inside a managed profile | rendering and HTTP caches | never the profile, cookies or storage |
-| `update-backups`, `config-backups`, `cleanup-backups` older than 30 days | superseded backups | keep the newest three regardless of age |
+| `update-backups`, `config-backups`, `cleanup-backups` older than 30 days | superseded backups | keep the newest three regardless of age; never a database's copy before a migration (`<name>.db.pre-v<N>-*`): the runtime keeps and rotates those itself |
 | Rotated log files a retention rule has already condemned | old `*.log.N`, rolled archives | never the live log |
 | Trash directories the platform owns (`claude-reset-trash` and similar) | already-deleted items | |
 

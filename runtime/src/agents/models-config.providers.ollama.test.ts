@@ -1,10 +1,21 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads and writes the canonical HOME store: seeded profiles never resolve and
+// the real store accumulates leaks. The decision is memoised per process, so
+// this must run before the first path resolution -- module scope, above the
+// imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 import { resolveOllamaApiBase } from "./models-config.providers.js";
+
+const CONNECTION_KEY = "fixture-ollama-connection-key"; // secret-scan-ok: inert fixture
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -48,17 +59,18 @@ describe("Ollama provider", () => {
     expect(urls.filter((url) => url.endsWith("/api/show"))).toHaveLength(params.show);
   };
 
-  async function withOllamaApiKey<T>(run: () => Promise<T>): Promise<T> {
-    process.env.OLLAMA_API_KEY = "test-key"; // pragma: allowlist secret
-    try {
-      return await run();
-    } finally {
-      delete process.env.OLLAMA_API_KEY;
-    }
+  // Ollama's key comes from its connection (an auth profile), never from
+  // OLLAMA_API_KEY or an inline config key (plan one-provider-connection, phase 7).
+  function connectOllama(agentDir: string): void {
+    saveAuthProfileStore(
+      { version: 1, profiles: { "ollama:default": { type: "api_key", provider: "ollama", key: CONNECTION_KEY } } },
+      agentDir,
+    );
   }
 
-  async function resolveProvidersWithOllamaKey(agentDir: string) {
-    return await withOllamaApiKey(async () => await resolveImplicitProvidersForTest({ agentDir }));
+  async function resolveProvidersWithOllamaConnection(agentDir: string) {
+    connectOllama(agentDir);
+    return await resolveImplicitProvidersForTest({ agentDir });
   }
 
   const createTagModel = (name: string) => ({ name, modified_at: "", size: 1, digest: "" });
@@ -81,35 +93,40 @@ describe("Ollama provider", () => {
     expect(providers?.ollama).toBeUndefined();
   });
 
+  it("should not include ollama on OLLAMA_API_KEY alone: a key in the environment is no connection", async () => {
+    const agentDir = createAgentDir();
+    vi.stubEnv("OLLAMA_API_KEY", "test-key"); // secret-scan-ok: inert fixture
+    const providers = await resolveImplicitProvidersForTest({ agentDir });
+
+    expect(providers?.ollama).toBeUndefined();
+  });
+
   it("should use native ollama api type", async () => {
     const agentDir = createAgentDir();
-    await withOllamaApiKey(async () => {
-      const providers = await resolveImplicitProvidersForTest({ agentDir });
+    const providers = await resolveProvidersWithOllamaConnection(agentDir);
 
-      expect(providers?.ollama).toBeDefined();
-      expect(providers?.ollama?.apiKey).toBe("OLLAMA_API_KEY");
-      expect(providers?.ollama?.api).toBe("ollama");
-      expect(providers?.ollama?.baseUrl).toBe("http://127.0.0.1:11434");
-    });
+    expect(providers?.ollama).toBeDefined();
+    expect(providers?.ollama?.apiKey).toBe(CONNECTION_KEY);
+    expect(providers?.ollama?.api).toBe("ollama");
+    expect(providers?.ollama?.baseUrl).toBe("http://127.0.0.1:11434");
   });
 
   it("should preserve explicit ollama baseUrl on implicit provider injection", async () => {
     const agentDir = createAgentDir();
-    await withOllamaApiKey(async () => {
-      const providers = await resolveImplicitProvidersForTest({
-        agentDir,
-        explicitProviders: {
-          ollama: {
-            baseUrl: "http://192.168.20.14:11434/v1",
-            api: "openai-completions",
-            models: [],
-          },
+    connectOllama(agentDir);
+    const providers = await resolveImplicitProvidersForTest({
+      agentDir,
+      explicitProviders: {
+        ollama: {
+          baseUrl: "http://192.168.20.14:11434/v1",
+          api: "openai-completions",
+          models: [],
         },
-      });
-
-      // Native API strips /v1 suffix via resolveOllamaApiBase()
-      expect(providers?.ollama?.baseUrl).toBe("http://192.168.20.14:11434");
+      },
     });
+
+    // Native API strips /v1 suffix via resolveOllamaApiBase()
+    expect(providers?.ollama?.baseUrl).toBe("http://192.168.20.14:11434");
   });
 
   it("discovers per-model context windows from /api/show", async () => {
@@ -141,7 +158,7 @@ describe("Ollama provider", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const providers = await resolveProvidersWithOllamaKey(agentDir);
+    const providers = await resolveProvidersWithOllamaConnection(agentDir);
     const models = providers?.ollama?.models ?? [];
     const qwen = models.find((model) => model.id === "qwen3:32b");
     const llama = models.find((model) => model.id === "llama3.3:70b");
@@ -168,7 +185,7 @@ describe("Ollama provider", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const providers = await resolveProvidersWithOllamaKey(agentDir);
+    const providers = await resolveProvidersWithOllamaConnection(agentDir);
     const model = providers?.ollama?.models?.find((entry) => entry.id === "qwen3:32b");
     expect(model?.contextWindow).toBe(128000);
     expectDiscoveryCallCounts(fetchMock, { tags: 1, show: 1 });
@@ -198,7 +215,7 @@ describe("Ollama provider", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const providers = await resolveProvidersWithOllamaKey(agentDir);
+    const providers = await resolveProvidersWithOllamaConnection(agentDir);
     const models = providers?.ollama?.models ?? [];
     // 1 call for /api/tags + 200 capped /api/show calls.
     expectDiscoveryCallCounts(fetchMock, { tags: 1, show: 200 });
@@ -222,6 +239,7 @@ describe("Ollama provider", () => {
 
   it("should skip discovery fetch when explicit models are configured", async () => {
     const agentDir = createAgentDir();
+    connectOllama(agentDir);
     enableDiscoveryEnv();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -243,7 +261,6 @@ describe("Ollama provider", () => {
         ollama: {
           baseUrl: "http://remote-ollama:11434/v1",
           models: explicitModels,
-          apiKey: "config-ollama-key", // pragma: allowlist secret
         },
       },
     });
@@ -256,10 +273,10 @@ describe("Ollama provider", () => {
     expect(providers?.ollama?.models).toEqual(explicitModels);
     expect(providers?.ollama?.baseUrl).toBe("http://remote-ollama:11434");
     expect(providers?.ollama?.api).toBe("ollama");
-    expect(providers?.ollama?.apiKey).toBe("config-ollama-key");
+    expect(providers?.ollama?.apiKey).toBe(CONNECTION_KEY);
   });
 
-  it("should preserve explicit apiKey when discovery path has no models and no env key", async () => {
+  it("should not register ollama on a retired inline config apiKey when discovery finds no models", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
 
     const providers = await resolveImplicitProvidersForTest({
@@ -269,11 +286,11 @@ describe("Ollama provider", () => {
           baseUrl: "http://remote-ollama:11434/v1",
           api: "openai-completions",
           models: [],
-          apiKey: "config-ollama-key", // pragma: allowlist secret
+          apiKey: "config-ollama-key", // secret-scan-ok: inert fixture
         },
       },
     });
 
-    expect(providers?.ollama?.apiKey).toBe("config-ollama-key");
+    expect(providers?.ollama).toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -29,6 +30,13 @@ const hasAvailableAuthForProviderMock = vi.hoisted(() =>
 const getApiKeyForModelMock = vi.hoisted(() =>
   vi.fn(async () => ({ apiKey: "test-key", source: "test", mode: "api-key" })),
 );
+// The provider access seam: every provider connected unless a case says not. A
+// transcription call takes its key from the connection (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
 const fetchRemoteMediaMock = vi.hoisted(() => vi.fn());
 const runExecMock = vi.hoisted(() => vi.fn());
 const runCommandWithTimeoutMock = vi.hoisted(() => vi.fn());
@@ -149,6 +157,9 @@ describe("applyMediaUnderstanding – echo transcript", () => {
       ensureAuthProfileStore: vi.fn(async () => ({})),
       resolveAuthProfileOrder: vi.fn(() => []),
     }));
+    vi.doMock("../agents/providers/provider-access.js", async (importOriginal) =>
+      (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+    );
     vi.doMock("../media/fetch.js", () => ({
       fetchRemoteMedia: fetchRemoteMediaMock,
       MediaFetchError: MediaFetchErrorMock,
@@ -195,7 +206,10 @@ describe("applyMediaUnderstanding – echo transcript", () => {
     await fs.mkdir(baseDir, { recursive: true });
     suiteTempMediaRootDir = await fs.mkdtemp(path.join(baseDir, TEMP_MEDIA_PREFIX));
     const mod = await import("./apply.js");
-    applyMediaUnderstanding = mod.applyMediaUnderstanding;
+    applyMediaUnderstanding = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await mod.applyMediaUnderstanding(params);
+    };
     const runner = await import("./runner.js");
     clearMediaUnderstandingBinaryCacheForTests = runner.clearMediaUnderstandingBinaryCacheForTests;
   });

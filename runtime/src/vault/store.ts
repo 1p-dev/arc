@@ -4,8 +4,9 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE, normalizeLegacyVaultPrincipalId } from "../canon/legacy-names.js";
 import { resolveStateDir } from "../config/paths.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../player-one-db/store-pre-migration-copy.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   decryptVaultRecord,
@@ -50,6 +51,7 @@ import {
 } from "./use-policy.js";
 
 const SCHEMA_VERSION = 8;
+const readVaultSchema = readSettingsSchema("vault_metadata", "value");
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
@@ -902,7 +904,23 @@ export class VaultStore {
       fs.mkdirSync(path.dirname(this.#dbPath), { recursive: true, mode: 0o700 });
     }
     const sqlite = requireNodeSqlite();
-    this.#db = new sqlite.DatabaseSync(this.#dbPath);
+    const db = new sqlite.DatabaseSync(this.#dbPath);
+    // A vault this build would migrate is copied first, as it is: its secrets
+    // are encrypted column by column under a key kept elsewhere, so the copy
+    // holds the same ciphertext and nothing is decrypted. A copy that cannot be
+    // made leaves the file unmigrated and throws from here.
+    try {
+      copyStoreBeforeMigration({
+        db,
+        file: this.#dbPath,
+        codeVersion: SCHEMA_VERSION,
+        readStoredVersion: readVaultSchema,
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+    this.#db = db;
     // auto_vacuum first: it takes effect only on a new file, before anything
     // (the WAL switch included) writes its header, and is ignored on an
     // existing one. A vault created now can then give back the pages the audit

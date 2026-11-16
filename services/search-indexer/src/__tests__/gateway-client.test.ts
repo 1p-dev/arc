@@ -100,6 +100,8 @@ describe("GatewayHistoryReader", () => {
     const reports = await reader.readReports("session:a");
 
     expect(catalog.nextCursor).toBe("cursor-2");
+    // A gateway older than the searchable marks sends no flag, and the page says nothing either.
+    expect(catalog).not.toHaveProperty("searchableMarks");
     expect(exact?.sessionKey).toBe("session:a");
     expect(history.items).toHaveLength(1);
     expect(reports.reports[0]?.operationId).toBe("op-a");

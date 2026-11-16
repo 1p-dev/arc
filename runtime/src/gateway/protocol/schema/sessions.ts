@@ -1,4 +1,12 @@
 import { Type } from "@sinclair/typebox";
+import {
+  COMPACTION_IDLE_PERCENT_RANGE,
+  COMPACTION_SUMMARY_PERCENT_RANGE,
+  COMPACTION_SUMMARY_TOKENS_RANGE,
+  COMPACTION_TRIGGER_PERCENT_RANGE,
+} from "../../../config/compaction-settings.js";
+import { TEAM_CHAT_DISPLAY_MODES } from "../../../infra/team-chat-display.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
@@ -143,9 +151,57 @@ export const SessionsAbortParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const integerIn = (range: { min: number; max: number }) => Type.Integer({ minimum: range.min, maximum: range.max });
+
+/**
+ * A change to a session's compaction settings, in their one shape
+ * (config/compaction-settings.ts, whose ranges these are). A field it names is
+ * set, a field set to null goes back to the default, and the rest are left.
+ * Only type and range are checked: a combination that cannot work is clamped
+ * where it is used, never refused.
+ */
+export const CompactionSettingsPatchSchema = Type.Object(
+  {
+    trigger: Type.Optional(
+      Type.Union([
+        Type.Literal("full"),
+        Type.Object({ percent: integerIn(COMPACTION_TRIGGER_PERCENT_RANGE) }, { additionalProperties: false }),
+        Type.Null(),
+      ]),
+    ),
+    summary: Type.Optional(
+      Type.Union([
+        Type.Object({ tokens: integerIn(COMPACTION_SUMMARY_TOKENS_RANGE) }, { additionalProperties: false }), // secret-scan-ok -- token count
+        Type.Object({ percent: integerIn(COMPACTION_SUMMARY_PERCENT_RANGE) }, { additionalProperties: false }),
+        Type.Null(),
+      ]),
+    ),
+    idle: Type.Optional(
+      Type.Union([
+        Type.Object(
+          {
+            enabled: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+            percent: Type.Optional(Type.Union([integerIn(COMPACTION_IDLE_PERCENT_RANGE), Type.Null()])),
+          },
+          { additionalProperties: false },
+        ),
+        Type.Null(),
+      ]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 export const SessionsPatchParamsSchema = Type.Object(
   {
     key: NonEmptyString,
+    /**
+     * Create only: the patch is refused when the key already has a row,
+     * checked by the applier under the store lock. A spawn sends it on the
+     * patch that makes its child, so a key that names an existing session
+     * never patches, adopts or later deletes that session.
+     */
+    failIfExists: Type.Optional(Type.Boolean()),
     label: Type.Optional(Type.Union([SessionLabelString, Type.Null()])),
     /**
      * One sentence saying what this chat is for, from the agent that spawned
@@ -181,12 +237,23 @@ export const SessionsPatchParamsSchema = Type.Object(
      * before (old tracker #331).
      */
     initiatedBy: Type.Optional(Type.Literal("agent")),
+    /**
+     * Start the chat on Auto: its next turn asks the decision model for its
+     * model and effort before it runs, and pins the answer (agents/auto-model).
+     * Not beside a `model` or `thinkingLevel`, not on a pinned chat, and
+     * refused while no decision model can answer. The spawns start their chats
+     * on Auto through this.
+     */
+    autoModel: Type.Optional(Type.Literal(true)),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     /** Append a child session key to this session's forward children index. */
     appendChildSessionKey: Type.Optional(NonEmptyString),
     spawnedWorkspaceDir: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
-    /** A helper chat's operator-device stamp: why it may not reach the operator's paired devices. Immutable. */
-    operatorDeviceDenial: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /**
+     * A helper chat's origin: where the turn that started it came from
+     * (`sessions/message-origin.ts`). Set with its parentage; immutable.
+     */
+    messageOrigin: Type.Optional(Type.Union([Type.String({ enum: [...MESSAGE_ORIGINS] }), Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     rootSessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),
@@ -200,6 +267,18 @@ export const SessionsPatchParamsSchema = Type.Object(
      * the agent's state directory, read back through `sessions.modelCopy.*`.
      */
     captureModelCopy: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+    /**
+     * This session's compaction settings: when it compacts, how large the
+     * summary is, and whether it compacts while idle. `null` clears them all,
+     * so every field takes the configuration's default again.
+     */
+    compaction: Type.Optional(Type.Union([CompactionSettingsPatchSchema, Type.Null()])),
+    /**
+     * How this chat alone draws its messages between agents (show, compact or
+     * hide), over the operator's value for every chat. `null` clears it, so the
+     * chat follows that value again.
+     */
+    teamChatDisplay: Type.Optional(Type.Union([Type.String({ enum: [...TEAM_CHAT_DISPLAY_MODES] }), Type.Null()])),
   },
   { additionalProperties: false },
 );
@@ -300,7 +379,14 @@ export const SessionsHarnessRequestsReadParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const SessionGroupGetParamsSchema = Type.Object({ key: NonEmptyString }, { additionalProperties: false });
+export const SessionGroupGetParamsSchema = Type.Object(
+  {
+    key: NonEmptyString,
+    /** Keep the linked chats in the Trash, which the live tree leaves out. */
+    includeTrashed: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
 
 export const SessionsDeleteParamsSchema = Type.Object(
   {
@@ -321,14 +407,6 @@ export const SessionsDeleteParamsSchema = Type.Object(
     parentKey: Type.Optional(NonEmptyString),
     // Internal control: when false, still unbind thread bindings but skip hook emission.
     emitLifecycleHooks: Type.Optional(Type.Boolean()),
-  },
-  { additionalProperties: false },
-);
-
-export const SessionsCompactParamsSchema = Type.Object(
-  {
-    key: NonEmptyString,
-    maxLines: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );

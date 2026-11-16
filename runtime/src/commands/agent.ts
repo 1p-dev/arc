@@ -7,11 +7,18 @@
 // The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import {
+  buildHarnessManagerInputText,
+  inputFromHarnessManager,
+  teamChatFromHarnessManager,
+} from "../acp/harness-manager.js";
+import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
-import { toAcpRuntimeError } from "../acp/runtime/errors.js";
+import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
@@ -20,8 +27,10 @@ import {
   resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
 
 const log = createSubsystemLogger("commands/agent");
+const autoLog = createTaggedLogger(log, "auto-model");
 
 // G1 patch: prepare-phase timing — the dark span BEFORE the embedded-run
 // turn-timing window (turn-timing.ts only measures lane-wait onward). Gated by
@@ -33,7 +42,6 @@ function ttTag(key: string | undefined): string {
   return s.length > 28 ? `…${s.slice(-28)}` : s;
 }
 
-import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -43,6 +51,10 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
+import { autoHasRoutableChoice } from "../agents/auto-model/available.js";
+import { shouldAskAuto } from "../agents/auto-model/due.js";
+import { AUTO_ROUTE_DECISION_EVT, autoRoutePlan } from "../agents/auto-model/precedence.js";
+import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
@@ -63,7 +75,6 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
-import { noConnectedProviderFailure } from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -90,18 +101,24 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
 } from "../agents/model-selection.js";
+import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
-import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
+import {
+  flushSessionManagerWithoutAssistant,
+  prepareSessionManagerForRun,
+} from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
+import { readRoutingTable } from "../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
+import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
@@ -158,6 +175,7 @@ import {
   assertPassthroughSessionGenerationIdentity,
   establishPassthroughSessionGenerationIdentity,
 } from "../gateway/passthrough-session-identity.js";
+import { isSessionHalted } from "../gateway/session-lifecycle-state.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
@@ -176,16 +194,19 @@ import { isToolsLoadContinuationInputProvenance } from "../sessions/input-proven
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
+import { AUTO_MODEL_PINNED_REASON } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
-import type { InboundSystemEntry } from "../sessions/system-entry.js";
+import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
+import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
@@ -236,7 +257,10 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeSelectedModel"
   | "fallbackNoticeActiveModel"
   | "fallbackNoticeReason"
-  | "claudeCliSessionId";
+  | "claudeCliSessionId"
+  | "modelInitiatedBy"
+  | "autoModelPending"
+  | "autoModelChoice";
 
 const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "providerOverride",
@@ -248,6 +272,12 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeActiveModel",
   "fallbackNoticeReason",
   "claudeCliSessionId",
+  // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
+  "modelInitiatedBy",
+  // Cleared once Auto has asked, whatever it answered, so a chat is asked once.
+  "autoModelPending",
+  // Cleared with a pin that is not Auto's (sessions/model-overrides.ts).
+  "autoModelChoice",
 ];
 
 const OVERRIDE_VALUE_MAX_LENGTH = 256;
@@ -364,6 +394,242 @@ async function persistExternalTurnTranscript(params: {
     return params.sessionEntry;
   }
 
+  const { sessionManager, sessionFile, sessionEntry } = await openExternalTurnSessionManager(params);
+
+  if (promptText) {
+    sessionManager.appendMessage(externalTurnUserMessage(promptText, params) as never);
+  }
+
+  if (replyText) {
+    sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: replyText }],
+      api: "openai-responses",
+      provider: params.assistantProvider ?? "player-one",
+      model: params.assistantModel ?? "acp-runtime",
+      usage: EXTERNAL_TRANSCRIPT_USAGE,
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+  }
+
+  if (!params.teamChat) {
+    announceExternalTurnTranscript(sessionFile, params.sessionKey);
+  }
+  return sessionEntry;
+}
+
+/**
+ * An ACP turn's live transcript (acp-turn-transcript.ts) over the session's
+ * guarded transcript. It is written only while the turn holds the session
+ * (`start` and `settle` are the control plane's turn hooks), so the turn
+ * before it has finished writing and the next one has not begun, and each
+ * append takes the session's write lock and reopens the transcript when
+ * another writer changed it since this turn's last row, so a row always hangs
+ * off the transcript's real last entry. A transcript that cannot be opened or
+ * written loses its rows, never the turn: the harness still runs and its reply
+ * is still delivered.
+ */
+function createAcpTurnTranscriptWriter(
+  params: Omit<Parameters<typeof openExternalTurnSessionManager>[0], "allowSyntheticToolResults"> & {
+    runId: string;
+    userText: string;
+    /** A system turn's typed entries, written as the system rows they are in place of a user message. */
+    systemEntries?: readonly InputSystemEntry[];
+  },
+) {
+  type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
+  let opened: Opened | undefined;
+  let lastSize: number | undefined;
+  let writeFailed = false;
+  let wroteAny = false;
+  let wroteUserTurn = false;
+  /** A system turn's rows, written once the harness has the prompt, so a turn that never reached it is delivered again. */
+  let pendingSystemRows: Array<Record<string, unknown>> = [];
+  let chain: Promise<void> = Promise.resolve();
+  const guardOpts = {
+    agentId: params.sessionAgentId,
+    sessionKey: params.sessionKey,
+    clientMessageId: params.clientMessageId,
+    uiResponse: params.uiResponse,
+    inputProvenance: params.inputProvenance,
+    teamChat: params.teamChat,
+    // The writer pairs every call with its own result, so the guard adds none.
+    allowSyntheticToolResults: false,
+  };
+  const fileSize = (file: string): number | undefined => {
+    try {
+      return fsSync.statSync(file).size;
+    } catch {
+      return undefined;
+    }
+  };
+  const fail = (what: string, error: unknown) => {
+    writeFailed = true;
+    log.warn(
+      `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  };
+  const appendNow = async (message: Record<string, unknown>) => {
+    if (!opened || writeFailed) {
+      return;
+    }
+    const lock = await acquireSessionWriteLock({ sessionFile: opened.sessionFile });
+    try {
+      if (fileSize(opened.sessionFile) !== lastSize) {
+        // Another writer appended since this turn's last row: hang the next one off theirs.
+        opened = { ...opened, sessionManager: guardSessionManager(SessionManager.open(opened.sessionFile), guardOpts) };
+      }
+      opened.sessionManager.appendMessage(message as never);
+      // A new session's manager keeps a user row in memory until an assistant row exists.
+      flushSessionManagerWithoutAssistant(opened.sessionManager);
+      lastSize = fileSize(opened.sessionFile);
+      wroteAny = true;
+    } finally {
+      await lock.release();
+    }
+  };
+  const writer = createAcpTurnTranscript({
+    append: (message) => {
+      chain = chain.then(() => appendNow(message)).catch((error: unknown) => fail("write", error));
+    },
+    emit: (event) => emitAgentEvent({ runId: params.runId, stream: event.stream, data: event.data }),
+    now: () => Date.now(),
+  });
+  const writeSystemRows = () => {
+    for (const row of pendingSystemRows) {
+      writer.begin(row);
+    }
+    if (pendingSystemRows.length > 0) {
+      wroteUserTurn = true;
+    }
+    pendingSystemRows = [];
+  };
+  return {
+    get sessionEntry() {
+      return opened?.sessionEntry ?? params.sessionEntry;
+    },
+    /** True when the turn's user message is written (or was, by an earlier delivery), so a failure path writes it no second time. */
+    get wroteUserTurn() {
+      return wroteUserTurn;
+    },
+    /** The turn took the session: open the transcript and write its input, a user message or system rows. */
+    async start(): Promise<void> {
+      try {
+        opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
+        lastSize = fileSize(opened.sessionFile);
+      } catch (error) {
+        fail("open", error);
+        return;
+      }
+      // The run id marks the user message, so a turn the queue delivers again
+      // after a restart finds its input written and writes it no second time.
+      const already = opened.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
+        );
+      if (already) {
+        wroteUserTurn = true;
+        return;
+      }
+      if (params.systemEntries) {
+        // Each entry is keyed by its own idempotency key, as an embedded run
+        // writes it, so the queue's delivery proof finds it and a redelivery
+        // writes it no second time. Held until the harness answers (below).
+        const written = new Set(
+          opened.sessionManager
+            .getEntries()
+            .map((entry) =>
+              entry.type === "message" ? (entry.message as { idempotencyKey?: unknown }).idempotencyKey : undefined,
+            ),
+        );
+        pendingSystemRows = params.systemEntries
+          .filter((entry) => !written.has(entry.idempotencyKey))
+          .map((entry) => buildSystemEntryMessage(entry) as unknown as Record<string, unknown>);
+        return;
+      }
+      if (params.userText) {
+        writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
+        await chain;
+        wroteUserTurn = wroteAny;
+      }
+    },
+    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => {
+      writeSystemRows();
+      writer.onEvent(event);
+    },
+    /**
+     * The turn gave the session back: write what is left, and wait for every
+     * row. A system turn that failed before the harness said anything leaves
+     * its rows unwritten, so the queue delivers it again rather than finding
+     * it done.
+     */
+    async settle(settleParams: { interrupted: boolean; failed?: boolean }): Promise<void> {
+      if (!settleParams.failed) {
+        writeSystemRows();
+      }
+      writer.finish(settleParams);
+      await chain;
+      if (opened && wroteAny && !params.teamChat) {
+        announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);
+      }
+    },
+    finalText: () => writer.finalText(),
+    hasOutput: () => writer.hasOutput(),
+  };
+}
+
+/** The user message an external turn writes: its text, stamped with the client's id and a card answer. */
+function externalTurnUserMessage(
+  promptText: string,
+  params: { clientMessageId?: AgentCommandOpts["clientMessageId"]; uiResponse?: AgentCommandOpts["uiResponse"] },
+) {
+  return applyUiResponseStampToUserMessage(
+    applyClientMessageIdToUserMessage(
+      {
+        role: "user",
+        content: promptText,
+        timestamp: Date.now(),
+      },
+      params.clientMessageId,
+    ),
+    params.uiResponse,
+  );
+}
+
+/**
+ * Named on the live push: without a key every listener resolves the session
+ * from the file path, and that fallback walks the whole session index doing
+ * filesystem syscalls (e4f684338).
+ */
+function announceExternalTurnTranscript(sessionFile: string, sessionKey: string): void {
+  const broadcastSessionKey = canonicalSessionKeyForBroadcast(sessionKey);
+  emitSessionTranscriptUpdate({
+    sessionFile,
+    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+  });
+}
+
+/** The session's transcript, opened through the guard for an external turn's writes. */
+async function openExternalTurnSessionManager(params: {
+  sessionId: string;
+  sessionKey: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  sessionAgentId: string;
+  threadId?: string | number;
+  sessionCwd: string;
+  clientMessageId?: AgentCommandOpts["clientMessageId"];
+  uiResponse?: AgentCommandOpts["uiResponse"];
+  inputProvenance?: AgentCommandOpts["inputProvenance"];
+  teamChat?: AgentCommandOpts["teamChat"];
+  expectedSessionId?: string | null;
+  /** False for a writer that pairs every tool call with its own result (an ACP turn's). */
+  allowSyntheticToolResults?: boolean;
+}) {
   const { sessionFile, sessionEntry } = await resolveSessionTranscriptFile({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
@@ -394,6 +660,7 @@ async function persistExternalTurnTranscript(params: {
     uiResponse: params.uiResponse,
     inputProvenance: params.inputProvenance,
     teamChat: params.teamChat,
+    ...(params.allowSyntheticToolResults === false ? { allowSyntheticToolResults: false } : {}),
   });
   await prepareSessionManagerForRun({
     sessionManager,
@@ -403,47 +670,7 @@ async function persistExternalTurnTranscript(params: {
     cwd: params.sessionCwd,
     playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
   });
-
-  if (promptText) {
-    sessionManager.appendMessage(
-      applyUiResponseStampToUserMessage(
-        applyClientMessageIdToUserMessage(
-          {
-            role: "user",
-            content: promptText,
-            timestamp: Date.now(),
-          },
-          params.clientMessageId,
-        ),
-        params.uiResponse,
-      ),
-    );
-  }
-
-  if (replyText) {
-    sessionManager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: replyText }],
-      api: "openai-responses",
-      provider: params.assistantProvider ?? "player-one",
-      model: params.assistantModel ?? "acp-runtime",
-      usage: EXTERNAL_TRANSCRIPT_USAGE,
-      stopReason: "stop",
-      timestamp: Date.now(),
-    });
-  }
-
-  if (!params.teamChat) {
-    // Named on the live push: without a key every listener resolves the session
-    // from the file path, and that fallback walks the whole session index doing
-    // filesystem syscalls (e4f684338).
-    const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
-    emitSessionTranscriptUpdate({
-      sessionFile,
-      ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
-    });
-  }
-  return sessionEntry;
+  return { sessionManager, sessionFile, sessionEntry };
 }
 
 function runAgentAttempt(params: {
@@ -1267,9 +1494,28 @@ async function agentCommandInternalAdmitted(
 
     if (acpResolution?.kind === "ready" && sessionKey) {
       assertEngramEmbeddedRuntime({ agentId: sessionAgentId, runtime: "acp" });
-      if (opts.inputSystemEntry) {
-        throw new Error("Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.");
+      // A typed system entry (a lock granted or timed out, a timer) is the
+      // harness's prompt, tagged as Player One's notice and written as the
+      // system row it is (`acp/harness-system-notice.ts`). Live voice is not:
+      // a harness has no voice.
+      const systemEntries = opts.inputSystemEntries ?? (opts.inputSystemEntry ? [opts.inputSystemEntry] : undefined);
+      const systemEntryRefusal = systemEntries ? harnessSystemEntryRefusal(systemEntries) : undefined;
+      if (systemEntryRefusal) {
+        throw new Error(systemEntryRefusal);
       }
+      // A harness its manager halted takes no notice until the manager's next
+      // message lifts the halt: an embedded agent reads the stop in its own
+      // history, a harness never sees it, so a lock or a timer would set it
+      // working again. Asked when the turn takes the session, since a notice
+      // may have waited behind the turn the halt cut.
+      let skippedWhileHalted = false;
+      const skipNoticeWhileHalted = () => {
+        skippedWhileHalted = isSessionHalted(sessionKey);
+        if (skippedWhileHalted) {
+          log.info(`evt=harness-notice-skipped reason=halted session=${sessionKey}`);
+        }
+        return skippedWhileHalted;
+      };
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
         sessionKey,
@@ -1284,8 +1530,37 @@ async function agentCommandInternalAdmitted(
         },
       });
 
-      const visibleTextAccumulator = createAcpVisibleTextAccumulator();
+      // The turn is written as it runs (acp-turn-transcript.ts): its user
+      // message now, its thinking, tool calls and results as the harness
+      // reports them, its last text at the end.
+      const turnTranscript = createAcpTurnTranscriptWriter({
+        runId,
+        sessionId,
+        sessionKey,
+        sessionEntry,
+        sessionStore,
+        storePath,
+        sessionAgentId,
+        threadId: opts.threadId,
+        sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
+        clientMessageId: opts.clientMessageId,
+        uiResponse: opts.uiResponse,
+        inputProvenance: opts.inputProvenance,
+        teamChat: opts.teamChat,
+        expectedSessionId,
+        userText: opts.message ?? body,
+        ...(systemEntries ? { systemEntries } : {}),
+      });
       let stopReason: string | undefined;
+      let turnCancelled = false;
+      // A teammate's message to this harness is answered to its sender: the
+      // harness cannot call `teammate(send)`, so the run's final reply is
+      // relayed back (acp-teammate-reply.ts). Loaded here because the relay
+      // reaches the session-input runtime, which no other turn needs.
+      let teammateReply: { dispose: () => void } | undefined;
+      // A restart's resume tells the harness's manager how it ended, as the
+      // turn it replaces would have (acp-restart-relay.ts).
+      let restartRelay: { dispose: () => void } | undefined;
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
         if (dispatchPolicyError) {
@@ -1297,10 +1572,21 @@ async function agentCommandInternalAdmitted(
           throw agentPolicyError;
         }
 
-        const acpPrompt =
-          opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-            ? buildTeamChatModelText(body, opts.teamChat.record)
-            : body;
+        // A message from the session that started this harness is tagged as
+        // its manager's, its start's directive included, so the harness acts
+        // on it (`acp/harness-manager.ts`); anyone else's keeps the teammate tag.
+        const managerOutsideTeamChat = opts.teamChat
+          ? undefined
+          : inputFromHarnessManager({ entry: sessionEntry, provenance: opts.inputProvenance });
+        const acpPrompt = systemEntries
+          ? buildHarnessSystemNoticeText(systemEntries)
+          : opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
+            ? buildTeamChatModelText(body, opts.teamChat.record, {
+                fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
+              })
+            : managerOutsideTeamChat
+              ? buildHarnessManagerInputText(body, managerOutsideTeamChat)
+              : body;
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,
           prompt: acpPrompt,
@@ -1309,79 +1595,136 @@ async function agentCommandInternalAdmitted(
           forceReplyTimestamp: isNewSession,
           timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
         });
+        if (opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)) {
+          try {
+            const { startAcpTeammateReplyRelay } = await import("../agents/acp-teammate-reply.js");
+            teammateReply = startAcpTeammateReplyRelay({
+              runId,
+              sessionKey,
+              agentId: acpAgent,
+              teamChat: opts.teamChat,
+              origin: opts.inputProvenance?.origin,
+            });
+          } catch (relayError) {
+            // The sender loses the reply, never the turn.
+            log.warn(`ACP teammate reply relay unavailable for ${sessionKey}: ${String(relayError)}`);
+          }
+        }
+        if (systemEntries?.some((entry) => entry.type === "gateway-restart")) {
+          try {
+            const { startHarnessRestartRelay } = await import("../agents/acp-restart-relay.js");
+            restartRelay = startHarnessRestartRelay({
+              runId,
+              sessionKey,
+              entry: sessionEntry,
+              agentId: acpAgent,
+              systemEntries,
+            });
+          } catch (relayError) {
+            // The manager loses the word, never the turn.
+            log.warn(`ACP restart relay unavailable for ${sessionKey}: ${String(relayError)}`);
+          }
+        }
         await acpManager.runTurn({
           cfg,
           sessionKey,
           text: timedPrompt,
-          mode: "prompt",
+          // A notice waits for a running turn rather than cutting it, as a
+          // `wake` takes an agent's next turn: what the harness was given to
+          // do, by its manager or the operator, outranks the news.
+          mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
+          ...(systemEntries ? { skipTurn: skipNoticeWhileHalted } : {}),
           onEvent: (event) => {
             if (event.type === "done") {
               stopReason = event.stopReason;
-              return;
             }
-            if (event.type !== "text_delta") {
-              // Tool calls, plans and other non-text activity end the current
-              // visible text segment; the next output chunk starts a paragraph.
-              visibleTextAccumulator.markBoundary();
-              return;
+            turnTranscript.onEvent(event);
+          },
+          onTurnStart: () => turnTranscript.start(),
+          onTurnSettled: ({ failed, cancelled }) => {
+            // A turn cut short on purpose (a newer message, Stop) is not an
+            // answer, and the harness may report its end or a failure as it
+            // stops: the sender hears from the turn that replaced it.
+            if (cancelled) {
+              turnCancelled = true;
+              teammateReply?.dispose();
+              restartRelay?.dispose();
             }
-            if (event.stream && event.stream !== "output") {
-              visibleTextAccumulator.markBoundary();
-              return;
-            }
-            if (!event.text) {
-              return;
-            }
-            const visibleUpdate = visibleTextAccumulator.consume(event.text);
-            if (!visibleUpdate) {
-              return;
-            }
-            emitAgentEvent({
-              runId,
-              stream: "assistant",
-              data: {
-                text: visibleUpdate.text,
-                delta: visibleUpdate.delta,
-              },
+            return turnTranscript.settle({
+              interrupted: failed || cancelled || stopReason === "cancelled",
+              failed,
             });
           },
         });
+        sessionEntry = turnTranscript.sessionEntry;
+        // The harness itself reported a cancelled turn. A halted harness took
+        // no turn: its manager halted it and needs no word of the resume.
+        if (stopReason === "cancelled" || skippedWhileHalted) {
+          teammateReply?.dispose();
+          restartRelay?.dispose();
+        }
+        // A turn that ends with nothing to read, and was not stopped on purpose,
+        // is a failure the chat says so: a blank turn left the operator's next
+        // messages looking dead (Codex chat on mai, 2026-11-13).
+        if (
+          stopReason !== "cancelled" &&
+          !turnCancelled &&
+          !skippedWhileHalted &&
+          opts.abortSignal?.aborted !== true &&
+          !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !turnTranscript.hasOutput()
+        ) {
+          throw new AcpRuntimeError(
+            "ACP_TURN_FAILED",
+            `${acpAgent} finished the turn without replying or running any step. Send your message again.`,
+          );
+        }
       } catch (error) {
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP turn failed before completion.",
         });
-        try {
-          const resolved = await resolveSessionTranscriptFile({
-            sessionId,
-            sessionKey,
-            sessionEntry,
-            sessionStore,
-            storePath,
-            agentId: sessionAgentId,
-            threadId: opts.threadId,
-            expectedSessionId,
-          });
-          sessionEntry = resolved.sessionEntry;
-          await persistFailedUserTurn({
-            sessionFile: resolved.sessionFile,
-            sessionId,
-            sessionKey,
-            sessionAgentId,
-            playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
-            message: opts.message ?? body,
-            images: opts.images,
-            clientMessageId: opts.clientMessageId,
-            uiResponse: opts.uiResponse,
-            inputProvenance: opts.inputProvenance,
-            teamChat: opts.teamChat,
-            idempotencyKey: runId,
-          });
-        } catch (persistError) {
-          log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
+        // What the harness did before it failed or was stopped is written by the
+        // turn's settled hook; a turn that never took the session wrote nothing.
+        sessionEntry = turnTranscript.sessionEntry;
+        // A system turn has no user message to keep: the queue that delivered
+        // it tries it again, as for an embedded run.
+        if (!turnTranscript.wroteUserTurn && !systemEntries) {
+          try {
+            const resolved = await resolveSessionTranscriptFile({
+              sessionId,
+              sessionKey,
+              sessionEntry,
+              sessionStore,
+              storePath,
+              agentId: sessionAgentId,
+              threadId: opts.threadId,
+              expectedSessionId,
+            });
+            sessionEntry = resolved.sessionEntry;
+            // Past lifecycle start: the turn may have run tools, so its input is
+            // written whatever ended it, a draining gateway included. The
+            // failure is deliberately not passed (`drain-hold.ts`).
+            await persistFailedUserTurn({
+              sessionFile: resolved.sessionFile,
+              sessionId,
+              sessionKey,
+              sessionAgentId,
+              playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
+              message: opts.message ?? body,
+              images: opts.images,
+              clientMessageId: opts.clientMessageId,
+              uiResponse: opts.uiResponse,
+              inputProvenance: opts.inputProvenance,
+              teamChat: opts.teamChat,
+              idempotencyKey: runId,
+            });
+          } catch (persistError) {
+            log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
+          }
         }
         emitAgentEvent({
           runId,
@@ -1395,31 +1738,7 @@ async function agentCommandInternalAdmitted(
         throw acpError;
       }
 
-      const finalTextRaw = visibleTextAccumulator.finalizeRaw();
-      const finalText = visibleTextAccumulator.finalize();
-      try {
-        sessionEntry = await persistExternalTurnTranscript({
-          body: opts.message ?? body,
-          finalText: finalTextRaw,
-          sessionId,
-          sessionKey,
-          sessionEntry,
-          sessionStore,
-          storePath,
-          sessionAgentId,
-          threadId: opts.threadId,
-          sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
-          clientMessageId: opts.clientMessageId,
-          uiResponse: opts.uiResponse,
-          inputProvenance: opts.inputProvenance,
-          teamChat: opts.teamChat,
-          expectedSessionId,
-        });
-      } catch (error) {
-        log.warn(
-          `ACP transcript persistence failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      const finalText = turnTranscript.finalText();
 
       emitAgentEvent({
         runId,
@@ -1633,6 +1952,190 @@ async function agentCommandInternalAdmitted(
     let model: string | undefined = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
+    // A chat started on Auto, or one whose route is an Auto pick, chooses its
+    // model and effort before its turn: the decision model answers from the
+    // prompt, the routing table and the eligible models (an Auto pick's listed
+    // models only), and the answer is pinned as Auto's, then read below like
+    // any other pin, refusals and all. Auto never holds a turn up: a failure
+    // or an unsure answer leaves routing's own model, and the chat is not
+    // asked again (agents/auto-model).
+    const startedOnAuto = sessionEntry?.autoModelPending === true;
+    // Which of the operator's routes come before Auto's own choice, decided
+    // once from the route that serves the chat (agents/auto-model/precedence.ts):
+    // a chat started on Auto overrides the route it showed, except the route
+    // for the kind of work its run declares; a rule set to Auto pick picks
+    // among its own models and asks no kind of work.
+    const autoPlan =
+      startedOnAuto || route.autoPick
+        ? autoRoutePlan({
+            route,
+            startedOnAuto,
+            ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+            table: readRoutingTable(),
+          })
+        : undefined;
+    // The level Auto writes as the chat's own, for THIS turn too. The chat's
+    // level was read when the session resolved, before Auto asked, so without
+    // this the first turn ran at routing's level and the second at Auto's, and
+    // the transcript showed the change as an effort divider (mai, 2026-11-11:
+    // "Effort Low" after the second reply of a chat Auto had set to low).
+    let autoThinking: ThinkLevel | undefined;
+    const autoDue =
+      sessionEntry !== undefined &&
+      shouldAskAuto({
+        startedOnAuto,
+        routeIsAutoPick: route.autoPick !== undefined,
+        askedBefore: sessionEntry.autoModelAsked === true,
+        pinned: Boolean(sessionEntry.modelOverride),
+        callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
+        liveVoiceRoute: voiceRouteOverridesSessionModel,
+      });
+    // The operator's route for the run's kind of work answers instead of the decision model.
+    const autoRouteServes = autoDue && autoPlan?.kind === "route";
+    const askAuto = autoDue && !autoRouteServes;
+    // Auto works only with what the rule lets run by itself: with no chat model
+    // used automatically it does not start, asks no decision model and spends
+    // neither flag, and the turn takes routing's answer, which with nothing
+    // routable is the "Select a model" refusal below (agents/no-model-failure.ts).
+    const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg);
+    if ((startedOnAuto || askAuto) && !autoCanStart) {
+      log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);
+    }
+    if (sessionEntry && autoCanStart && sessionStore && sessionKey) {
+      const entry = sessionEntry;
+      // The start flag is spent on the first turn, whether or not Auto could ask.
+      delete entry.autoModelPending;
+      if (autoRouteServes && autoPlan?.kind === "route" && route.primary && routingContext.scope) {
+        // The operator's route for this run's kind of work serves it, in its
+        // own order: nothing is pinned and no decision model is asked.
+        const chosen = modelKey(route.primary.provider, route.primary.model);
+        entry.autoModelChoice = { via: "route", model: chosen, route: routingContext.scope };
+        autoLog.info({
+          evt: AUTO_ROUTE_DECISION_EVT,
+          session: sessionKey,
+          via: "route",
+          route: routingContext.scope,
+          rule: autoPlan.ruleId,
+          model: chosen,
+        });
+      } else if (askAuto && autoPlan) {
+        entry.autoModelAsked = true;
+        const outcome = await runAutoModel({
+          cfg,
+          agentDir,
+          prompt: body,
+          ...((route.autoPick?.ruleId ?? route.matchedRuleId)
+            ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
+            : {}),
+          ...(autoPlan.kind !== "route" && autoPlan.narrowTo.length > 0 ? { narrowTo: autoPlan.narrowTo } : {}),
+          // The operator's routes for kinds of work (an advanced rule on
+          // scope coding, say): a request that clearly is that work is served
+          // by that route, resolved in this chat's own context. Asked only of
+          // top-level Auto: a rule set to Auto pick is resolved in one step.
+          ...(autoPlan.kind === "classify"
+            ? {
+                workRoutes: autoWorkChoices({
+                  cfg,
+                  ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
+                  ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+                  routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
+                }),
+              }
+            : {}),
+          // Auto's effort starts from routing's level for the model it picks,
+          // the one this run would take with no level of the chat's own, and
+          // only moves it: down for a clearly basic request, up for a complex
+          // one (agents/auto-model/effort.ts).
+          ...(route.thinking ? { routeThinking: route.thinking } : {}),
+          effortBaseline: (provider, model, entryLevel) =>
+            resolveAttemptThinking({
+              cfg,
+              provider,
+              model,
+              agentId: sessionAgentId,
+              route: {
+                source: route.source,
+                ...(entryLevel ? { thinking: { [modelKey(provider, model)]: entryLevel } } : {}),
+              },
+            }).level,
+          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+        });
+        if (outcome.kind === "chosen") {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: { provider: outcome.provider, model: outcome.model },
+            initiatedBy: "auto",
+          });
+          // A chat started on Auto asked for the model and the effort. A chat
+          // whose route is an Auto pick asked for neither, so a level it
+          // already holds is its own and beats routing's (R3 in
+          // canon/thinking-precedence.ts): the one its starter named with
+          // `effort`, or the one it set with models(action=switch), as an
+          // arc's main chat does at setup. Auto pins the model and leaves it.
+          // Auto asks on the first turn that comes through here, and chat.send
+          // does not, so for a chat driven that way the ask comes with a
+          // teammate's or a timer's turn, after the chat has chosen. On mai
+          // (2026-11-10) it read a manager's one-line report as an arc's main
+          // chat's prompt and answered low, which then held for every turn.
+          const ownLevel = startedOnAuto ? undefined : entry.thinkingLevel;
+          if (outcome.thinking && ownLevel === undefined) {
+            entry.thinkingLevel = outcome.thinking;
+            autoThinking = outcome.thinking;
+          }
+          const effortNote =
+            ownLevel !== undefined
+              ? `, keeping the chat's own ${ownLevel}`
+              : outcome.effort
+                ? outcome.effort.change === "kept"
+                  ? ` at routing's ${outcome.effort.baseline}`
+                  : ` at ${outcome.effort.level} (${outcome.effort.change} from routing's ${outcome.effort.baseline})`
+                : outcome.thinking
+                  ? ` at ${outcome.thinking}`
+                  : "";
+          const chosen = modelKey(outcome.provider, outcome.model);
+          entry.autoModelChoice = {
+            via: outcome.route ? "classified" : "auto",
+            model: chosen,
+            ...(outcome.route ? { route: outcome.route.scope } : {}),
+          };
+          autoLog.info(
+            {
+              evt: AUTO_ROUTE_DECISION_EVT,
+              session: sessionKey,
+              via: outcome.route ? "classified" : "auto",
+              ...(outcome.route ? { route: outcome.route.scope, rule: outcome.route.ruleId } : {}),
+              model: chosen,
+              p: outcome.probability.toFixed(2),
+              by: outcome.decidedBy,
+              ms: outcome.latencyMs,
+            },
+            `chose ${chosen}${effortNote}`,
+          );
+        } else {
+          autoLog.info(
+            {
+              evt: AUTO_ROUTE_DECISION_EVT,
+              session: sessionKey,
+              via: "none",
+              kept: outcome.reason,
+            },
+            `kept routing's model${outcome.detail ? ` (${outcome.detail})` : ""}`,
+          );
+        }
+      }
+      await persistSessionEntry({
+        sessionStore,
+        sessionKey,
+        storePath,
+        entry,
+        generationGuard: sessionGenerationWriteGuard,
+      });
+      // An open chat learns Auto's pin now: its picker otherwise reads the pin
+      // only on a full read, so it showed the routing default for the turn.
+      if (entry.modelInitiatedBy === "auto" && entry.modelOverride) {
+        emitSessionLifecycleEvent({ sessionKey, reason: AUTO_MODEL_PINNED_REASON });
+      }
+    }
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
@@ -1867,7 +2370,7 @@ async function agentCommandInternalAdmitted(
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
-      throw noConnectedProviderFailure();
+      throw noModelToRunOnFailure(cfg);
     }
     if (
       !preDispatchFallbackTransition &&
@@ -1960,7 +2463,7 @@ async function agentCommandInternalAdmitted(
     // on the next turn because the lookup is by model key. The catalogue is
     // loaded only when no session-level input decides, as before.
     let catalogForThinking = modelCatalog ?? allowedModelCatalog;
-    if (!sessionLevelThinking && (!catalogForThinking || catalogForThinking.length === 0)) {
+    if (!(sessionLevelThinking ?? autoThinking) && (!catalogForThinking || catalogForThinking.length === 0)) {
       modelCatalog = await loadModelCatalog({ config: cfg });
       catalogForThinking = modelCatalog;
     }
@@ -1987,7 +2490,7 @@ async function agentCommandInternalAdmitted(
         agentId: sessionAgentId,
         once: thinkOnce,
         explicit: thinkOverride,
-        session: persistedThinking,
+        session: autoThinking ?? persistedThinking,
         // The chat's own level was pinned against the model the turn asked
         // for; a candidate serving in its place resolves from its own entry
         // and defaults instead (operator, 2026-09-15).
@@ -2113,7 +2616,10 @@ async function agentCommandInternalAdmitted(
     let fallbackModel = model;
     let turnPersisted = false;
     const terminalError = deferAgentTerminalError(runId);
-    const ensureFailedTurnPersisted = async (): Promise<void> => {
+    // `failure` is what ended the turn, given only where the turn never
+    // started: a refusal at admission by a draining gateway leaves a queue-held
+    // input to the next process instead of writing it (`drain-hold.ts`).
+    const ensureFailedTurnPersisted = async (failure?: unknown): Promise<void> => {
       if (turnPersisted || opts.inputSystemEntry) {
         return;
       }
@@ -2131,6 +2637,7 @@ async function agentCommandInternalAdmitted(
         teamChat: opts.teamChat,
         idempotencyKey: runId,
         beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
+        failure,
       });
       turnPersisted = true;
     };
@@ -2203,6 +2710,9 @@ async function agentCommandInternalAdmitted(
         runId,
         agentDir,
         includeFallbackTransition: true,
+        ...(sessionEntryForRun?.authProfileOverride && sessionEntryForRun.authProfileOverrideSource === "user"
+          ? { namedProfileId: sessionEntryForRun.authProfileOverride }
+          : {}),
         fallbacksOverride: effectiveFallbacksOverride,
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the
@@ -2402,7 +2912,7 @@ async function agentCommandInternalAdmitted(
       if (!passthroughGenerationInvalidated) {
         try {
           await assertCurrentPassthroughGeneration();
-          await ensureFailedTurnPersisted();
+          await ensureFailedTurnPersisted(err);
         } catch (persistErr) {
           log.warn(`failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`);
         }

@@ -142,12 +142,7 @@ describe("defineSingleProviderPluginEntry", () => {
           id: "gateway-search",
           label: "Gateway Search",
           hint: "search",
-          envVars: [],
-          placeholder: "",
-          signupUrl: "https://example.com",
-          credentialPath: "tools.web.search.gateway.apiKey",
-          getCredentialValue: () => undefined,
-          setCredentialValue() {},
+          connection: "gateway",
           createTool: () => ({
             description: "search",
             parameters: {},
@@ -160,6 +155,7 @@ describe("defineSingleProviderPluginEntry", () => {
     const captured = capturePluginRegistration(entry);
     expect(captured.providers).toHaveLength(1);
     expect(captured.webSearchProviders).toHaveLength(1);
+    expect(captured.webSearchProviders[0]).toMatchObject({ id: "gateway-search", connection: "gateway" });
 
     const provider = captured.providers[0];
     expect(provider).toMatchObject({

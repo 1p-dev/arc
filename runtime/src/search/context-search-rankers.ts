@@ -21,7 +21,9 @@ import {
   type HelperStep,
 } from "../agents/routing/helper-model.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
+import { fenceExternalLines } from "../security/external-content.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
+import type { BudgetBucket } from "./sources/merge.js";
 
 // ---------------------------------------------------------------------------
 // Numbers
@@ -65,18 +67,20 @@ export const RANKED_TOTAL_BUDGET = 80;
  * (operator's steer, 2026-09-25, after five Fold sources took most of the
  * budget on a live test project). A bucket with fewer candidates than its
  * share gives the rest, with the spare, to the buckets that still have
- * candidates, one place each in turn. `fold` stands for every Fold source;
- * inside that bucket each source first gets its top two, then the share fills
- * by best Fold score (`fillBucketBudget`). Per-source caps apply first.
+ * candidates, one place each in turn. A source waits in the bucket it declares
+ * (`SearchSource.bucket`): every Fold source in memory; the tools and toolsets
+ * in tools; flows and triggers in flows; agents and Forge templates in agents.
+ * Inside memory each source first gets its top two, then the share fills by
+ * best Fold score (`fillBucketBudget`). Per-source caps apply first.
  */
-export const RANKED_BUCKETS = [
-  { name: "memory", share: 24, sources: ["fold"] },
-  { name: "full text", share: 15, sources: ["fts5"] },
-  { name: "tools", share: 12, sources: ["tools", "toolsets"] },
-  { name: "skills", share: 10, sources: ["skills"] },
-  { name: "flows", share: 8, sources: ["flows", "triggers"] },
-  { name: "agents", share: 6, sources: ["agents", "forge_templates"] },
-] as const;
+export const RANKED_BUCKETS: readonly BudgetBucket[] = [
+  { name: "memory", share: 24 },
+  { name: "full text", share: 15 },
+  { name: "tools", share: 12 },
+  { name: "skills", share: 10 },
+  { name: "flows", share: 8 },
+  { name: "agents", share: 6 },
+];
 export const RANKED_SPARE_SHARE = 5;
 
 /**
@@ -316,10 +320,10 @@ export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {
 // Keys
 // ---------------------------------------------------------------------------
 
-export type KeyedCandidate = { key: string; candidate: Candidate };
+export type KeyedCandidate<T = Candidate> = { key: string; candidate: T };
 
-/** Short keys the ranker answers with (`c01`...), in send order. */
-export function assignCandidateKeys(candidates: readonly Candidate[]): KeyedCandidate[] {
+/** Short keys the ranker answers with (`c01`...), in send order; `parseRankingScores` reads them. Team placement keys its candidates the same way. */
+export function assignCandidateKeys<T = Candidate>(candidates: readonly T[]): KeyedCandidate<T>[] {
   const width = Math.max(2, String(candidates.length).length);
   return candidates.map((candidate, index) => ({
     key: `c${String(index + 1).padStart(width, "0")}`,
@@ -615,6 +619,10 @@ export function candidateFolder(candidate: Candidate): string | undefined {
  *      phrases (#855, whatever they scored), by score.
  *   3. The band between the thresholds, by score.
  *
+ * Steps 2 and 3 run first for the rows a source the call named found
+ * (`Candidate.named`), then for the rest: the sources it asked for are not
+ * cut for the ones it did not.
+ *
  * An exact match is never held back by the variety cap, though it counts
  * towards it.
  */
@@ -654,16 +662,17 @@ export function selectShown(
     taken.add(entry);
     return true;
   };
+  const upper = (entry: RankedCandidate) =>
+    entry.candidate.exact === "phrase" || (!entry.candidate.exact && entry.probability >= thresholds.upper);
+  const band = (entry: RankedCandidate) =>
+    !entry.candidate.exact && entry.probability < thresholds.upper && entry.probability >= thresholds.lower;
+  const named = (entry: RankedCandidate) => entry.candidate.named === true;
   const tiers = [
     ranked.filter((entry) => entry.candidate.exact === "name"),
-    ranked.filter(
-      (entry) =>
-        entry.candidate.exact === "phrase" || (!entry.candidate.exact && entry.probability >= thresholds.upper),
-    ),
-    ranked.filter(
-      (entry) =>
-        !entry.candidate.exact && entry.probability < thresholds.upper && entry.probability >= thresholds.lower,
-    ),
+    ranked.filter((entry) => named(entry) && upper(entry)),
+    ranked.filter((entry) => named(entry) && band(entry)),
+    ranked.filter((entry) => !named(entry) && upper(entry)),
+    ranked.filter((entry) => !named(entry) && band(entry)),
   ];
   for (const tier of tiers) {
     for (const entry of tier) {
@@ -717,6 +726,8 @@ export type RankedRow = {
   kind: string;
   id: string;
   label: string;
+  /** Set when the label is a stranger's words, given here bare: `rankedRowLines` puts the row in the list's one shared fence. */
+  untrusted?: true;
 };
 
 const ID_COLUMN = 28;
@@ -729,6 +740,20 @@ export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   const label = row.label === row.id ? "" : row.label;
   const probability = row.below !== undefined ? `<${row.below}`.padEnd(4) : row.probability.toFixed(2);
   return `${probability}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
+}
+
+/**
+ * The rows as lines. A row with a stranger's words in its label goes inside
+ * ONE fence for the whole list, after the other rows, instead of carrying a
+ * fence and its boilerplate of its own. Every row is kept to one line, so
+ * none can start a row or a header of its own. The meaning of the fence is said once,
+ * outside it (`UNTRUSTED_CHAT_NOTICE`).
+ */
+export function rankedRowLines(rows: readonly RankedRow[], kindWidth: number): string[] {
+  const oneLine = (row: RankedRow) => formatRankedRow(row, kindWidth).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+  const own = rows.filter((row) => !row.untrusted).map(oneLine);
+  const strangers = rows.filter((row) => row.untrusted).map(oneLine);
+  return strangers.length > 0 ? [...own, fenceExternalLines(strangers)] : own;
 }
 
 /**
@@ -767,9 +792,7 @@ export function renderRankedResult(params: {
     }
     lines.push("");
     const kindWidth = Math.max(...rows.map((row) => row.kind.length));
-    for (const row of rows) {
-      lines.push(formatRankedRow(row, kindWidth));
-    }
+    lines.push(...rankedRowLines(rows, kindWidth));
   } else {
     lines.push(params.limitZero ? LIMIT_ZERO_LINE : "None of them scored high enough to show.");
   }

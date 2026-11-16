@@ -32,3 +32,63 @@ export function markInstalledApp(doc: Document = document, win: Window = window)
   if (installed) doc.documentElement.classList.add(INSTALLED_APP_CLASS);
   return installed;
 }
+
+/** What the status-bar floor reads: whether the page is a Home Screen app, and the page's and the screen's sizes. */
+export interface StatusBarFacts {
+  standalone: boolean;
+  innerWidth: number;
+  innerHeight: number;
+  screenWidth: number;
+  screenHeight: number;
+}
+
+/**
+ * The least room to keep for the clock at the top of a Home Screen app on an iPhone, in px, or 0 for none.
+ *
+ * A zero top inset is not trusted alone there (WebKit bug 301994: from iOS 26.1, and again in the iOS 27 betas, an
+ * installed app's top safe-area inset read 0 while the status bar stayed drawn, and in one report a frosted
+ * system bar covered the top of the page and the button under it). Under the `default` status-bar style (ui/index.html)
+ * the page starts below the clock's band and is shorter than the screen, so no floor is kept; the floor holds only if
+ * an iPhone lays the page under the clock anyway, as an icon added under the old style does. Where the page reaches the
+ * screen's top, the page is the screen's height in portrait, and something is drawn over its top: the clock and battery
+ * need about 50px on an iPhone with a notch or a Dynamic Island (812 points tall and up) and 20px on one with a Home
+ * button. Where the page is shorter than the screen, it starts below a band iOS draws itself, and nothing of it is
+ * under the clock, so no floor. Held sideways, an iPhone shows no status bar. The tokens take the larger of the floor and the inset the phone
+ * reports (index.css), so a phone that reports its inset is untouched.
+ */
+export function statusBarFloorPx(facts: StatusBarFacts): number {
+  if (!facts.standalone) return 0;
+  if (facts.innerHeight <= facts.innerWidth) return 0;
+  const tall = Math.max(facts.screenWidth, facts.screenHeight);
+  if (facts.innerHeight < tall - 1) return 0;
+  return tall >= 812 ? 50 : 20;
+}
+
+/**
+ * Marks <html> with the status-bar floor before the first render (`data-status-bar-floor` and `--status-bar-floor`,
+ * which index.css folds into the top safe-area token), kept up to date as the phone turns.
+ */
+export function markStatusBar(doc: Document = document, win: Window = window): () => void {
+  const html = doc.documentElement;
+  const nav = win.navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone !== true) return () => {};
+  const apply = () => {
+    const floor = statusBarFloorPx({
+      standalone: true,
+      innerWidth: win.innerWidth,
+      innerHeight: win.innerHeight,
+      screenWidth: win.screen.width,
+      screenHeight: win.screen.height,
+    });
+    if (floor > 0) {
+      html.setAttribute("data-status-bar-floor", "");
+      html.style.setProperty("--status-bar-floor", `${floor}px`);
+    } else {
+      html.removeAttribute("data-status-bar-floor");
+      html.style.removeProperty("--status-bar-floor");
+    }
+  };
+  apply();
+  win.addEventListener("resize", apply);
+  return () => win.removeEventListener("resize", apply);
+}

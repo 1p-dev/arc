@@ -7,6 +7,7 @@ import {
 } from "../gateway/session-utils.js";
 import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
+import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 /**
@@ -66,6 +67,14 @@ export type SessionTeam = {
 };
 
 const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, title, lastTextAt, messageCount`;
+
+/**
+ * The rows a team lists below a chat: live ones. A chat in the Trash has left
+ * its lead's team, though its lineage columns still name the lead (roll 53: a
+ * harness trashed on its own was still listed under its arc). Restored, it is
+ * back. The chat asked about and the chain above it are read as they are.
+ */
+const LIVE_HELPER = ACTIVE_SESSION_INDEX_WHERE;
 
 type CatalogueRow = {
   key: string;
@@ -216,7 +225,7 @@ export function readSessionTeam(params: {
     db
       .prepare(
         `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
+          WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}
             AND ${activity} >= ?
           ORDER BY ${activity} DESC, sessionKey
           LIMIT ?`,
@@ -233,7 +242,7 @@ export function readSessionTeam(params: {
       db
         .prepare(
           `SELECT ${TEAM_COLUMNS} FROM session_index
-            WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
+            WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}
               AND ${activity} < ?
             ORDER BY ${activity} DESC, sessionKey
             LIMIT ?`,
@@ -246,13 +255,13 @@ export function readSessionTeam(params: {
   const totals = db
     .prepare(
       `SELECT COUNT(*) AS total FROM session_index
-        WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL`,
+        WHERE rootKey = ? AND leadKey = ? AND ${LIVE_HELPER}`,
     )
     .get(...sqlParams(rootKey, current.key)) as { total?: number } | undefined;
   const totalHelpers = Math.max(0, Number(totals?.total ?? 0));
 
   const teamDepth = db
-    .prepare(`SELECT MAX(depth) AS depthMax FROM session_index WHERE rootKey = ? AND deletedAt IS NULL`)
+    .prepare(`SELECT MAX(depth) AS depthMax FROM session_index WHERE rootKey = ? AND ${LIVE_HELPER}`)
     .get(...sqlParams(rootKey)) as { depthMax?: number } | undefined;
 
   // One bounded entry read for exactly the rows this answer returns, then the
@@ -286,7 +295,7 @@ export const MAX_TEAM_TREE_LIMIT = 1000;
 
 export type SessionTeamTree = {
   rootKey: string;
-  /** Every non-deleted row under the root, depth first then key. */
+  /** Every live row under the root (none in the Trash), depth first then key. */
   rows: SessionTeamRow[];
   /** True when the limit stopped the read before the team ran out. */
   truncated: boolean;
@@ -312,45 +321,31 @@ export function readSessionTeamTree(params: {
   sessionKey?: string;
   limit?: number;
 }): SessionTeamTree {
-  const db = getDb();
-  const limit = Math.max(1, Math.min(Math.floor(params.limit ?? DEFAULT_TEAM_TREE_LIMIT), MAX_TEAM_TREE_LIMIT));
-  const pointRead = db.prepare(`SELECT ${TEAM_COLUMNS} FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL`);
+  const limit = clampTreeLimit(params.limit);
 
   let rootKey = params.rootKey?.trim() ?? "";
   if (!rootKey) {
     const sessionKey = params.sessionKey?.trim() ?? "";
-    const selfRow = sessionKey
-      ? (pointRead.get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined)
-      : undefined;
-    if (!selfRow) {
+    const current = sessionKey ? readCatalogueRow(sessionKey) : undefined;
+    if (!current) {
       return { rootKey: sessionKey, rows: [], truncated: false };
     }
-    const current = toCatalogueRow(selfRow);
     // An unprojected row roots at itself, as in readSessionTeam.
     rootKey = current.rootKey ?? current.key;
   }
 
-  const page = (
-    db
-      .prepare(
-        `SELECT ${TEAM_COLUMNS} FROM session_index
-          WHERE rootKey = ? AND deletedAt IS NULL
-          ORDER BY depth, sessionKey
-          LIMIT ?`,
-      )
-      .all(...sqlParams(rootKey, limit + 1)) as Record<string, unknown>[]
-  ).map(toCatalogueRow);
-  let truncated = page.length > limit;
-  const rows = page.slice(0, limit);
+  const page = readTeamRange(rootKey, limit);
+  let truncated = page.truncated;
+  const rows = page.rows;
 
   // A root stamped before lineage existed carries `rootKey` NULL while its
   // helpers already point at it, and `rootKey = ?` does not return it. One
   // point read puts the root at the top rather than showing its helpers as
   // orphans, and the answer stays within the limit.
   if (!rows.some((row) => row.key === rootKey)) {
-    const rootRow = pointRead.get(...sqlParams(rootKey)) as Record<string, unknown> | undefined;
+    const rootRow = readCatalogueRow(rootKey);
     if (rootRow) {
-      rows.unshift(toCatalogueRow(rootRow));
+      rows.unshift(rootRow);
       if (rows.length > limit) {
         rows.pop();
         truncated = true;
@@ -358,6 +353,146 @@ export function readSessionTeamTree(params: {
     }
   }
 
+  return { rootKey, rows: buildTeamRows(rows), truncated };
+}
+
+function clampTreeLimit(limit: number | undefined): number {
+  return Math.max(1, Math.min(Math.floor(limit ?? DEFAULT_TEAM_TREE_LIMIT), MAX_TEAM_TREE_LIMIT));
+}
+
+function readCatalogueRow(sessionKey: string): CatalogueRow | undefined {
+  const row = getDb()
+    .prepare(`SELECT ${TEAM_COLUMNS} FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL`)
+    .get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
+  return row ? toCatalogueRow(row) : undefined;
+}
+
+/**
+ * One page of a team's catalogue rows, depth first then key: ONE range read on
+ * idx_session_index_root_depth_recency; truncation is read one row past the
+ * limit, not counted.
+ */
+function readTeamRange(rootKey: string, limit: number): { rows: CatalogueRow[]; truncated: boolean } {
+  const page = (
+    getDb()
+      .prepare(
+        `SELECT ${TEAM_COLUMNS} FROM session_index
+          WHERE rootKey = ? AND ${LIVE_HELPER}
+          ORDER BY depth, sessionKey
+          LIMIT ?`,
+      )
+      .all(...sqlParams(rootKey, limit + 1)) as Record<string, unknown>[]
+  ).map(toCatalogueRow);
+  return { rows: page.slice(0, limit), truncated: page.length > limit };
+}
+
+/** Lead keys per query, under SQLite's bound-parameter ceiling. */
+const BRANCH_LEADS_PER_READ = 500;
+
+/**
+ * The rows one level down from these leads, inside their team: the team's
+ * prefix of idx_session_index_root_depth_recency, filtered by lead. At most
+ * `budget` rows, so a branch read never holds more than it can answer with.
+ */
+function readRowsUnder(rootKey: string, leads: readonly string[], budget: number): CatalogueRow[] {
+  const rows: CatalogueRow[] = [];
+  for (let start = 0; start < leads.length && rows.length < budget; start += BRANCH_LEADS_PER_READ) {
+    const chunk = leads.slice(start, start + BRANCH_LEADS_PER_READ);
+    rows.push(...readRowsUnderAfter(rootKey, chunk, null, budget - rows.length));
+  }
+  return rows;
+}
+
+/**
+ * One page of the rows under these leads (at most BRANCH_LEADS_PER_READ of
+ * them), by key, after the last key of the page before: the cursor a branch
+ * stop pages through a level with.
+ */
+function readRowsUnderAfter(
+  rootKey: string,
+  leads: readonly string[],
+  afterKey: string | null,
+  limit: number,
+): CatalogueRow[] {
+  return (
+    getDb()
+      .prepare(rowsUnderSql(leads.length, afterKey !== null))
+      .all(...sqlParams(rootKey, ...leads, ...(afterKey === null ? [] : [afterKey]), limit)) as Record<
+      string,
+      unknown
+    >[]
+  ).map(toCatalogueRow);
+}
+
+/** The level read's statement: rootKey, then the leads, then the cursor key when there is one, then the limit. */
+function rowsUnderSql(leadCount: number, afterKey: boolean): string {
+  return `SELECT ${TEAM_COLUMNS} FROM session_index
+    WHERE rootKey = ? AND deletedAt IS NULL AND leadKey IN (${Array.from({ length: leadCount }, () => "?").join(", ")})
+      ${afterKey ? "AND sessionKey > ?" : ""}
+    ORDER BY sessionKey
+    LIMIT ?`;
+}
+
+export const __testing = { rowsUnderSql };
+
+/** Rows per page of a whole-branch read. */
+export const BRANCH_PAGE_ROWS = 500;
+
+/**
+ * EVERY chat below one chat, a page at a time, nearest level first, each
+ * after the chat it hangs from: for a branch stop, which must reach every
+ * session below however many finished ones come first. A capped read could
+ * never reach a live helper two levels down behind a thousand finished ones
+ * (adversarial review of lane A, re-check probe F). Each page is one keyset
+ * read by lead and key; the walk holds the keys of one level at a time.
+ */
+export function* readSessionTeamBranchPages(params: {
+  sessionKey: string;
+  /** Levels below the chat; 1 is its own helpers. */
+  maxDepth?: number;
+  pageRows?: number;
+}): Generator<SessionTeamRow[], void, void> {
+  const sessionKey = params.sessionKey.trim();
+  const self = sessionKey ? readCatalogueRow(sessionKey) : undefined;
+  if (!self) {
+    return;
+  }
+  const rootKey = self.rootKey ?? self.key;
+  const levels = Math.max(1, Math.min(Math.floor(params.maxDepth ?? 1), MAX_LINEAGE_DEPTH));
+  const pageRows = Math.max(1, Math.floor(params.pageRows ?? BRANCH_PAGE_ROWS));
+  const placed = new Set<string>([self.key]);
+  let level = [self.key];
+  for (let hop = 0; hop < levels && level.length > 0; hop += 1) {
+    const next: string[] = [];
+    for (let start = 0; start < level.length; start += BRANCH_LEADS_PER_READ) {
+      const leads = level.slice(start, start + BRANCH_LEADS_PER_READ);
+      let afterKey: string | null = null;
+      for (;;) {
+        const page = readRowsUnderAfter(rootKey, leads, afterKey, pageRows);
+        const fresh = page.filter((row) => !placed.has(row.key));
+        for (const row of fresh) {
+          placed.add(row.key);
+          next.push(row.key);
+        }
+        if (fresh.length > 0) {
+          yield buildTeamRows(fresh);
+        }
+        const last = page.at(-1);
+        if (page.length < pageRows || !last) {
+          break;
+        }
+        afterKey = last.key;
+      }
+    }
+    level = next;
+  }
+}
+
+/**
+ * Rows through the shared builder, each with the child links the rows
+ * themselves hold, and one bounded entry read for exactly these keys.
+ */
+function buildTeamRows(rows: CatalogueRow[]): SessionTeamRow[] {
   const childKeys = new Map<string, string[]>();
   for (const row of rows) {
     if (!row.leadKey) {
@@ -370,15 +505,97 @@ export function readSessionTeamTree(params: {
       childKeys.set(row.leadKey, [row.key]);
     }
   }
-
   const cfg = loadConfig();
   const store = loadSessionEntriesForKeys(
     rows.map((row) => row.key),
     cfg,
   );
+  return rows.map((row) => buildTeamRow(row, store, cfg, childKeys.get(row.key) ?? []));
+}
+
+export type SessionTeamBranch = {
+  /** The chat the branch hangs from. */
+  sessionKey: string;
+  rootKey: string;
+  /** The chat's own depth in its team. */
+  depth: number;
+  /**
+   * Every chat below it within the levels asked for, nearest level first, each
+   * after the chat it hangs from. The chat itself is not a row.
+   */
+  rows: SessionTeamRow[];
+  /** True when the branch holds more than the limit: the rows are its nearest part. */
+  truncated: boolean;
+};
+
+/**
+ * The chats below one chat, for the arc tree tool and anything that scopes to
+ * a branch (`sessions/session-subtree.ts` is the reader everything else uses).
+ *
+ * Level by level by lead, inside the chat's team, so what it reads is this
+ * branch and nothing beside it: a read of the team's levels as a whole ran out
+ * on a sibling's thousand helpers before it reached this chat's own
+ * (adversarial review of lane A, finding 2). At most `maxDepth` reads, each
+ * bounded by what is left of the limit; a cycle in the rows cannot repeat one.
+ */
+export function readSessionTeamBranch(params: {
+  sessionKey: string;
+  /** Levels below the chat; 1 is its own helpers. */
+  maxDepth?: number;
+  limit?: number;
+}): SessionTeamBranch {
+  const sessionKey = params.sessionKey.trim();
+  const self = sessionKey ? readCatalogueRow(sessionKey) : undefined;
+  if (!self) {
+    // A chat the catalogue has never indexed has spawned nothing it holds.
+    return { sessionKey, rootKey: sessionKey, depth: 0, rows: [], truncated: false };
+  }
+  const rootKey = self.rootKey ?? self.key;
+  const levels = Math.max(1, Math.min(Math.floor(params.maxDepth ?? 1), MAX_LINEAGE_DEPTH));
+  const limit = clampTreeLimit(params.limit);
+
+  const branch: CatalogueRow[] = [];
+  const placed = new Set<string>([self.key]);
+  let level = [self.key];
+  for (let hop = 0; hop < levels && level.length > 0 && branch.length <= limit; hop += 1) {
+    const next: string[] = [];
+    // Grouped under their leads in the order the leads came, then by key, so
+    // a level reads the way the one above it does. One row past the limit is
+    // how a cut is seen.
+    const leadOrder = new Map(level.map((key, index) => [key, index]));
+    const rows = readRowsUnder(rootKey, level, limit + 1 - branch.length).toSorted(
+      (left, right) =>
+        (leadOrder.get(left.leadKey ?? "") ?? 0) - (leadOrder.get(right.leadKey ?? "") ?? 0) ||
+        (left.key < right.key ? -1 : left.key > right.key ? 1 : 0),
+    );
+    for (const row of rows) {
+      if (!placed.has(row.key)) {
+        placed.add(row.key);
+        branch.push(row);
+        next.push(row.key);
+      }
+    }
+    level = next;
+  }
+
   return {
+    sessionKey: self.key,
     rootKey,
-    rows: rows.map((row) => buildTeamRow(row, store, cfg, childKeys.get(row.key) ?? [])),
-    truncated,
+    depth: self.depth,
+    rows: buildTeamRows(branch.slice(0, limit)),
+    truncated: branch.length > limit,
   };
+}
+
+/**
+ * The chats above one chat, root first: its lead chain through the shared
+ * builder, the same rows `readSessionTeam` returns as `leads`.
+ */
+export function readSessionTeamLeads(params: { sessionKey: string }): SessionTeamRow[] {
+  const sessionKey = params.sessionKey.trim();
+  const self = sessionKey ? readCatalogueRow(sessionKey) : undefined;
+  if (!self) {
+    return [];
+  }
+  return buildTeamRows(readLeadChainRows(self.leadKey, self.depth)).map((row) => ({ ...row, childKeys: [] }));
 }

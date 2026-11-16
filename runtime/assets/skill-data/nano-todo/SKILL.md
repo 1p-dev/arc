@@ -7,7 +7,9 @@ disable-model-invocation: true
 
 # Conversation TODOs
 
-For multi-step work, a large or growing request or near compaction, use `todo` to read and keep the  conversation on target. Sandboxed agents follow the inline rules here; trusted agents load `todos` when they need the full contract.
+For multi-step work, a large or growing request or near compaction, use `todo` to read and keep the conversation on target. Sandboxed agents follow the inline rules here; trusted agents load `todos` when they need the full contract.
+
+The list survives a compaction. While any item is pending or in progress, every turn carries one line saying how many are open, such as `Todo: 3 open (1 in progress).`; it is gone once none is. The line is a count, not the list: when you need the items or their detail, after a compaction most of all, `todo` view gives them.
 
 Keep each item's text a short line the user can scan, and put its instructions, IDs and conditions in its `detail`, which the web card shows folded.
 

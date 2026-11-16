@@ -147,7 +147,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max.",
       },
       // GLM-5.3's public release, as zai.jsonc records it.
@@ -174,7 +174,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max.",
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.

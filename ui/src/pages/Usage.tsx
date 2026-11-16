@@ -217,7 +217,7 @@ function UsageChartTooltip({
   if (row.toolCalls > 0) context.push(["Tool calls", row.toolCalls.toLocaleString()]);
 
   return (
-    <div className="min-w-44 rounded-lg border border-border bg-card px-3 py-2 shadow-md">
+    <div className="min-w-44 rounded-lg bg-card px-3 py-2 shadow-floating">
       <div className="text-[11px] text-muted-foreground">{label}</div>
       <div className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{headline}</div>
       <div className="text-[11px] text-muted-foreground">
@@ -466,12 +466,12 @@ export default function Usage() {
           <EstimateNotice />
           <div className="overflow-x-auto scrollbar-none -mx-1 px-1 sm:hidden">{periodPicker}</div>
           <div className="flex items-center justify-between gap-4">
-            {/* Mirrors the real tile grid: four bordered tiles, not the inline
+            {/* Mirrors the real tile grid: four surfaced tiles, not the inline
                 stat row this page stopped using. A skeleton that does not match
                 its content is a layout jump waiting to happen. */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
               {STAT_TILE_LABELS.map((label) => (
-                <div key={label} className="rounded-lg border border-border bg-card px-3 py-2.5">
+                <div key={label} className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     {label}
                   </div>
@@ -483,7 +483,7 @@ export default function Usage() {
               {periodPicker}
             </div>
           </div>
-          <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+          <div className="bg-card rounded-lg shadow-surface p-5">
             <div className="flex items-center justify-between mb-4">
               <Skeleton className="h-4 w-20" />
               <Skeleton className="h-7 w-40 rounded-lg" />
@@ -500,7 +500,7 @@ export default function Usage() {
             {[0, 1].map((i) => (
               <div
                 key={i}
-                className="bg-card rounded-lg border border-border shadow-sm p-5 space-y-4"
+                className="bg-card rounded-lg shadow-surface p-5 space-y-4"
               >
                 <Skeleton className="h-4 w-24" />
                 {Array.from({ length: 3 }, (_, j) => (
@@ -537,7 +537,7 @@ export default function Usage() {
         <div className="flex items-center justify-between gap-4">
           {totals ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
-              <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Tokens
                 </div>
@@ -546,7 +546,7 @@ export default function Usage() {
                 </div>
               </div>
               {hasCost && (
-                <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+                <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     Cost
                   </div>
@@ -555,7 +555,7 @@ export default function Usage() {
                   </div>
                 </div>
               )}
-              <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Messages
                 </div>
@@ -563,7 +563,7 @@ export default function Usage() {
                   {data?.messages.total ?? 0}
                 </div>
               </div>
-              <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Tool calls
                 </div>
@@ -581,7 +581,7 @@ export default function Usage() {
         </div>
 
         {/* Chart */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-3 sm:p-5">
+        <div className="bg-card rounded-lg shadow-surface p-3 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
             <h2 className="text-sm font-semibold text-card-foreground">Over Time</h2>
             <div className="flex bg-muted rounded-lg p-0.5 self-start sm:self-auto">
@@ -682,7 +682,7 @@ export default function Usage() {
 
         {/* By Model + By Agent */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+          <div className="bg-card rounded-lg shadow-surface p-5">
             <h2 className="text-sm font-semibold text-card-foreground mb-4">By Model</h2>
             {byModel.length === 0 ? (
               <p className="text-sm text-muted-foreground">No model usage in this period</p>
@@ -736,7 +736,7 @@ export default function Usage() {
             )}
           </div>
 
-          <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+          <div className="bg-card rounded-lg shadow-surface p-5">
             <h2 className="text-sm font-semibold text-card-foreground mb-4">By Agent</h2>
             {byAgent.length === 0 ? (
               <p className="text-sm text-muted-foreground">No agent activity in this period</p>
@@ -796,7 +796,7 @@ export default function Usage() {
         {/* External API keys. Separate from everything above: these calls go
           straight to a model through the LLM endpoints and never create a
           session, so they are absent from the totals, the chart and By Agent. */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-5" id="api-keys">
+        <div className="bg-card rounded-lg shadow-surface p-5" id="api-keys">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-card-foreground">External API keys</h2>

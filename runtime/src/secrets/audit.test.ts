@@ -65,12 +65,15 @@ async function createAuditFixture(): Promise<AuditFixture> {
   };
 }
 
+// A config entry's secret reference is a behaviour header's: a provider's key
+// is its connection's (an inline apiKey, and a header named for a credential,
+// are retired and refused by the schema), so the config would not load with one.
 async function seedAuditFixture(fixture: AuditFixture): Promise<void> {
   const seededProvider = {
     openai: {
       baseUrl: "https://api.openai.com/v1",
       api: "openai-completions",
-      apiKey: { source: "env", provider: "default", id: OPENAI_API_KEY_MARKER },
+      headers: { "X-Tenant-Route": { source: "env", provider: "default", id: OPENAI_API_KEY_MARKER } },
       models: [{ id: "gpt-5", name: "gpt-5" }],
     },
   };
@@ -154,12 +157,10 @@ describe("secrets audit", () => {
     await fs.rm(fixture.rootDir, { recursive: true, force: true });
   });
 
-  it("reports plaintext + shadowing findings", async () => {
+  it("reports plaintext findings", async () => {
     const report = await runSecretsAudit({ env: fixture.env });
     expect(report.status).toBe("findings");
     expect(report.summary.plaintextCount).toBeGreaterThan(0);
-    expect(report.summary.shadowedRefCount).toBeGreaterThan(0);
-    expect(hasFinding(report, (entry) => entry.code === "REF_SHADOWED")).toBe(true);
     expect(hasFinding(report, (entry) => entry.code === "PLAINTEXT_FOUND")).toBe(true);
   });
 
@@ -222,7 +223,7 @@ describe("secrets audit", () => {
           openai: {
             baseUrl: "https://api.openai.com/v1",
             api: "openai-completions",
-            apiKey: { source: "exec", provider: "execmain", id: "providers/openai/apiKey" },
+            headers: { "X-Tenant-Route": { source: "exec", provider: "execmain", id: "providers/openai/apiKey" } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },
@@ -272,13 +273,13 @@ describe("secrets audit", () => {
           openai: {
             baseUrl: "https://api.openai.com/v1",
             api: "openai-completions",
-            apiKey: { source: "exec", provider: "execmain", id: "providers/openai/apiKey" },
+            headers: { "X-Tenant-Route": { source: "exec", provider: "execmain", id: "providers/openai/apiKey" } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
           moonshot: {
             baseUrl: "https://api.moonshot.cn/v1",
             api: "openai-completions",
-            apiKey: { source: "exec", provider: "execmain", id: "providers/moonshot/apiKey" },
+            headers: { "X-Tenant-Route": { source: "exec", provider: "execmain", id: "providers/moonshot/apiKey" } },
             models: [{ id: "moonshot-v1-8k", name: "moonshot-v1-8k" }],
           },
         },
@@ -331,13 +332,15 @@ describe("secrets audit", () => {
               openai: {
                 baseUrl: "https://api.openai.com/v1",
                 api: "openai-completions",
-                apiKey: { source: "exec", provider: "execmain", id: "providers/openai/apiKey" },
+                headers: { "X-Tenant-Route": { source: "exec", provider: "execmain", id: "providers/openai/apiKey" } },
                 models: [{ id: "gpt-5", name: "gpt-5" }],
               },
               moonshot: {
                 baseUrl: "https://api.moonshot.cn/v1",
                 api: "openai-completions",
-                apiKey: { source: "exec", provider: "execmain", id: "providers/moonshot/apiKey" },
+                headers: {
+                  "X-Tenant-Route": { source: "exec", provider: "execmain", id: "providers/moonshot/apiKey" },
+                },
                 models: [{ id: "moonshot-v1-8k", name: "moonshot-v1-8k" }],
               },
             },
@@ -529,7 +532,6 @@ describe("secrets audit", () => {
           openai: {
             baseUrl: "https://api.openai.com/v1",
             api: "openai-completions",
-            apiKey: { source: "env", provider: "default", id: OPENAI_API_KEY_MARKER },
             headers: {
               "X-Proxy-Region": "us-west",
             },

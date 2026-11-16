@@ -87,6 +87,7 @@ describe("sidebar presentation navigation", () => {
     const manage = tree.find((item) => item.key === "manage");
     expect(manage?.children?.map((child) => child.to)).toEqual([
       "/agents",
+      "/manage/teams",
       "/project",
       "/manage/memories",
       "/workspaces",

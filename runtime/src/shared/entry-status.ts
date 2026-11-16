@@ -23,6 +23,7 @@ export function evaluateEntryMetadataRequirements(params: {
   remote?: RequirementRemote;
   isEnvSatisfied: (envName: string) => boolean;
   isConfigSatisfied: (pathStr: string) => boolean;
+  isProviderConnected?: (provider: string) => boolean;
 }): {
   emoji?: string;
   homepage?: string;
@@ -43,6 +44,7 @@ export function evaluateEntryMetadataRequirements(params: {
     remote: params.remote,
     isEnvSatisfied: params.isEnvSatisfied,
     isConfigSatisfied: params.isConfigSatisfied,
+    isProviderConnected: params.isProviderConnected,
   });
   return {
     ...(emoji ? { emoji } : {}),
@@ -78,6 +80,7 @@ export function evaluateEntryRequirementsForCurrentPlatform(params: {
   remote?: RequirementRemote;
   isEnvSatisfied: (envName: string) => boolean;
   isConfigSatisfied: (pathStr: string) => boolean;
+  isProviderConnected?: (provider: string) => boolean;
 }): ReturnType<typeof evaluateEntryMetadataRequirements> {
   return evaluateEntryMetadataRequirementsForCurrentPlatform({
     always: params.always,
@@ -87,5 +90,6 @@ export function evaluateEntryRequirementsForCurrentPlatform(params: {
     remote: params.remote,
     isEnvSatisfied: params.isEnvSatisfied,
     isConfigSatisfied: params.isConfigSatisfied,
+    isProviderConnected: params.isProviderConnected,
   });
 }

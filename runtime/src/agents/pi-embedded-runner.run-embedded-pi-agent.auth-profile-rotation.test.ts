@@ -93,7 +93,6 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =
       providers: {
         openai: {
           api: "openai-responses",
-          apiKey: "sk-test", // pragma: allowlist secret
           baseUrl: "https://example.com",
           models: [
             {
@@ -614,7 +613,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       rescueTesting.setRefreshForTest(refresh as never);
       try {
         mockFailedThenSuccessfulAttempt(
-          "Authentication failed for openai. Reconnect this provider under Settings → Providers.",
+          "Authentication failed for openai. Reconnect this provider under Admin → Accounts.",
         );
         await runAutoPinnedOpenAiTurn({
           agentDir,
@@ -1350,7 +1349,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
             sessionFile: path.join(workspaceDir, "session.jsonl"),
             workspaceDir,
             agentDir,
-            config: makeConfig({ fallbacks: ["openai/mock-2"], apiKey: "" }),
+            config: makeConfig({ fallbacks: ["openai/mock-2"] }),
             prompt: "hello",
             provider: "openai",
             model: "mock-1",

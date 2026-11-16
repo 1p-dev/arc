@@ -6,6 +6,16 @@ const promptState = vi.hoisted(() => ({
   primaryMemorySection: "",
   sandboxed: false,
   skillPreload: false,
+  // The base prompt blocks the agent's profile allows; null is the agent's
+  // own, read the real way.
+  profileBlocks: null as null | Record<
+    "cards" | "toolsetsTable" | "operatorCard" | "channelSkills" | "instructionFiles",
+    boolean
+  >,
+  forceLoadedTools: [] as Array<{ name: string }>,
+  // The standard files of the base prompt; the operator's card follows
+  // ROLE.md's slot, so a case that reads the card names that one file.
+  bootstrapFiles: [] as string[],
   skillsVisibility: {
     forceLoaded: [] as Array<{
       name: string;
@@ -34,6 +44,7 @@ const jobState = vi.hoisted(() => ({
 
 const promptMocks = vi.hoisted(() => ({
   renderOpenOperatorQuestions: vi.fn((_sessionKey: string) => ""),
+  readOpenTodosLine: vi.fn((_sessionKey: string, _agentId?: string) => ""),
   getPromptConfig: vi.fn(),
   hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
@@ -67,7 +78,7 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
   // re-exports thirty-odd names from here, so a bare-object factory blanks
   // the seam for every other importer and the module fails to evaluate.
   ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
-  STANDARD_BOOTSTRAP_FILES: [],
+  STANDARD_BOOTSTRAP_FILES: promptState.bootstrapFiles,
   FORCE_DISABLED_FILES: [],
   getPromptConfigCached: promptMocks.getPromptConfig,
   getEnabledCustomFiles: () => [],
@@ -100,8 +111,16 @@ vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) 
 }));
 
 vi.mock("../../runtime/src/agents/tools/policy/turn-visibility.js", () => ({
-  resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
+  resolveToolVisibility: () => ({ forceLoaded: promptState.forceLoadedTools, hinted: [], discoverable: [] }),
 }));
+
+vi.mock("../../runtime/src/agents/agent-profiles/resolve.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/agents/agent-profiles/resolve.js")>();
+  return {
+    ...actual,
+    resolveAgentPromptBlocks: (agentId: string) => promptState.profileBlocks ?? actual.resolveAgentPromptBlocks(agentId),
+  };
+});
 
 vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/config/agent-files.js")>()),
@@ -182,6 +201,10 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks-prompt.js", () => ({
 
 vi.mock("../../runtime/src/channels/operator/open-questions.js", () => ({
   renderOpenOperatorQuestionsSection: promptMocks.renderOpenOperatorQuestions,
+}));
+
+vi.mock("../../runtime/src/agents/prompt/todo-count-section.js", () => ({
+  readOpenTodosLine: promptMocks.readOpenTodosLine,
 }));
 
 vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
@@ -318,6 +341,9 @@ beforeEach(() => {
   promptState.primaryMemorySection = "";
   promptState.sandboxed = false;
   promptState.skillPreload = false;
+  promptState.profileBlocks = null;
+  promptState.forceLoadedTools = [];
+  promptState.bootstrapFiles.length = 0;
   promptState.skillsVisibility = {
     forceLoaded: [],
     hinted: [],
@@ -420,6 +446,123 @@ describe("sandbox prompt tool catalogue", () => {
 
     expect(result.appendFinalSystemContext).toContain("## Available Tools");
     expect(result.appendFinalSystemContext).toContain("## Available Toolsets");
+  });
+});
+
+describe("the base prompt blocks an agent's profile leaves out", () => {
+  // No shipped profile leaves a block out yet (agents/agent-profiles/table.ts),
+  // so the profile's answer is given here. Each case builds the prompt with
+  // every block and then without one, and only that block goes.
+  const context = {
+    agentId: "assistant",
+    sessionKey: "agent:assistant:aa:profile-blocks",
+    config: { agents: { list: [{ id: "assistant", workspace: "/workspaces/assistant" }] } },
+  };
+  const ALL_BLOCKS = { cards: true, toolsetsTable: true, operatorCard: true, channelSkills: true, instructionFiles: true };
+  const CARDS_LEAD = "## Cards";
+  // The operator's card, which the base prompt places after ROLE.md's slot.
+  const OPERATOR_CARD = "Keep what they tell you about themselves";
+
+  async function builtWithout(block?: keyof typeof ALL_BLOCKS): Promise<string> {
+    promptState.skillPreload = true;
+    promptState.forceLoadedTools = [{ name: "ui_show" }];
+    promptState.profileBlocks = block ? { ...ALL_BLOCKS, [block]: false } : ALL_BLOCKS;
+    promptMocks.resolveSkill.mockImplementation(async (name: string) =>
+      name === "channel-webchat"
+        ? { content: "# Webchat Guidance", skillFile: "/skills/channel-webchat/SKILL.md" }
+        : undefined,
+    );
+    promptState.bootstrapFiles.push("ROLE.md");
+    registerOperatorCardFacts(() => ({ name: "Ada" }));
+    const result = await installPromptHandler()({ prompt: "Hello", messages: [] }, context);
+    return [result.systemPrompt, result.appendFinalSystemContext ?? ""].join("\n");
+  }
+
+  it("carries every block when the profile allows them all", async () => {
+    const prompt = await builtWithout();
+
+    expect(prompt).toContain("## Available Tools");
+    expect(prompt).toContain("## Available Toolsets");
+    expect(prompt).toContain(CARDS_LEAD);
+    expect(prompt).toContain("# Webchat Guidance");
+    expect(prompt).toContain(OPERATOR_CARD);
+  });
+
+  it("leaves out the toolsets table and keeps the hinted tools", async () => {
+    const prompt = await builtWithout("toolsetsTable");
+
+    expect(prompt).not.toContain("## Available Toolsets");
+    expect(prompt).toContain("## Available Tools");
+    expect(prompt).toContain(CARDS_LEAD);
+    expect(prompt).toContain("# Webchat Guidance");
+    expect(prompt).toContain(OPERATOR_CARD);
+  });
+
+  it("leaves out the cards guidance for an agent that holds ui_show", async () => {
+    const prompt = await builtWithout("cards");
+
+    expect(prompt).not.toContain(CARDS_LEAD);
+    expect(prompt).toContain("## Available Toolsets");
+    expect(prompt).toContain("# Webchat Guidance");
+    expect(prompt).toContain(OPERATOR_CARD);
+  });
+
+  it("leaves out the chat-surface skills", async () => {
+    const prompt = await builtWithout("channelSkills");
+
+    expect(prompt).not.toContain("# Webchat Guidance");
+    expect(promptMocks.resolveSkill).not.toHaveBeenCalledWith("channel-webchat", expect.anything());
+    expect(prompt).toContain("## Available Toolsets");
+    expect(prompt).toContain(CARDS_LEAD);
+    expect(prompt).toContain(OPERATOR_CARD);
+  });
+
+  it("leaves out the operator's card", async () => {
+    const prompt = await builtWithout("operatorCard");
+
+    expect(prompt).not.toContain(OPERATOR_CARD);
+    expect(prompt).toContain("## Available Toolsets");
+    expect(prompt).toContain(CARDS_LEAD);
+    expect(prompt).toContain("# Webchat Guidance");
+  });
+
+  it("leaves out the site and project instruction scopes, on top of the jail's and Engram's own rule", async () => {
+    const { rendersInstructionHierarchy } = await import(
+      "../../runtime/src/agents/prompt-config/instruction-files.js"
+    );
+    promptState.profileBlocks = ALL_BLOCKS;
+    expect(rendersInstructionHierarchy({ agentId: "assistant", sandboxed: false })).toBe(true);
+    expect(rendersInstructionHierarchy({ agentId: "assistant", sandboxed: true })).toBe(false);
+
+    promptState.profileBlocks = { ...ALL_BLOCKS, instructionFiles: false };
+    expect(rendersInstructionHierarchy({ agentId: "assistant", sandboxed: false })).toBe(false);
+  });
+});
+
+describe("a profile row that cannot be read", () => {
+  it("costs the turn nothing: the prompt is the one an agent with no row is given", async () => {
+    const { closePlayerOneDb, getPlayerOneDb } = await import("../../runtime/src/player-one-db/database.js");
+    const context = {
+      agentId: "assistant",
+      sessionKey: "agent:assistant:aa:profile-read-fails",
+      config: { agents: { list: [{ id: "assistant", workspace: "/workspaces/assistant" }] } },
+    };
+    const event = { prompt: "Hello", messages: [] };
+    closePlayerOneDb();
+    try {
+      const withTable = await installPromptHandler()(event, context);
+
+      // A first boot whose migration threw before the table's step: 1p.db is
+      // open and every read of agent_profiles throws. The read is inside the
+      // hook, whose throw would leave the turn with no Player One prompt.
+      getPlayerOneDb().exec("DROP TABLE agent_profiles");
+      const withoutTable = await installPromptHandler()(event, context);
+
+      expect(withoutTable).toEqual(withTable);
+      expect(withoutTable.appendFinalSystemContext).toContain("## Available Toolsets");
+    } finally {
+      closePlayerOneDb();
+    }
   });
 });
 
@@ -839,6 +982,50 @@ describe("open operator questions in a channel conversation", () => {
     expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
     expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
     promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
+  });
+});
+
+// The todo list survives a compaction on the session row; this line is what
+// tells the model afterwards that items are still open. The count moves as
+// items close, so it rides the tail and never the cached prompt.
+describe("the open todo count", () => {
+  const TODO_LINE = "Todo: 2 open (1 in progress). The `todo` tool's view action lists them.";
+  const context = {
+    agentId: "owner",
+    sessionKey: "agent:owner:main",
+    config: { agents: { default: "owner", list: [{ id: "owner", workspace: "/workspaces/owner" }] } },
+  };
+  afterEach(() => {
+    promptMocks.readOpenTodosLine.mockReset().mockReturnValue("");
+  });
+
+  it("rides the model-bound tail on the default prompt path, never the cached prompt", async () => {
+    promptMocks.readOpenTodosLine.mockImplementation((sessionKey: string) =>
+      sessionKey === "agent:owner:main" ? TODO_LINE : "",
+    );
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(promptMocks.readOpenTodosLine).toHaveBeenCalledWith("agent:owner:main", "owner");
+    expect(result.appendTrailingModelContext).toContain(TODO_LINE);
+    expect(result.systemPrompt).not.toContain("Todo: 2 open");
+    expect(result.appendFinalSystemContext ?? "").not.toContain("Todo: 2 open");
+  });
+
+  it("rides the tail on a custom base prompt too", async () => {
+    promptState.customBase = "# Operator Custom Base";
+    promptMocks.readOpenTodosLine.mockReturnValue(TODO_LINE);
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(result.appendTrailingModelContext).toContain(TODO_LINE);
+    expect(result.systemPrompt).not.toContain("Todo: 2 open");
+  });
+
+  it("adds nothing to the tail when no item is open", async () => {
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "next" }] }, context);
+
+    expect(result.appendTrailingModelContext ?? "").not.toContain("Todo:");
   });
 });
 

@@ -16,12 +16,13 @@ type ProviderStatusTabLike = {
  * Focus is the house double ring: 1px of the track's tone, then 2px of ring.
  * Each tile is a snap point (snap-start), so a scrolled strip rests with a
  * whole tile at its leading edge. On a track too narrow for every tile the
- * strip overrides the 76px basis inline, so the tiles fill it in whole tiles
- * (fitTilesToTrack in ProviderStatusIndicator.tsx).
+ * strip overrides the 96px basis inline, so the tiles fill it in whole tiles
+ * (fitTilesToTrack in ProviderStatusIndicator.tsx). A tile never shrinks
+ * below that basis; its name is cut with an ellipsis instead (min-w-0).
  */
 const PROVIDER_STATUS_TAB_BASE_CLASS =
-  "group/tile relative flex h-[60px] flex-[1_0_76px] min-w-max snap-start flex-col items-center justify-center gap-[5px] "
-  + "rounded-[9px] px-[5px] text-xs font-normal transition-[background-color,box-shadow] duration-150 "
+  "group/tile relative flex h-16 flex-[1_0_96px] min-w-0 snap-start flex-col items-center justify-center gap-1 "
+  + "rounded-[9px] px-2 text-xs font-normal transition-[background-color,box-shadow] duration-150 "
   + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar";
 const PROVIDER_STATUS_TAB_REST_CLASS = "bg-transparent hover:bg-accent dark:hover:bg-background";
 const PROVIDER_STATUS_TAB_SELECTED_CLASS = "bg-card shadow-surface";
@@ -33,8 +34,8 @@ const PROVIDER_STATUS_TAB_HEALTHY_CLASS = "text-foreground";
  * own surface. Dark mode stays on red-400: a 700 there is unreadable.
  *
  * The red is the text alone (B61): no ring, no tint, no fill. The value takes
- * it; the meter's bars from 85% are the destructive fill they are in the
- * panel's own bars.
+ * it (the name and the small line under the value set their own tones); the
+ * meter's bar from 85% is the destructive fill it is in the panel's own bars.
  */
 const PROVIDER_STATUS_TAB_DEGRADED_CLASS = "text-red-700 dark:text-red-400";
 

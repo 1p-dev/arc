@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
-import { isAgentTurnContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
+import { isRedeliveredContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
 
 type AnthropicContentBlock = {
   type: "text" | "toolUse" | "toolResult";
@@ -337,10 +337,11 @@ export type UserTurnMergeOptions = {
 /**
  * Merges consecutive user messages into one, the user-turn half of
  * `validateAnthropicTurns`, except across a team-chat-guidance entry, a
- * trailing-context copy, or a message `keepApart` names. Returns the input
- * itself when nothing merges.
+ * trailing-context or pinned-files copy, or a message `keepApart` names.
+ * Returns the input itself when nothing merges.
  *
- * A trailing-context copy (`agent-turn-context`) is never merged, in any shape
+ * A trailing-context copy (`agent-turn-context`), and for the same reasons a
+ * pinned-files copy (`pinned-files`), is never merged, in any shape
  * and on every path (attempt start, every request, compaction): it sits right
  * after the operator's message, the survivor of a merge is the later message,
  * and the Anthropic adapter promotes a stamped text-only message to the
@@ -370,8 +371,8 @@ export function mergeConsecutiveUserMessages(
     shouldMerge: (previous, current) =>
       !isTeamChatGuidanceBoundary(previous) &&
       !isTeamChatGuidanceBoundary(current) &&
-      !isAgentTurnContextMessage(previous) &&
-      !isAgentTurnContextMessage(current) &&
+      !isRedeliveredContextMessage(previous) &&
+      !isRedeliveredContextMessage(current) &&
       !keepApart?.(previous) &&
       !keepApart?.(current),
   });

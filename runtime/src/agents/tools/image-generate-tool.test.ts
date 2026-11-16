@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { curatedImageGenerationChain } from "../../catalog/curated-models.js";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
@@ -9,8 +10,38 @@ import * as webMedia from "../../media/web-media.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import * as generatedMediaDestination from "../../sessions/generated-media-destination.js";
-import { createImageGenerateTool, resolveImageGenerationModelConfigForTool } from "./image-generate-tool.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
+import {
+  createImageGenerateTool as createImageGenerateToolRaw,
+  resolveImageGenerationModelConfigForTool,
+} from "./image-generate-tool.js";
 import * as modelConfigHelpers from "./model-config.helpers.js";
+
+// The provider access seam, as each case connects a provider: an image provider
+// is connected by its connection only, never by a key in the environment
+// (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../providers/provider-access.js", async (importOriginal) =>
+  (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
+/**
+ * The tool, whose Image Models lists hold what the old `imageGenerationModel` setting in its config named, as the
+ * upgrade seed leaves them: the lists are read when the tool runs.
+ */
+function createImageGenerateTool(options?: Parameters<typeof createImageGenerateToolRaw>[0]) {
+  const tool = createImageGenerateToolRaw(options);
+  const execute = tool.execute;
+  tool.execute = async (...args: Parameters<typeof execute>) => {
+    await placeKindRowsFromConfig(options?.config ?? {});
+    return await execute(...args);
+  };
+  return tool;
+}
 
 function stubImageGenerationProviders() {
   vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
@@ -67,8 +98,11 @@ function stubImageGenerationProviders() {
 
 describe("createImageGenerateTool", () => {
   beforeEach(() => {
-    // Selection is auth-aware; blank every image-provider key so a dev
-    // machine's real env cannot change which providers count as connected.
+    access.state.clear();
+    // OpenAI is connected unless a case says otherwise: a row whose provider is not connected is not a candidate.
+    access.state.set("openai", "ok");
+    // Selection is connection-aware, and an environment key is never a
+    // connection; the keys are blanked so a dev machine's env plays no part either way.
     for (const envVar of [
       "OPENAI_API_KEY",
       "OPENAI_API_KEYS",
@@ -89,6 +123,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("attaches even when no image-generation model can be inferred, and reports how to configure one on generate (#91)", async () => {
+    access.state.clear();
     stubImageGenerationProviders();
     const tool = createImageGenerateTool({ config: {} });
     expect(tool).not.toBeNull();
@@ -101,20 +136,20 @@ describe("createImageGenerateTool", () => {
     expect((result.content[0] as { text: string }).text).toContain('action="list"');
   });
 
-  it("infers an OpenAI image-generation model from env-backed auth", () => {
+  it("takes an OpenAI image-generation model from a connected OpenAI: the row the catalogue leads it with", () => {
     stubImageGenerationProviders();
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
 
     expect(resolveImageGenerationModelConfigForTool({ cfg: {} })).toEqual({
-      primary: "openai/gpt-image-1",
+      primary: curatedImageGenerationChain().find((ref) => ref.startsWith("openai/")),
     });
     expect(createImageGenerateTool({ config: {} })).not.toBeNull();
   });
 
-  it("prefers the primary model provider when multiple image providers have auth", () => {
+  it("has one order whatever the chat model is, the catalogue's, when multiple image providers are connected", () => {
     stubImageGenerationProviders();
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
     // Model choice is owned by the Model Router (resolveDefaultModelRef ->
     // resolveRoute, backed by the routing store), NOT agents.defaults.model.
     // Simulate a google-primary agent: the image tool should lead with google.
@@ -123,9 +158,10 @@ describe("createImageGenerateTool", () => {
       model: "gemini-3.1-pro-preview",
     });
 
+    const chain = curatedImageGenerationChain().filter((ref) => /^(google|openai)\//.test(ref));
     expect(resolveImageGenerationModelConfigForTool({ cfg: {} })).toEqual({
-      primary: "google/gemini-3.1-flash-image",
-      fallbacks: ["openai/gpt-image-1"],
+      primary: chain[0],
+      fallbacks: chain.slice(1),
     });
   });
 
@@ -430,7 +466,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("forwards reference images and inferred resolution for edit mode", async () => {
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
       model: "gemini-3-pro-image",
@@ -497,7 +533,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("forwards explicit aspect ratio and supports up to 5 reference images", async () => {
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
       model: "gemini-3-pro-image",
@@ -582,6 +618,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("lists registered provider and model options", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     stubImageGenerationProviders();
 
     const tool = createImageGenerateTool({
@@ -604,12 +642,14 @@ describe("createImageGenerateTool", () => {
     const result = await tool.execute("call-list", { action: "list" });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
-    expect(text).toContain("google (default gemini-3.1-flash-image) -- needs key configuration");
+    expect(text).toContain("google (default gemini-3.1-flash-image) -- not connected");
     expect(text).toContain("gemini-3.1-flash-image");
     expect(text).toContain("gemini-3.1-flash-lite-image");
     expect(text).toContain("gemini-3-pro-image");
-    expect(text).toContain("to configure: connect google with the `providers` tool (or Settings -> Providers)");
-    expect(text).toContain("to configure: connect openai with the `providers` tool (or Settings -> Providers)");
+    expect(text).toContain("to connect: google on the Accounts page (Admin → Accounts), or with the `providers` tool");
+    expect(text).toContain("to connect: openai on the Accounts page (Admin → Accounts), or with the `providers` tool");
+    // A key in the environment is never the way to a provider.
+    expect(text).not.toMatch(/_API_KEY/);
     expect(text).toContain("editing up to 5 refs");
     expect(text).toContain("aspect ratios 1:1, 16:9");
     expect(result).toMatchObject({
@@ -618,7 +658,6 @@ describe("createImageGenerateTool", () => {
           expect.objectContaining({
             id: "google",
             defaultModel: "gemini-3.1-flash-image",
-            authEnvVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
             models: expect.arrayContaining([
               "gemini-3.1-flash-image",
               "gemini-3.1-flash-lite-image",
@@ -631,18 +670,17 @@ describe("createImageGenerateTool", () => {
               }),
             }),
           }),
-          expect.objectContaining({
-            id: "openai",
-            authEnvVars: ["OPENAI_API_KEY"],
-          }),
+          expect.objectContaining({ id: "openai", connected: false }),
         ]),
       },
     });
   });
 
-  it("marks providers configured with key vs needs key configuration", async () => {
+  it("marks providers connected vs not connected", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     stubImageGenerationProviders();
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
 
     const tool = createImageGenerateTool({ config: {} });
     expect(tool).not.toBeNull();
@@ -653,10 +691,10 @@ describe("createImageGenerateTool", () => {
     const result = await tool.execute("call-list-status", { action: "list" });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
-    // google has a key -> configured; openai has none -> needs configuration.
-    expect(text).toContain("google (default gemini-3.1-flash-image) -- configured with key");
-    expect(text).toContain("openai (default gpt-image-1) -- needs key configuration");
-    expect(text).toContain('Only providers "configured with key" can generate now (google)');
+    // google is connected; openai is not.
+    expect(text).toContain("google (default gemini-3.1-flash-image) -- connected");
+    expect(text).toContain("openai (default gpt-image-1) -- not connected");
+    expect(text).toContain('Only "connected" providers can generate now (google)');
     expect(result).toMatchObject({
       details: {
         providers: expect.arrayContaining([
@@ -712,13 +750,13 @@ describe("createImageGenerateTool", () => {
     expect(text).not.toContain("auth: set");
     expect(result).toMatchObject({
       details: {
-        providers: [expect.objectContaining({ id: "__proto__", authEnvVars: [] })],
+        providers: [expect.objectContaining({ id: "__proto__", connected: false })],
       },
     });
   });
 
   it("rejects provider-specific edit limits before runtime", async () => {
-    vi.stubEnv("FAL_KEY", "fal-test");
+    access.state.set("fal", "ok");
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       {
         id: "fal",
@@ -779,7 +817,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("rejects unsupported provider-specific edit aspect ratio overrides before runtime", async () => {
-    vi.stubEnv("FAL_KEY", "fal-test");
+    access.state.set("fal", "ok");
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       {
         id: "fal",
@@ -844,10 +882,12 @@ describe("createImageGenerateTool", () => {
   });
 
   it("routes around a configured-but-unkeyed default to a connected provider that supports the request", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     // The reported bug: config pins openai (no key, no aspectRatio support)
     // while google is keyed. aspectRatio with no pinned model must neither
     // report "aspectRatio unsupported" nor "no API key" -- it must generate.
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
       model: "gemini-3.1-flash-image",
@@ -892,11 +932,11 @@ describe("createImageGenerateTool", () => {
     ).selection;
     expect(selection.pinned).toBe(false);
     // openai was excluded for capability, and the runtime chain leads with a
-    // provider that can actually honor aspectRatio.
-    expect(selection.candidates[0]).toBe("google/gemini-3.1-flash-image");
-    expect(selection.excluded).toEqual(
-      expect.arrayContaining([expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" })]),
-    );
+    // provider that can actually honor aspectRatio: Google, at its catalogue
+    // image default (the first image row, Nano Banana 2.1).
+    expect(selection.candidates[0]).toBe("google/gemini-nano-banana-2.1");
+    // The placed OpenAI row's provider is not connected, so the list passes it over: it is no candidate at all.
+    expect(selection.candidates.some((ref) => ref.startsWith("openai/"))).toBe(false);
   });
 
   it("tells the caller to drop the parameter, not to switch provider, when the selected model is excluded", async () => {
@@ -904,8 +944,8 @@ describe("createImageGenerateTool", () => {
     // refused to swap, then the agent read the generic "google supports
     // aspectRatio" line as a menu and switched anyway -- the operator had to ask
     // for GPT by name. Keeping their chosen model must read as the default move.
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
 
     const tool = createImageGenerateTool({
       config: {
@@ -928,7 +968,7 @@ describe("createImageGenerateTool", () => {
     const text = error ?? "";
     expect(text).toMatch(/does not support aspectRatio/i);
     // Names the selection and the preferred remedy...
-    expect(text).toMatch(/openai\/gpt-image-1 is the image model the user selected/i);
+    expect(text).toMatch(/openai\/gpt-image-\d is the image model the user selected/i);
     expect(text).toMatch(/PREFERRED: retry without that parameter/i);
     expect(text).toMatch(/NOT sent to another provider/i);
     // ...and any alternatives are CONDITIONED on the user wanting that geometry,
@@ -939,6 +979,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("reports the credential problem, never a parameter error, when no provider has a key", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
 
     const tool = createImageGenerateTool({
@@ -969,7 +1011,7 @@ describe("createImageGenerateTool", () => {
   it("explains what connected providers support when parameters fit none of them", async () => {
     // Only openai is keyed; aspectRatio is requested. The parameter error is
     // now legitimate (credentials are fine) and must say what openai takes.
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
 
     const tool = createImageGenerateTool({
@@ -994,10 +1036,12 @@ describe("createImageGenerateTool", () => {
   });
 
   it("lets the runtime report the credential failure for a pinned unkeyed model instead of a parameter error", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     // openai is pinned without fallback and has no key; google is keyed. The
     // parameter must NOT be validated first (that hid the real cause), and the
     // pinned model must not be silently substituted.
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
     const keyError = new Error(
       'No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth.',
     );
@@ -1067,11 +1111,12 @@ describe("createImageGenerateTool", () => {
         contentType: "image/png",
       });
 
+      access.state.set("plugin-edit", "ok");
       const tool = createImageGenerateTool({
         config: {
           models: {
             providers: {
-              "plugin-edit": { baseUrl: "https://plugin-edit.example/v1", models: [], apiKey: "k" },
+              "plugin-edit": { baseUrl: "https://plugin-edit.example/v1", models: [] },
             },
           },
           agents: { defaults: { imageGenerationModel: { primary: "plugin-edit/edit-v1" } } },
@@ -1097,7 +1142,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("still validates parameters for a pinned model whose provider is keyed", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
 
     const tool = createImageGenerateTool({
@@ -1123,7 +1168,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("generates on an openai-only-keyed instance for servable requests (AC5 openai branch)", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "openai",
       model: "gpt-image-1",
@@ -1159,12 +1204,14 @@ describe("createImageGenerateTool", () => {
     for (const result of [bare, sized]) {
       const selection = (result.details as { selection: { pinned: boolean; candidates: string[] } }).selection;
       expect(selection.pinned).toBe(false);
-      expect(selection.candidates[0]).toBe("openai/gpt-image-1");
+      // The placed row, as its successor when the catalogue superseded the id.
+      expect(selection.candidates[0]).toMatch(/^openai\/gpt-image-\d$/);
     }
   });
 
-  it("leads with the parameter issue for a keyed custom connection, not a false credential error", async () => {
+  it("leads with the parameter issue for a connected custom connection, not a false credential error", async () => {
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+    access.state.set("myhost", "ok");
 
     const tool = createImageGenerateTool({
       config: {
@@ -1174,7 +1221,6 @@ describe("createImageGenerateTool", () => {
               baseUrl: "https://myhost.example/v1",
               models: [],
               api: "openai-completions",
-              apiKey: "custom-test-key", // secret-scan-ok
             },
           },
         },
@@ -1188,9 +1234,9 @@ describe("createImageGenerateTool", () => {
       },
     });
 
-    // The custom connection is keyed; only aspectRatio is unsupported. The
-    // old defect class inverted: this must NEVER claim "no provider has a
-    // key" / return the unconfigured result.
+    // The custom connection is connected; only aspectRatio is unsupported. The
+    // old defect class inverted: this must NEVER claim "no provider is
+    // connected" / return the unconfigured result.
     await expect(tool.execute("call-custom-aspect", { prompt: "wide", aspectRatio: "3:2" })).rejects.toThrow(
       /myhost generate does not support aspectRatio overrides/,
     );
@@ -1201,6 +1247,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("passes host-dependent sizes through for pinned custom connections instead of enforcing an allowlist", async () => {
+    access.state.set("myhost", "ok");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "myhost",
       model: "dall-e-3",
@@ -1222,7 +1269,6 @@ describe("createImageGenerateTool", () => {
               baseUrl: "https://myhost.example/v1",
               models: [],
               api: "openai-completions",
-              apiKey: "custom-test-key", // secret-scan-ok
             },
           },
         },

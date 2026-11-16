@@ -120,11 +120,62 @@ describe("readPromptConfig / writePromptConfig", () => {
 describe("coerceToCustomMode and the boot's prompt-config pass", () => {
   it("reports changed only when it actually moved the mode", () => {
     const custom = getDefaultConfig("worker");
-    expect(coerceToCustomMode(custom).changed).toBe(false);
-    const legacy = { ...custom, basePrompt: { ...custom.basePrompt, mode: "full" } } as PromptConfig;
-    const coerced = coerceToCustomMode(legacy);
+    expect(coerceToCustomMode(custom)).toEqual({ config: custom, changed: false });
+    const coerced = coerceToCustomMode({ ...custom, basePrompt: { mode: "full" } });
     expect(coerced.changed).toBe(true);
+    expect(coerced.config.basePrompt.mode).toBe("custom");
     expect(coerceToCustomMode(coerced.config).changed).toBe(false);
+  });
+
+  // `full` and `minimal` are no longer modes (agent profiles, phase 4), but a
+  // file written before this release still says one of them, and it is read
+  // as it is until the boot's pass has rewritten it. Each is read as `custom`,
+  // which is what every read has made of it since the prompt builder took
+  // over the whole prompt, so no agent's prompt moves.
+  const STORED_MODES = ["full", "minimal", "custom", "none", "a-later-builds-mode", undefined];
+
+  it("reads a stored full or minimal as custom, keeping any custom text, and leaves the file alone", async () => {
+    for (const mode of ["full", "minimal"]) {
+      writeRaw({ ...getDefaultConfig("worker"), basePrompt: { mode, customText: "Operator's own base." } });
+      const bytes = fileBytes();
+
+      const read = await readPromptConfig(workspace);
+
+      expect(read?.basePrompt, mode).toEqual({ mode: "custom", customText: "Operator's own base." });
+      expect(getCustomBasePrompt(read as PromptConfig), mode).toBe("Operator's own base.");
+      expect(shouldSuppressBasePrompt(read as PromptConfig), mode).toBe(false);
+      // The read is not a write: the boot's pass is what rewrites the file.
+      expect(fileBytes(), mode).toBe(bytes);
+    }
+  });
+
+  it("hands the prompt builder custom or none, whatever a file stores and whatever the agent's role", async () => {
+    // The builder returns early on `none` and builds the whole prompt for
+    // `custom`. This is why its two legacy branches could go: nothing a file
+    // or a default can hold reaches it as a third mode.
+    const handed = new Set<string>();
+    for (const role of ["main", "coordinator", "worker", "engram", "passthrough", "sandbox"] as const) {
+      for (const mode of STORED_MODES) {
+        writeRaw({ ...getDefaultConfig("worker"), basePrompt: mode === undefined ? {} : { mode } });
+        clearPromptConfigCache();
+        const config = await getPromptConfigCached(workspace, role);
+        expect(config.basePrompt.mode, `${role} / ${mode}`).toBe(mode === "none" ? "none" : "custom");
+        handed.add(config.basePrompt.mode);
+      }
+      // No file at all: the role's default.
+      fs.rmSync(path.join(workspace, "prompt-config.json"));
+      clearPromptConfigCache();
+      handed.add((await getPromptConfigCached(workspace, role)).basePrompt.mode);
+    }
+    expect([...handed].toSorted()).toEqual(["custom", "none"]);
+  });
+
+  it("seeds a sandboxed agent's file as custom, and reads an older build's minimal seed as the same config", async () => {
+    const seeded = getDefaultConfig("sandbox");
+    expect(seeded.basePrompt).toEqual({ mode: "custom" });
+    // What an older build wrote for the same agent, byte for byte but the mode.
+    writeRaw({ ...seeded, basePrompt: { mode: "minimal" } });
+    expect(await readPromptConfig(workspace)).toEqual(seeded);
   });
 
   const coercedIds = async () =>

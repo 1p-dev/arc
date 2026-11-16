@@ -61,7 +61,8 @@ const NANO_BASELINE = [
   "nano-saving-memory",
   "nano-skill-loading",
   "nano-delegate",
-  "nano-jobs",
+  // nano-jobs left 2026-11-11 (Frank): state-bound, carried by the job event
+  // texts, the job tools and the job skills.
   "nano-team",
   "nano-follow-through",
   "nano-tool-naming",
@@ -70,7 +71,9 @@ const NANO_BASELINE = [
   // (`nano-platform-reference` is not here: it left this list in the base-prompt
   // split earlier the same day, and the skill is deleted.)
   "nano-tool-list",
-  "nano-narration",
+  // `nano-narration` left on 2026-11-10 (Frank): the `[*]` progress-note rules
+  // are in the channel skills, which load by the surface a turn is read on, so
+  // a helper's chat that nobody reads carries none of them.
   "nano-guard",
   "nano-boundaries",
   "nano-anti-ai-voice",
@@ -78,6 +81,11 @@ const NANO_BASELINE = [
   "nano-common-router",
   "nano-misc",
   "nano-todo",
+  // Joined 2026-11-10 (Frank), last so no earlier position in the cached prefix
+  // moves: what pins are and which tool manages them, then context notices,
+  // which come from the system and are to be followed.
+  "nano-pins",
+  "nano-context-notices",
 ];
 
 /**
@@ -242,7 +250,8 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-agent-security",
         "job-coordinator",
       ],
-      hinted: ["job-debugger", "plan-update", "synthesize", "things-we-can-do"],
+      // No job-debugger: nothing hints or force-loads it by default (operator, 2026-11-11).
+      hinted: ["plan-update", "synthesize", "things-we-can-do"],
     });
 
     // An id in no role map -- every Forge-created worker.
@@ -455,8 +464,9 @@ describe("the shipped default configs", () => {
     for (const role of ["main", "coordinator", "worker"] as const) {
       expect(getDefaultConfig(role).basePrompt.mode).toBe("custom");
     }
-    // The sandbox kernel IS the prompt: no Player One base under it.
-    expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("minimal");
+    // The sandbox kernel IS the prompt, and the builder writes it as it
+    // writes every active agent's: there is no third mode.
+    expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("custom");
     // The seeded list IS the role's default list. It used to be a hand-copy of
     // its first two entries, and `agent_create` seeds this config on disk for
     // every plain-created jailed agent -- so `call-reply`, the sandbox's only

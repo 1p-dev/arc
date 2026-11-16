@@ -26,6 +26,7 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
+import { settleNewAgentRecord } from "../agent-record/settle.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
@@ -33,6 +34,7 @@ import {
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
   readPromptConfig,
+  promptConfigTargetOf,
   reconcilePromptConfigsAtBoot,
   writePromptConfig,
   writePromptConfigIfMissing,
@@ -301,6 +303,9 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
     );
     if (outcome !== SKIP_WRITE) {
       log.info("agent-provision: wrote debugger agent to 1p.json");
+      // Newly registered, under its fixed id: it keeps what is stored under
+      // that id and has its profile row now (agent-record/settle.ts).
+      await settleNewAgentRecord("debugger", { keepsStoredRecord: true });
     }
   } catch (err) {
     throw new Error(`Failed to write 1p.json: ${textFromUnknown(err)}`, { cause: err });
@@ -612,25 +617,16 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // file once more in a boot-task slot this step then waited for: 3.6 s and
   // 12.1 s on tenant-1a2b3c4e at 0.3.269, the provisioning the last boot step to
   // close before readiness.
-  const RESERVED_HINT_AGENTS = new Set(["main", "coordinator", FLOWDOWN_COMPILER_AGENT_ID, "passthrough"]);
   const promptTargets: PromptConfigBootTarget[] = [];
   for (const agent of config.agents.list) {
     if (typeof agent?.id !== "string" || agent.id.length === 0) {
       continue;
     }
-    promptTargets.push({
-      id: agent.id,
-      workspace: typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id),
-      // Reserve the ROUTER/ORCHESTRATOR roles from the worker hint-strip so they
-      // keep COMMON_HINTS. Identify them the way the rest of this file does --
-      // main by `default`, coordinator by the `messaging` tools profile -- not by
-      // literal id, since a main/coordinator can carry a non-canonical id.
-      stripWorkerHints: !(
-        RESERVED_HINT_AGENTS.has(agent.id) ||
-        !!agent.default ||
-        agent.tools?.profile === "messaging"
-      ),
-    });
+    // The router and orchestrator roles are kept out of the worker hint-strip
+    // by the target's own rule (`promptConfigTargetOf`).
+    promptTargets.push(
+      promptConfigTargetOf(agent, typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id)),
+    );
   }
   const promptOutcomes = await reconcilePromptConfigsAtBoot(promptTargets);
   const modeCoerced: string[] = [];
@@ -762,6 +758,13 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       );
       if (outcome !== SKIP_WRITE) {
         log.info("agent-provision: updated 1p.json with core agents");
+        // Each core agent this pass registered is the built-in agent of its
+        // id, coming back when its registration was missing: it keeps what is
+        // stored under that id, the operator's tool override above all, and
+        // has its profile row now (agent-record/settle.ts).
+        for (const agentId of createdCoreAgentIds) {
+          await settleNewAgentRecord(agentId, { keepsStoredRecord: true });
+        }
       }
     } catch (err) {
       if (deps.signal?.aborted) {

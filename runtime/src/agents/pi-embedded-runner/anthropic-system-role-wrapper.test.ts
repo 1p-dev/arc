@@ -91,7 +91,7 @@ function textOf(message: PayloadMessage): string {
 
 describe("curatedSystemRoleMessages (catalogue gate)", () => {
   it("flags the supported Anthropic rows, dated snapshots included", () => {
-    for (const id of ["claude-opus-5-5", "claude-fable-5-1", "claude-opus-5-5-20260922"]) {
+    for (const id of ["claude-opus-5-5", "claude-fable-5-2", "claude-opus-5-5-20260922"]) {
       expect(curatedSystemRoleMessages("anthropic", id), id).toBe(true);
     }
   });

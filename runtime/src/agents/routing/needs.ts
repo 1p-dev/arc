@@ -45,6 +45,21 @@ export const SEARCH_RANKING_ROUTING_SCOPE = "search-ranking";
 export const BROWSER_LOCATE_ROUTING_SCOPE = "browser-locate";
 
 /**
+ * The run scope the models tool's recommend action asks a chat model under
+ * when no decision model answers (the decision service's chat fallback,
+ * agents/auto-model/recommend.ts), so an operator rule can pick that model.
+ */
+export const MODEL_RECOMMEND_ROUTING_SCOPE = "model-recommend";
+
+/**
+ * The run scope team placement resolves its model under: the call that picks
+ * which agent takes a piece of work when `teammate` start names none
+ * (`teams/placement/`; private-repo/1p/plans/teams/PLAN.md, "Placing
+ * work"). An operator rule for it ("Team placement") picks that model.
+ */
+export const TEAM_PLACEMENT_ROUTING_SCOPE = "team-placement";
+
+/**
  * The run scope Flowdown's semantic lint declares on both of its review passes, so an operator rule can find it. It
  * has no need and is deliberately absent from the table below: it is not a role name either, so with no rule the lint
  * runs on the default chain, as it did before it declared a scope. Without its own scope it would take "passthrough"
@@ -105,6 +120,20 @@ export const BUILT_IN_NEEDS: readonly BuiltInNeed[] = [
     attended: true,
     job: "the browser tool's element locate (find and steps on act)",
     label: "browser locate",
+  },
+  {
+    scope: MODEL_RECOMMEND_ROUTING_SCOPE,
+    need: "fast",
+    attended: true,
+    job: "the models tool's model recommendation, when no decision model answers",
+    label: "model recommendations",
+  },
+  {
+    scope: TEAM_PLACEMENT_ROUTING_SCOPE,
+    need: "fast",
+    attended: true,
+    job: "team placement: which agent takes the work a teammate start names no agent for",
+    label: "team placement",
   },
 ];
 

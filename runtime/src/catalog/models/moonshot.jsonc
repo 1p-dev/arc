@@ -1,11 +1,16 @@
 // Moonshot (Kimi open platform). Per-token Kimi API at api.moonshot.ai (the platform is rebranding to
 // platform.kimi.ai but the api.moonshot.ai host is unchanged; api.moonshot.cn serves China with separate RMB
-// pricing). Pricing is flat pay-as-you-go with AUTOMATIC context caching: there is no cache-write or storage fee, and
-// a cache hit bills input at the discounted cacheRead rate (verified platform.kimi.ai/docs/pricing, 2026-07-18).
+// pricing). Pricing is flat pay-as-you-go with AUTOMATIC context caching. A cache hit bills input at the discounted
+// cacheRead rate, and "For K3 series models, cache writes are billed separately by TTL (5min / 1h)": a 5-minute write at
+// the input price and a 1-hour one at twice it, with a 5-minute default TTL, so a K3-series row's cacheWrite is its
+// input price (https://platform.kimi.ai/docs/pricing/chat, read 2026-11-13; it was free when read on 2026-07-18).
 // Sampling params are fixed upstream (temperature 1.0, top_p 0.95); passing other values errors.
 //
 // kimi-k2.5 and the moonshot-v1 series were discontinued on 2026-08-31, and the retired kimi-k2-* preview ids before
-// them; each is a superseded key that moves to kimi-k3, the replacement Moonshot names.
+// them; each is a superseded key that moves to kimi-k3, the replacement Moonshot names. The rest of the K2 series
+// (kimi-k2.7-code, its HighSpeed and kimi-k2.6) went with revision 216: "starting October 31, 2026, K2 series models
+// will no longer be available to newly registered users ... We plan to retire all K2 series models by the end of
+// December 2026, please prepare your migration", linking to the K3.1 Pro quickstart (pricing page, read 2026-11-13).
 //
 // Web search runs no model here: Kimi web search calls Moonshot's search API (Web Search Pro or Basic, #812), which
 // returns results with no chat call, so no row carries `web-search`. The $web_search chat builtin it replaced retires
@@ -55,7 +60,7 @@
       "input": ["text", "image"],
       "contextWindow": 1048576,
       "maxTokens": 131072,
-      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
+      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 8, Kimi K3 max index 43.6; speed 0 at low, 69.65
       // s for 500 tokens on Kimi.
       "grades": { "power": 8, "speed": 0 },
@@ -66,7 +71,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low/high/max.",
       },
       "releasedAt": "2026-07-16",
@@ -74,70 +79,74 @@
       "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
     },
+    // Kimi K3.1 Pro: "a post-trained version of Kimi K3", "our most capable 3T-class open-weight model to date"
+    // (https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart, read 2026-11-13). The same limits and controls as
+    // K3: "a 1-million-token context window", "max_completion_tokens defaults to 131072 and can be set up to 1048576",
+    // "K3.1 Pro always has thinking mode enabled", and "Reasoning effort supports low, high, and max (default max)".
+    // Sampling is fixed upstream, as on K3. It takes text, images and video, video by file upload only (the
+    // quickstart's "Video file" tab), so `input` lists text and image. Price $2.00 in, $10.00 out, $0.20 cache hit,
+    // $2.00 a 5-minute cache write (pricing page): cheaper than K3, so it is Moonshot's image-description model in
+    // place of kimi-k2.7-code, which new accounts can no longer call. Not `recommended`: moving the Kimi API's default
+    // route off K3 is the operator's call. Released 2026-10-23 per Artificial Analysis; Moonshot's changelog names it
+    // first in October 2026 (Batch API support) and gives no launch date.
     {
-      "id": "kimi-k2.7-code",
-      "name": "Kimi K2.7 Code",
-      "family": "kimi-k2.7-code",
-      // Moonshot's image-description model: the cheapest current row that takes images. K3 always thinks at its
-      // highest effort, which a short description does not need. It replaces a hardcoded id the catalogue no
-      // longer carried.
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "family": "kimi-k3.1-pro",
       "defaultFor": ["image-description"],
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 262144,
-      "maxTokens": 32768,
-      "cost": { "input": 0.95, "output": 4, "cacheRead": 0.19, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
-      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
-      // timing).
-      "grades": { "power": 5, "speed": 1 },
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2 },
+      // Grades from Artificial Analysis (https://artificialanalysis.ai/models/kimi-k3-1-pro, read 2026-11-13): power 8,
+      // Intelligence Index 46 on v5.0.1 ("the reasoning version", effort not stated), divided by 5.5; the other rows
+      // grade on v4.3.2, where K3, its base, is 8 too. Speed 0: 171.75 s to the first answer token plus 500 tokens at
+      // 31 tok/s on Kimi's API, about 188 s.
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "moonshot",
-      // Coding-focused agentic driver (always-on thinking -- info, not warning).
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
-        "levels": ["adaptive"],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — cannot be disabled.",
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max.",
       },
-      "releasedAt": "2026-06-12",
-      "tagline": "Moonshot's token-efficient 1T coding agent",
-      "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
-      "docs": "https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart",
+      "releasedAt": "2026-10-23",
+      "tagline": "K3 post-trained: Moonshot's most capable, for less",
+      "description": "Kimi K3.1 Pro (Oct 2026): a post-trained Kimi K3, Moonshot AI's most capable open-weight model, with a 1M-token context, always-on thinking at low, high or max effort, tool calling and strict JSON schema output. It reads images, and video uploaded as a file. Output defaults to 131k tokens and can be raised to 1M. Cheaper than K3 at $2/$10 per 1M tokens.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
     },
+    // Kimi K3.1 Pro HighSpeed: "The high-speed variant of Kimi K3.1 Pro — same intelligence, about 2-3× the speed"
+    // (https://platform.kimi.ai/docs/models, read 2026-11-13), at $4.00 in, $20.00 out, $0.20 cache hit and $4.00 a
+    // 5-minute cache write (pricing page). Moonshot states its limits and controls for K3.1 Pro only; they are taken as
+    // the same model's. Grades: power 8, as K3.1 Pro (AA lists it at 46 too); speed 0: 71.68 s to the first answer
+    // token on Kimi's API (https://artificialanalysis.ai/providers/kimi), plus 500 tokens at 2 to 3 times K3.1 Pro's 31
+    // tok/s, about 78 s. Like the K2.7 Code HighSpeed it replaces, it stays out of the coding route, so the 2x-priced
+    // twin never becomes a silent fallback. No release date: neither Moonshot nor AA gives one.
     {
-      "id": "kimi-k2.7-code-highspeed",
-      "name": "Kimi K2.7 Code HighSpeed",
-      "family": "kimi-k2.7-code",
+      "id": "kimi-k3.1-pro-highspeed",
+      "name": "Kimi K3.1 Pro HighSpeed",
+      "family": "kimi-k3.1-pro",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
-      "contextWindow": 262144,
-      "maxTokens": 32768,
-      "cost": { "input": 1.9, "output": 8, "cacheRead": 0.38, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code HighSpeed reasoning (no effort
-      // label) index 25.8 (a sibling); speed 3 at its own default, 46.55 s for 500 tokens on Kimi; speed computed:
-      // Moonshot states the HighSpeed endpoint at about 180 tok/s
-      // (https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart, read 2026-09-25); AA's first token on Kimi
-      // K2.7 Code (2.87 s) + AA's assumed 2,229 reasoning tokens + 500 at 180 tok/s = 18.03 s. `tokensPerSecond` is
-      // Moonshot's figure.
-      "grades": { "power": 5, "speed": 3, "tokensPerSecond": 180, "speedBasis": "claim" },
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 4 },
+      "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "moonshot",
-      // Same model as kimi-k2.7-code; left out of the coding route so the 2x-priced duplicate never becomes a silent
-      // fallback.
       "capabilities": { "agentic": "native" },
       "effort": {
-        "levels": ["adaptive"],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — cannot be disabled.",
+        "levels": ["low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max.",
       },
-      "releasedAt": "2026-07-09",
-      "tagline": "K2.7 Code served ~2x faster at 2x the price",
-      "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost.",
+      "tagline": "K3.1 Pro served 2-3x faster at twice the price",
+      "description": "Kimi K3.1 Pro HighSpeed: the same intelligence as K3.1 Pro on a faster serving tier, about 2 to 3 times the speed, at double the per-token price. Pick it when wall-clock latency matters more than cost.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
     },
   ],
   "superseded": {
@@ -165,7 +174,40 @@
     "kimi-k2-thinking-turbo": "kimi-k3",
     "kimi-latest": "kimi-k3",
     "kimi-thinking-preview": "kimi-k3",
+    // The K2 series' last rows (revision 216; see the header): closed to accounts registered after 2026-10-31 and
+    // retired by the end of December 2026. Moonshot's migration note links to K3.1 Pro, the cheaper current flagship,
+    // so each moves there, and the HighSpeed tier to its HighSpeed. K2.6 was never a row here; its pins move too.
+    "kimi-k2.7-code": "kimi-k3.1-pro",
+    "kimi-k2.7-code-highspeed": "kimi-k3.1-pro-highspeed",
+    "kimi-k2.6": "kimi-k3.1-pro",
   },
   "removed": [],
   "disabled": [],
+  // Kimi's web search APIs, which return results with no model call (kimi-web-search-provider.ts in the moonshot
+  // extension, on the Moonshot connection). Prices per call on api.moonshot.ai, charged only for HTTP 200 with at
+  // least one result: Pro "$0.003 / call" and Basic "$0.002 / call" (https://platform.kimi.ai/docs/pricing/websearch, re-read
+  // 2026-11-12; the provider's header records api.moonshot.cn at CNY 0.015 and 0.01, not re-read). Revision 213; price
+  // checked in 214.
+  "search": {
+    "models": [
+      {
+        "id": "search_pro",
+        "name": "Kimi Web Search Pro",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 3 },
+        "tagline": "Results with the page passages most relevant to the query",
+        "docs": "https://platform.kimi.ai/docs/guide/use-web-search",
+      },
+      {
+        "id": "search",
+        "name": "Kimi Web Search Basic",
+        "price": { "perThousandRequests": 2 },
+        "tagline": "Title, URL, site, date and a snippet for each result",
+        "docs": "https://platform.kimi.ai/docs/guide/use-web-search",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

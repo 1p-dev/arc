@@ -5,6 +5,7 @@ import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } f
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { scheduledEventProvenance } from "../agents/turn-origin.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
 import { getReplyFromConfig } from "../auto-reply/reply.js";
 import { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
@@ -34,6 +35,7 @@ import { getQueueSize } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
@@ -363,6 +365,8 @@ type SentryPromptResolution = {
   hasExecCompletion: boolean;
   hasCronEvents: boolean;
   trustedRunAuthority?: "owner";
+  /** For a turn scheduled jobs' events start: its provenance, with their origin (`scheduledEventProvenance`). */
+  scheduledProvenance?: InputProvenance;
 };
 
 function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): string {
@@ -409,8 +413,12 @@ function resolveSentryRunPrompt(params: {
       ? buildCronEventPrompt(cronEvents, { deliverToUser: params.canRelayToUser })
       : resolveSentryPrompt(params.cfg, params.sentry);
   const prompt = appendSentryWorkspacePathHint(basePrompt, params.workspaceDir);
+  // A turn the scheduled jobs' events start carries the most outside of the
+  // origins of the turns that set them (none when one has none).
+  const scheduledProvenance =
+    !hasExecCompletion && hasCronEvents ? scheduledEventProvenance(cronEventEntries) : undefined;
 
-  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority };
+  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance };
 }
 
 export async function runSentryOnce(opts: {
@@ -521,13 +529,15 @@ export async function runSentryOnce(opts: {
 
   const canRelayToUser = Boolean(delivery.channel !== "none" && delivery.to && visibility.showAlerts);
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority } = resolveSentryRunPrompt({
-    cfg,
-    sentry,
-    preflight,
-    canRelayToUser,
-    workspaceDir,
-  });
+  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority, scheduledProvenance } = resolveSentryRunPrompt(
+    {
+      cfg,
+      sentry,
+      preflight,
+      canRelayToUser,
+      workspaceDir,
+    },
+  );
   const ctx = {
     Body: appendCronStyleCurrentTimeLine(
       prompt,
@@ -545,6 +555,8 @@ export async function runSentryOnce(opts: {
     // stable internal "heartbeat" class so the model router still identifies it.
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     ...(trustedRunAuthority ? { TrustedRunAuthority: trustedRunAuthority } : {}),
+    // A turn scheduled jobs' events start carries the origin of the turns that set them.
+    ...(scheduledProvenance ? { InputProvenance: scheduledProvenance } : {}),
     SessionKey: runSessionKey,
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {

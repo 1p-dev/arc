@@ -25,6 +25,7 @@ import {
   WINDOWS_LIST_COMMAND,
   writeScreenCapturePayloadToFile,
 } from "./nodes-screen-capture.js";
+import { classifyToolError } from "./tool-error-context.js";
 
 // A real 1x1 PNG, so the write test proves a PNG landed rather than proving a
 // string was passed along.
@@ -338,6 +339,57 @@ describe("Sidekick refusals", () => {
     expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Off" })).toBe(
       "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
+  });
+
+  it("tells a Linux node's owner the sudo command, with no tick and no connection page", () => {
+    expect(
+      sidekickScreenFailureText({
+        code: "SIDEKICK_MODE_REFUSED",
+        mode: "Off",
+        needs: "Change things",
+        platform: "linux",
+      }),
+    ).toBe(
+      `the user's Sidekick is in Off; this needs Change things or higher; ask whoever administers this computer to run "sudo sidekick access change", do not retry`,
+    );
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", platform: "linux" })).toContain(
+      `"sudo sidekick access observe"`,
+    );
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "shell", platform: "linux" })).toBe(
+      `Sidekick on this computer does not allow shell commands; ask whoever administers this computer to run "sudo sidekick access change", do not retry`,
+    );
+    expect(
+      sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "screen", platform: "linux" }),
+    ).toContain("a service with no screen");
+    for (const refusal of [
+      sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Off", platform: "linux" }),
+      sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "files", platform: "linux" }),
+      sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", platform: "linux" }),
+    ]) {
+      expect(refusal).not.toMatch(/ticked|tick |connection page|picker/);
+      expect(classifyToolError(refusal ?? "")?.kind).not.toBe("transient");
+    }
+  });
+
+  it("keeps the desktop words on Windows and macOS", () => {
+    for (const platform of ["win32", "darwin", undefined]) {
+      expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Off", platform })).toBe(
+        "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+      );
+      expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "files", platform })).toBe(
+        "Sidekick on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
+      );
+    }
+  });
+
+  it("carries the platform on the payload path and the thrown path", () => {
+    const payload = { ok: false, error: { code: "SIDEKICK_MODE_REFUSED", message: "no" } };
+    expect(sidekickPayloadFailure(payload, "Off", "Observe only", "linux")).toContain("sudo sidekick access observe");
+    expect(sidekickPayloadFailure(payload, "Off", "Observe only")).toContain("ask the user to raise it");
+    const thrown = "node.invoke failed: SIDEKICK_TOOL_NOT_GRANTED: Sidekick on web-1 does not allow shell.run";
+    expect(sidekickMessageFailure(thrown, "Off", "Change things", "linux")).toContain(`"sudo sidekick access change"`);
+    expect(sidekickMessageFailure(thrown, "Off", "Change things", "linux")).not.toMatch(/ticked|connection page/);
+    expect(sidekickMessageFailure(thrown, "Off", "Change things")).toContain("on the connection page");
   });
 
   it("falls back honestly when the mode is unknown", () => {

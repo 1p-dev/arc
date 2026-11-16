@@ -1,5 +1,6 @@
 import { type QueueDropPolicy, type QueueMode } from "../auto-reply/reply/queue.js";
 import { defaultRuntime } from "../runtime.js";
+import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { type DeliveryContext, deliveryContextKey, normalizeDeliveryContext } from "../utils/delivery-context.js";
 import {
   applyQueueRuntimeSettings,
@@ -29,7 +30,28 @@ export type AnnounceQueueItem = {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  /** The origin the announce carries; null when it has none, absent on an item an older build queued. */
+  sourceOrigin?: MessageOrigin | null;
 };
+
+/**
+ * Pure. The origin one message made of several queued announces carries: the
+ * most outside of theirs, none when any has none, and undefined (each read as
+ * an older build's item is) when one was queued without the field.
+ */
+function mostOutsideSourceOrigin(items: readonly AnnounceQueueItem[]): MessageOrigin | null | undefined {
+  if (items.length === 0 || items.some((item) => item.sourceOrigin === undefined)) {
+    return undefined;
+  }
+  let merged: MessageOrigin | undefined;
+  for (const item of items) {
+    if (item.sourceOrigin === null || item.sourceOrigin === undefined) {
+      return null;
+    }
+    merged = merged === undefined ? item.sourceOrigin : moreOutsideOrigin(merged, item.sourceOrigin);
+  }
+  return merged ?? null;
+}
 
 export type AnnounceQueueSettings = {
   mode: QueueMode;
@@ -157,6 +179,8 @@ function scheduleAnnounceDrain(key: string) {
             ...last,
             prompt,
             internalEvents: internalEvents.length > 0 ? internalEvents : last.internalEvents,
+            // One message carrying every report: the most outside of their origins.
+            sourceOrigin: mostOutsideSourceOrigin(items),
           });
           queue.items.splice(0, items.length);
           if (summary) {

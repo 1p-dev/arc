@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Activity, ChevronDown, ChevronRight, Copy, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeTitle, NoticeText } from "@/components/ui/notice";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -106,11 +107,11 @@ function Collapsible({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-lg border border-border bg-muted/30">
+    <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] shadow-surface">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold hover:bg-muted/50 transition-colors rounded-lg"
+        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold hover:bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))] transition-colors rounded-lg"
       >
         {open ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
         <span className="flex-1 text-left text-foreground">{title}</span>
@@ -328,7 +329,7 @@ export default function Observe() {
         <PageHeader
           icon={Activity}
           title="Observe"
-          description="Trace captured LLM calls and inspect raw session transcripts — every prompt, tool, message, and token count."
+          description="Trace captured LLM calls and inspect raw session transcripts: every prompt, tool, message, and token count."
         />
       )}
     >
@@ -340,20 +341,19 @@ export default function Observe() {
               --------------------------------------------------------------- */}
           <TabsContent value="trace" className="mt-6">
             {error === "plugin_not_loaded" ? (
-              <div className="space-y-4 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] p-4 max-w-2xl">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">Runtime plugin not loaded</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    The Observe page needs the{" "}
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">observe.*</code> RPCs from the
-                    team-orchestration plugin. Rebuild the plugin and restart the runtime, then refresh.
-                  </p>
-                </div>
-                <Button onClick={() => void refresh()} variant="outline" size="sm" className="rounded-full">
-                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                  Retry
-                </Button>
-              </div>
+              <Notice tone="warning" accent className="max-w-2xl">
+                <NoticeTitle>Runtime plugin not loaded</NoticeTitle>
+                <NoticeText>
+                  The Observe page needs the <code className="rounded bg-muted px-1.5 py-0.5 text-xs">observe.*</code>{" "}
+                  RPCs from the team-orchestration plugin. Rebuild the plugin and restart the runtime, then refresh.
+                </NoticeText>
+                <NoticeEnd>
+                  <Button onClick={() => void refresh()} variant="outline" size="sm" className="rounded-full">
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                    Retry
+                  </Button>
+                </NoticeEnd>
+              </Notice>
             ) : (
               <div className="space-y-6">
                 {/* Toolbar */}
@@ -419,8 +419,8 @@ export default function Observe() {
                                 type="button"
                                 onClick={() => setSelected({ agentId: s.agentId, fileHash: s.fileHash })}
                                 className={cn(
-                                  "w-full text-left px-3 sm:px-5 py-2.5 sm:py-3 hover:bg-muted/30 transition-colors",
-                                  isSelected && "bg-muted/50 border-l-2 border-l-brand-icon",
+                                  "w-full text-left px-3 sm:px-5 py-2.5 sm:py-3 hover:bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] transition-colors",
+                                  isSelected && "bg-[color-mix(in_srgb,hsl(var(--brand-icon))_12%,hsl(var(--card)))]",
                                 )}
                               >
                                 <div className="flex items-center gap-2 mb-0.5 sm:mb-1">
@@ -564,7 +564,7 @@ export default function Observe() {
                               <div className="flex items-center justify-end mb-2">
                                 <CopyButton text={capture.userPrompt} />
                               </div>
-                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-card p-3 rounded-md border border-border max-h-[40vh] overflow-y-auto">
+                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[40vh] overflow-y-auto">
                                 {capture.userPrompt || "(empty)"}
                               </pre>
                             </Collapsible>
@@ -577,7 +577,7 @@ export default function Observe() {
                               <div className="flex items-center justify-end mb-2">
                                 <CopyButton text={capture.systemPrompt} />
                               </div>
-                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-card p-3 rounded-md border border-border max-h-[60vh] overflow-y-auto">
+                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[60vh] overflow-y-auto">
                                 {capture.systemPrompt}
                               </pre>
                             </Collapsible>
@@ -616,7 +616,7 @@ export default function Observe() {
                                         <div className="text-xs font-semibold text-muted-foreground mb-1">
                                           Schema
                                         </div>
-                                        <pre className="text-xs font-mono bg-card p-3 rounded-md border border-border overflow-x-auto">
+                                        <pre className="text-xs font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md overflow-x-auto">
                                           {JSON.stringify(t.schema, null, 2)}
                                         </pre>
                                       </div>

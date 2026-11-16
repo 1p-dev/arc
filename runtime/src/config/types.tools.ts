@@ -1,7 +1,6 @@
 import type { ChatType } from "../channels/chat-type.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { AgentElevatedAllowFromConfig, SessionSendPolicyAction } from "./types.base.js";
-import type { SecretInput } from "./types.secrets.js";
 
 export type MediaUnderstandingScopeMatch = {
   channel?: string;
@@ -39,10 +38,8 @@ type MediaProviderRequestConfig = {
     punctuate?: boolean;
     smartFormat?: boolean;
   };
-  /** Optional base URL override for provider requests. */
-  baseUrl?: string;
-  /** Optional headers merged into provider requests. */
-  headers?: Record<string, string>;
+  // No base URL or header settings: a provider call takes its key and endpoint
+  // from the provider's connection (retired 2026-11-12, config/retired-media-keys.ts).
 };
 
 export type MediaUnderstandingModelConfig = MediaProviderRequestConfig & {
@@ -68,7 +65,12 @@ export type MediaUnderstandingModelConfig = MediaProviderRequestConfig & {
   timeoutSeconds?: number;
   /** Optional language hint for audio transcription. */
   language?: string;
-  /** Auth profile id to use for this provider. */
+  /**
+   * The account of this provider's connection to use: one of its API-key
+   * accounts on the Accounts page. For transcription and video, an entry
+   * whose account cannot serve now (switched off, cooling down, a sign-in) is
+   * skipped rather than served by another account.
+   */
   profile?: string;
   /** Preferred profile id if multiple are available. */
   preferredProfile?: string;
@@ -344,141 +346,13 @@ export type AgentToolsConfig = {
   };
 };
 
-export type MemorySearchConfig = {
-  /** Enable vector memory search (default: true). */
-  enabled?: boolean;
-  /** Sources to index and search (default: ["memory"]). */
-  sources?: Array<"memory" | "sessions">;
-  /** Extra paths to include in memory search (directories or .md files). */
-  extraPaths?: string[];
-  /** Optional multimodal file indexing for selected extra paths. */
-  multimodal?: {
-    /** Enable image/audio embeddings from extraPaths. */
-    enabled?: boolean;
-    /** Which non-text file types to index. */
-    modalities?: Array<"image" | "audio" | "all">;
-    /** Max bytes allowed per multimodal file before it is skipped. */
-    maxFileBytes?: number;
-  };
-  /** Experimental memory search settings. */
-  experimental?: {
-    /** Enable session transcript indexing (experimental, default: false). */
-    sessionMemory?: boolean;
-  };
-  /** Embedding provider mode. */
-  provider?: "openai" | "gemini" | "local" | "voyage" | "mistral" | "ollama";
-  remote?: {
-    baseUrl?: string;
-    apiKey?: SecretInput;
-    headers?: Record<string, string>;
-    batch?: {
-      /** Enable batch API for embedding indexing (OpenAI/Gemini; default: true). */
-      enabled?: boolean;
-      /** Wait for batch completion (default: true). */
-      wait?: boolean;
-      /** Max concurrent batch jobs (default: 2). */
-      concurrency?: number;
-      /** Poll interval in ms (default: 5000). */
-      pollIntervalMs?: number;
-      /** Timeout in minutes (default: 60). */
-      timeoutMinutes?: number;
-    };
-  };
-  /** Fallback behavior when embeddings fail. */
-  fallback?: "openai" | "gemini" | "local" | "voyage" | "mistral" | "ollama" | "none";
-  /** Embedding model id (remote) or alias (local). */
-  model?: string;
-  /**
-   * Gemini only: output vector dimensions, one of the lengths the model's
-   * catalogue row lists (`dimensionOptions`).
-   */
-  outputDimensionality?: number;
-  /** Local embedding settings (node-llama-cpp). */
-  local?: {
-    /** GGUF model path or hf: URI. */
-    modelPath?: string;
-    /** Optional cache directory for local models. */
-    modelCacheDir?: string;
-  };
-  /** Index storage configuration. */
-  store?: {
-    driver?: "sqlite";
-    path?: string;
-    vector?: {
-      /** Enable sqlite-vec extension for vector search (default: true). */
-      enabled?: boolean;
-      /** Optional override path to sqlite-vec extension (.dylib/.so/.dll). */
-      extensionPath?: string;
-    };
-    cache?: {
-      /** Enable embedding cache (default: true). */
-      enabled?: boolean;
-      /** Optional max cache entries per provider/model. */
-      maxEntries?: number;
-    };
-  };
-  /** Chunking configuration. */
-  chunking?: {
-    tokens?: number;
-    overlap?: number;
-  };
-  /** Sync behavior. */
-  sync?: {
-    onSessionStart?: boolean;
-    onSearch?: boolean;
-    watch?: boolean;
-    watchDebounceMs?: number;
-    intervalMinutes?: number;
-    sessions?: {
-      /** Minimum appended bytes before session transcripts are reindexed. */
-      deltaBytes?: number;
-      /** Minimum appended JSONL lines before session transcripts are reindexed. */
-      deltaMessages?: number;
-      /** Force session reindex after compaction-triggered transcript updates (default: true). */
-      postCompactionForce?: boolean;
-    };
-  };
-  /** Query behavior. */
-  query?: {
-    maxResults?: number;
-    minScore?: number;
-    hybrid?: {
-      /** Enable hybrid BM25 + vector search (default: true). */
-      enabled?: boolean;
-      /** Weight for vector similarity when merging results (0-1). */
-      vectorWeight?: number;
-      /** Weight for BM25 text relevance when merging results (0-1). */
-      textWeight?: number;
-      /** Multiplier for candidate pool size (default: 4). */
-      candidateMultiplier?: number;
-      /** Optional MMR re-ranking for result diversity. */
-      mmr?: {
-        /** Enable MMR re-ranking (default: false). */
-        enabled?: boolean;
-        /** Lambda: 0 = max diversity, 1 = max relevance (default: 0.7). */
-        lambda?: number;
-      };
-      /** Optional temporal decay to boost recency in hybrid scoring. */
-      temporalDecay?: {
-        /** Enable temporal decay (default: false). */
-        enabled?: boolean;
-        /** Half-life in days for exponential decay (default: 30). */
-        halfLifeDays?: number;
-      };
-    };
-  };
-  /** Index cache behavior. */
-  cache?: {
-    /** Cache chunk embeddings in SQLite (default: true). */
-    enabled?: boolean;
-    /** Optional cap on cached embeddings (best-effort). */
-    maxEntries?: number;
-  };
-};
-
+/**
+ * A legacy `tools.web.search.<provider>` block's non-secret settings, which
+ * validation moves under the provider's plugin. Its `apiKey` and `baseUrl` were
+ * retired on 2026-11-12 (web search runs on its provider's connection) and are
+ * removed on load (retired-web-search-keys.ts).
+ */
 type WebSearchLegacyProviderConfig = {
-  apiKey?: SecretInput;
-  baseUrl?: string;
   model?: string;
   mode?: string;
   inlineCitations?: boolean;
@@ -495,12 +369,10 @@ export type ToolsConfig = {
   byProvider?: Record<string, ToolPolicyConfig>;
   web?: {
     search?: {
-      /** Enable web search tool (default: true when API key is present). */
+      /** Enable web search tool (default: true). */
       enabled?: boolean;
-      /** Search provider id. */
+      /** Search provider id; unset picks the first connected provider. */
       provider?: string;
-      /** Shared API key slot used by providers that do not need nested config. */
-      apiKey?: SecretInput;
       /** Default search results count (1-10). */
       maxResults?: number;
       /** Timeout in seconds for search requests. */
@@ -517,8 +389,8 @@ export type ToolsConfig = {
       grok?: WebSearchLegacyProviderConfig;
       /** @deprecated Legacy Kimi scoped config. */
       kimi?: WebSearchLegacyProviderConfig;
-      /** @deprecated Legacy Perplexity scoped config. */
-      perplexity?: WebSearchLegacyProviderConfig;
+      /** @deprecated Legacy Perplexity scoped config: every setting it held is retired. */
+      perplexity?: Record<string, never>;
     } & Record<string, unknown>;
     fetch?: {
       /** Enable web fetch tool (default: true). */
@@ -538,12 +410,11 @@ export type ToolsConfig = {
       /** Use Readability to extract main content (default: true). */
       readability?: boolean;
       firecrawl?: {
-        /** Enable Firecrawl fallback (default: true when apiKey is set). */
+        /**
+         * Enable the Firecrawl step (default: true). It runs on the Firecrawl
+         * provider's connection (Accounts page), with no key or endpoint of its own.
+         */
         enabled?: boolean;
-        /** Firecrawl API key (optional; defaults to FIRECRAWL_API_KEY env var). */
-        apiKey?: SecretInput;
-        /** Firecrawl base URL (default: https://api.firecrawl.dev). */
-        baseUrl?: string;
         /** Whether to keep only main content (default: true). */
         onlyMainContent?: boolean;
         /** Max age (ms) for cached Firecrawl content. */

@@ -25,11 +25,11 @@ describe("firecrawl web search provider", () => {
     const applied = provider.applySelectionConfig({});
 
     expect(provider.id).toBe("firecrawl");
-    expect(provider.credentialPath).toBe("plugins.entries.firecrawl.config.webSearch.apiKey");
+    expect(provider.connection).toBe("firecrawl");
     expect(applied.plugins?.entries?.firecrawl?.enabled).toBe(true);
   });
 
-  it("maps generic arguments into firecrawl search params", async () => {
+  it("maps generic arguments into firecrawl search params, on the connection it is handed", async () => {
     const { createFirecrawlWebSearchProvider } = await import("./firecrawl-search-provider.js");
     const provider = createFirecrawlWebSearchProvider();
     const tool = provider.createTool({
@@ -39,20 +39,10 @@ describe("firecrawl web search provider", () => {
       throw new Error("Expected tool definition");
     }
 
-    const result = await tool.execute({
-      query: "1p docs",
-      count: 4,
-    });
+    const connection = { apiKey: "fixture-firecrawl-connection-key" }; // secret-scan-ok: inert fixture
+    const result = await tool.execute({ query: "1p docs", count: 4 }, connection);
 
-    expect(runFirecrawlSearch).toHaveBeenCalledWith({
-      cfg: { test: true },
-      query: "1p docs",
-      count: 4,
-    });
-    expect(result).toEqual({
-      cfg: { test: true },
-      query: "1p docs",
-      count: 4,
-    });
+    expect(runFirecrawlSearch).toHaveBeenCalledWith({ connection, query: "1p docs", count: 4 });
+    expect(result).toEqual({ connection, query: "1p docs", count: 4 });
   });
 });

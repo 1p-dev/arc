@@ -10,6 +10,10 @@ import { cn } from "@/lib/utils";
  * draws it: a round-ended pill and a circular thumb (`corner-shape: round`,
  * since the global squircle squares off a full radius), and the thumb in the
  * popup's surface colour, so it is white in light and the dark surface in dark.
+ *
+ * Off, the track is `--switch-off`, a mid-grey that reaches 3:1 on every
+ * surface a switch sits on in both themes (WCAG 1.4.11), and the thumb reads
+ * on it; the hairline it wore before, `--input`, was 1.2:1 on a dark card.
  */
 const Switch = React.forwardRef<
   React.ElementRef<typeof SwitchPrimitives.Root>,
@@ -17,7 +21,7 @@ const Switch = React.forwardRef<
 >(({ className, size = "default", ...props }, ref) => (
   <SwitchPrimitives.Root
     className={cn(
-      "peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors data-[state=checked]:bg-primary data-[state=unchecked]:bg-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+      "peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors data-[state=checked]:bg-primary data-[state=unchecked]:bg-[hsl(var(--switch-off))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
       size === "sm" ? "h-[18px] w-[30px] [corner-shape:round]" : "h-6 w-11",
       className,
     )}

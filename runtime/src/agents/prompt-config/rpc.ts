@@ -26,6 +26,10 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { guessWorkerKind } from "../agent-profiles/guess.js";
+import { exactAgentProfile } from "../agent-profiles/row.js";
+import { readAgentProfileRow } from "../agent-profiles/store.js";
+import type { WorkerKindId } from "../agent-profiles/worker-kinds.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { handlePromptConfigAssemble } from "./assemble.js";
@@ -39,6 +43,7 @@ import {
 import {
   type PromptConfig,
   DEFAULT_CONFIGS,
+  ROLE_FORCE_DEFAULTS,
   TOGGLEABLE_BOOTSTRAP_FILES,
   getDefaultConfig,
   getDefaultForceLoadedSkills,
@@ -47,7 +52,24 @@ import {
   readPromptConfig,
   writePromptConfig,
 } from "./config.js";
-import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
+import { resolveRoleHint } from "./roles.js";
+
+/**
+ * The worker kind an agent's Prompt tab resets its skills to: the one its
+ * profile row records, else the one its id or its card's domain declares
+ * (agent-profiles/guess.ts). A row that cannot be read is no row.
+ */
+function recordedWorkerKind(agentId: string): WorkerKindId {
+  try {
+    const recorded = readAgentProfileRow(agentId)?.workerKind;
+    if (recorded) {
+      return recorded;
+    }
+  } catch {
+    // 1p.db cannot be read: the declared kind, as for an agent with no row.
+  }
+  return guessWorkerKind(agentId);
+}
 
 /**
  * Register every `prompt-config.*` runtime method. Backs the per-agent
@@ -195,7 +217,15 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     if (!agentId) {
       return respond(false, { error: "missing_agent_id" });
     }
-    const skillsRole = resolveSkillsRoleHint(agentId);
+    // The exact profile the agent's row names is its defaults: a reset must
+    // not hand a coding agent the worker's whole stack. Lists keyed by the
+    // agent's id (`main`, a worker kind's name) are its own; any other agent
+    // takes its row's worker kind, never one read from words on its card.
+    const exact = exactAgentProfile(agentId);
+    if (exact) {
+      return respond(true, { forceLoaded: [...exact.forceLoadedSkills], hinted: [...exact.hintedSkills] });
+    }
+    const skillsRole = Object.hasOwn(ROLE_FORCE_DEFAULTS, agentId) ? agentId : recordedWorkerKind(agentId);
     respond(true, {
       forceLoaded: getDefaultForceLoadedSkills(skillsRole),
       hinted: getDefaultHintedSkills(skillsRole),
@@ -241,12 +271,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     // Base prompt
     sections.push({
       name: "Base System Prompt",
-      chars:
-        config.basePrompt.mode === "custom"
-          ? (config.basePrompt.customText?.length ?? 0)
-          : config.basePrompt.mode === "none"
-            ? 0
-            : -1,
+      chars: config.basePrompt.mode === "custom" ? (config.basePrompt.customText?.length ?? 0) : 0,
       enabled: config.basePrompt.mode !== "none",
     });
 

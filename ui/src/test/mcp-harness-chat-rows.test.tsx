@@ -135,3 +135,55 @@ describe("a coding harness in the operator's own chat", () => {
     expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
   });
 });
+
+describe("a coding-harness session reporting to its starter (manager_respond)", () => {
+  // The runtime names it by its session key, because the starter answers by
+  // that key. The chat shows the harness and a short tag, with the harness's
+  // logo, and keeps the key where a person or an agent can read it.
+  const SESSION_KEY = "agent:claude:acp:c646a4a3-1b2a-463e-a310-3982d0e40145";
+  const CODEX_KEY = "agent:codex:acp:0f9e8d7c-1111-4222-8333-444455556b2e";
+  const sessionAuthor = (key: string, label?: string) =>
+    ({ kind: "agent", displayName: label ? `${label} (${key})` : key, peerId: `mcp:${key}` }) as const;
+
+  it("reads \"Claude Code · 145\" with its logo, not the session key", () => {
+    renderRow(fromSpeaker(sessionAuthor(SESSION_KEY)), []);
+
+    const name = screen.getByText("Claude Code · 145");
+    expect(name).toBeInTheDocument();
+    expect(screen.queryByText(SESSION_KEY)).toBeNull();
+    const logo = document.querySelector<HTMLImageElement>("img[src$='claude-logo.png']");
+    expect(logo).not.toBeNull();
+  });
+
+  it("keeps the full key in the tooltip, so the chat can see the id", () => {
+    renderRow(fromSpeaker(sessionAuthor(SESSION_KEY, "fix the build")), []);
+
+    expect(screen.getByText("Claude Code · 145")).toHaveAttribute("title", `Session ${SESSION_KEY}`);
+    expect(document.querySelector(`[data-harness-session="${SESSION_KEY}"]`)).not.toBeNull();
+  });
+
+  it("names Codex the same way, with its own logo and tag", () => {
+    renderRow(fromSpeaker(sessionAuthor(CODEX_KEY)), []);
+
+    expect(screen.getByText("Codex · b2e")).toBeInTheDocument();
+    expect(document.querySelector("img[src$='chatgpt-logo.png']")).not.toBeNull();
+  });
+
+  it("tells two sessions of one harness apart by their tags", () => {
+    renderRow(fromSpeaker(sessionAuthor("agent:claude:acp:aaaaaaaa-0000-4000-8000-000000000abc")), []);
+    expect(screen.getByText("Claude Code · abc")).toBeInTheDocument();
+    cleanup();
+    renderRow(fromSpeaker(sessionAuthor("agent:claude:acp:bbbbbbbb-0000-4000-8000-000000000def")), []);
+    expect(screen.getByText("Claude Code · def")).toBeInTheDocument();
+  });
+
+  it("is still not a shared agent, and a key's harness keeps the name it was given", () => {
+    renderRow(fromSpeaker(sessionAuthor(SESSION_KEY)), []);
+    expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
+    cleanup();
+
+    renderRow(fromSpeaker(HARNESS_AUTHOR), []);
+    expect(screen.getByText("Claude Code (laptop)")).toBeInTheDocument();
+    expect(document.querySelector("[data-harness-session]")).toBeNull();
+  });
+});

@@ -251,7 +251,6 @@ export function collectConfiguredModelPricingRefs(config: PlayerOneConfig): Mode
 
   addModelListLike({ value: config.agents?.defaults?.model, aliasIndex, refs });
   addModelListLike({ value: config.agents?.defaults?.imageModel, aliasIndex, refs });
-  addModelListLike({ value: config.agents?.defaults?.pdfModel, aliasIndex, refs });
   addResolvedModelRef({ raw: config.agents?.defaults?.sentry?.model, aliasIndex, refs });
   addModelListLike({ value: config.tools?.subagents?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.messages?.tts?.summaryModel, aliasIndex, refs });
@@ -283,7 +282,6 @@ export function collectConfiguredModelPricingRefs(config: PlayerOneConfig): Mode
   addResolvedModelRef({ raw: config.tools?.web?.search?.gemini?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.tools?.web?.search?.grok?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.tools?.web?.search?.kimi?.model, aliasIndex, refs });
-  addResolvedModelRef({ raw: config.tools?.web?.search?.perplexity?.model, aliasIndex, refs });
 
   for (const entry of config.tools?.media?.models ?? []) {
     addProviderModelPair({ provider: entry.provider, model: entry.model, refs });

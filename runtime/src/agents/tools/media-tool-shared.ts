@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import type { RoutableKind } from "../../canon/account-routability.js";
 import { curatedDispatchModelId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
@@ -12,6 +13,8 @@ import {
 } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { chatAttachmentLocationHint } from "../chat-attachment-location.js";
+import { modelKey } from "../model-key.js";
+import type { KindOrder } from "../routing/kind-resolver.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
@@ -43,16 +46,9 @@ export function applyImageModelConfigDefaults(
   return applyAgentDefaultModelConfig(cfg, "imageModel", imageModelConfig);
 }
 
-export function applyImageGenerationModelConfigDefaults(
-  cfg: PlayerOneConfig | undefined,
-  imageGenerationModelConfig: ToolModelConfig,
-): PlayerOneConfig | undefined {
-  return applyAgentDefaultModelConfig(cfg, "imageGenerationModel", imageGenerationModelConfig);
-}
-
 function applyAgentDefaultModelConfig(
   cfg: PlayerOneConfig | undefined,
-  key: "imageModel" | "imageGenerationModel",
+  key: "imageModel",
   modelConfig: ToolModelConfig,
 ): PlayerOneConfig | undefined {
   if (!cfg) {
@@ -316,6 +312,18 @@ export function resolveModelFromRegistry(params: {
   return model;
 }
 
+/**
+ * The rows the operator allowed for a media tool's kind ("always"), as the kind resolver decided them
+ * (`decidedBy: "allowed"`): chosen on purpose, so an account kept out of the kind serves them. Every other row of the
+ * list the tool chose by itself.
+ */
+export function allowedRowsOf(order: Pick<KindOrder, "routable">): (provider: string, model: string) => boolean {
+  const allowed = new Set(
+    order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key.toLowerCase()),
+  );
+  return (provider, model) => allowed.has(modelKey(provider, model).toLowerCase());
+}
+
 export async function resolveModelRuntimeApiKey(params: {
   model: Model<Api>;
   cfg: PlayerOneConfig | undefined;
@@ -323,11 +331,22 @@ export async function resolveModelRuntimeApiKey(params: {
   authStorage: {
     setRuntimeApiKey: (provider: string, apiKey: string) => void;
   };
+  /** The kind the tool serves: an account kept out of it is passed over while another of the provider's may serve. */
+  kind: RoutableKind;
+  /**
+   * The call named the model, or the operator allowed it: a kept-out account may serve it. Absent: the tool's list
+   * chose it, and a provider with no account used automatically for the kind refuses (`AccountKeptOutError`).
+   */
+  onPurpose?: boolean;
+  /** The operator allowed the model, which the tool's list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<string | undefined> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
     agentDir: params.agentDir,
+    routableFor: params.kind,
+    use: params.onPurpose ? "on-purpose" : params.allowed ? "allowed" : "automatic",
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon
   // Bedrock in aws-sdk mode), which pi-ai does itself.

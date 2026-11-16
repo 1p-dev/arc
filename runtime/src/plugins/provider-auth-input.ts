@@ -150,6 +150,7 @@ export async function ensureApiKeyFromEnvOrPrompt(params: {
   const selectedMode = await resolveSecretInputModeForEnvSelection({
     prompter: params.prompter,
     explicitMode: params.secretInputMode,
+    copy: { refHint: "Imports a key from an environment variable, or references a configured file or exec provider" },
   });
   const envKey = resolveEnvApiKey(params.provider);
 
@@ -163,11 +164,18 @@ export async function ensureApiKeyFromEnvOrPrompt(params: {
       await params.setCredential(fallback.ref, selectedMode);
       return fallback.resolvedValue;
     }
+    // A provider key referenced from the environment is imported, not stored
+    // as a reference (buildApiKeyCredential): such a reference is not a
+    // connection (operator, 2026-11-13).
     const resolved = await promptSecretRefForSetup({
       provider: params.provider,
       config: params.config,
       prompter: params.prompter,
       preferredEnvVar: envKey?.source ? extractEnvVarFromSourceLabel(envKey.source) : undefined,
+      copy: {
+        envValidatedMessage: (envVar) =>
+          `Validated environment variable ${envVar}. Player One will import its key into the Vault as this provider's connection.`,
+      },
     });
     await params.setCredential(resolved.ref, selectedMode);
     return resolved.resolvedValue;

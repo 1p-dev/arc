@@ -305,6 +305,29 @@ describe("the CDP relay endpoint's pump", () => {
     expect(reply).toEqual({ id: 7, sessionId: "TAB-SESSION-1", result: { frameId: "F1" } });
   });
 
+  it("counts the commands the browser answered, and not the ones it refused", async () => {
+    const node = createScriptedNode();
+    const endpoint = await startRelay(node);
+    const client = await connectClient(endpoint);
+    expect(endpoint.repliesDelivered).toBe(0);
+
+    client.send({
+      id: 1,
+      method: "Page.navigate",
+      params: { url: "https://example.test/" },
+      sessionId: "TAB-SESSION-1",
+    });
+    await settle();
+    node.reply(1, { id: 1, sessionId: "TAB-SESSION-1", result: {} });
+    await client.waitFor((frame) => frame.id === 1, "the navigate reply");
+    client.send({ id: 2, method: "Page.reload", sessionId: "TAB-SESSION-1" });
+    await settle();
+    node.reply(2, { id: 2, sessionId: "TAB-SESSION-1", error: { code: -32000, message: "no" } });
+    await client.waitFor((frame) => frame.id === 2, "the refused reply");
+
+    expect(endpoint.repliesDelivered).toBe(1);
+  });
+
   it("puts the auto-attach filter a tab attachment needs into the forwarded frame", async () => {
     // Playwright sends no filter, and the relay forwards raw frames, so this is
     // the one rewrite on the way out: without it a `chrome.debugger` session is

@@ -95,7 +95,7 @@ describe("the approval card", () => {
     expect(screen.getByText("python3 scripts/report.py --month 9")).toHaveClass("truncate");
 
     const link = screen.getByRole("link", { name: /Change what Nova can run/ });
-    expect(link).toHaveAttribute("href", "/agents/nova/advanced/permissions");
+    expect(link).toHaveAttribute("href", "/agents/nova/settings/permissions");
     // Drawn with the agent's mode icon, in the mode's colour.
     expect(link.querySelector('[data-permission-mode-icon="most-things"]')).not.toBeNull();
 

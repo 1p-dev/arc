@@ -32,6 +32,7 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
 import { CURATED, recommendedModelForProvider } from "../catalog/curated-models.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "./pi-embedded-runner.js";
 import { log } from "./pi-embedded-runner/logger.js";
+import { createRunToolPlan } from "./pi-embedded-runner/run-tool-plan.js";
 
 // Catalogue-derived fixture: behaviour tests must not hard-code current model
 // ids (the 4.6 rows these tests used left the catalogue in 269404a3e). Pick a
@@ -431,6 +432,22 @@ describe("applyExtraParamsToAgent", () => {
     expect(calls).toHaveLength(1);
     return calls[0]?.headers;
   }
+
+  it("returns what each request asks for, the row's own params merged with the operator's, for the cache lifetime", () => {
+    const row = CURATED.anthropic[0];
+    const { agent } = createOptionsCaptureAgent();
+    const cfg = buildAnthropicModelConfig(`anthropic/${row.id}`, { cacheRetention: "none" });
+
+    const requestParams = applyExtraParamsToAgent(
+      agent,
+      cfg as Parameters<typeof applyExtraParamsToAgent>[1],
+      "anthropic",
+      row.id,
+    );
+
+    expect(row.params).toBeDefined();
+    expect(requestParams).toMatchObject({ ...row.params, cacheRetention: "none" });
+  });
 
   it("applies the Opus catalogue cache control through the Anthropic provider path", () => {
     const payload = runResponsesPayloadMutationCase({
@@ -2522,5 +2539,46 @@ describe("applyExtraParamsToAgent", () => {
     });
     expect(payload.prompt_cache_key).toBe("session-default");
     expect(payload.prompt_cache_retention).toBe("24h");
+  });
+
+  it("hands the run tool plan's tripwire to the Anthropic cache wrapper", () => {
+    const plan = createRunToolPlan({
+      kernel: ["tools_load"],
+      deferred: ["audio_say", "web_search"],
+      enabled: true,
+      fingerprint: "fp-tripwire",
+    });
+    // `audio_say` goes out under a spelling the plan does not read, beside a tool it does not name.
+    const baseStreamFn: StreamFn = (_model, _context, options) => {
+      options?.onPayload?.(
+        { tools: [{ name: "tools_load" }, { name: "client_tool" }, { name: "Audio-Say" }, { name: "web_search" }] },
+        _model,
+      );
+      return {} as ReturnType<StreamFn>;
+    };
+    const agent = { streamFn: baseStreamFn };
+    const drifts: unknown[] = [];
+
+    applyExtraParamsToAgent(
+      agent,
+      undefined,
+      "anthropic",
+      anthropicCachedModelId,
+      undefined,
+      "low",
+      "main",
+      undefined,
+      plan,
+      (drift) => drifts.push(drift),
+    );
+    const model = {
+      api: "anthropic-messages",
+      provider: "anthropic",
+      id: anthropicCachedModelId,
+      baseUrl: "https://api.anthropic.com",
+    } as Model<"anthropic-messages">;
+    void agent.streamFn?.(model, { messages: [] } as Context, {});
+
+    expect(drifts).toEqual([{ unmatchedDeferred: ["audio_say"], unplanned: ["client_tool", "Audio-Say"] }]);
   });
 });

@@ -5,6 +5,7 @@ import {
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
 import { isKubernetesPod } from "../../dev-fake/gate.js";
+import { describeOpenCloseStep } from "../../gateway/close-steps.js";
 import type { startGatewayServer } from "../../gateway/server.js";
 import { openLateBootStepNames } from "../../infra/boot-profiler.js";
 import { gatewayReadySinceMs, isGatewayReadinessPublished } from "../../infra/boot-window.js";
@@ -202,6 +203,11 @@ export async function runGatewayLoop(params: {
     // Allow extra time for draining active turns on restart.
     const forceExitMs = isRestart ? DRAIN_TIMEOUT_MS + SHUTDOWN_TIMEOUT_MS : SHUTDOWN_TIMEOUT_MS;
     const forceExitTimer = setTimeout(() => {
+      // Name where close was, so an overrun is not a bare "timed out": null
+      // means close had already returned (or was in a step with its own bound).
+      gatewayLog.error(
+        `shutdown timed out in close step: ${describeOpenCloseStep() ?? "none open (past close, or in a step with its own bound)"}`,
+      );
       gatewayLog.error("shutdown timed out; exiting without full cleanup");
       // Keep the in-process watchdog below the supervisor stop budget so this
       // path wins before launchd/systemd escalates to a hard kill. Exit

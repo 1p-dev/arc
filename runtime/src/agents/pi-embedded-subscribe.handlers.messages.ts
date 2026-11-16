@@ -329,7 +329,12 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
   ctx.recordAssistantUsage(assistantUsage);
   const promptTokens = derivePromptTokens(normalizeUsage(assistantUsage as UsageLike)); // secret-scan-ok
   if (promptTokens !== undefined) {
-    ctx.params.onAssistantPromptTokens?.(promptTokens);
+    // A reply carrying tool calls is followed by a tool batch and another
+    // model call; one without ends the turn.
+    const content = (assistantMessage as { content?: unknown }).content;
+    const callFollows =
+      Array.isArray(content) && content.some((block) => (block as { type?: unknown })?.type === "toolCall");
+    ctx.params.onAssistantPromptTokens?.(promptTokens, { callFollows });
   }
   if (ctx.state.deterministicApprovalPromptSent) {
     return;

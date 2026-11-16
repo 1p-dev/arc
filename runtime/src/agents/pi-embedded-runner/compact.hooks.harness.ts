@@ -6,11 +6,6 @@ type MockResolvedModel = {
   authStorage: { setRuntimeApiKey: Mock<(provider?: string, apiKey?: string) => void> };
   modelRegistry: Record<string, never>;
 };
-type MockMemorySearchManager = {
-  manager: {
-    sync: (params?: unknown) => Promise<void>;
-  };
-};
 
 export const contextEngineCompactMock = vi.fn(async () => ({
   ok: true as boolean,
@@ -60,21 +55,6 @@ export const sessionCompactImpl = vi.fn<
 }));
 export const triggerInternalHook: Mock<(event?: unknown) => void> = vi.fn();
 export const sanitizeSessionHistoryMock = vi.fn(async (params: { messages: unknown[] }) => params.messages);
-export const getMemorySearchManagerMock: Mock<(params?: unknown) => Promise<MockMemorySearchManager>> = vi.fn(
-  async () => ({
-    manager: {
-      sync: vi.fn(async (_params?: unknown) => {}),
-    },
-  }),
-);
-export const resolveMemorySearchConfigMock = vi.fn(() => ({
-  sources: ["sessions"],
-  sync: {
-    sessions: {
-      postCompactionForce: true,
-    },
-  },
-}));
 export const resolveSessionAgentIdMock = vi.fn(() => "main");
 export const estimateTokensMock = vi.fn((_message?: unknown) => 10);
 export const getCompactionReserveTokensMock = vi.fn(() => 1_000);
@@ -233,21 +213,6 @@ export function resetCompactHooksHarnessMocks(): void {
     return params.messages;
   });
 
-  getMemorySearchManagerMock.mockReset();
-  getMemorySearchManagerMock.mockResolvedValue({
-    manager: {
-      sync: vi.fn(async () => {}),
-    },
-  });
-  resolveMemorySearchConfigMock.mockReset();
-  resolveMemorySearchConfigMock.mockReturnValue({
-    sources: ["sessions"],
-    sync: {
-      sessions: {
-        postCompactionForce: true,
-      },
-    },
-  });
   resolveSessionAgentIdMock.mockReset();
   resolveSessionAgentIdMock.mockReturnValue("main");
   estimateTokensMock.mockReset();
@@ -622,14 +587,6 @@ export async function loadCompactHooksHarness(): Promise<{
   vi.doMock("../pi-model-discovery.js", () => ({
     ensureRuntimeAuthForModel: vi.fn(async () => {}),
     installRuntimeApiKeyResolver: vi.fn(),
-  }));
-
-  vi.doMock("../memory-search.js", () => ({
-    resolveMemorySearchConfig: resolveMemorySearchConfigMock,
-  }));
-
-  vi.doMock("../../memory/index.js", () => ({
-    getMemorySearchManager: getMemorySearchManagerMock,
   }));
 
   vi.doMock("../date-time.js", () => ({

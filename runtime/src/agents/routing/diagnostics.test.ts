@@ -263,3 +263,14 @@ describe("routing table diagnostics", () => {
     ).not.toContain("shadowed_rule");
   });
 });
+
+describe("an Auto pick", () => {
+  it("is a route with or without listed models, so it raises no empty-chain warning", () => {
+    expect(
+      codes({
+        default: { auto: true },
+        rules: [{ id: "coder", when: [{ provider: "agent", value: "coder" }], use: { auto: true } }],
+      }),
+    ).not.toContain("empty_model_chain");
+  });
+});

@@ -1,0 +1,69 @@
+{
+  "descriptions": {
+    "apikeys.create": "`scopes` is `[\"completions\"]` (a model key, the default) or a non-empty set of `mcp.*` scopes (a coding harness's key, which also makes the harness's contact on channel `mcp`). The token is returned once.",
+    "apikeys.setSeatKeys": "The operator's switch that lets agents make seat keys (`gateway.apiKeys.seatKeys`). Refused to an agent; off ends every seat key.",
+    "backup.export.candidates": "Enumerate selectable items of a type for the export pickers (agents, shared skills, system notes, jobs, flows, flow providers).",
+    "backup.export.estimate": "Size a backup before it starts: counts, bytes, parts, free space and the preparation mode.",
+    "backup.export.notes": "What a finished export left out and what it carried but flagged, a page at a time, each with its reason.",
+    "chat.compact": "\"Compact now\": compacts the chat by the compaction service, joining a running turn at its next seam or starting a run that only compacts, and answers with the outcome or `started` and the episode. Replaced `sessions.compact`, which cut the transcript file and made no summary.",
+    "chat.reports.list": "With `sessionKey`, each finished compaction's summary and range, and what started it (`startedBy`: operator, agent, trigger, idle or overflow, with `requestSource` and `requestedAt`) and its sizes (`sizes`), read from its status entries; a fact an older compaction's entries lack is absent. Without it, a page of every session's reports for the operator's UI or CLI.",
+    "chat.send": "From a coding harness's key: an existing chat only, delivered through the attributed peer door as the harness and never as the operator, answering `{ status, sessionKey, cursor }`. Also `chat_send` on `/mcp`.",
+    "embedding.probe": "One tiny embedding request (the Test button on Admin > Embedding Models): the text \"ping\" to the named `provider` and `model` on that provider's connection, through memory search's own path, one attempt, no fallback. Answers `result` with `ok`, the model that served it, the vector's dimensions and the latency, or the reason it could not (not connected, needs an API key, switched off, unavailable, or the provider's own message) with every key struck out.",
+    "flow.runtime.contacts.findByAddress": "Reverse lookup.",
+    "inbox.read": "A coding harness's inbox: rows others wrote, after an opaque cursor, in its `mcp` chats and the chats it started, bounded by rows and bytes. Refused for any caller that is not a harness key. Also `inbox` on `/mcp`.",
+    "instance.overview": "One read of what this instance is: gateway version and uptime, the agents with names and avatar URLs, session counts, the site name and whether it has a logo, and the signed-in user.",
+    "journal.append": "One entry of the arc journal for a named session; its writer, manager, root, role and teams come from that session's own row, never from the params.",
+    "journal.query": "Reads entries around a named session, or everything without one; a read by `team` with no `sessionKey` needs `scope: \"all\"`. Writes nothing.",
+    "judge.probe": "One real decision-model request (the Test button on Admin > Decision Models): a fixed yes-or-no question to the named `provider` and `model` through the judge's own path, one attempt, no fallback. Answers `result` with `ok`, the latency and the probability of yes, or the failure's kind and message with every key struck out.",
+    "locks.break": "Release a holder of a lock with a reason; the holder is told and the next waiter is woken.",
+    "locks.status": "Who holds each lock, why, until when, and who waits.",
+    "memory_systems.context_search": "Fold search over one Memory Space (`slug`) or every Memory Space with a Fold binding (no `slug`, one search per space merged by score); `format: \"hits\"` answers the hits alone, each with its `space`. Also `memory_search` on `/mcp`.",
+    "memory_systems.read_file": "One file under a Memory Space's indexed root by `path` and optional `lines`, through the jail boundary; the text is clipped for a model. Also `memory_read` on `/mcp`.",
+    "memory_systems.scan": "Scan (operator-triggered reconciliation; also runs on a schedule).",
+    "memory_systems.update_access": "Update access.",
+    "node.unpair.self": "Removes the calling connection's own paired device, drops its node registry entry and closes the socket. Takes no parameters, and does not denylist the device id.",
+    "operator.listRequests": "Newest first; with `after: { createdAt, id }` from a row it returned, it reads forward, oldest first. Also `decisions_list` on `/mcp`.",
+    "operator.notify": "One-way notification to the operator's channels; nothing waits for a reply. From a coding harness's key the source is the harness and the text says so. Also `notify_operator` on `/mcp`.",
+    "operator.respondToRequest": "From a coding harness's key the answerer is the harness (`via: \"mcp\"`, its contact and name), whatever the params say. Also `decision_answer` on `/mcp`.",
+    "pins.add": "Pins a file, text, skill or tool to a named session, recorded as the operator's.",
+    "pins.list": "A session's pins, with who pinned each and when, the limits an add is judged against, why files or texts cannot reach the session, and the workspace folder a pinned path is relative to (for the chat settings modal's Pinned items tab).",
+    "pins.remove": "Removes one of a session's pins by id.",
+    "providers.redeemPlaceGrant": "Spends one account of the one-time grant the upgrade notice's button puts in its chat, the only way an agent makes an account used automatically for chat. No other agent call moves an account up.",
+    "providers.setAccountPlace": "Sets one account's place for one kind (`kind`, chat when left out): used automatically (`routable`) or only when picked (`not_routable`); null takes it back to the default. Moving it up is the operator's own call. The answer names the models allowed one by one that a move down switched off (`clearedAllowed`).",
+    "routing.agentsMayAsk.set": "Sets the operator's switch \"Agents can ask to use models outside routing\" (off by default). Only an operator connection turns it on; anyone may turn it off.",
+    "routing.kind.order.set": "Writes a kind's order and no model's switch: a drag on a kind's page.",
+    "routing.model.setSwitch": "Writes one model's switch for a kind: \"always\" (allowed), \"never\" (blocked) or null. Allowing a model or lifting a block is the operator's own call.",
+    "session_index.counts": "Batch message-count lookup for a set of session keys.",
+    "sessions.compaction.get": "A session's compaction settings in one read: its own record, the defaults, the values in force with the source of each, what they come to in tokens on its current model (the trigger, the summary size and its reply room, the idle threshold), why a value was clamped, whether the settings decide when this session compacts, whether idle applies and why not, and the idle timer's next and last check. The chat settings modal's compaction tab and the `compaction` tool read it; `sessions.patch { compaction }` writes.",
+    "sessions.create": "Optional `projectId` files the new chat under a project before its first message. From a coding harness's key the chat records the harness as `startedBy`. `label`, `model` and `parentSessionKey` are for a new chat: on a key that has a row it refuses a parent, and a label or model unless the caller holds `operator.admin` (`sessions.patch` changes them). Also `chat_start` on `/mcp`.",
+    "talk.config": "The Talk settings. It returns no key: Talk speaks on the provider's connection, and the protocol's optional `apiKey` field stays only for older clients.",
+    "teams.create": "A new team, in the projects it names or the Default Project; a resent `id` answers the team already made.",
+    "teams.duplicate": "A copy of a team under a new name, with the same members, in the same projects and with no link back; a resent `id` answers the copy already made.",
+    "teams.get": "One team with its members; refused `team_not_in_project` when a named project does not hold it.",
+    "teams.list": "Every team, or with `projectId` one project's, where each member says whether its agent is in that project.",
+    "teams.member.set": "Adds a member or changes the fields given: role, title, notes, reporting line and position.",
+    "ui.cards.saveValues": "What the person types into an open card, saved for its agent; the owner chat's only.",
+    "voice.bot.call": "The voice service's view of a call, for the Voice Harness page's status panel.",
+    "voice.bot.end": "Ends a call on the voice service for the browser; a reconnect does not end the call it is recovering.",
+    "voice.bot.start": "Starts a call on the voice service for the browser, with a short-lived voice token; the request body is built here from the registry, so the browser names only the call.",
+    "voice.connections": "Each voice provider's connection: connected, or why not, and for a connected one whether it takes live calls (`liveCalls`, with a sentence when it does not).",
+    "voice.models": "For each voice provider, the model catalogue's current speech, transcription and realtime rows and its default for each voice purpose: catalogue facts only, never per-agent or per-account state."
+  },
+  "after_family": {
+    "instance": [
+      "The one method both roles may call. The Sidekick companion connects as a `node` and the web client as an `operator`, and both draw the same instance header, so the facts live in one method rather than in four calls per surface. Sharing it did not widen the node surface: the closed node set in `gateway/method-scopes.ts` is unchanged, so `agents.list` and everything else stay operator-only.",
+      "`user` is present only on an operator connection that has a live sign-in behind its device id, and never on a node connection. Everything else is always present.",
+      "Live updates come as the `instance.overview.changed` event, which carries the same payload minus `user`, one fan-out cannot carry a field that differs per recipient. Operators receive it as a normal broadcast. A node receives it only after calling `instance.overview` at least once on its current connection, and the watch is dropped when that connection ends, so a reconnecting companion asks again. The gateway sends at most one event every two seconds, and only when something it shows has actually changed; the first snapshot arrives in the hello frame, so no event is needed at connect."
+    ]
+  },
+  "events": {
+    "intro": "Some methods answer at once and report how they end as an event on the same connection. The tables above name methods only; these are the events they raise today, which carry no `req` id.",
+    "rows": [
+      "| `chat.compaction.start` | A compaction episode for a chat latches, whatever started it (`chat.compact`, the end-of-turn trigger, idle, the agent's own request or an overflow) | `{ sessionKey, episodeId, requestSource?, autoCause? }`, with the chat's canonical key as the entity |",
+      "| `chat.compaction.end` | That episode finishes, once per episode, including a skip, a failure and a run that made nothing | `{ sessionKey, episodeId, completed, benign?, declined?, reason? }`; a page resets its window only for `completed: true` |",
+      "| `teams.changed` | Every write to a team or its members (`teams.create`, `.update`, `.delete`, `.duplicate`, `.member.set`, `.member.remove`) | `{ teamIds }`, ids only; a page reads `teams.list` or `teams.get` again |",
+      "| `instance.overview.changed` | The overview changes (see `instance.overview`), at most once every two seconds | The overview payload less `user` |"
+    ],
+    "footer": "[Sessions and chat history](../runtime/sessions.md) describes the compaction pair and [Teams](../subsystems/teams.md#the-event) the teams one."
+  }
+}

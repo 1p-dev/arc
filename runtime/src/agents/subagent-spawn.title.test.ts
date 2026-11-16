@@ -127,6 +127,14 @@ describe("a spawned helper chat is named by its spawner", () => {
     expect(callsTo("sessions.title.set")).toEqual([
       expect.objectContaining({ title: "Working on UI", source: "auto" }),
     ]);
+    // The first task is the starting session's message, said so: a caller that
+    // declares nothing left it to the agent method, which took it for a
+    // person's and the new chat for one a person had written in.
+    expect(callsTo("agent")).toEqual([
+      expect.objectContaining({
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "sessions_spawn" },
+      }),
+    ]);
   });
 
   it("falls back to the first line of the task, so the chat is never untitled", async () => {

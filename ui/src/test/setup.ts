@@ -1,4 +1,10 @@
 import "@testing-library/jest-dom";
+import { afterEach } from "vitest";
+import { forgetLastSeen } from "@/components/chat-settings/last-seen";
+
+// The Chat settings pages keep the last answer they read for each chat (last-seen.ts); every test starts from a
+// first read.
+afterEach(() => forgetLastSeen());
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,

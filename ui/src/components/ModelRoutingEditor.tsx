@@ -1,42 +1,41 @@
-import { modelKey as buildModelKey } from "@/lib/modelKey";
-import { useState, useCallback, useEffect, useMemo } from "react";
-import {
-  Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
-  ArrowUp, ArrowDown, TriangleAlert,
-} from "lucide-react";
-import { ModelCapabilityBadges, NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, Loader2, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
-import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { ProviderLogo } from "@/components/ProviderLogo";
-import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { EffortButton } from "@/components/routing-list/EffortButton";
+import { needsOkReason } from "@/components/routing-list/copy";
+import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingRow } from "@/components/routing-list/types";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
-import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
-import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import type { ModelConfig } from "@/components/model-routing";
+import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
-import { useReorderDrag } from "@/hooks/useReorderDrag";
+import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import {
-  CHAIN_ENTRY_THINKING_LEVELS,
-  formatChainEntry,
-  isChainEntryThinkingLevel,
-  splitTrailingThinkingLevel,
-} from "@/lib/chainEntry";
-import { clampEffortToSpec, effortLabel } from "@/lib/effort";
-import {
-  availabilityToneClasses,
-  nearestAvailabilityDeadline,
-  resolveChainEntryState,
-  UNAVAILABLE_CONFIG_ROW_CLASSES,
-} from "@/lib/modelAvailability";
-import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
+  chatModelKey,
+  chatModelLevel,
+  chatModelNeedsOk,
+  providerKeptOut,
+  usedAutomatically,
+  type ChatModelRow,
+  type ChatModelSwitch,
+  chatModelBilling,
+  type ChatSwitches,
+} from "@/lib/chatModelSwitches";
+import { billingPhraseFromWire } from "@/lib/billingPhrase";
+import { availabilityToneClasses, nearestAvailabilityDeadline, resolveChainEntryState } from "@/lib/modelAvailability";
+import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
+import { connectOpeningFor, providerHasAccount } from "@/lib/providerConnected";
+import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
+import { refreshConnectedModels, type ModelChoice, type ProviderMeta } from "@/monitors/hooks";
 
 interface ModelRoutingEditorProps {
-  /** Current ordered model list (primary first, then fallbacks). */
+  /** Current ordered model list (primary first, then fallbacks), each `provider/model[level]`. */
   modelList: string[];
   /** Called when the list changes. */
   onChange: (list: string[]) => void;
@@ -48,38 +47,57 @@ interface ModelRoutingEditorProps {
   saving?: boolean;
   /** Whether to show Apply/Discard buttons (managed externally if false). */
   showActions?: boolean;
-  /** Callback when Apply is clicked. Only used if showActions is true. */
   onApply?: () => void;
-  /** Callback when Discard is clicked. Only used if showActions is true. */
   onDiscard?: () => void;
-  /** Whether there are unsaved changes. Only used if showActions is true. */
   isDirty?: boolean;
-  /** Compact mode for inline use (smaller padding, no card wrapper). */
+  /** Tighter rows, for a list inside a dialog. */
   compact?: boolean;
-  /** Label shown above the list. Defaults to "Model Routing". */
+  /** The list's heading. Defaults to "Model Routing"; an empty string draws none. */
   label?: string;
-  /** Subtitle shown below the label. */
+  /** One line under the heading. */
   subtitle?: string;
+  /** The add button's words ("Add a model" on the Default tab). */
+  addLabel?: string;
   /**
-   * Role this chain serves (Model Router role, e.g. "tool-use", "coding",
-   * "passthrough"). Rows whose model is graded limited/unsupported for the
-   * role get a red warning label so weak models can live in the curated
-   * catalogue without being routed at work they are bad at.
+   * Role this chain serves (Model Router role, e.g. "tool-use", "coding").
+   * Rows whose model is graded limited or unsupported for it say so.
    */
   role?: string;
-  /**
-   * routing_unavailable flags from `routing.get`: models the router's compiler
-   * SKIPS wherever they appear. A matching row gets a pill naming WHY -- red
-   * "Ignored" when the operator ignored it, amber "Unavailable" when the
-   * provider or catalogue dropped it -- because without one a chain can
-   * silently shrink and an operator only finds out when a provider cooldown
-   * has nothing to fail over to. A flag is the ONLY trigger: the old
-   * "resolves to no connected model" heuristic was removed (it false-positived
-   * on alias/bare-id entries the runtime resolves fine).
-   */
+  /** routing_unavailable flags from `routing.get`: models the router skips wherever they appear. */
   unavailableModels?: RoutingUnavailableModel[];
+  /** The page section's own header in place of `label` and `subtitle`; it is handed the add button. */
+  header?: (controls: { addModel: ReactNode }) => ReactNode;
+  /**
+   * What the chain is. `default` (the default order, or an Auto pick): every
+   * row is used automatically. `rule` (a rule's or an agent's chain): the
+   * first row is a choice on purpose; the rest are fallbacks, which are used
+   * automatically (lib/routableChainPlace.ts; the runtime's routing.set
+   * refuses the same writes).
+   */
+  chainKind?: ChainKind;
+  /** The chat switches the page holds (`routing.get`): the models blocked and those allowed one by one. */
+  switches?: ChatSwitches;
+  /**
+   * Write one model's switch for chat; resolves true when written. Given,
+   * adding a model the default order would not use by itself switches it on
+   * first (asking once when it can bill), and a refused fallback offers the same.
+   */
+  onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  /** A row being dragged (its chain entry), then null when the drag ends: for a page with a place of its own to drop on. */
+  onRowDragMove?: (entry: string, pointer: { x: number; y: number } | null) => void;
+  /** A drag released: return true when the page took the entry, and the chain is left to the page. */
+  onRowDragRelease?: (entry: string, pointer: { x: number; y: number }) => boolean;
 }
 
+
+/**
+ * A chain of models on the routing list (the routing experience, section 05):
+ * Agent Models' default order, a rule's chain and an agent's chain are drawn
+ * with the one list, with no line. The grip drags and the keyboard moves a
+ * row; each row has the chat picker's effort button, how it bills and a
+ * remove button. A model the chain would use by itself but Player One may not
+ * is switched on as it is added, asking once when it can bill.
+ */
 export function ModelRoutingEditor({
   modelList,
   onChange,
@@ -93,458 +111,419 @@ export function ModelRoutingEditor({
   compact = false,
   label = "Model Routing",
   subtitle = "Primary model first, then fallbacks in order.",
+  addLabel = "Add model",
   role,
   unavailableModels,
+  header,
+  chainKind = "rule",
+  switches,
+  onSetSwitch,
+  onRowDragMove,
+  onRowDragRelease,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
-  // Row whose full information modal is open (Info button on each row).
+  // Models a change would have put where this chain refuses them, shown with the way on.
+  const [refusal, setRefusal] = useState<{ keys: string[]; next: string[] } | null>(null);
+  const asking = useSwitchAsking(onSetSwitch);
+  // A switch is being written: the list waits for it.
+  const [writing, setWriting] = useState(false);
   const [infoModelId, setInfoModelId] = useState<string | null>(null);
+  // Add an account, opened on a not-connected row's provider. Mounted once first used, so a list with none pays nothing.
+  const gateway = useGateway();
+  const [connect, setConnect] = useState<{ open: boolean; opening: AddAccountOpening } | null>(null);
 
-  // --- Drag state ---
-  // Pointer-driven, so reordering works by finger as well as mouse, and the
-  // rows stay scrollable on touch (a `draggable` row swallows touch scroll on
-  // iOS Safari). Only the grip is wired up. See useReorderDrag.
-
-  // An entry is `provider/model[level]` (lib/chainEntry.ts): the level is the
-  // entry's own and rides with it; every lookup against the catalogue uses the
-  // bare ref, and the level is written back through the same grammar.
-  const bareRef = (id: string) => splitTrailingThinkingLevel(id).ref;
-
-  const handlePickerSelect = useCallback((modelId: string) => {
-    // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
-    // "id" naming the same catalogue row must not coexist in one chain.
-    const refKey = (raw: string) => {
+  const models = connectedModels as ChatModelRow[];
+  const bareRef = (raw: string) => splitTrailingThinkingLevel(raw).ref;
+  const resolveModel = useCallback(
+    (raw: string): ChatModelRow | undefined => {
       const ref = splitTrailingThinkingLevel(raw).ref;
-      const m = connectedModels.find((c) => buildModelKey(c.provider, c.id) === ref || c.id === ref);
-      return m ? buildModelKey(m.provider, m.id) : ref;
-    };
-    if (!modelList.some((existing) => refKey(existing) === refKey(modelId))) {
-      onChange([...modelList, modelId]);
+      return models.find((m) => chatModelKey(m) === ref || m.id === ref);
+    },
+    [models],
+  );
+  // The model key of a chain entry: the catalogue row it resolves to, else the ref as written.
+  const keyOf = useCallback(
+    (raw: string) => {
+      const model = resolveModel(raw);
+      return model ? chatModelKey(model) : bareRef(raw);
+    },
+    [resolveModel],
+  );
+
+  // The switches as the page holds them, else what models.list marked.
+  const current: ChatSwitches = useMemo(
+    () =>
+      switches ?? {
+        allowed: new Set(models.filter((m) => m.decidedBy === "allowed").map(chatModelKey)),
+        blocked: new Set(models.filter((m) => m.notRoutable?.level === "model").map(chatModelKey)),
+      },
+    [switches, models],
+  );
+  const levelOf = useCallback(
+    (model: ChatModelRow) =>
+      chatModelLevel(model, { keptOut: providerKeptOut(model.provider, models, connectedProviders), switches: current }),
+    [models, connectedProviders, current],
+  );
+  // The blocked models a fallback may not be: the runtime's routing.set refuses the same.
+  const blockedSet = useMemo(
+    () => new Set(models.filter((m) => levelOf(m) === "blocked").map(chatModelKey)),
+    [models, levelOf],
+  );
+
+  /** The switch that lets Player One use a model by itself, or undefined when it already may (or nothing can). */
+  const allowWrite = useCallback(
+    (model: ChatModelRow | undefined): ChatModelSwitch | undefined => {
+      if (!model) return undefined;
+      const level = levelOf(model);
+      if (level === "off" || usedAutomatically(level)) return undefined;
+      return level === "account" ? "always" : null;
+    },
+    [levelOf],
+  );
+
+  const writeSwitch = async (key: string, value: ChatModelSwitch): Promise<boolean> => {
+    if (!onSetSwitch) return false;
+    setWriting(true);
+    try {
+      return await onSetSwitch(key, value);
+    } finally {
+      setWriting(false);
     }
+  };
+
+  /** Switch a model on, asking first when it can bill, then let `next` through. */
+  const allowThen = (raw: string, next: string[]) => {
+    const model = resolveModel(raw);
+    const write = allowWrite(model);
+    const through = () => {
+      setRefusal(null);
+      onChange(next);
+    };
+    if (!model || write === undefined) through();
+    else asking.run(model, write, through);
+  };
+
+  // The one gate for a change to the chain's models: add, reorder.
+  const commit = useCallback(
+    (next: string[]) => {
+      const refusedKeys = newlyRefusedKeys(chainKind, modelList.map(keyOf), next.map(keyOf), blockedSet);
+      if (refusedKeys.length > 0) {
+        setRefusal({ keys: refusedKeys, next });
+        return;
+      }
+      setRefusal(null);
+      onChange(next);
+    },
+    [chainKind, modelList, keyOf, blockedSet, onChange],
+  );
+
+  const handlePickerSelect = (modelId: string) => {
     setShowPicker(false);
-  }, [modelList, onChange, connectedModels]);
+    // Uniqueness by RESOLVED model: "provider/id" and a bare "id" naming one catalogue row never coexist.
+    if (modelList.some((existing) => keyOf(existing) === keyOf(modelId))) return;
+    const next = [...modelList, modelId];
+    // The default order uses every row by itself, so adding a model there is the operator's yes for it.
+    if (chainKind === "default" && onSetSwitch && allowWrite(resolveModel(modelId)) !== undefined) {
+      allowThen(modelId, next);
+      return;
+    }
+    commit(next);
+  };
 
-  const handleRemoveModel = useCallback((modelId: string) => {
-    onChange(modelList.filter((id) => id !== modelId));
-  }, [modelList, onChange]);
-
-  const handleReorder = useCallback((srcIdx: number, targetIdx: number) => {
-    const next = [...modelList];
-    const [moved] = next.splice(srcIdx, 1);
-    next.splice(targetIdx, 0, moved);
+  // "Use it automatically" on a refused model: switch each on, then let the change through.
+  const switchRefusedOn = async () => {
+    if (!refusal) return;
+    const { keys, next } = refusal;
+    for (const key of keys) {
+      if (!(await writeSwitch(key, null))) return;
+    }
+    setRefusal(null);
     onChange(next);
-  }, [modelList, onChange]);
-
-  const reorder = useReorderDrag(handleReorder);
-
-  // Label resolver
-  const resolveLabel = (raw: string): string => {
-    const id = bareRef(raw);
-    const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
-    if (m) return displayModelName(m);
-    return id.split("/").pop() ?? id;
   };
 
-  // Capability grade of a row's model for the chain's serving role. Absent
-  // capabilities or an undeclared role = unknown = no badge (same leniency
-  // the runtime applies).
-  const resolveRoleGrade = (raw: string): "limited" | "unsupported" | undefined => {
-    if (!role) return undefined;
-    const id = bareRef(raw);
-    const m = connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
-    const grade = m?.capabilities?.[role];
-    return grade === "limited" || grade === "unsupported" ? grade : undefined;
-  };
+  // One row per entry. The id is the bare ref, so a changed level keeps the row; a repeat gets its own.
+  const ids = useMemo(() => {
+    const seen = new Map<string, number>();
+    return modelList.map((raw) => {
+      const ref = bareRef(raw);
+      const n = seen.get(ref) ?? 0;
+      seen.set(ref, n + 1);
+      return n === 0 ? ref : `${ref}#${n}`;
+    });
+  }, [modelList]);
 
-  // Capability + usage markers are shown on EVERY routing list regardless of
-  // the chain's role -- routing chains drive agentic work by default, so the
-  // explicit Agentic / Not-Agentic grade (and relative cost) belongs on each
-  // row, never inferred from a blank.
-  const resolveModel = (raw: string) => {
-    const id = bareRef(raw);
-    return connectedModels.find((m) => buildModelKey(m.provider, m.id) === id || m.id === id);
-  };
-
-  // Everything to show beside this row -- the routing store's compile-skip
-  // flag and the account/provider availability -- from the ONE derivation the
-  // Default tab's summary banner also counts through, so a count above the
-  // list can never disagree with the rows in it.
-  const resolveEntryState = (raw: string) =>
-    resolveChainEntryState({ ref: bareRef(raw), models: connectedModels, flags: unavailableModels, now: Date.now() });
-
-  const resolveProvider = (raw: string): string | undefined => {
-    const parts = bareRef(raw).split("/");
-    return parts.length >= 2 ? parts[0] : undefined;
-  };
-
-  // The kind of account behind each row ("API", "Subscription" or
-  // "Included"): the pinned account's own for an entry that names one
-  // (`provider/model@profile`), else the provider's most telling
-  // onboard.status row, the same row the model pickers label and rank by.
   const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
-  const accountKindOf = (provider: string | undefined) =>
-    provider ? accountKindFor(providerRow(providerRows, provider)) : undefined;
-  const entryAccountKind = (raw: string) =>
-    chainEntryAccountKind(raw, { models: connectedModels, rows: connectedProviders });
+  const entryAccountKind = (raw: string) => chainEntryAccountKind(raw, { models, rows: connectedProviders });
 
-  // Timed windows expire by read-side derivation only (no runtime event):
-  // one timer on the nearest deadline re-renders so a lapsed cooldown or
-  // timed disable does not show as standing indefinitely.
+  // Timed windows expire by read-side derivation only: one timer on the nearest deadline re-renders.
   const [, setAvailabilityTick] = useState(0);
   useEffect(() => {
     const deadline = nearestAvailabilityDeadline(
-      connectedModels.map((m) => m.availability),
+      models.map((m) => m.availability),
       Date.now(),
     );
     if (deadline === null) return;
-    const timer = window.setTimeout(
-      () => setAvailabilityTick((t) => t + 1),
-      Math.max(250, deadline - Date.now() + 50),
-    );
+    const timer = window.setTimeout(() => setAvailabilityTick((t) => t + 1), Math.max(250, deadline - Date.now() + 50));
     return () => window.clearTimeout(timer);
   });
 
-  const py = compact ? "py-2" : "py-2.5";
+  // Rows with no account behind them: nothing to set an effort on.
+  const notConnectedIds = new Set<string>();
+  const rows: RoutingRow[] = modelList.map((raw, index) => {
+    const model = resolveModel(raw);
+    const ref = bareRef(raw);
+    const name = model ? displayModelName(model) : (ref.split("/").pop() ?? ref);
+    const provider = model?.provider ?? (ref.includes("/") ? ref.split("/")[0] : undefined);
+    const state = resolveChainEntryState({ ref, models, flags: unavailableModels, now: Date.now() });
+    const grade = role ? model?.capabilities?.[role] : undefined;
+    const roleGrade = grade === "limited" || grade === "unsupported" ? grade : undefined;
+    const level = model ? levelOf(model) : undefined;
+    // A model whose provider has no account here: the router skips it, so the row says so and offers the way on.
+    // No billing chip and no effort control, since nothing is known about how it would run.
+    const unconnectedProvider =
+      !model && provider !== undefined && providerHasAccount(provider, connectedProviders) === false ? provider : undefined;
+    const notConnected = unconnectedProvider !== undefined;
+    if (notConnected) notConnectedIds.add(ids[index]);
+    // A row the chain uses by itself whose model Player One may not: greyed, with the switch as its fix.
+    const automaticHere = chainKind === "default" || index > 0;
+    const keptBack = automaticHere && level !== undefined && level !== "off" && !usedAutomatically(level);
+    // Allowed, but its account bills and was never allowed for chat: it waits for the operator's OK (canon `needsOk`).
+    const needsOk = model !== undefined && chatModelNeedsOk(model, { switches: current });
+    const chips = state.chips.map((chip, chipIndex) => (
+      <span
+        key={chipIndex}
+        title={chip.title}
+        className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
+      >
+        {chip.tone === "automatic" && <TriangleAlert className="h-3 w-3" aria-hidden="true" />}
+        {chip.text}
+      </span>
+    ));
+    // The badges sit in the row's right-hand cluster before the effort control (Frank, 16 Nov), not on a line under it.
+    const badges =
+      chips.length > 0 || roleGrade || notConnected || needsOk ? (
+        <>
+          {needsOk && <NeedsOkBadge />}
+          {notConnected && (
+            <span
+              data-not-connected
+              className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+            >
+              Not connected
+            </span>
+          )}
+          {chips}
+          {roleGrade && (
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive"
+              title={`This model is ${roleGrade} for ${role} work: it may behave poorly on this route.`}
+            >
+              <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+              {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
+            </span>
+          )}
+        </>
+      ) : undefined;
+    return {
+      id: ids[index],
+      place: "routable",
+      name,
+      provider,
+      account: provider ? resolveProviderFamily(provider).label : undefined,
+      accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
+      // A model the list lacks still bills as its account does (the runtime's phrase on the account row).
+      billing: notConnected ? undefined : (chatModelBilling(model) ?? billingPhraseFromWire(providerRow(providerRows, provider ?? "")?.billing)),
+      badges,
+      muted: state.unavailable || notConnected,
+      fix: unconnectedProvider !== undefined
+        ? {
+            reason: `Skipped until ${resolveProviderFamily(unconnectedProvider).label} is connected.`,
+            action: (
+              <button
+                type="button"
+                className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                onClick={() => setConnect({ open: true, opening: connectOpeningFor(unconnectedProvider) })}
+              >
+                Connect
+              </button>
+            ),
+          }
+        : needsOk && onSetSwitch && model
+          ? {
+              // Allowing it again is the account's yes too: the runtime places its account for chat when a model is
+              // allowed and none of its provider's accounts is on for chat (4.0.34), after the same ask-once dialog.
+              reason: needsOkReason("chat"),
+              action: (
+                <button
+                  type="button"
+                  data-needs-ok-allow
+                  className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                  disabled={saving || writing || asking.writing}
+                  onClick={() => asking.run(model, "always", () => setRefusal(null))}
+                >
+                  Allow
+                </button>
+              ),
+            }
+        : keptBack && onSetSwitch && model
+          ? {
+              reason:
+                level === "account"
+                  ? "Its account is used for chat only when you pick it, so this row is passed over."
+                  : "Switched off for automatic use by you, so this row is passed over.",
+              action: (
+                <button
+                  type="button"
+                  className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                  disabled={saving || writing || asking.writing}
+                  onClick={() => allowThen(raw, modelList)}
+                >
+                  Use it automatically
+                </button>
+              ),
+            }
+          : undefined,
+    };
+  });
+  const rawById = new Map(rows.map((row, index) => [row.id, modelList[index]]));
+
+  const setLevel = (index: number, level: string | null) => {
+    const entry = splitTrailingThinkingLevel(modelList[index]);
+    onChange(
+      modelList.map((raw, j) =>
+        j === index ? formatChainEntry(entry.ref, level && isChainEntryThinkingLevel(level) ? level : null) : raw,
+      ),
+    );
+  };
+
+  // A saved level the model lacks shows as saved, with its "runs at" note: the button says both.
+  const effortControl = (row: RoutingRow, index: number) => {
+    const raw = modelList[index];
+    const entry = splitTrailingThinkingLevel(raw);
+    return (
+      <EffortButton
+        modelName={row.name}
+        spec={resolveModel(raw)?.effort}
+        level={entry.thinking ?? null}
+        onChange={(level) => setLevel(index, level)}
+        disabled={saving}
+      />
+    );
+  };
+
+  // The picker marks what Player One will not use by itself, by the switches the page holds now.
+  const pickerModels = useMemo(
+    () =>
+      models.map((m) => {
+        const level = levelOf(m);
+        if (level === "blocked") return { ...m, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } };
+        if (level === "account") return { ...m, notRoutable: m.notRoutable ?? { level: "account" as const, reason: "placed_not_routable" } };
+        return m.notRoutable ? { ...m, notRoutable: undefined } : m;
+      }),
+    [models, levelOf],
+  );
+
+  const addButton = (
+    <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShowPicker(true)} disabled={saving}>
+      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      {addLabel}
+    </Button>
+  );
+  const busy = saving || writing || asking.writing;
+  const refusedNames = refusal?.keys.map((key) => {
+    const model = resolveModel(key);
+    return model ? displayModelName(model) : key;
+  });
 
   return (
     <>
       <div className="space-y-4">
-        {label && (
-          <div>
-            <h2 className={`${compact ? "text-sm" : "text-base"} font-semibold text-foreground mb-0.5`}>{label}</h2>
-            {subtitle && (
-              <p className="text-xs text-muted-foreground">{subtitle}</p>
+        {header?.({ addModel: addButton })}
+
+        <RoutingList
+          rows={rows}
+          line={false}
+          compact={compact}
+          disabled={busy}
+          label={label || "Models"}
+          automaticHeading={header ? undefined : label || undefined}
+          automaticHint={header ? undefined : subtitle || undefined}
+          automaticEmpty="No models yet."
+          // The list's last action, under it at the right (Frank, 2026-11-14), unless the page's header holds it.
+          footer={header ? undefined : <div className="flex justify-end">{addButton}</div>}
+          onDragMove={onRowDragMove ? (row, pointer) => onRowDragMove(rawById.get(row.id) as string, pointer) : undefined}
+          onDragRelease={onRowDragRelease ? (row, pointer) => onRowDragRelease(rawById.get(row.id) as string, pointer) : undefined}
+          onChange={(next) => commit(next.map((row) => rawById.get(row.id) as string))}
+          renderControls={(row, context) => (notConnectedIds.has(row.id) ? null : effortControl(row, context.index))}
+          onOpen={(row) => setInfoModelId(rawById.get(row.id) ?? null)}
+          onRemove={(row) => {
+            const index = rows.findIndex((r) => r.id === row.id);
+            onChange(modelList.filter((_, j) => j !== index));
+          }}
+          removeLabel="Remove from order"
+        />
+
+        {refusal && (
+          <Notice tone="warning" accent role="alert" data-chain-refusal>
+            <TriangleAlert aria-hidden="true" />
+            <NoticeTitle>{refusedNames?.join(", ")} can&apos;t go here.</NoticeTitle>
+            <NoticeText>
+              {chainKind === "default"
+                ? "You switched it off for automatic use, and every model in this list is used automatically."
+                : "You switched it off for automatic use, so it can lead a rule but not follow it as a fallback."}
+            </NoticeText>
+            {onSetSwitch && (
+              <NoticeEnd>
+                <Button type="button" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => void switchRefusedOn()}>
+                  Use it automatically
+                </Button>
+              </NoticeEnd>
             )}
-          </div>
-        )}
-
-        {modelList.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
-            <p className="text-sm text-muted-foreground">No models configured.</p>
-            <button
-              onClick={() => setShowPicker(true)}
-              className="mt-2 text-sm text-primary hover:underline"
-            >
-              Add your first model
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            {modelList.map((modelId, i) => {
-              const isPrimary = i === 0;
-              const isDraggingThis = reorder.activeIndex === i;
-              const isOver =
-                reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
-              const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
-              const roleGrade = resolveRoleGrade(modelId);
-              const entryState = resolveEntryState(modelId);
-              const entryChips = entryState.chips;
-              // The entry's own thinking level. The choices are the model's own
-              // list (Default first; Off where the model can switch reasoning
-              // off), the whole vocabulary for a model the catalogue does not
-              // carry; a level the model cannot express stays selectable and
-              // says what it will run at.
-              const entry = splitTrailingThinkingLevel(modelId);
-              const spec = resolveModel(modelId)?.effort;
-              const levelOptions: readonly string[] = spec?.levels?.length ? spec.levels : CHAIN_ENTRY_THINKING_LEVELS;
-              const levelUnsupported = entry.thinking !== undefined && !levelOptions.includes(entry.thinking);
-              const clampedLevel =
-                levelUnsupported && spec && entry.thinking ? clampEffortToSpec(entry.thinking, spec) : null;
-              const setLevel = (value: string) =>
-                onChange(
-                  modelList.map((id, j) =>
-                    j === i ? formatChainEntry(entry.ref, isChainEntryThinkingLevel(value) ? value : null) : id,
-                  ),
-                );
-
-              return (
-                <div
-                  key={entry.ref}
-                  {...reorder.itemProps(i)}
-                  className={`group flex items-center gap-2 px-3 ${py} rounded-xl border transition-all ${
-                    isDraggingThis
-                      ? "opacity-40 border-border bg-muted/30"
-                      : isOver
-                        ? "border-primary/40 bg-primary/5"
-                        : isPrimary
-                          ? "border-primary/30 bg-primary/[0.06] hover:shadow-sm"
-                          : "border-border bg-muted/30 hover:shadow-sm"
-                  } ${
-                    // Greyed while it cannot serve, and still fully editable --
-                    // this is a configuration surface, so the grey informs and
-                    // never blocks. Not applied to a row mid-drag, whose own
-                    // dimming is feedback about the drag rather than state.
-                    entryState.unavailable && !isDraggingThis ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""
-                  }`}
-                >
-                  {/* Grip is the drag source; the rest of the row stays
-                      scrollable on touch. Sized as a real touch target. */}
-                  <div
-                    {...reorder.handleProps(i)}
-                    title="Drag to reorder"
-                    aria-label={`Reorder ${resolveLabel(modelId)}`}
-                    className="shrink-0 -ml-1.5 flex h-9 w-7 items-center justify-center cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </div>
-
-                  {/* Everything between the grip and the button strip opens
-                      the model information -- the operator asked for the row
-                      body, not a single small target.
-
-                      A <div role="button"> rather than a native <button>
-                      deliberately: the capability badges inside ARE buttons
-                      (ModelCapabilityBadges), and a button inside a button is
-                      invalid HTML that browsers mis-route clicks through. They
-                      stop propagation and open the same modal, so both paths
-                      agree. Keyboard parity is explicit here because removing
-                      the ⓘ removed the only keyboard route to this modal. */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setInfoModelId(modelId)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setInfoModelId(modelId);
-                      }
-                    }}
-                    aria-label={`${resolveLabel(modelId)} — model information`}
-                    className="flex flex-1 min-w-0 items-center gap-2 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-icon/50"
-                  >
-                  <span className={`shrink-0 w-4 text-center text-xs font-semibold tabular-nums ${
-                    isPrimary ? "text-primary" : "text-muted-foreground/40"
-                  }`}>
-                    {i + 1}
-                  </span>
-
-                  {/* Provider logo — turns a technical model-id row into a
-                      recognisable brand row for non-technical operators. */}
-                  <ProviderLogo
-                    providerId={provider}
-                    name={resolveLabel(modelId)}
-                    className="h-9 w-9 shrink-0 rounded-lg border border-border"
-                  />
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-sm font-medium truncate ${
-                          entryState.unavailable ? "" : "text-foreground"
-                        }`}
-                      >
-                        {resolveLabel(modelId)}
-                      </span>
-                      {entryChips.map((chip, chipIdx) => (
-                        <span
-                          key={chipIdx}
-                          title={chip.title}
-                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
-                        >
-                          {chip.tone === "automatic" && <TriangleAlert className="w-3 h-3" />}
-                          {chip.text}
-                        </span>
-                      ))}
-                      {isPrimary && (
-                        <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                          Primary
-                        </span>
-                      )}
-                      {roleGrade && (
-                        <span
-                          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-destructive/40 bg-destructive/10 text-[10px] font-semibold text-destructive"
-                          title={`This model is ${roleGrade} for ${role} work — it may behave poorly on this route.`}
-                        >
-                          <TriangleAlert className="w-3 h-3" />
-                          {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
-                        </span>
-                      )}
-                    </div>
-                    {/* Badges live on their OWN wrapping row inside the title
-                        column: inline they crush the model name in enclosed
-                        spaces (the rule edit modal). The provider name leads
-                        the row so every entry says whose model it is. Clicking
-                        any badge opens the full model info modal. */}
-                    {(provider || resolveModel(modelId)) && (
-                      <div className="flex items-center gap-1 flex-wrap mt-1">
-                        {provider && (
-                          <span className="mr-1 text-[10px] font-medium text-muted-foreground">
-                            {resolveProviderFamily(provider).label}
-                          </span>
-                        )}
-                        <AccountKindLabel kind={entryAccountKind(modelId)} className="mr-1" />
-                        {resolveModel(modelId) && (
-                          <ModelCapabilityBadges
-                            capabilities={resolveModel(modelId)?.capabilities}
-                            onBadgeClick={() => setInfoModelId(modelId)}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-
-                  {/* The entry's thinking level. Stops the row's click so
-                      choosing a level never opens the information panel. */}
-                  <div
-                    className="flex items-center gap-1 shrink-0 mr-1"
-                    onClick={(e) => e.stopPropagation()}
-                    onMouseDown={(e) => e.stopPropagation()}
-                  >
-                    {/* The word beside the control, because a bare "Off" in a
-                        row that can also carry a red "Off" availability chip
-                        says two different things in the same word: one is the
-                        operator switching the model off, the other is this
-                        entry asking the model not to think. */}
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">effort</span>
-                    <select
-                      aria-label={`Thinking level for ${resolveLabel(modelId)}`}
-                      title="How hard this model thinks when it answers on this route. Default follows the instance's effort settings; a chat that sets its own level wins over both."
-                      value={entry.thinking ?? ""}
-                      disabled={saving}
-                      onChange={(e) => setLevel(e.target.value)}
-                      // A fixed width, so every row's control is the same size
-                      // and the labels beside them line up down the list; sized
-                      // for the longest level the vocabulary has ("Extra high").
-                      className={`h-7 w-[104px] shrink-0 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-brand-icon/40 ${
-                        levelUnsupported ? "border-amber-500/60" : "border-border"
-                      }`}
-                    >
-                      <option value="">Default</option>
-                      {levelOptions.map((level) => (
-                        <option key={level} value={level}>
-                          {effortLabel(level, spec?.binary, false) ?? level}
-                        </option>
-                      ))}
-                      {levelUnsupported && entry.thinking && (
-                        <option value={entry.thinking}>
-                          {effortLabel(entry.thinking, spec?.binary, false) ?? entry.thinking} (not supported)
-                        </option>
-                      )}
-                    </select>
-                    {clampedLevel && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10"
-                        title={`${resolveLabel(modelId)} cannot express ${effortLabel(entry.thinking, spec?.binary, false)}; it will run at ${effortLabel(clampedLevel, spec?.binary, false)}.`}
-                      >
-                        <TriangleAlert className="w-3 h-3" />
-                        runs at {effortLabel(clampedLevel, spec?.binary, true)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (i === 0) return;
-                        const next = [...modelList];
-                        [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                        onChange(next);
-                      }}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      disabled={i === 0 || saving}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
-                      title="Move up (higher priority)"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (i === modelList.length - 1) return;
-                        const next = [...modelList];
-                        [next[i], next[i + 1]] = [next[i + 1], next[i]];
-                        onChange(next);
-                      }}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      disabled={i === modelList.length - 1 || saving}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
-                      title="Move down (lower priority)"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={() => handleRemoveModel(modelId)}
-                    disabled={saving}
-                    className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 disabled:opacity-50"
-                    title="Remove model"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          </Notice>
         )}
 
         {modelList.length === 1 && (
           <Notice tone="warning" accent role="alert">
-            <RouteWarnIcon aria-hidden="true" />
+            <TriangleAlert aria-hidden="true" />
             <NoticeTitle>This route has no automatic failover.</NoticeTitle>
             <NoticeText>
-              If this model reaches a quota or fails, the turn stops. No other model chain is
-              appended automatically; add another model here to continue on failure.
+              If this model reaches a quota or fails, the turn stops. No other model chain is appended automatically; add
+              another model here to continue on failure.
             </NoticeText>
           </Notice>
         )}
 
-        {/* Standing warning whenever the chain contains a non-agentic model:
-            the per-row pill flags WHICH model; this explains the consequence. */}
+        {/* Standing warning whenever the chain holds a non-agentic model. */}
         {modelList.some((id) => {
           const caps = resolveModel(id)?.capabilities;
           return caps?.agentic === "limited" || caps?.agentic === "unsupported";
         }) && (
           <Notice tone="danger" accent>
-            <RouteWarnIcon aria-hidden="true" />
+            <TriangleAlert aria-hidden="true" />
             <NoticeText>
-              <span className="font-bold">You have selected a non-agentic LLM</span>, so runs
-              routed here may fail to drive tools or multi-step work. {NOT_AGENTIC_INFO}
+              <span className="font-bold">You have selected a non-agentic LLM</span>, so runs routed here may fail to drive
+              tools or multi-step work. {NOT_AGENTIC_INFO}
             </NoticeText>
           </Notice>
         )}
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowPicker(true)}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            Add model
-          </button>
-          {showActions && isDirty && (
-            <>
-              <div className="flex-1" />
-              <button
-                onClick={() => onApply?.()}
-                disabled={saving}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                Apply
-              </button>
-              <button
-                onClick={() => onDiscard?.()}
-                disabled={saving}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Discard
-              </button>
-            </>
-          )}
-        </div>
+        {showActions && isDirty && (
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onApply?.()} disabled={saving}>
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+              Apply
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => onDiscard?.()} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Discard
+            </Button>
+          </div>
+        )}
       </div>
 
       {showPicker && (
         <ModelPickerModal
-          models={connectedModels}
+          models={pickerModels}
           connectedProviders={connectedProviders}
           onSelect={handlePickerSelect}
           onClose={() => setShowPicker(false)}
@@ -553,8 +532,18 @@ export function ModelRoutingEditor({
       {infoModelId && resolveModel(infoModelId) && (
         <ModelInfoModal
           model={resolveModel(infoModelId)!}
-          accountKind={entryAccountKind(infoModelId) ?? accountKindOf(resolveModel(infoModelId)!.provider)}
+          accountKind={entryAccountKind(infoModelId) ?? accountKindFor(providerRow(providerRows, resolveModel(infoModelId)!.provider))}
           onClose={() => setInfoModelId(null)}
+        />
+      )}
+      {asking.dialog}
+      {connect && (
+        <AddAccountDialog
+          open={connect.open}
+          opensOn={connect.opening}
+          onClose={() => setConnect({ ...connect, open: false })}
+          onConnected={() => refreshConnectedModels(gateway)}
+          onAdded={() => refreshConnectedModels(gateway)}
         />
       )}
     </>

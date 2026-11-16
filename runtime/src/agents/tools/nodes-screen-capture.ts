@@ -35,7 +35,18 @@ import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
 import { SIDEKICK_VERBS, SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
-import { sidekickModeLabel, sidekickModeNeededFor, sidekickToolLabel } from "../../infra/sidekick-mode.js";
+import {
+  isSidekickLinuxPlatform,
+  SIDEKICK_LINUX_ACCESS_CHOICE,
+  sidekickLinuxModeRefusedText,
+  sidekickLinuxToolNotGrantedText,
+} from "../../infra/sidekick-linux-wording.js";
+import {
+  SIDEKICK_MODES,
+  sidekickModeLabel,
+  sidekickModeNeededFor,
+  sidekickToolLabel,
+} from "../../infra/sidekick-mode.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 
 /**
@@ -89,6 +100,9 @@ export type ScreenCaptureSize = {
   height: number;
 };
 
+/** A rectangle in the target's own pixels, from its top-left. */
+export type ScreenCaptureRegion = { x: number; y: number; width: number; height: number };
+
 export type ScreenCapturePayload = {
   format: string;
   base64: string;
@@ -98,6 +112,15 @@ export type ScreenCapturePayload = {
   target?: ScreenCaptureTarget;
   capturedAtMs?: number;
   downscaledFrom?: ScreenCaptureSize;
+  // The geometry a Sidekick advertising `sidekick.capture:shape` adds (1.1.1); absent from an older one.
+  captureId?: string;
+  quality?: number;
+  bytes?: number;
+  region?: ScreenCaptureRegion;
+  targetSize?: ScreenCaptureSize;
+  pixelScale?: { x: number; y: number };
+  tookMs?: number;
+  note?: string;
 };
 
 export type SidekickDisplay = {
@@ -152,6 +175,21 @@ function parseSize(value: unknown): ScreenCaptureSize | undefined {
   return width !== undefined && height !== undefined ? { width, height } : undefined;
 }
 
+function parseRegion(value: unknown): ScreenCaptureRegion | undefined {
+  const obj = asRecord(value);
+  const x = asNumber(obj.x);
+  const y = asNumber(obj.y);
+  const size = parseSize(value);
+  return x !== undefined && y !== undefined && size ? { x, y, ...size } : undefined;
+}
+
+function parsePixelScale(value: unknown): { x: number; y: number } | undefined {
+  const obj = asRecord(value);
+  const x = asNumber(obj.x);
+  const y = asNumber(obj.y);
+  return x !== undefined && y !== undefined && x > 0 && y > 0 ? { x, y } : undefined;
+}
+
 export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload {
   const obj = asRecord(value);
   const format = asString(obj.format);
@@ -165,6 +203,14 @@ export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload 
   const capturedAtMs = asNumber(obj.capturedAtMs);
   const target = parseTarget(obj.target);
   const downscaledFrom = parseSize(obj.downscaledFrom);
+  const captureId = asString(obj.captureId)?.trim();
+  const quality = asNumber(obj.quality);
+  const bytes = asNumber(obj.bytes);
+  const region = parseRegion(obj.region);
+  const targetSize = parseSize(obj.targetSize);
+  const pixelScale = parsePixelScale(obj.pixelScale);
+  const tookMs = asNumber(obj.tookMs);
+  const note = asString(obj.note)?.trim();
   return {
     format,
     base64,
@@ -174,6 +220,14 @@ export function parseScreenCapturePayload(value: unknown): ScreenCapturePayload 
     ...(target ? { target } : {}),
     ...(capturedAtMs === undefined ? {} : { capturedAtMs }),
     ...(downscaledFrom ? { downscaledFrom } : {}),
+    ...(captureId ? { captureId } : {}),
+    ...(quality === undefined ? {} : { quality }),
+    ...(bytes === undefined ? {} : { bytes }),
+    ...(region ? { region } : {}),
+    ...(targetSize ? { targetSize } : {}),
+    ...(pixelScale ? { pixelScale } : {}),
+    ...(tookMs === undefined ? {} : { tookMs }),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -256,6 +310,12 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
     ? [target.kind, target.id, target.title ? `"${target.title}"` : ""].filter(Boolean).join(" ")
     : "screen";
   const parts = [`Captured ${targetText} at ${payload.width}x${payload.height}`];
+  if (payload.format.toLowerCase() === "jpeg" || payload.format.toLowerCase() === "jpg") {
+    parts.push(payload.quality === undefined ? "JPEG" : `JPEG ${payload.quality}`);
+  }
+  if (payload.bytes !== undefined) {
+    parts.push(`${Math.max(1, Math.round(payload.bytes / 1024))} KB`);
+  }
   if (payload.scale !== undefined) {
     parts.push(`scale ${payload.scale}`);
   }
@@ -369,6 +429,8 @@ export function sidekickScreenFailureText(params: {
   needs?: string;
   /** The tool the companion named, in the contract's spelling. */
   tool?: string;
+  /** The node's declared platform: a Linux node has no ticks and no connection page. */
+  platform?: string;
 }): string | null {
   const code = sidekickRefusalCode(params.code);
   if (!code) {
@@ -377,11 +439,22 @@ export function sidekickScreenFailureText(params: {
   const said = params.message?.trim();
   const detail = said ? ` (${said})` : "";
   switch (code) {
-    case "SIDEKICK_MODE_REFUSED":
-      return `the user's Sidekick is in ${params.mode ?? "a lower mode"}; this needs ${
-        params.needs ?? sidekickModeLabel("observe")
-      } or higher; ask the user to raise it, do not retry`;
+    case "SIDEKICK_MODE_REFUSED": {
+      const needs = params.needs ?? sidekickModeLabel("observe");
+      if (isSidekickLinuxPlatform(params.platform)) {
+        const needed = SIDEKICK_MODES.find((mode) => sidekickModeLabel(mode) === needs);
+        return sidekickLinuxModeRefusedText({
+          mode: params.mode ?? "a lower mode",
+          needs,
+          ...(needed ? { choice: SIDEKICK_LINUX_ACCESS_CHOICE[needed] } : {}),
+        });
+      }
+      return `the user's Sidekick is in ${params.mode ?? "a lower mode"}; this needs ${needs} or higher; ask the user to raise it, do not retry`;
+    }
     case "SIDEKICK_TOOL_NOT_GRANTED": {
+      if (isSidekickLinuxPlatform(params.platform)) {
+        return sidekickLinuxToolNotGrantedText({ tool: params.tool, detail });
+      }
       // The mode is already the right one: the box beside this tool is not
       // ticked. Sending the owner to the mode picker instead is a loop.
       const label = params.tool?.trim() ? sidekickToolLabel(params.tool) : "";
@@ -438,7 +511,12 @@ export function sidekickRefusalTool(error: Record<string, unknown>): string | un
  * `shell.run` reports one, or as a thrown gateway error carrying the code in
  * its message. Both are the same refusal and must read the same.
  */
-export function sidekickPayloadFailure(payload: unknown, mode?: string, needs?: string): string | null {
+export function sidekickPayloadFailure(
+  payload: unknown,
+  mode?: string,
+  needs?: string,
+  platform?: string,
+): string | null {
   const obj = asRecord(payload);
   if (obj.ok === true) {
     return null;
@@ -454,6 +532,7 @@ export function sidekickPayloadFailure(payload: unknown, mode?: string, needs?: 
     mode,
     needs,
     tool: sidekickRefusalTool(error),
+    ...(platform === undefined ? {} : { platform }),
   });
 }
 
@@ -480,12 +559,23 @@ export function sidekickDetailInMessage(message: string, code: RegExpMatchArray)
   return after.replace(/^\s*:?\s*/, "").trim() || undefined;
 }
 
-export function sidekickMessageFailure(message: string, mode?: string, needs?: string): string | null {
+export function sidekickMessageFailure(
+  message: string,
+  mode?: string,
+  needs?: string,
+  platform?: string,
+): string | null {
   const match = sidekickCodeInMessage(message);
   if (!match) {
     return null;
   }
-  return sidekickScreenFailureText({ code: match[0], message: sidekickDetailInMessage(message, match), mode, needs });
+  return sidekickScreenFailureText({
+    code: match[0],
+    message: sidekickDetailInMessage(message, match),
+    mode,
+    needs,
+    ...(platform === undefined ? {} : { platform }),
+  });
 }
 
 /**

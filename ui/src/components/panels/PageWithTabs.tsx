@@ -229,8 +229,8 @@ export function PageWithTabs({
             <button
               type="button"
               onClick={() => setPhoneShown(true)}
-              className="fixed right-4 z-30 inline-flex h-10 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-floating"
-              style={{ bottom: "var(--mobile-fab-bottom, 1.5rem)" }}
+              // Placed against the page's own box, which ends above the bottom bar (the phone's frame).
+              className="absolute bottom-6 right-4 z-30 inline-flex h-10 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-medium text-background shadow-floating"
             >
               <PanelRight className="h-4 w-4" aria-hidden="true" />
               Tabs ({tabCount})

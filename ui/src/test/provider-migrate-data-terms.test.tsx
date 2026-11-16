@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * Migrate on the Providers page puts a provider into use through the UI, so it
+ * Migrate on the Accounts page puts a provider into use through the UI, so it
  * asks the data terms question as every connect does (operator, 2026-09-24:
  * "the data privacy notice we have - that should be standard"). The key moves
  * from the environment into the store, where it is used and managed, and the
@@ -9,12 +9,12 @@
  * provider's API-key card, so one answer covers the card and Migrate alike.
  *
  * The connect paths are guarded in provider-data-terms.test.tsx; this file is
- * the same guard for the Providers page's own path.
+ * the same guard for the Accounts page's own path.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiKeyDataTermsId } from "@/components/setup/ProviderSetupScreen";
+import { apiKeyDataTermsId } from "@/components/setup/provider-defs";
 import { PROVIDER_DATA_TERMS_STORAGE_KEY, providerDataTermsId, setProviderDataTermsConfirmed } from "@/lib/provider-data-terms";
 import { fixtureModel } from "@/test/helpers/models";
 
@@ -61,7 +61,8 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: ({ name }: { name: s
 vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));
 
-import { ProvidersSection, setupIdForProvider } from "@/components/settings/ProvidersSection";
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { setupIdForProvider } from "@/components/setup/provider-defs";
 
 /** The five environment keys the runtime can migrate, as onboard.status reports them. */
 const ENV_ROWS: EnvRow[] = [
@@ -105,6 +106,7 @@ const migrateCalls = () => state.request.mock.calls.filter(([method]) => method 
 
 async function pressMigrate(): Promise<HTMLElement> {
   render(<ProvidersSection />);
+  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Migrate" }));
   return screen.findByRole("dialog");
 }
@@ -149,7 +151,7 @@ describe("Migrate asks the data terms question before a key goes into use", () =
   });
 });
 
-describe("no Migrate on the Providers page skips the data terms box", () => {
+describe("no Migrate on the Accounts page skips the data terms box", () => {
   it("holds for every environment key the runtime migrates, and for a provider with no hand-written card", async () => {
     for (const row of [...ENV_ROWS, GENERIC_ROW]) {
       window.localStorage.clear();

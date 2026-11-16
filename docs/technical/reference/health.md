@@ -228,8 +228,6 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
     },
     "defaults": "the voice defaults block",
     "providers": {
-      "has_stt_api_key": "boolean",
-      "has_tts_api_key": "boolean",
       "stt_base_url": "string",
       "tts_base_url": "string"
     }

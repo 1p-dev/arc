@@ -15,14 +15,15 @@ import {
   curatedProviderBillingFacts,
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
+import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
 /**
- * Each row with the account notes, the page links and the billing facts of the
- * catalogue provider it belongs to.
+ * Each row with the account notes, the page links, the kinds of model and the
+ * billing facts of the catalogue provider it belongs to.
  *
  * Resolved here, from the row's canonical id when it has one, so the provider
  * panel shows a provider's terms and billing notes and its pages (status,
@@ -47,7 +48,9 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       const account = curatedProviderAccount(provider);
       const links = curatedProviderPageLinks(provider);
       const facts = curatedProviderBillingFacts(provider);
-      if (!account && !links && !facts) {
+      // What the provider offers, from its catalogue file: the card lists it.
+      const kinds = curatedProviderOffers(provider);
+      if (!account && !links && !facts && kinds.length === 0) {
         return row;
       }
       // On a provider whose accounts are on a plan unless declined, an account
@@ -58,6 +61,7 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...row,
         ...(account ? { catalogueAccount: account } : {}),
         ...(links ? { catalogueLinks: links } : {}),
+        ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
         ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),

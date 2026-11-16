@@ -1,0 +1,121 @@
+import { ALL_PROVIDER_DEFS, catalogueIdOf, genericProviderDefs, setupIdForProvider } from "@/components/setup/provider-defs";
+import type { MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
+import type { BillingPhrase } from "@/lib/billingPhrase";
+import { groupsServing, type ProviderGroupId } from "@/lib/provider-groups";
+import type { RoutingKind } from "@/lib/provider-kinds";
+import type { ConnectableProvider } from "@/lib/providerConnectCards";
+
+/**
+ * The providers the Add an account dialog offers, one card each: the
+ * hand-written cards and the catalogue's generic ones (`provider-defs.ts`), then
+ * the custom endpoint. Each carries what a new account of it would serve and how
+ * it would bill, as the runtime answers on its `providers.available` row
+ * (`newAccount`): a sign-in card reads the sign-in's answer, a key card the
+ * key's. The groups it sits in follow from what it serves (`provider-groups.ts`).
+ */
+
+/** How a card connects: a subscription's sign-in, an API key, or an endpoint's address. */
+export type ConnectMethod = "sign-in" | "key" | "endpoint";
+
+/** The custom endpoint's card id, which the connect step opens on its address form. */
+export const CUSTOM_CHOICE_ID = "custom";
+
+export interface ProviderChoice {
+  /** The card's id, which the connect step opens (`ProviderSetupScreen`'s `initialProviderId`). */
+  id: string;
+  name: string;
+  description: string;
+  /** The ProviderLogo key, a logo file of its own, and the initials' colours when there is no logo. */
+  logo: { providerId: string; src?: string; colorClass: string };
+  method: ConnectMethod;
+  /** The kinds a new account would serve, in the canon's order; empty when the runtime did not say. */
+  serves: RoutingKind[];
+  /** How a new account would bill; left out where the runtime did not say, and for a custom endpoint, which may be free. */
+  phrase?: BillingPhrase;
+  groups: ProviderGroupId[];
+  /** A memory provider's card: the runtime's declaration of it, which the connect step reads. */
+  memory?: MemoryProviderChoice;
+  /** How it connects, where the method's own words would mislead: Fold takes a personal access token. */
+  connectLabel?: string;
+}
+
+/** One stored account, as `onboard.status` lists it: enough to say which card it came from. */
+export interface ConnectedAccount {
+  provider: string;
+  type?: string;
+}
+
+export function providerChoices(rows: readonly ConnectableProvider[]): ProviderChoice[] {
+  const byId = new Map(rows.map((row) => [row.id, row] as const));
+  const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)].map((def): ProviderChoice => {
+    const method: ConnectMethod = def.auth === "api-key" ? "key" : "sign-in";
+    const preview = byId.get(catalogueIdOf(def))?.newAccount?.[method === "sign-in" ? "signIn" : "key"];
+    const serves = preview?.serves ?? [];
+    return {
+      id: def.id,
+      name: def.name,
+      description: def.description,
+      logo: { providerId: def.id, ...(def.logoSrc ? { src: def.logoSrc } : {}), colorClass: def.color },
+      method,
+      serves,
+      ...(preview?.phrase ? { phrase: preview.phrase } : {}),
+      groups: groupsServing(serves),
+    };
+  });
+  const custom = byId.get(CUSTOM_CHOICE_ID)?.newAccount?.key?.serves ?? [];
+  return [
+    ...cards,
+    {
+      id: CUSTOM_CHOICE_ID,
+      name: "Custom provider",
+      description: "Any OpenAI-compatible or Ollama endpoint, by its address",
+      logo: { providerId: CUSTOM_CHOICE_ID, colorClass: "bg-muted text-muted-foreground" },
+      method: "endpoint",
+      serves: custom,
+      groups: groupsServing(custom),
+    },
+  ];
+}
+
+/**
+ * The memory providers' cards (Fold Community, Fold): the Memory group, from
+ * the runtime's `memory_accounts.list`. Each says how it connects and how a new
+ * account would bill, as the runtime declares it; the group shows once one of
+ * them is offered.
+ */
+export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]): ProviderChoice[] {
+  return providers.map((provider) => ({
+    id: `memory:${provider.id}`,
+    name: provider.name,
+    description: provider.description,
+    logo: { providerId: provider.id, colorClass: "bg-primary/10 text-primary" },
+    method: provider.connect === "token" ? "key" : "endpoint",
+    ...(provider.connect === "token" ? { connectLabel: "Personal access token" } : {}),
+    serves: [],
+    phrase: provider.bills,
+    groups: ["memory"],
+    memory: provider,
+  }));
+}
+
+/** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */
+export function connectedByChoice(accounts: readonly ConnectedAccount[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const account of accounts) {
+    const id = setupIdForProvider(account);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** What a card's way of connecting is called on the card and in the connect step's header. */
+export function connectLabelOf(choice: ProviderChoice): string {
+  return choice.connectLabel ?? CONNECT_METHOD_LABELS[choice.method];
+}
+
+/** The words for each way of connecting. */
+export const CONNECT_METHOD_LABELS: Readonly<Record<ConnectMethod, string>> = {
+  "sign-in": "Sign in",
+  key: "API key",
+  endpoint: "Address and key",
+};

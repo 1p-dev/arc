@@ -2,37 +2,32 @@ import { Type } from "@sinclair/typebox";
 import {
   buildSearchCacheKey,
   DEFAULT_SEARCH_COUNT,
+  connectionEndpoint,
   enablePluginInConfig,
-  getScopedCredentialValue,
   mergeScopedSearchConfig,
   normalizeToIsoDate,
   readCachedSearchPayload,
-  readConfiguredSecretString,
   readNumberParam,
-  readProviderEnvValue,
   readStringParam,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchTimeoutSeconds,
   resolveSiteName,
-  setProviderWebSearchPluginConfigValue,
-  setScopedCredentialValue,
   type SearchConfigRecord,
+  type WebSearchConnection,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
+import { testExaAccount } from "./exa-account-test.js";
 
-const EXA_SEARCH_ENDPOINT = "https://api.exa.ai/search";
+/** Exa's API root when the connection names none. */
+const EXA_DEFAULT_BASE_URL = "https://api.exa.ai";
 const EXA_SEARCH_TYPES = ["auto", "neural", "fast", "deep", "deep-reasoning", "instant"] as const;
 const EXA_FRESHNESS_VALUES = ["day", "week", "month", "year"] as const;
 const EXA_MAX_SEARCH_COUNT = 100;
-
-type ExaConfig = {
-  apiKey?: string;
-};
 
 type ExaSearchType = (typeof EXA_SEARCH_TYPES)[number];
 type ExaFreshness = (typeof EXA_FRESHNESS_VALUES)[number];
@@ -83,17 +78,6 @@ function optionalStringEnum<T extends readonly string[]>(values: T, description:
       enum: [...values],
       description,
     }),
-  );
-}
-
-function resolveExaConfig(searchConfig?: SearchConfigRecord): ExaConfig {
-  const exa = searchConfig?.exa;
-  return exa && typeof exa === "object" && !Array.isArray(exa) ? (exa as ExaConfig) : {};
-}
-
-function resolveExaApiKey(exa?: ExaConfig): string | undefined {
-  return (
-    readConfiguredSecretString(exa?.apiKey, "tools.web.search.exa.apiKey") ?? readProviderEnvValue(["EXA_API_KEY"])
   );
 }
 
@@ -296,7 +280,7 @@ function resolveFreshnessStartDate(freshness: ExaFreshness): string {
 }
 
 async function runExaSearch(params: {
-  apiKey: string;
+  connection: WebSearchConnection;
   query: string;
   count: number;
   freshness?: ExaFreshness;
@@ -324,14 +308,14 @@ async function runExaSearch(params: {
 
   return withTrustedWebSearchEndpoint(
     {
-      url: EXA_SEARCH_ENDPOINT,
+      url: `${connectionEndpoint(params.connection, EXA_DEFAULT_BASE_URL)}/search`,
       timeoutSeconds: params.timeoutSeconds,
       init: {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "x-api-key": params.apiKey,
+          "x-api-key": params.connection.apiKey,
           "x-exa-integration": "player-one",
         },
         body: JSON.stringify(body),
@@ -405,26 +389,16 @@ function createExaSchema() {
   );
 }
 
-function missingExaKeyPayload() {
-  return {
-    error: "missing_exa_api_key",
-    message:
-      "web_search (exa) needs an Exa API key. Set EXA_API_KEY in the Gateway environment, or configure tools.web.search.exa.apiKey.",
-  };
-}
-
 function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using Exa AI. Supports neural or keyword search, publication date filters, and optional highlights or text extraction.",
     parameters: createExaSchema(),
-    execute: async (args) => {
-      const params = args as Record<string, unknown>;
-      const exaConfig = resolveExaConfig(searchConfig);
-      const apiKey = resolveExaApiKey(exaConfig);
-      if (!apiKey) {
-        return missingExaKeyPayload();
+    execute: async (args, connection) => {
+      if (!connection) {
+        throw new Error("web_search (exa) ran without its connection");
       }
+      const params = args as Record<string, unknown>;
 
       const query = readStringParam(params, "query", { required: true });
       const rawType = readStringParam(params, "type");
@@ -482,6 +456,7 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
 
       const cacheKey = buildSearchCacheKey([
         "exa",
+        connectionEndpoint(connection, EXA_DEFAULT_BASE_URL),
         type,
         query,
         resolveExaSearchCount(count, DEFAULT_SEARCH_COUNT),
@@ -499,7 +474,7 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
 
       const start = Date.now();
       const results = await runExaSearch({
-        apiKey,
+        connection,
         query,
         count: resolveExaSearchCount(count, DEFAULT_SEARCH_COUNT),
         freshness,
@@ -556,19 +531,9 @@ export function createExaWebSearchProvider(): WebSearchProviderPlugin {
     id: "exa",
     label: "Exa Search",
     hint: "Neural + keyword search with date filters and content extraction",
-    credentialLabel: "Exa API key",
-    envVars: ["EXA_API_KEY"],
-    placeholder: "exa-...",
-    signupUrl: "https://exa.ai/",
+    connection: "exa",
     autoDetectOrder: 65,
-    credentialPath: "plugins.entries.exa.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.exa.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "exa"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "exa", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "exa")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "exa", "apiKey", value);
-    },
+    testAccount: testExaAccount,
     applySelectionConfig: (config) => enablePluginInConfig(config, "exa").config,
     createTool: (ctx) =>
       createExaToolDefinition(
@@ -585,8 +550,6 @@ export const __testing = {
   normalizeExaResults,
   normalizeExaFreshness,
   parseExaContents,
-  resolveExaApiKey,
-  resolveExaConfig,
   resolveExaDescription,
   resolveExaSearchCount,
   resolveFreshnessStartDate,

@@ -30,8 +30,20 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** The corner close button. A dialog that draws its own close (a header row with one) turns it off. */
+    showCloseButton?: boolean;
+    /**
+     * The phone's room, for a dialog that reaches the screen's edges on a phone (private-repo/1p/plans/
+     * mobile-shell/, section 02, "where it applies"): `screen`, a dialog that fills the screen, keeps the clock's room
+     * above its content and the home indicator's under it; `foot`, a sheet that stands under the top row, the home
+     * indicator's alone. The dialog then holds the room, and its content names no safe area.
+     */
+    safeArea?: "screen" | "foot";
+    /** The home indicator's strip's own tone, where the dialog's last row is not the dialog's ground (a raised bar). */
+    footClassName?: string;
+  }
+>(({ className, children, showCloseButton = true, safeArea, footClassName, ...props }, ref) => (
   <DialogPortal>
     <ModalPortalLayer>
       <DialogOverlay />
@@ -40,14 +52,18 @@ const DialogContent = React.forwardRef<
         className={cn(
           "pointer-events-auto fixed left-[50%] top-[50%] z-10 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=closed]:pointer-events-none sm:rounded-lg",
           className,
+          safeArea === "screen" && "pt-safe-top",
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-          <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
-        </DialogPrimitive.Close>
+        {safeArea ? <div aria-hidden data-dialog-foot className={cn("h-safe-bottom shrink-0", footClassName)} /> : null}
+        {showCloseButton ? (
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        ) : null}
       </DialogPrimitive.Content>
     </ModalPortalLayer>
   </DialogPortal>

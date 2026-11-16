@@ -12,6 +12,8 @@
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
+import { releaseTrashedChatLocks } from "../../trash/chat-trash-locks.js";
 import {
   CHAT_TRASH_TYPE,
   trashChatCount,
@@ -31,9 +33,14 @@ import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-/** The authoritative session group, the same loader the plugin runtime handle exposed. */
-function loadAuthoritativeSessionGroup(params: { sessionKey: string }) {
-  return loadSessionGroup(params.sessionKey);
+/**
+ * The authoritative session group, the same loader the plugin runtime handle
+ * exposed. A move reads the live tree, which leaves out chats already in the
+ * Trash; the purge's linked-child check passes `includeTrashed`, so a trashed
+ * child outside the purged record still keeps its parent.
+ */
+function loadAuthoritativeSessionGroup(params: { sessionKey: string; includeTrashed?: boolean }) {
+  return loadSessionGroup(params.sessionKey, { includeTrashed: params.includeTrashed });
 }
 
 function readTrashFilters(params: unknown): Omit<TrashedChatListOptions, "limit" | "skip" | "offset"> {
@@ -307,6 +314,10 @@ export const trashHandlers: GatewayRequestHandlers = {
       const items = move.items;
       const sessionKeys = items.map((item) => item.sessionKey);
       if (sessionKeys.length > 0) {
+        // A chat in the Trash gives its label up, so a new chat can take it,
+        // and its locks, so nobody waits behind a chat that will not run.
+        await freeTrashedChatLabels(sessionKeys);
+        await releaseTrashedChatLocks(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,
@@ -379,6 +390,8 @@ export const trashHandlers: GatewayRequestHandlers = {
       }
       const sessionKeys = trashChatRestoreTree(sessionKey);
       if (sessionKeys.length > 0) {
+        // Its label back, or `<label>~<id>` when another chat took it meanwhile.
+        await restoreTrashedChatLabels(sessionKeys);
         for (const restoredKey of sessionKeys) {
           const indexed = sessionIndexGet(restoredKey);
           await refreshAuthoritativeSessionTitleCache(restoredKey, indexed?.agentId);
@@ -428,7 +441,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       const result = trashChatPurgeTreeResult(
         sessionKey,
         undefined,
-        typeof loadGroup === "function" ? (key) => loadGroup({ sessionKey: key }) : undefined,
+        typeof loadGroup === "function" ? (key) => loadGroup({ sessionKey: key, includeTrashed: true }) : undefined,
         { forceTrashGeneration },
       );
       if (result.purgedKeys.length > 0) {

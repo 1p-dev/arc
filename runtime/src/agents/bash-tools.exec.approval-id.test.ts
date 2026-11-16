@@ -629,6 +629,74 @@ describe("exec approvals", () => {
   });
 
   /**
+   * Review of the background-command halt, finding 3: an approved command
+   * runs in the chat's name, so a halt of that chat ends it. Its follow-up
+   * then started a turn in the halted session and read the killed command as
+   * "exited with code 0".
+   */
+  describe("an approved command that is ended", () => {
+    const WORKER = "agent:main:subagent:probe-worker";
+
+    async function startApprovedSleep() {
+      mockAcceptedApprovalFlow({});
+      const tool = createExecTool({
+        attended: true,
+        host: "gateway",
+        ask: "always",
+        approvalRunningNoticeMs: 0,
+        sessionKey: WORKER,
+        elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+      });
+      const result = await tool.execute("call-gw-halt", { command: "sleep 30", workdir: process.cwd() });
+      expect(result.details.status).toBe("approval-pending");
+      const registry = await import("./bash-process-registry.js");
+      await expect
+        .poll(() => registry.listRunningSessions().filter((session) => session.sessionKey === WORKER).length, {
+          timeout: 5_000,
+          interval: 20,
+        })
+        .toBe(1);
+      const [session] = registry.listRunningSessions().filter((entry) => entry.sessionKey === WORKER);
+      if (!session) {
+        throw new Error("the approved command is not running");
+      }
+      return { session, registry };
+    }
+
+    it("by a halt sends no follow-up into the halted session", async () => {
+      const { session, registry } = await startApprovedSleep();
+      const { markBackgroundCommandsOfSession } = await import("./bash-process-halt.js");
+
+      const report = await markBackgroundCommandsOfSession(WORKER, {
+        haltedAt: Date.now(),
+        haltedBy: "agent:main:main",
+      }).end();
+
+      expect(report.ended).toEqual([session.id]);
+      expect(registry.getFinishedSession(session.id)).toMatchObject({ status: "killed" });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(sessionInputMocks.deliver).not.toHaveBeenCalled();
+    });
+
+    // `process kill` of an approved run, before the halt existed: a killed run
+    // has no exit code, and that is not success.
+    it("by a cancel is reported failed, not as exited with code 0", async () => {
+      const { session } = await startApprovedSleep();
+      const { getProcessSupervisor } = await import("../process/supervisor/index.js");
+
+      getProcessSupervisor().cancel(session.id, "manual-cancel");
+
+      await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+      const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
+        | { input?: { text?: string; data?: Record<string, unknown> } }
+        | undefined;
+      expect(delivered?.input?.data).toMatchObject({ event: "failed" });
+      expect(delivered?.input?.text).not.toContain("exited with code 0");
+      expect(delivered?.input?.text).toContain("could not be completed");
+    });
+  });
+
+  /**
    * #791. An approved command never returns a tool result, so this follow-up
    * is the only copy of its output the model sees. It used to be the last 400
    * characters with every newline flattened to a space, and nothing said so: a

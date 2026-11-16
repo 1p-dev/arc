@@ -1,18 +1,21 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { Loader2, Monitor, Puzzle } from "lucide-react";
+import { Copy, Loader2, Monitor, Puzzle } from "lucide-react";
 import { LoginLogo, PLAYER_ONE_SURFACE, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "@/gateway/settings";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
+import { copyText } from "@/lib/copy-text";
 import {
   buildDeviceRedirect,
   extensionIdFromRedirect,
   navigateToRedirect,
+  pageOrigin,
   parseDeviceConnectQuery,
   platformLabel,
+  showsCodeToPerson,
   type DeviceConnectParse,
 } from "@/lib/device-connect";
 import { currentReturnTo, navigateTopLevel, preparePlatformSignIn, usesPlatformSignIn } from "@/lib/platform-sign-in";
@@ -28,6 +31,8 @@ import { currentReturnTo, navigateTopLevel, preparePlatformSignIn, usesPlatformS
  * where the request said: a companion's loopback listener, or the address the
  * browser holds for the extension's own id. Either way it is redeemed for
  * tokens this page never sees, and nothing Sidekick needs is in this page's URL.
+ * A computer with nothing listening, a server signing in from a terminal, asks
+ * to come back to this page instead, and is shown its code to paste back.
  */
 /**
  * What a person is told when this tab holds no sign in, which is the ordinary
@@ -58,8 +63,12 @@ const PLATFORM_SIGN_IN_NOT_STARTED =
 export default function ConnectDevice() {
   const [search] = useSearchParams();
   const location = useLocation();
-  const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search), [search]);
+  const ownOrigin = pageOrigin();
+  const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search, ownOrigin), [search, ownOrigin]);
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
+  // The code, once approved, for a computer that has nothing listening here
+  // and takes it from the person instead (`showsCodeToPerson`).
+  const [shownCode, setShownCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Shown when this tab holds no Player One session: the approval needs one, and a
   // person who has one somewhere else in the browser cannot lend it here. The
@@ -87,6 +96,10 @@ export default function ConnectDevice() {
     );
   }
 
+  if (shownCode && parsed.request) {
+    return <ShownCode code={shownCode} deviceName={parsed.request.deviceName} />;
+  }
+
   if (!parsed.request) {
     return (
       <ConsentCard title="This connection request is not valid">
@@ -99,9 +112,10 @@ export default function ConnectDevice() {
   const { state, codeChallenge, redirectUri, deviceName, platform } = parsed.request;
   const isExtension = platform === "browser";
   const extensionId = extensionIdFromRedirect(redirectUri);
+  const showsCode = showsCodeToPerson(parsed.request, ownOrigin);
 
   function leaveTo(params: Record<string, string>): boolean {
-    const target = buildDeviceRedirect(redirectUri, params);
+    const target = buildDeviceRedirect(redirectUri, params, ownOrigin);
     if (!target) {
       // parseDeviceConnectQuery already refused anything else, so this is
       // unreachable rather than routine -- and it stays a refusal, not a
@@ -157,6 +171,11 @@ export default function ConnectDevice() {
         deviceName,
         platform,
       });
+      if (showsCode) {
+        setShownCode(code);
+        setBusy(null);
+        return;
+      }
       if (!leaveTo({ code, state })) {
         setBusy(null);
       }
@@ -210,12 +229,32 @@ export default function ConnectDevice() {
   }
 
   return (
-    <ConsentCard title={isExtension ? `Connect Sidekick in ${deviceName}?` : `Connect Sidekick on ${deviceName}?`}>
-      <p className="text-sm text-muted-foreground">
-        {isExtension
-          ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
-          : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
-      </p>
+    <ConsentCard
+      title={
+        showsCode
+          ? // The name is whatever asked, so it stays out of the title.
+            "Connect another computer?"
+          : isExtension
+            ? `Connect Sidekick in ${deviceName}?`
+            : `Connect Sidekick on ${deviceName}?`
+      }
+    >
+      {showsCode ? (
+        // This computer is not the one in front of the person: it asked from a
+        // terminal and its code is carried here by hand, which is what a
+        // phishing message asks a person to do. So it says what to check.
+        <p className="text-sm text-muted-foreground">
+          This lets agents on this instance reach another computer. Approve only if you just ran{" "}
+          <code className="font-mono text-foreground">sidekick login</code> there yourself. If someone sent you here, or
+          you did not start this, choose Cancel.
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {isExtension
+            ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
+            : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
+        </p>
+      )}
       <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
         <div className="flex items-center gap-2">
           {isExtension ? (
@@ -288,6 +327,38 @@ export default function ConnectDevice() {
           </Button>
         </div>
       )}
+    </ConsentCard>
+  );
+}
+
+/**
+ * The code for a computer that signs in from a terminal, in place of the line
+ * the extension's return shows. The person carries it there by hand, so it
+ * says where it goes and that it goes nowhere else: the runtime grants such a
+ * code a node pairing alone, because a code a person can read is meant for less. The computer's name is what it chose to call itself, so it is
+ * quoted rather than read into the sentence.
+ */
+function ShownCode({ code, deviceName }: { code: string; deviceName: string }) {
+  return (
+    <ConsentCard title="Your sign-in code">
+      <p className="text-sm text-muted-foreground">
+        Paste it into the terminal on {`\u201C${deviceName}\u201D`} where you ran{" "}
+        <code className="font-mono text-foreground">sidekick login</code>. It works once, for five minutes, so never give
+        it to anyone else.
+      </p>
+      <div className="flex min-w-0 items-center gap-2">
+        <code
+          className="min-w-0 flex-1 break-all rounded-md border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[13px] text-foreground"
+          aria-label="Sign-in code"
+          translate="no"
+        >
+          {code}
+        </code>
+        <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => copyText(code, "Code")}>
+          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+          Copy
+        </Button>
+      </div>
     </ConsentCard>
   );
 }

@@ -23,6 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { joinChatShare } from "../../a2a/invites/share-arm.js";
+import { reportOriginFor } from "../../agents/turn-origin.js";
 import {
   SHARE_TOOL_NAME,
   type ShareDocumentPick,
@@ -31,9 +32,11 @@ import {
 import { readPanels } from "../../panels/store.js";
 import type { PermissionRequestApplied, PermissionRequestRecord } from "../../permission-requests/registry.js";
 import { shareAskLinkDigest, takeShareAskLink } from "../../permission-requests/share-ask-links.js";
+import { originStamp } from "../../sessions/message-origin.js";
 import { postShareVerb } from "../client.js";
 import { fileTabSource } from "../documents.js";
 import { deriveShareLink, parseShareLink } from "../link.js";
+import { createReadonlyShare } from "../readonly/arm.js";
 import { addShareDocuments, askToJoin, createShare, lookupShare, updateShareSettings } from "../service.js";
 import { getShareRosterMember } from "../store-roster.js";
 import { SHARE_WIRE_VERSION, type ShareAuthority, type ShareRefusal } from "../types.js";
@@ -126,7 +129,14 @@ async function joinChat(
       sessionKey,
       agentId: change.agentId,
       agentDisplayName: change.agentName,
-      provenance: { kind: "inter_session", sourceSessionKey: sessionKey, sourceTool: SHARE_TOOL_NAME },
+      // It continues the asking chat's work: the more outside of its latest
+      // run's origin and its own (`agents/turn-origin.ts`).
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: sessionKey,
+        sourceTool: SHARE_TOOL_NAME,
+        ...originStamp(reportOriginFor({ sessionKey })),
+      },
     }),
   );
   return {
@@ -145,6 +155,23 @@ export async function applyShareRequest(
   const sessionKey = sessionOf(record);
   switch (change.action) {
     case "create": {
+      if (change.shareKind === "readonly") {
+        // A read-only copy of the chat that asked: its link is the copy box's value, never the agent's text.
+        const made = ensure(
+          await createReadonlyShare(authority, {
+            sessionKey,
+            expiresInDays: change.expiresInDays,
+            operatorLabel: change.operatorLabel,
+            live: change.live,
+          }),
+        );
+        return {
+          outcomeData: {
+            shareId: made.view.shareId,
+            ...(made.link ? { copy: { kind: "share_link", value: made.link } } : {}),
+          },
+        };
+      }
       if (change.shareKind === "agent") {
         // A public link of a sandboxed agent (fold's arm, D29): its address is the copy box's value.
         const opened = ensure(

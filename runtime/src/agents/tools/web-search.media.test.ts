@@ -36,6 +36,26 @@ import {
 import { __testing as webSearchTesting } from "./web-search.js";
 import { createWebSearchTool } from "./web-tools.js";
 
+// Brave is connected (Admin → Accounts): the search runs on that connection's
+// key, handed over by the provider access seam.
+vi.mock("../providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../providers/provider-access.js")>();
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) => ({
+      ok: true,
+      provider,
+      profileId: `${provider}:default`,
+    }),
+    resolveProviderAccess: async ({ provider }: { provider: string }) => ({
+      ok: true,
+      provider,
+      apiKey: "fixture-brave-media-connection-key", // secret-scan-ok: inert fixture
+      profileId: `${provider}:default`,
+    }),
+  };
+});
+
 type BraveFixture = { web: { results: Array<Record<string, unknown>> } };
 
 const FIXTURE_PATH = fileURLToPath(new URL("../../../test/fixtures/brave-web-search-response.json", import.meta.url));
@@ -68,7 +88,7 @@ async function searchText(response: unknown, query: string, pictures?: WebPictur
   );
   const tool = createWebSearchTool({
     config: {
-      tools: { web: { search: { provider: "brave", apiKey: "brave-media-test" } } }, // pragma: allowlist secret, secret-scan-ok: test fixture
+      tools: { web: { search: { provider: "brave" } } },
     },
     sandboxed: true,
     ...(pictures ? { pictures } : {}),
@@ -82,7 +102,6 @@ async function searchText(response: unknown, query: string, pictures?: WebPictur
 const priorFetch = global.fetch;
 
 beforeEach(() => {
-  vi.stubEnv("BRAVE_API_KEY", "brave-media-test"); // pragma: allowlist secret
   // No public address unless a test gives the picture store one: Brave's
   // addresses are then handed on as Brave sent them, as before the store.
   vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "");

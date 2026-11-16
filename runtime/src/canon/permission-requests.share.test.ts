@@ -65,8 +65,67 @@ describe("the share permission kind", () => {
     expect(normalized).toMatchObject({ ok: false, reason: expect.stringContaining("name_taken") });
   });
 
+  it("a share may start with no files: an empty or absent document list is a create (Frank, 2026-11-15)", () => {
+    for (const documents of [[], undefined]) {
+      expect(normalizePermissionRequestChange(create({ documents }))).toEqual({
+        ok: true,
+        change: expect.objectContaining({ action: "create", shareKind: "files", documents: [] }),
+      });
+    }
+    const empty = normalizePermissionRequestChange(create({ documents: [] }));
+    if (!empty.ok) {
+      throw new Error("refused");
+    }
+    expect(describePermissionRequest(PARTIES, empty.change)).toMatch(/no files yet/);
+  });
+
+  it("a read-only copy is asked with its settings, and nothing else", () => {
+    const readonly = {
+      kind: "share",
+      action: "create",
+      shareKind: "readonly",
+      name: "Quarterly plan",
+      operatorLabel: "operator",
+      expiresInDays: null,
+    };
+    const normalized = normalizePermissionRequestChange(readonly);
+    // A card raised before Live existed reads as a snapshot. A copy offers the chat's shared files with no
+    // picking (Frank, 16 Nov), so a card names none, and files an older card named are not carried.
+    expect(normalized).toEqual({ ok: true, change: { ...readonly, live: false } });
+    const live = normalizePermissionRequestChange({
+      ...readonly,
+      live: true,
+      includeFiles: true,
+      files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
+    });
+    expect(live).toEqual({ ok: true, change: { ...readonly, live: true } });
+    if (live.ok) {
+      // Open to anyone with its link, always: the signed-in-only choice was taken out (Frank, 16 Nov).
+      expect("access" in live.change).toBe(false);
+      expect(describePermissionRequest(PARTIES, live.change)).toMatch(
+        /Live read-only copy.*anyone with its link.*following the chat as it goes on, with the files shared in it/,
+      );
+    }
+    if (normalized.ok) {
+      expect(describePermissionRequest(PARTIES, normalized.change)).toMatch(/read-only copy of this chat/);
+    }
+    for (const bad of [
+      { ...readonly, operatorLabel: "someone else" },
+      { ...readonly, name: "two\nlines" },
+      { ...readonly, expiresInDays: 0 },
+      { ...readonly, sessionKey: "agent:other:web:x" },
+      { ...readonly, live: "yes" },
+      { ...readonly, access: "signed_in" },
+    ]) {
+      expect(normalizePermissionRequestChange(bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it.each([
-    ["an empty document list", create({ documents: [] })],
+    [
+      "an empty document list to add",
+      { kind: "share", action: "add", shareId: SHARE_ID, shareName: "Lease", documents: [] },
+    ],
     ["a sessionKey field", create({ sessionKey: "agent:other:web:x" })],
     ["a traversal path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "../secret.md" }] })],
     ["an absolute path", create({ documents: [{ tabId: "t1", workspaceId: "ws", path: "/etc/passwd" }] })],

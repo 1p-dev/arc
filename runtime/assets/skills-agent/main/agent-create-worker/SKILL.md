@@ -201,11 +201,11 @@ be wasted, there's no skip flag today -- it attaches regardless.
 Acceptable trade-off: an unused index is cheap, a missing one when
 the agent needs to search is expensive.
 
-If `sandbox: true`, skip this step. Sandboxed agents are standalone: do not ask for a team, add them to a roster or write a Team block.
+## Teams
 
-For a trusted internal agent, continue only when the instance runs teams (a `team-skill` exists and you asked which team in the up-front bundle). This is part of the one-go build, with no fresh confirmation: **load `team-management` and follow its two-level update rule**. Add the agent to the owning team skill's roster (smart prose, not an appended line), and write the membership block into the new agent's `AGENTS.md` (declaration and team-skill names only, no instructions).
+If `sandbox: true`, skip this step: a sandboxed agent cannot be a member of a team.
 
-No `team-skill` on the instance? Skip silently -- creating one is the
-operator's call, via `team-management`, not a side effect of forging an
-agent.
+For a trusted internal agent, continue only when the operator chose a team in the up-front bundle. This is part of the one-go build, with no fresh confirmation: add the agent with `team_admin` `set_member`, writing its role, title, summary and description as `team-manage` describes. Its `AGENTS.md` needs no team lines: a chat started through a team is told its team and role.
+
+No teams in this project? Skip silently: making one is the operator's call (`team-manage`), not a side effect of forging an agent.
 

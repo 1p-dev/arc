@@ -49,7 +49,6 @@ import { createInternalHookEvent, triggerInternalHook } from "../../hooks/intern
 import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
-import { getMemorySearchManager } from "../../memory/index.js";
 import { resolveSignalReactionLevel } from "../../plugin-sdk/signal.js";
 import { resolveTelegramInlineButtonsScope, resolveTelegramReactionLevel } from "../../plugin-sdk/telegram.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
@@ -68,13 +67,17 @@ import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
+import { closeCompactionActivity } from "../compaction-activity.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
 import { recordCompactionEdge } from "../compaction-service.js";
+import { resolveCompactionSettings } from "../compaction-settings.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
+  type CompactionAutoCause,
+  type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusDetails,
   type CompactionStatusReductivenessDiagnostics,
@@ -87,7 +90,6 @@ import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
-import { resolveMemorySearchConfig } from "../memory-search.js";
 import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { supportsModelTools } from "../model-tool-support.js";
@@ -135,6 +137,7 @@ import { log } from "./logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "./message-action-discovery-input.js";
 import { buildModelAliasLines, resolveModelAsync } from "./model.js";
 import { resolveOrdinaryAgentPromptResources } from "./prompt-resource-policy.js";
+import type { CompactionCacheCallCheckpoint } from "./run/compaction-cache-call-seam.js";
 import { buildEmbeddedSandboxInfo } from "./sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "./session-manager-cache.js";
 import { resolveEmbeddedRunSkillEntries } from "./skills-runtime.js";
@@ -216,6 +219,28 @@ function readPersistedCompactionProjection(params: {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Who asked for the compaction, for the episode's `requested` entry: the
+ * caller's source, else the user's for a manual trigger and the runtime's for
+ * any other. For the runtime's own request, why it asked: the caller's cause,
+ * else a request that did not fit for an overflow.
+ */
+function requestOrigin(
+  params: Pick<CompactEmbeddedPiSessionParams, "requestSource" | "requestedBy" | "autoCause">,
+  trigger: NonNullable<CompactEmbeddedPiSessionParams["trigger"]>,
+): { requestSource: CompactionRequestSource; requestedBy?: string; autoCause?: CompactionAutoCause } {
+  const requestSource = params.requestSource ?? (trigger === "manual" ? "user" : "auto");
+  const autoCause =
+    requestSource !== "auto"
+      ? undefined
+      : (params.autoCause ?? (trigger === "overflow" || trigger === "overflow_recovery" ? "overflow" : undefined));
+  return {
+    requestSource,
+    ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
+    ...(autoCause ? { autoCause } : {}),
+  };
 }
 
 function measureCompactionReductiveness(params: {
@@ -302,20 +327,35 @@ export type CompactEmbeddedPiSessionParams = {
   force?: boolean;
   trigger?: "local_player_one" | "manual" | "overflow" | "overflow_recovery";
   /**
-   * The episode this compaction belongs to, when the caller already opened one
-   * through `recordCompactionRequest`. Supplied, it is the `operationId` for
-   * every lifecycle edge, so the request and its outcome join on one key
-   * (locked decision D13). Omitted, the executor mints its own and records the
-   * request itself -- that is the automatic path, where the decision to compact
-   * and the start of it are the same instant.
+   * The episode this compaction belongs to, when the caller already latched
+   * one through the compaction service (`latchCompactionRequest`). Supplied,
+   * it is the `operationId` for every lifecycle edge, so the request and its
+   * outcome join on one key (locked decision D13). Omitted, the executor mints
+   * its own -- that is the automatic path, where the decision to compact and
+   * the start of it are the same instant. Either way this executor writes the
+   * episode's `requested` entry, with `running`.
    */
   operationId?: string;
   /**
-   * The caller already wrote the `requested` entry for `operationId`. Set by
-   * every adapter that goes through the compaction service; never set by an
-   * automatic path.
+   * Who asked, for the episode's `requested` entry when this executor writes
+   * it. Omitted, a manual trigger is the user's and every other the runtime's;
+   * the run passes `agent` for the agent's own request (`oc_subagents` compact).
    */
-  requestRecorded?: boolean;
+  requestSource?: CompactionRequestSource;
+  /** An opaque requester id for that `requested` entry, where there is one. */
+  requestedBy?: string;
+  /**
+   * Why the runtime asked, for a request source of `auto`: the session's
+   * trigger, idle, or a request that did not fit. Omitted, an overflow trigger
+   * is a request that did not fit and any other leaves it unrecorded.
+   */
+  autoCause?: CompactionAutoCause;
+  /**
+   * A summary the live attempt already made from the turn's own request, and
+   * the entry its kept part starts at. Supplied, the cut policy is not
+   * consulted and no compactor call is made: the safeguard writes this summary.
+   */
+  cacheCallCheckpoint?: CompactionCacheCallCheckpoint;
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   diagId?: string;
   attempt?: number;
@@ -452,77 +492,6 @@ function classifyCompactionReason(reason?: string): string {
   return "unknown";
 }
 
-function resolvePostCompactionIndexSyncMode(config?: PlayerOneConfig): "off" | "async" | "await" {
-  const mode = config?.agents?.defaults?.compaction?.postIndexSync;
-  if (mode === "off" || mode === "async" || mode === "await") {
-    return mode;
-  }
-  return "async";
-}
-
-async function runPostCompactionSessionMemorySync(params: {
-  config?: PlayerOneConfig;
-  sessionKey?: string;
-  sessionFile: string;
-}): Promise<void> {
-  if (!params.config) {
-    return;
-  }
-  try {
-    const sessionFile = params.sessionFile.trim();
-    if (!sessionFile) {
-      return;
-    }
-    const agentId = resolveSessionAgentId({
-      sessionKey: params.sessionKey,
-      config: params.config,
-    });
-    const resolvedMemory = resolveMemorySearchConfig(params.config, agentId);
-    if (!resolvedMemory || !resolvedMemory.sources.includes("sessions")) {
-      return;
-    }
-    if (!resolvedMemory.sync.sessions.postCompactionForce) {
-      return;
-    }
-    const { manager } = await getMemorySearchManager({
-      cfg: params.config,
-      agentId,
-    });
-    if (!manager?.sync) {
-      return;
-    }
-    const syncTask = manager.sync({
-      reason: "post-compaction",
-      sessionFiles: [sessionFile],
-    });
-    await syncTask;
-  } catch (err) {
-    log.warn(`memory sync skipped (post-compaction): ${String(err)}`);
-  }
-}
-
-function syncPostCompactionSessionMemory(params: {
-  config?: PlayerOneConfig;
-  sessionKey?: string;
-  sessionFile: string;
-  mode: "off" | "async" | "await";
-}): Promise<void> {
-  if (params.mode === "off" || !params.config) {
-    return Promise.resolve();
-  }
-
-  const syncTask = runPostCompactionSessionMemorySync({
-    config: params.config,
-    sessionKey: params.sessionKey,
-    sessionFile: params.sessionFile,
-  });
-  if (params.mode === "await") {
-    return syncTask;
-  }
-  void syncTask;
-  return Promise.resolve();
-}
-
 type PostCompactionSessionUsageDeps = {
   mutateSessionStoreEntry: typeof mutateSessionStoreEntry;
 };
@@ -614,12 +583,6 @@ async function runPostCompactionSideEffects(params: {
   emitSessionTranscriptUpdate({
     sessionFile,
     ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
-  });
-  await syncPostCompactionSessionMemory({
-    config: params.config,
-    sessionKey: params.sessionKey,
-    sessionFile,
-    mode: resolvePostCompactionIndexSyncMode(params.config),
   });
 }
 
@@ -929,6 +892,7 @@ export async function compactEmbeddedPiSessionDirect(
       cfg: params.config,
       profileId: authProfileId,
       agentDir,
+      routableFor: "chat",
     });
 
     if (!apiKeyInfo.apiKey) {
@@ -1315,6 +1279,11 @@ export async function compactEmbeddedPiSessionDirect(
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,
             sessionKey: params.sessionKey,
             runId: params.runId,
+            compactionSettings: resolveCompactionSettings({
+              config: params.config,
+              sessionKey: params.sessionKey,
+              entry: headerSessionEntry,
+            }),
           });
       const resourceLoader = await createEmbeddedResourceLoader({
         agentId: sessionAgentId,
@@ -1419,10 +1388,11 @@ export async function compactEmbeddedPiSessionDirect(
         // entry: the sequence a reader sees must be the same one whoever asked,
         // and "the runtime decided" is a request like any other. It lands in the
         // same instant as `running`, which is the honest record -- an automatic
-        // compaction is decided and begun together. A caller that already
-        // recorded its own request passes `requestRecorded`, so the entry is
-        // never written twice for one episode.
-        if (state === "running" && params.requestRecorded !== true) {
+        // compaction is decided and begun together. A request the compaction
+        // service latched is written here too, after any compaction call: a
+        // status entry written before the call would change what the call
+        // sends (compaction-service.ts, latchCompactionRequest).
+        if (state === "running") {
           recordCompactionEdge({
             writer,
             sessionKey: params.sessionKey,
@@ -1430,10 +1400,7 @@ export async function compactEmbeddedPiSessionDirect(
             operationId: compactionOperationId,
             state: "requested",
             trigger,
-            request: {
-              requestSource: trigger === "manual" ? "user" : "auto",
-              requestedAt: new Date().toISOString(),
-            },
+            request: { ...requestOrigin(params, trigger), requestedAt: new Date().toISOString() },
           });
         }
         // The durable record, the in-flight latch (for clients that were NOT
@@ -1605,7 +1572,44 @@ export async function compactEmbeddedPiSessionDirect(
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
         // can have no eligible prefix before the automatic trigger is reached.
-        if (mechanism !== "manual" || params.force === true) {
+        // Read before any cut below overrides it for Pi: about how much of the
+        // newest conversation a compaction keeps word for word
+        // (agents.defaults.compaction.keepRecentTokens). The safeguard moves a
+        // cut that keeps less back, whichever path chose it. On a small window
+        // it is at most a quarter of the room after the base prompt, so the
+        // kept part never crowds out what the compaction frees.
+        const minimumKeptTokens = Math.min(
+          settingsManager.getCompactionKeepRecentTokens(),
+          Math.floor(Math.max(0, (params.tokenBudget ?? ctxInfo.tokens) - immutablePromptTokens) / 4),
+        ); // secret-scan-ok -- token count
+        let precomputedSummary: string | undefined;
+        if (params.cacheCallCheckpoint) {
+          const checkpointBranchEntries = sessionManager.getBranch();
+          const firstKeptEntryIndex = checkpointBranchEntries.findIndex(
+            (entry) => entry.id === params.cacheCallCheckpoint?.firstKeptEntryId,
+          );
+          const exactKeepRecentTokens =
+            firstKeptEntryIndex >= 0
+              ? estimateCompactionBranchSuffixTokens({ entries: checkpointBranchEntries, firstKeptEntryIndex })
+              : 0;
+          if (exactKeepRecentTokens > 0) {
+            forcedFirstKeptEntryId = params.cacheCallCheckpoint.firstKeptEntryId;
+            precomputedSummary = params.cacheCallCheckpoint.summary;
+            log.info(
+              `[compaction-policy] cacheCallCut firstKeptEntry=${forcedFirstKeptEntryId} ` +
+                `piKeepRecent=${exactKeepRecentTokens}`,
+            );
+            // Pi prepares its own cut before the safeguard forces this one; give
+            // it the same kept part so its preparation is never empty.
+            settingsManager.applyOverrides({ compaction: { keepRecentTokens: exactKeepRecentTokens } }); // secret-scan-ok -- token count
+          } else {
+            log.warn(
+              `[compaction-policy] cacheCallCut entry not on the branch; the compactor makes the summary ` +
+                `firstKeptEntry=${params.cacheCallCheckpoint.firstKeptEntryId}`,
+            );
+          }
+        }
+        if (!precomputedSummary && (mechanism !== "manual" || params.force === true)) {
           const compactionBranchEntries = sessionManager.getBranch();
           const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
           const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
@@ -1765,7 +1769,12 @@ export async function compactEmbeddedPiSessionDirect(
         const clearActiveCompactionOperationId = compactionRuntimeDeps.setActiveCompactionOperationId(
           sessionManager,
           compactionOperationId,
-          { forcedFirstKeptEntryId, compactorSourceUntrusted: !sourceTrust.trusted },
+          {
+            forcedFirstKeptEntryId,
+            compactorSourceUntrusted: !sourceTrust.trusted,
+            ...(precomputedSummary ? { precomputedSummary } : {}),
+            keptPartMinimumTokens: minimumKeptTokens, // secret-scan-ok -- token count
+          },
         );
         const result = await (async () => {
           try {
@@ -1941,7 +1950,19 @@ export async function compactEmbeddedPiSessionDirect(
         // registry also expires entries, so even a path that somehow skipped
         // this self-heals rather than pinning a "compacting" indicator on an
         // idle session.
-        markSessionCompacting(params.sessionKey, false);
+        markSessionCompacting(params.sessionKey, false, Date.now(), compactionOperationId);
+        // The chat's end, for an episode this compaction announced and closed
+        // with no terminal entry (one whose entries could not be written). An
+        // episode the caller named is the caller's to close: a request's ends
+        // with its request, and one the attempt's call signal opened at the
+        // run's own edges, with the outcome.
+        if (!params.operationId?.trim()) {
+          closeCompactionActivity({
+            sessionKey: params.sessionKey,
+            episodeId: compactionOperationId,
+            outcome: { completed: false, reason: "ended_without_outcome" },
+          });
+        }
         await flushPendingToolResultsAfterIdle({
           agent: session?.agent,
           sessionManager,
@@ -2007,11 +2028,10 @@ export async function compactEmbeddedPiSession(
       };
       const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
         // Same rule as the direct path: the episode opens with a `requested`
-        // entry whoever asked, and a caller that recorded its own never gets a
-        // second one. No live signal from this path: the direct path underneath
+        // entry whoever asked. No live signal from this path: the direct path underneath
         // a legacy engine emits it, and emitting here as well announced one
         // compaction twice.
-        if (state === "running" && params.requestRecorded !== true) {
+        if (state === "running") {
           recordCompactionEdge({
             writer: engineWriter,
             sessionKey: params.sessionKey,
@@ -2019,10 +2039,7 @@ export async function compactEmbeddedPiSession(
             operationId: engineCompactionOperationId,
             state: "requested",
             trigger: params.trigger ?? "manual",
-            request: {
-              requestSource: (params.trigger ?? "manual") === "manual" ? "user" : "auto",
-              requestedAt: new Date().toISOString(),
-            },
+            request: { ...requestOrigin(params, params.trigger ?? "manual"), requestedAt: new Date().toISOString() },
           });
         }
         const statusResult = recordCompactionEdge({

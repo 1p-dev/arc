@@ -25,8 +25,12 @@ import {
   TOOLS_SESSION_RECOVERY,
   TOOLS_PROJECTS,
   TOOLS_PROJECT_ADMIN,
+  TOOLS_TEAMS,
+  TOOLS_TEAM_ADMIN,
   TOOLS_ACP_HARNESS,
+  TOOLS_IMPORT_EXPORT,
 } from "../policy/agent-tool-groups.js";
+import { TEAMMATE_SEND_TOOL_NAME } from "../policy/teammate-tools.js";
 
 export interface Toolset {
   /** Stable identifier referenced by skills and `tools_load`. */
@@ -53,6 +57,23 @@ const TOOLSET_LIST: readonly Toolset[] = [
     description:
       "Full project management: inspect/switch projects, create/update/delete them, repair required default membership, manage entity memberships, and batch-assign chats. Operator-only writes are clamped by agent policy.",
     tools: [...TOOLS_PROJECTS, ...TOOLS_PROJECT_ADMIN],
+  },
+  // Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"). project_membership is in the
+  // admin set because the team tools advise it for a member that is not in the project,
+  // and it adds a team to another project; tools_load leaves it out for an agent whose
+  // policy lacks it (only main holds it), as it does every member outside a policy.
+  {
+    id: "team-set",
+    label: "Teams",
+    description: "List the teams in this chat's project with their members and roles, or the teams you are in.",
+    tools: [...TOOLS_TEAMS],
+  },
+  {
+    id: "team-admin-set",
+    label: "Team administration",
+    description:
+      "Make, change and remove teams and their members, and add an agent or a team to a project. The main agent changes any team, a team's manager its own.",
+    tools: [...TOOLS_TEAMS, ...TOOLS_TEAM_ADMIN, "project_membership"],
   },
   // ── Job orchestration ────────────────────────────────────────────────
   {
@@ -209,6 +230,13 @@ const TOOLSET_LIST: readonly Toolset[] = [
     description:
       "Ask the operator for guidance, notify them of an event, or drop a one-click 'open a chat' nudge into their inbox.",
     tools: ["operator_ask", "operator_answer", "operator_notify", "operator_open_chat"],
+  },
+  {
+    id: "import-export",
+    label: "Import and export",
+    description:
+      "Bring chats in from ChatGPT, Claude or another assistant, or a backup the Backups page exported, and apply it once the operator confirms.",
+    tools: [...TOOLS_IMPORT_EXPORT, "backup_status"],
   },
 
   // ── Web ──────────────────────────────────────────────────────────────
@@ -367,6 +395,41 @@ const TOOLSET_LIST: readonly Toolset[] = [
       "Accepted builds auto-sync trigger rows with the new manifest, so pre-build " +
       "cleanup is NOT needed and not in this toolset. `killAll` is UI-only.",
     tools: ["flow_triggers_list", "flow_triggers_unregister_flow", "flow_triggers_set_state", "flow_triggers_fire"],
+  },
+
+  // ── Arc ───────────────────────────────────────────────────────────────
+  // Arc's tools (private-repo/1p/plans/arc/PLAN.md): an agent in an arc tree loads
+  // them as one; nothing here is force-loaded, so no other agent's tools change.
+  // Besides the journal it holds the existing tools an arc session works with,
+  // so one load equips it: teammate starts and messages the sessions below
+  // (with their pinned files and label), oc_subagents shows the tree, steers
+  // or stops a branch and sets the session's own status line, and timer wakes
+  // the session to check on its branch. `pins` is every session's, not arc's;
+  // arc keeps its directives and notes with it.
+  // teammate_send is here for the agent that holds it in place of teammate (a
+  // coding agent, tools/policy/teammate-tools.ts), so a coder started with
+  // `tools: ["arc"]` can report. A toolset member outside an agent's policy is
+  // left out of the load, so each agent gets the one of the two it holds, and
+  // nothing is said about the other (tools/policy/tools-load-gate.ts). It is
+  // last so that no other member's place in the set moves (catalog.ts,
+  // `toolsetPlaces`), and a new member goes at the END of its list for the
+  // same reason: `lock`, the installation's locks, came last.
+  {
+    id: "arc",
+    label: "Arc",
+    description:
+      "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), and locks (lock).",
+    tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME, "lock"],
+  },
+  // The places work can run (private-repo/1p/plans/machines/PLAN.md), and the lock a seat on
+  // one is. `machines` is first so the set is found by it; `lock` is also the arc toolset's last
+  // member, and a tool's place is its lowest index across the sets that hold it.
+  {
+    id: "machines",
+    label: "Machines",
+    description:
+      "Find somewhere to run a coding harness or heavy work: the installation's own machine and servers over SSH (machines), with who holds a seat on each, and take or give back a seat (lock).",
+    tools: ["machines", "lock"],
   },
 ];
 

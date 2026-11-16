@@ -39,7 +39,7 @@ export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingP
   deepgramMediaUnderstandingProvider,
   // Runtime-owned, not an extension: the platform's voice-only provider (canon/player-one-voice.ts).
   playerOneVoiceMediaUnderstandingProvider,
-  // Runtime-owned, not an extension: ElevenLabs' voice stack, whose key is a voice key (voice/transcription-key.ts).
+  // Runtime-owned, not an extension: ElevenLabs' voice stack. It transcribes on ElevenLabs' connection.
   elevenLabsMediaUnderstandingProvider,
   googleMediaUnderstandingProvider,
   groqMediaUnderstandingProvider,

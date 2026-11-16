@@ -8,17 +8,14 @@ import {
   sessionIndexOnStart,
   sessionIndexSetModelProvider,
 } from "../chat-catalog/session-index.js";
-import {
-  emitChatCompactionEnd,
-  emitChatCompactionStart,
-  emitSessionIndexUpdated,
-} from "../infra/domain-events/publishers.js";
+import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
 import { indexTranscriptMessage } from "./session-index-message.js";
+import { harnessModeOf } from "./session-kind.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { lineageFromEntry } from "./session-lineage.js";
 import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
@@ -120,6 +117,7 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
         playerOneSessionVersion:
           typeof _event.playerOneSessionVersion === "number" ? _event.playerOneSessionVersion : undefined,
         lineage,
+        harnessMode: harnessModeOf(meta?.acp?.mode),
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
       if (titleCandidate && !reconciled.current?.title) {
@@ -321,30 +319,11 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
   // value until the operator's next message -- which keeps the model picker
   // reporting "Too small" on a thread the operator has just compacted. Write
   // the post-compaction size directly so the picker rechecks immediately.
-  // Unified compaction signal -- start. Fires for BOTH manual /compact and
-  // the runner's overflow auto-compaction (both call sites go through the
-  // before_compaction hook). The UI uses this only to reconcile the durable
-  // typed status row promptly; the broadcast itself is not display state.
-  api.on("before_compaction", (_event: any, ctx: any) => {
-    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) {
-      return;
-    }
-    try {
-      emitChatCompactionStart(sessionKey, {
-        agentId: ctx.agentId,
-        // Runtime context carries `trigger` ("manual" | "overflow" | "hook").
-        // Best-effort -- not every caller fills it.
-        trigger:
-          typeof (ctx as { trigger?: unknown }).trigger === "string"
-            ? (ctx as { trigger?: string }).trigger
-            : undefined,
-      });
-    } catch (err) {
-      api.logger.warn(`session-index: before_compaction emit failed: ${textFromUnknown(err)}`);
-    }
-  });
-
+  // The chat's compaction start and end (`chat.compaction.start` and `.end`)
+  // are not published here: the compaction service announces each episode
+  // once, from its latch to its outcome, failures and skips included
+  // (agents/compaction-activity.ts). These hooks fire only around the summary's
+  // storing, and only on success at the end.
   api.on("after_compaction", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) {
@@ -353,18 +332,8 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
     const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
     const tokenCountValid = tokenCount != null && Number.isFinite(tokenCount) && tokenCount >= 0;
     try {
-      // Always broadcast the end signal even when no usable tokenCount is
-      // available -- the overflow recovery path in run.ts doesn't always have
-      // a tokensAfter value to hand off, and a missing tokenCount must NOT
-      // suppress transcript reconciliation. The durable terminal status closes
-      // the indicator; this signal accelerates the structural history reset.
-      // The session-index prompt-size update below gates on the count; the
-      // detailed usage segment resets regardless.
-      emitChatCompactionEnd(sessionKey, {
-        agentId: ctx.agentId,
-        tokensAfter: tokenCountValid ? tokenCount : undefined,
-        compactedCount: typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
-      });
+      // The session-index prompt-size update gates on the count; the detailed
+      // usage segment resets regardless.
       sessionIndexOnCompaction(sessionKey, tokenCountValid ? (tokenCount as number) : undefined);
       invalidateContextUsageCache(sessionKey);
       // Broadcast even when no usable tokenCount is available so watchers

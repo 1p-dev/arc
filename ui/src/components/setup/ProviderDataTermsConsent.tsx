@@ -36,7 +36,8 @@ export function ProviderDataTermsConsent({
   const terms = copy.links ? safeExternalUrl(links?.terms) : undefined;
   const dataUse = copy.links ? safeExternalUrl(links?.dataUse) : undefined;
   return (
-    <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2" data-provider-data-terms>
+    // A surface card, as the settings groups are (ui-surfaces: depth from the tier, not a bordered box).
+    <div className="space-y-2 rounded-xl bg-card px-4 py-3 shadow-surface" data-provider-data-terms>
       <div className="flex items-start gap-2.5">
         <input
           id={id}
@@ -45,7 +46,7 @@ export function ProviderDataTermsConsent({
           disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
           aria-describedby={`${id}-detail`}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-foreground"
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-foreground [@media(pointer:coarse)]:h-5 [@media(pointer:coarse)]:w-5"
         />
         <label htmlFor={id} className="text-sm leading-snug text-foreground">
           {copy.label}

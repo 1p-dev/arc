@@ -64,6 +64,7 @@ const project = {
     flow: 0,
     scheduled_task: 0,
     contact_list: 0,
+    team: 0,
   },
 };
 
@@ -74,7 +75,12 @@ function response(payload: unknown) {
 function inspectPayload(
   kind: string,
   items: Array<Record<string, unknown>>,
-  options: { total?: number; nextCursor?: string | null; query?: string } = {},
+  options: {
+    total?: number;
+    totals?: { linked: number; all: number };
+    nextCursor?: string | null;
+    query?: string;
+  } = {},
 ) {
   return response({
     project: {
@@ -87,6 +93,9 @@ function inspectPayload(
     query: options.query ?? "",
     items,
     total: options.total ?? items.length,
+    // The runtime counts the whole kind, not the page: unless a test says
+    // otherwise, the rows given are all there is.
+    totals: options.totals ?? { linked: items.filter((item) => item.linked === true).length, all: items.length },
     nextCursor: options.nextCursor ?? null,
   });
 }
@@ -199,7 +208,7 @@ beforeEach(() => {
       if (method === "context_connections.inspect") {
         if (params.kind === "agents") {
           if (params.query === "later") {
-            return inspectPayload("agents", [], { query: "later" });
+            return inspectPayload("agents", [], { query: "later", totals: { linked: 3, all: 3 } });
           }
           if (params.cursor === "agents-page-2") {
             return inspectPayload("agents", [
@@ -209,10 +218,11 @@ beforeEach(() => {
                 name: "Analyst",
                 description: "Analyses launch data",
               },
-            ], { total: 3 });
+            ], { total: 3, totals: { linked: 3, all: 3 } });
           }
           return inspectPayload("agents", [writer, systemAgent], {
             total: 3,
+            totals: { linked: 3, all: 3 },
             nextCursor: "agents-page-2",
           });
         }
@@ -522,39 +532,28 @@ describe("Project Knowledge context connections", () => {
       screen.getByRole("checkbox", { name: /System observer/ }),
     ).toBeDisabled();
     expect(screen.queryByRole("tablist", { name: "Project knowledge sections" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("project-knowledge-panel")).toHaveClass("-mr-6");
+    // The section sits inside the page's gutters: no negative margin out to the edge.
+    expect(screen.getByTestId("project-knowledge-panel")).not.toHaveClass("-mr-6");
 
-    const actions = screen.getByTestId("project-selection-actions");
-    const toolbar = actions.closest('[data-testid="project-knowledge-toolbar"]');
-    expect(toolbar).not.toBeNull();
-    expect(toolbar).toHaveClass("sticky", "z-[9]", "pr-6");
-    expect(toolbar).not.toHaveClass("border-b");
-    expect(actions).not.toHaveClass("border-t");
-    const metadata = screen.getByTestId("project-connection-metadata");
-    expect(toolbar).toContainElement(metadata);
-    expect(Array.from(metadata.children).map((child) => child.textContent)).toEqual([
-      "1 agent selected",
-      "Select loaded",
-      "Clear selected",
-      "3 results",
-    ]);
+    const toolbar = screen.getByTestId("project-list-toolbar");
+    expect(toolbar).not.toHaveClass("sticky");
+    expect(screen.queryByTestId("project-knowledge-toolbar")).not.toBeInTheDocument();
     expect(
-      within(metadata).queryByRole("button", { name: "Add selected" }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(toolbar as HTMLElement).getByRole("textbox", {
-        name: "Search agents",
-      }),
+      within(toolbar).getByRole("searchbox", { name: "Search agents" }),
     ).toBeInTheDocument();
+    // The bulk controls are the first row of the list's own card, not part of the search row.
+    const controls = screen.getByTestId("project-selection-controls");
+    expect(toolbar).not.toContainElement(controls);
+    expect(controls.nextElementSibling).toBe(screen.getByTestId("agents-connection-list"));
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
-        name: "Select loaded",
-      }),
+      within(controls).getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Select loaded", "Clear selected", "Add selected", "Remove selected"]);
+    expect(within(controls).getByText("1 selected")).toBeInTheDocument();
+    expect(
+      within(controls).getByRole("button", { name: "Select loaded" }),
     ).toHaveClass("sm:h-8");
     expect(
-      within(toolbar as HTMLElement).getByRole("button", {
-        name: "Add selected",
-      }),
+      within(controls).getByRole("button", { name: "Add selected" }),
     ).toHaveClass("sm:h-8");
     expect(
       screen.queryByText(/Select one or more agents to update this project/),
@@ -585,7 +584,7 @@ describe("Project Knowledge context connections", () => {
     ]);
     expect(
       screen.getByRole("tablist", { name: "Project knowledge sections" }),
-    ).toHaveClass("pr-6");
+    ).not.toHaveClass("pr-6");
     expect(
       await screen.findByRole("combobox", {
         name: "How agents use Research",
@@ -623,6 +622,9 @@ describe("Project Knowledge context connections", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Writer/ }));
 
+    // Two of the three rows are loaded; the count is the server's, not the rows'.
+    const header = screen.getByTestId("project-section-header");
+    expect(header).toHaveTextContent("3 of 3 in project");
     const list = screen.getByTestId("agents-connection-list");
     expect(list).not.toHaveClass("overflow-y-scroll");
     act(() => {
@@ -633,13 +635,13 @@ describe("Project Knowledge context connections", () => {
     });
     fireEvent.click(await screen.findByRole("checkbox", { name: /Analyst/ }));
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Search agents" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search agents" }), {
       target: { value: "later" },
     });
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
-    expect(
-      screen.getByText(/2 agents selected/),
-    ).toBeInTheDocument();
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    // Nothing matches the search, and the project still has all three.
+    expect(header).toHaveTextContent("3 of 3 in project");
     expect(
       state.gateway.request.mock.calls.some(
         ([method, params]) =>
@@ -903,7 +905,7 @@ describe("Project Knowledge context connections", () => {
     expect(screen.queryByText("Remove selected agents from this project?")).not.toBeInTheDocument();
     expect(screen.queryByTestId("project-selection-actions")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("textbox", { name: "Search agents" }),
+      screen.getByRole("searchbox", { name: "Search agents" }),
     ).toBeInTheDocument();
   });
 });

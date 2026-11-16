@@ -526,6 +526,12 @@ async function readExistingTrashTree(c: LoopbackGatewayClient, key: string) {
 
 async function verifyAlreadyAbsentTree(c: LoopbackGatewayClient, items: TrashTreeItem[]): Promise<void> {
   for (const item of orderTrashTree(items, true)) {
+    if (item.sessionId === "") {
+      // A chat created and never run: the runtime proved it unbound, so no
+      // transcript exists to purge. trash.cleanupAbsent re-checks that and
+      // removes the catalogue row.
+      continue;
+    }
     if (!item.sessionId) {
       throw new Error(`missing_session_id:${item.key}`);
     }

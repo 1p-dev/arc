@@ -25,6 +25,7 @@ const SURFACE: Record<string, string[]> = {
     "buildCacheOrderedSkillSections",
     "buildForceLoadedSection",
     "buildHintedSection",
+    "renderForceLoadedSkill",
   ],
   "../../runtime/src/agents/prompt/tools-sections.js": ["buildHintedToolsSection", "buildToolsetsSection"],
   "../../runtime/src/agents/prompt/system-paths.js": ["buildSystemPathPromptSections"],

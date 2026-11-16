@@ -22,3 +22,8 @@ export type {
 } from "../acp/runtime/types.js";
 export { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 export type { AcpSessionStoreEntry } from "../acp/runtime/session-meta.js";
+// Where and with what a harness session's ACP process reaches Player One's
+// own MCP (`mcp-server/harness-session/credential.ts`): a backend reads it
+// for the session it spawns for, and hands it to the process environment only.
+export { readHarnessSessionMcpAccess } from "../mcp-server/harness-session/credential.js";
+export type { HarnessSessionMcpAccess } from "../mcp-server/harness-session/credential.js";

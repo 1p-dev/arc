@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { DEEPGRAM_AUDIO_BASE_URLS } from "../../../extensions/deepgram/audio.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { curatedDefaultFor, curatedDefaultsFor } from "../../catalog/curated-models.js";
+import { ELEVENLABS_DEFAULT_BASE_URL } from "../../voice/elevenlabs-api.js";
 import {
   KNOWN_PROVIDERS,
   type KnownProvider,
@@ -140,5 +144,97 @@ describe("Amazon Bedrock's regions", () => {
       expect("error" in resolveKnownProviderRegion("amazon-bedrock", hostile), hostile).toBe(true);
     }
     expect("error" in resolveKnownProviderRegion("anthropic", "us-east-1")).toBe(true);
+  });
+});
+
+describe("Deepgram's regions", () => {
+  // Deepgram's regional endpoints keep the audio in that region and take the
+  // same keys (developers.deepgram.com/reference/regional-endpoints), so an EU
+  // account chooses EU on the card and its voice notes are transcribed there.
+  it("offers the global endpoint (the default), EU, Australia and India, all on one key console", () => {
+    const deepgram = KNOWN_PROVIDERS.deepgram;
+    expect(deepgram.baseUrl).toBe("https://api.deepgram.com/v1");
+    expect(deepgram.card?.endpoints).toEqual([
+      { label: "Global", baseUrl: "https://api.deepgram.com/v1" },
+      { label: "EU", baseUrl: "https://api.eu.deepgram.com/v1" },
+      { label: "Australia", baseUrl: "https://api.au.deepgram.com/v1" },
+      { label: "India", baseUrl: "https://api.in.deepgram.com/v1" },
+    ]);
+    // One console for every region, so no region names a key page of its own.
+    expect(deepgram.card?.endpoints?.some((endpoint) => endpoint.keysUrl)).toBe(false);
+  });
+
+  it("is the list of hosts the transcriber treats as Deepgram's own", () => {
+    expect(KNOWN_PROVIDERS.deepgram.card?.endpoints?.map((endpoint) => endpoint.baseUrl)).toEqual(
+      DEEPGRAM_AUDIO_BASE_URLS,
+    );
+  });
+
+  it("resolves a region an agent names only to one of the card's own endpoints", () => {
+    expect(resolveKnownProviderRegion("deepgram", "EU")).toEqual({ baseUrl: "https://api.eu.deepgram.com/v1" });
+    expect(resolveKnownProviderRegion("deepgram", "https://api.eu.deepgram.com/v1/")).toEqual({
+      baseUrl: "https://api.eu.deepgram.com/v1",
+    });
+    for (const hostile of ["europe", "https://api.eu.deepgram.com.evil.example/v1", "deepgram", ""]) {
+      expect("error" in resolveKnownProviderRegion("deepgram", hostile), hostile).toBe(true);
+    }
+  });
+});
+
+describe("the transcription providers' connections", () => {
+  // Every provider the catalogue transcribes with can be connected from the
+  // Accounts page (plan one-provider-connection, phase 5), since transcription
+  // takes its key from the connection and nothing else. Player One Provider is
+  // the platform's own, never connected by an operator.
+  const NOT_CONNECTED_HERE = new Set(["player-one-voice"]);
+
+  it("has a connection entry for every provider the catalogue names a transcription model for", () => {
+    const transcribers = [
+      ...new Set([
+        ...curatedDefaultsFor("transcription").map((row) => row.provider),
+        ...curatedDefaultsFor("audio-description").map((row) => row.provider),
+      ]),
+    ].filter((provider) => !NOT_CONNECTED_HERE.has(provider));
+    expect(transcribers).toEqual(expect.arrayContaining(["deepgram", "elevenlabs", "groq", "openai"]));
+    for (const provider of transcribers) {
+      expect(KNOWN_PROVIDERS[provider], provider).toBeDefined();
+    }
+  });
+
+  it("gives Deepgram and Groq a connect card an agent can use too, and no environment key", () => {
+    for (const id of ["deepgram", "groq"]) {
+      const known = KNOWN_PROVIDERS[id];
+      expect(known, id).toBeDefined();
+      expect(known.card?.auth, id).toBe("api_key");
+      expect(known.agentConnectableAuth, id).toBe("api_key");
+      // GROQ_API_KEY is the platform's own key for Player One Provider, and no key in the environment calls a provider.
+      expect(known.envVars, id).toBeUndefined();
+      expect(knownProviderCardProblems(known), id).toEqual([]);
+      expect(curatedDefaultFor(id, "transcription"), id).toBeDefined();
+    }
+  });
+});
+
+describe("the voice providers' connections", () => {
+  // A live call, audio_say and spoken replies take a voice provider's key from
+  // its connection (plan one-provider-connection, phase 6), so every provider a
+  // live call can use is connected from the Accounts page.
+  it("has a connection entry for every voice call provider", () => {
+    for (const provider of VOICE_CALL_PROVIDERS) {
+      expect(KNOWN_PROVIDERS[provider], provider).toBeDefined();
+    }
+  });
+
+  it("gives ElevenLabs a connect card an agent can use too, on its host root, and no environment key", () => {
+    const known = KNOWN_PROVIDERS.elevenlabs;
+    expect(known.card?.auth).toBe("api_key");
+    expect(known.agentConnectableAuth).toBe("api_key");
+    // ELEVENLABS_API_KEY and XI_API_KEY are never used to call ElevenLabs.
+    expect(known.envVars).toBeUndefined();
+    expect(knownProviderCardProblems(known)).toEqual([]);
+    // Every ElevenLabs path names its own version, so the endpoint is the host the voice paths start under.
+    expect(known.baseUrl).toBe(ELEVENLABS_DEFAULT_BASE_URL);
+    expect(curatedDefaultFor("elevenlabs", "speech")).toBeDefined();
+    expect(curatedDefaultFor("elevenlabs", "transcription")).toBeDefined();
   });
 });

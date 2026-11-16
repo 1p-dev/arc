@@ -2,10 +2,12 @@ import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import { formatThinkingLevels } from "../auto-reply/thinking.js";
 import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
+import type { CompactionSettings } from "../config/compaction-settings.js";
 import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
+import { isSessionExistsRefusal } from "../gateway/session-create-only.js";
 import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -13,9 +15,22 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
-import type { InputProvenance } from "../sessions/input-provenance.js";
+import {
+  type InputProvenance,
+  runtimeNoticeInputProvenance,
+  stampInputProvenanceOrigin,
+} from "../sessions/input-provenance.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  narrowStatedOrigin,
+  originStamp,
+  originToRecord,
+  type TurnOrigin,
+} from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { noticeOriginForSession } from "../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
@@ -41,14 +56,20 @@ import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
 import { readStringParam } from "./tools/common.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import { compactionSettingsTurnRefusal } from "./tools/compaction-settings-param.js";
+import type { InsideTurnCaller } from "./tools/inside-turn.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import {
   resolveDisplaySessionKey,
   resolveInternalSessionKey,
   resolveMainSessionAlias,
 } from "./tools/sessions-helpers.js";
+import { readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/subagent-spawn");
+
+/** The `sourceTool` of a helper's first task when its caller declares no provenance of its own. */
+const SUBAGENT_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export const SUBAGENT_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnSubagentMode = (typeof SUBAGENT_SPAWN_MODES)[number];
@@ -69,9 +90,13 @@ export type SpawnSubagentParams = {
   /** One sentence saying what the child chat is for, from the spawner. */
   description?: string;
   agentId?: string;
-  /** Override the child session key instead of generating a random one.
-   *  Must follow the canonical format: agent:<agentId>:subagent:<suffix>.
-   *  G1 patch — allows job orchestration to embed the job ID in the key. */
+  /**
+   * The child's session key, in place of a random one, for job orchestration,
+   * which embeds the job and run ids in it. Runtime callers only: no tool lets
+   * a model name it. Must be agent:<agentId>:subagent:<suffix> and must not
+   * have a row yet: a key that names an existing session is refused, and that
+   * session is left as it was.
+   */
   sessionKey?: string;
   model?: string;
   /**
@@ -84,6 +109,20 @@ export type SpawnSubagentParams = {
    */
   routeRole?: string;
   thinking?: string;
+  /**
+   * Start the child on Auto: its first turn asks the decision model for its
+   * model and effort, from the task (agents/auto-model). Never beside `model`
+   * or `thinking`; the configured `subagents.model` and `subagents.thinking`
+   * stand aside for it. Refused when no decision model can answer.
+   */
+  autoModel?: true;
+  /**
+   * The child's own compaction settings, in their one shape, already checked
+   * by the caller (`tools/compaction-settings-param.ts`). Written by
+   * `sessions.patch` as the agent's before its first turn; a refusal unwinds
+   * the child.
+   */
+  compaction?: CompactionSettings;
   runTimeoutSeconds?: number;
   thread?: boolean;
   mode?: SpawnSubagentMode;
@@ -124,6 +163,12 @@ export type SpawnSubagentContext = {
    * session, agent and channel are judged with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /**
+   * The spawning turn's facts, for whether it may give the child compaction
+   * settings (`tools/compaction-settings-param.ts`, `compactionSettingsTurnRefusal`).
+   * Absent, a spawn that names `compaction` is refused.
+   */
+  compactionTurn?: InsideTurnCaller;
 };
 
 export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
@@ -390,6 +435,15 @@ async function ensureThreadBindingForSubagentSpawn(params: {
   }
 }
 
+/** A helper's first task carries the spawning turn's origin; one its provenance already states is narrowed by it. */
+function firstTaskProvenance(provenance: InputProvenance, spawning: MessageOrigin | undefined): InputProvenance {
+  if (provenance.origin === undefined) {
+    return stampInputProvenanceOrigin(provenance, spawning);
+  }
+  const { origin: stated, ...rest } = provenance;
+  return { ...rest, ...originStamp(moreOutsideOrigin(stated, spawning)) };
+}
+
 export async function spawnSubagentDirect(
   params: SpawnSubagentParams,
   ctx: SpawnSubagentContext,
@@ -485,6 +539,33 @@ export async function spawnSubagentDirect(
     alias,
     mainKey,
   });
+  // Where the spawning turn came from (`sessions/message-origin.ts`): the
+  // origin its run holds, or the one its caller already holds. The helper is
+  // started with it, and its first task and its announce back carry it.
+  // A spawn made outside a known turn carries the requesting session's own
+  // origin, as a runtime notice does.
+  // An origin the caller states is narrowed by the one its run holds: it
+  // may narrow it, never widen it.
+  const spawningRunId = ctx.operatorDeviceTurn?.runId ?? ctx.compactionTurn?.runId ?? undefined;
+  const heldSpawningOrigin: TurnOrigin = spawningRunId
+    ? readRunTurnOrigin(spawningRunId)
+    : { ...originStamp(noticeOriginForSession(requesterInternalKey)), passedOn: true };
+  const statedSpawningOrigin = ctx.operatorDeviceTurn?.origin;
+  const spawningTurnOrigin: TurnOrigin = !statedSpawningOrigin
+    ? heldSpawningOrigin
+    : spawningRunId
+      ? narrowStatedOrigin(statedSpawningOrigin, heldSpawningOrigin)
+      : statedSpawningOrigin;
+  // What the child costs is decided only by a turn from inside this
+  // installation, by the `compaction` tool's rule; refused before anything
+  // exists.
+  if (params.compaction) {
+    const refusal = compactionSettingsTurnRefusal(ctx.compactionTurn);
+    if (refusal) {
+      log.info(`evt=compaction-settings-refused caller=${requesterInternalKey} reason=${refusal.reason} via=spawn`);
+      return { status: "forbidden", error: refusal.message };
+    }
+  }
 
   const callerDepth = getSubagentDepthFromSessionStore(requesterInternalKey, {
     cfg,
@@ -577,9 +658,10 @@ export async function spawnSubagentDirect(
       };
     }
   }
-  // G1 patch: allow callers to specify a deterministic session key (e.g.
-  // job-<id>-<runId>), but never let the key select a different principal or
-  // runtime kind than the target that passed registration/Project admission.
+  // A runtime caller may name a deterministic session key (e.g.
+  // job-<id>-<runId>), but the key never selects a different principal or
+  // runtime kind than the target that passed registration/Project admission,
+  // and never names a session that already exists.
   const requestedChildSessionKey = params.sessionKey?.trim();
   if (requestedChildSessionKey) {
     const parsed = parseAgentSessionKey(requestedChildSessionKey);
@@ -593,6 +675,15 @@ export async function spawnSubagentDirect(
       return {
         status: "error",
         error: `sessionKey must be a canonical subagent key for agent "${targetAgentId}".`,
+      };
+    }
+    // Refused before anything is sent, so a row already under the key is
+    // never patched and never reaches a cleanup. The first patch's create-only
+    // check covers a row made between here and there.
+    if (loadSessionEntry(requestedChildSessionKey).entry) {
+      return {
+        status: "error",
+        error: `session already exists: ${requestedChildSessionKey}. A spawn makes a new session; name a key that has none.`,
       };
     }
   }
@@ -649,26 +740,42 @@ export async function spawnSubagentDirect(
   // Router at run time with the context it holds by then -- agent, taskKind
   // derived from its session key, and the capability scope stored just below.
   // There is no session pin to consult: the child session does not exist yet.
-  const spawnChoice = resolveSessionModelChoice({
-    cfg,
-    agentId: targetAgentId,
-    spawn: {
-      model: typeof modelOverride === "string" ? modelOverride : undefined,
-      effort: thinkingOverrideRaw,
-    },
-    roleDefaultEffort:
-      readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
-      readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking"),
-  });
+  //
+  // On Auto the child's first turn chooses both (agents/auto-model), so
+  // nothing is resolved here: the configured `subagents.model` and
+  // `subagents.thinking` stand aside, and naming either is refused.
+  const startOnAuto = params.autoModel === true;
+  if (startOnAuto && (modelOverride?.trim() || thinkingOverrideRaw?.trim())) {
+    return {
+      status: "error",
+      error: "autoModel chooses the model and the effort: name neither beside it.",
+    };
+  }
+  const spawnChoice = resolveSessionModelChoice(
+    startOnAuto
+      ? { cfg, agentId: targetAgentId, roleDefault: null, roleDefaultEffort: null }
+      : {
+          cfg,
+          agentId: targetAgentId,
+          spawn: {
+            model: typeof modelOverride === "string" ? modelOverride : undefined,
+            effort: thinkingOverrideRaw,
+          },
+          roleDefaultEffort:
+            readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
+            readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking"),
+        },
+  );
   const resolvedModel = spawnChoice.model;
 
   // A level nobody can read is a refusal, not a silent drop to the ladder: the
   // caller meant to change one. The hint is model-aware, so it says what THIS
   // child's model accepts rather than the whole vocabulary.
-  const thinkingCandidateRaw =
-    thinkingOverrideRaw ||
-    readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ||
-    readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking");
+  const thinkingCandidateRaw = startOnAuto
+    ? undefined
+    : thinkingOverrideRaw ||
+      readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ||
+      readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking");
   if (thinkingCandidateRaw && !spawnChoice.effort) {
     const { provider, model } = splitModelRef(resolvedModel);
     const hint = formatThinkingLevels(provider, model);
@@ -679,13 +786,17 @@ export async function spawnSubagentDirect(
   }
   const thinkingOverride = spawnChoice.effort;
 
-  const patchChildSession = async (patch: Record<string, unknown>): Promise<string | undefined> => {
+  // `sessionExists` marks the create-only refusal: the key already had a
+  // row, so it is not this call's to clean up.
+  const patchChildSession = async (
+    patch: Record<string, unknown>,
+  ): Promise<{ error: string; sessionExists: boolean } | undefined> => {
     try {
-      const payload = (await callGateway({
+      const payload = await callGateway<{ modelRefused?: { message?: string; candidate?: string } } | undefined>({
         method: "sessions.patch",
         params: { key: childSessionKey, ...patch },
         timeoutMs: 10_000,
-      })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+      });
       // A refused pin rides the RESULT rather than throwing (#488 and the
       // agent-catalogue arm beside it), so a spawn that only watched for an
       // exception would report a started child running on a model nobody
@@ -693,20 +804,31 @@ export async function spawnSubagentDirect(
       // way a thrown patch does.
       const refused = payload?.modelRefused;
       if (refused) {
-        return refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim();
+        return {
+          error: refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim(),
+          sessionExists: false,
+        };
       }
       return undefined;
     } catch (err) {
       const message = err instanceof Error ? err.message : typeof err === "string" ? err : "error";
       // `sessions.patch` refuses an unresolvable model with its own wording;
       // say it the way every other surface says it.
-      return typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
-        ? modelRefusalFromResolverError(message, patch.model).message
-        : message;
+      return {
+        error:
+          typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
+            ? modelRefusalFromResolverError(message, patch.model).message
+            : message,
+        sessionExists: isSessionExistsRefusal(err),
+      };
     }
   };
 
   const initialChildSessionPatch: Record<string, unknown> = {
+    // This patch makes the child's row, and only a row that does not exist
+    // yet: a key that already has one is refused under the store lock, before
+    // anything is written. Every cleanup below deletes a row this call made.
+    failIfExists: true,
     spawnDepth: childDepth,
     // Rides the patch that creates the row, so a description never needs a
     // round trip of its own and is unwound with the row if the patch fails.
@@ -714,6 +836,9 @@ export async function spawnSubagentDirect(
     subagentRole: childCapabilities.role === "main" ? null : childCapabilities.role,
     subagentControlScope: childCapabilities.controlScope,
     ...(routingScope ? { subagentRoutingScope: routingScope } : {}),
+    // The start flag, written by the one handler that refuses it when no
+    // decision model can answer; a refusal unwinds the half-made child below.
+    ...(startOnAuto ? { autoModel: true } : {}),
   };
   if (resolvedModel) {
     initialChildSessionPatch.model = resolvedModel;
@@ -743,16 +868,18 @@ export async function spawnSubagentDirect(
   const initialPatchError = await patchChildSession(initialChildSessionPatch);
   if (initialPatchError) {
     // Take the half-made row with us, exactly as the persist branch below
-    // does. The patch is not all-or-nothing: `sessions.patch` applies the
-    // spawn-depth, role and control-scope fields while the model arm refuses,
-    // so a refused pin left behind a session row carrying those three and
-    // nothing else -- no model, no transcript, no index entry, one per refusal
-    // for ever (probe int-11 on host.example.com, 2026-09-09). The two branches ended one
-    // apart with only this cleanup between them.
-    await deleteHalfMadeChildSession(childSessionKey);
+    // does: a refused pin is applied without its model, which left a row
+    // carrying the spawn-depth, role and control-scope fields and nothing
+    // else, one per refusal for ever (probe int-11 on host.example.com, 2026-09-09).
+    //
+    // Never when the key already had a row: that row is another session's,
+    // and deleting it would stop that session's run and remove it.
+    if (!initialPatchError.sessionExists) {
+      await deleteHalfMadeChildSession(childSessionKey);
+    }
     return {
       status: "error",
-      error: initialPatchError,
+      error: initialPatchError.error,
       childSessionKey,
     };
   }
@@ -771,6 +898,22 @@ export async function spawnSubagentDirect(
       };
     }
     modelApplied = true;
+  }
+  // Its compaction settings, by the one writer and as the agent's
+  // (session-compaction-strategies, task 5.3). A patch of its own, since
+  // `initiatedBy` on the first one would make an operator's configured
+  // `subagents.model` an agent's pin. Before the run, so the child's first turn
+  // already reads them; refused, the half-made child goes.
+  if (params.compaction) {
+    const compactionPatchError = await patchChildSession({ compaction: params.compaction, initiatedBy: "agent" });
+    if (compactionPatchError) {
+      await deleteHalfMadeChildSession(childSessionKey);
+      return {
+        status: "error",
+        error: compactionPatchError.error,
+        childSessionKey,
+      };
+    }
   }
   if (requestThreadBinding) {
     const bindResult = await ensureThreadBindingForSubagentSpawn({
@@ -887,20 +1030,11 @@ export async function spawnSubagentDirect(
       explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
     }),
   });
-  // A helper started by a turn that may not reach the operator's paired
-  // devices keeps that for good, stamped with its parentage. The spawning
-  // turn's verdict already folds in its own chain and stamp.
-  const operatorDeviceDenial = resolveOperatorDeviceDenial(
-    ctx.operatorDeviceTurn ?? {
-      sessionKey: spawnedByKey,
-      agentId: requesterAgentId,
-      messageChannel: ctx.agentChannel,
-      teamChatChain: params.teamChat?.record.chain,
-    },
-  );
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
-    ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
+    // Where the turn that starts it came from, for good: every later turn of
+    // the helper is judged by it when it is outside.
+    messageOrigin: originToRecord(spawningTurnOrigin),
     // The team this chat belongs to, stamped at creation so the helper-chat
     // surfaces read a whole team with one indexed query instead of walking the
     // spawn chain. The lead's own row usually carries a root already, in which
@@ -917,7 +1051,7 @@ export async function spawnSubagentDirect(
     });
     return {
       status: "error",
-      error: spawnLineagePatchError,
+      error: spawnLineagePatchError.error,
       childSessionKey,
     };
   }
@@ -991,7 +1125,16 @@ export async function spawnSubagentDirect(
         // router's scope-aware route at run time. Visible to the UI routing
         // scenarios; below operator rules.
         ...(routingScope && { routingScope }),
-        inputProvenance: params.inputProvenance,
+        // A helper's first task comes from the session that started it. A
+        // caller that names nothing (the native tool, the `/subagents spawn`
+        // command, a plugin) used to leave it undeclared, and the helper's
+        // chat was then recorded as one a person had written in.
+        // It carries the spawning turn's origin.
+        // An origin the caller's provenance states is narrowed by it, never widened.
+        inputProvenance: firstTaskProvenance(
+          params.inputProvenance ?? runtimeNoticeInputProvenance(SUBAGENT_SPAWN_SOURCE_TOOL, requesterInternalKey),
+          spawningTurnOrigin.origin,
+        ),
         teamChat: params.teamChat,
         ...publicSpawnedMetadata,
       },

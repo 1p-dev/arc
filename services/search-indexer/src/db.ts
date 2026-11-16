@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { ensureVectorSchema } from "./vectors.js";
 
 const require = createRequire(import.meta.url);
 
@@ -8,6 +9,7 @@ export type Statement = {
   run: (...args: unknown[]) => { changes: number };
   get: (...args: unknown[]) => Record<string, unknown> | undefined;
   all: (...args: unknown[]) => Array<Record<string, unknown>>;
+  iterate: (...args: unknown[]) => IterableIterator<Record<string, unknown>>;
 };
 
 export type Database = {
@@ -52,8 +54,15 @@ export function openDatabase(dbPath: string): Database {
  *   4 - gateway-reader identity: session_key + lineage + seq, with locator enrichment
  *   5 - who wrote each message (message_speaker) and the sticky public_chat flag
  *       on every row of a public sandboxed agent's chat (review of audit item A3)
+ *   6 - no row the gateway marks unsearchable: a system entry no memory keeps,
+ *       such as the per-turn context block or the save-your-learning reminder
+ *   7 - a session read deletes the rows of its window it no longer builds. v6
+ *       only stopped building the unsearchable rows, and its rebuild left the
+ *       ones already stored (same lineage, inside the seq range): on mai
+ *       23,093 of 23,182 stayed. A tenant that recorded 6 rebuilds once more.
+ *   8 - no progress-note line ("[*] ...") in an agent reply's indexed text
  */
-export const CURRENT_INDEX_VERSION = 5;
+export const CURRENT_INDEX_VERSION = 8;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {
@@ -209,6 +218,9 @@ export function ensureSchema(db: Database): void {
   if (!ftsAlreadyExisted) {
     db.exec("INSERT INTO search_fts(search_fts) VALUES('rebuild')");
   }
+
+  // Meaning search's vectors, empty until the operator switches it on (vectors.ts).
+  ensureVectorSchema(db);
 }
 
 function createDocumentsTable(db: Database): void {

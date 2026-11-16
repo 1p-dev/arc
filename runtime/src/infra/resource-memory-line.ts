@@ -55,7 +55,11 @@ export function formatMemoryPressureLine(snapshot: Pick<ResourceSnapshot, "memor
     requestBytes !== null && overRequest > 0
       ? `; ${mib(overRequest)} above the ${mib(requestBytes)} guaranteed to this instance, which is what a host sheds first`
       : "";
-  const cacheNote = positive(memory.fileBytes) ? `, plus ${mib(memory.fileBytes)} reclaimable file cache` : "";
+  const cacheParts = [
+    positive(memory.fileBytes) ? `${mib(memory.fileBytes)} reclaimable file cache` : null,
+    positive(memory.slabReclaimableBytes) ? `${mib(memory.slabReclaimableBytes)} reclaimable kernel cache` : null,
+  ].filter((part): part is string => part !== null);
+  const cacheNote = cacheParts.length > 0 ? `, plus ${cacheParts.join(" and ")}` : "";
   const gateway = snapshot.gateway;
   const heapNote =
     gateway &&

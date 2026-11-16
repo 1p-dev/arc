@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildTeamChatGuidanceSystemEntry, buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import { teamChatReplyTool } from "./reply-tool.js";
 import { acknowledgeTeamChatPost, listPendingTeamChatPosts } from "./thread-store.js";
 
 function collectPersistedPostIds(sessionManager: SessionManager): Set<string> {
@@ -44,6 +45,7 @@ export function drainPendingTeamChatPostsIntoSessionManager(
       if (!persisted.has(contextIdempotencyKey)) {
         const guidance = buildTeamChatGuidanceSystemEntry({
           teamChat: post.descriptor.teamChat,
+          replyTool: teamChatReplyTool(post.descriptor.teamChat),
           idempotencyKey: contextIdempotencyKey,
         });
         if (guidance) {

@@ -410,6 +410,8 @@ describe("AcpSessionManager", () => {
 
       expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
       expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
+      // The second prompt aborts the hung turn on arrival (cancel and send); a
+      // runtime that ignores the abort is still ended by the turn's timeout.
       expect(runtimeState.cancel).toHaveBeenCalledWith(
         expect.objectContaining({
           reason: "turn-timeout",
@@ -1400,6 +1402,310 @@ describe("AcpSessionManager", () => {
         }),
       }),
     );
+  });
+
+  it("cancels a running turn when a new prompt arrives, and runs the new prompt next in the same session", async () => {
+    // Operator, 2026-11-13: a message to a running harness turn, from the
+    // operator, a teammate or a manager, cancels that turn and is sent at once.
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:claude:acp:session-1",
+      storeSessionKey: "agent:claude:acp:session-1",
+      acp: readySessionMeta({ agent: "claude" }),
+    });
+    const turnOrder: string[] = [];
+    let firstEntered = false;
+    let firstSignal: AbortSignal | undefined;
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string; signal?: AbortSignal }) {
+      turnOrder.push(input.text ?? "");
+      if (input.text === "long task") {
+        firstEntered = true;
+        firstSignal = input.signal;
+        await new Promise<void>((resolve) => {
+          if (input.signal?.aborted) {
+            resolve();
+            return;
+          }
+          input.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        yield { type: "done" as const, stopReason: "cancelled" };
+        return;
+      }
+      yield { type: "done" as const, stopReason: "end_turn" };
+    });
+
+    const hooks: string[] = [];
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+      onTurnStart: () => void hooks.push("start run-1"),
+      onTurnSettled: ({ failed, cancelled }) =>
+        void hooks.push(`settled run-1 failed=${failed} cancelled=${cancelled}`),
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const second = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "change of plan",
+      mode: "prompt",
+      requestId: "run-2",
+      onTurnStart: () => void hooks.push("start run-2"),
+      onTurnSettled: ({ failed, cancelled }) =>
+        void hooks.push(`settled run-2 failed=${failed} cancelled=${cancelled}`),
+    });
+    await Promise.all([first, second]);
+
+    // The running turn's own abort is the cancel (the backend sends it), so no second cancel can reach the next prompt.
+    expect(firstSignal?.aborted).toBe(true);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+    expect(turnOrder).toEqual(["long task", "change of plan"]);
+    // The first turn gives the session back before the second takes it, so their transcript writes never overlap.
+    // The settled hook says which turn was cut short on purpose: the first one, never the one that replaced it.
+    expect(hooks).toEqual([
+      "start run-1",
+      "settled run-1 failed=false cancelled=true",
+      "start run-2",
+      "settled run-2 failed=false cancelled=false",
+    ]);
+    // The cancelled turn ends as a cancelled turn, not a failed one.
+    expect(extractStatesFromUpserts()).not.toContain("error");
+  });
+
+  it("a stop from a session above cuts the running turn as cancelled, and says so only while one runs", async () => {
+    // Arc for coding: "a manager can start a harness at once and stop it at once".
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:claude:acp:session-1",
+      storeSessionKey: "agent:claude:acp:session-1",
+      acp: readySessionMeta({ agent: "claude" }),
+    });
+    let entered = false;
+    runtimeState.runTurn.mockImplementation(async function* (input: { signal?: AbortSignal }) {
+      entered = true;
+      await new Promise<void>((resolve) => {
+        input.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      yield { type: "done" as const, stopReason: "cancelled" };
+    });
+    const settled: string[] = [];
+    const manager = new AcpSessionManager();
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(false);
+
+    const turn = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+      onTurnSettled: ({ failed, cancelled }) => void settled.push(`failed=${failed} cancelled=${cancelled}`),
+    });
+    await vi.waitFor(() => expect(entered).toBe(true));
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(true);
+    await turn;
+
+    expect(settled).toEqual(["failed=false cancelled=true"]);
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(false);
+  });
+
+  it("runs a message sent after a finished turn and a stalled one, even when the harness ignores the cancel", async () => {
+    // Codex chat on mai, 2026-11-13: the first turn finished, the second message
+    // never produced anything, and the next one, 40 s later, never started. A
+    // harness that does not answer its cancel must not hold the session.
+    vi.useFakeTimers();
+    try {
+      const runtimeState = createRuntime();
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+      hoisted.readAcpSessionEntryMock.mockReturnValue({
+        sessionKey: "agent:codex:acp:session-1",
+        storeSessionKey: "agent:codex:acp:session-1",
+        acp: readySessionMeta(),
+      });
+      const turnOrder: string[] = [];
+      const events: string[] = [];
+      runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+        turnOrder.push(input.text ?? "");
+        if (input.text === "second message") {
+          // Never answers, and never ends, whatever the cancel says.
+          await new Promise<void>(() => {});
+        }
+        yield { type: "text_delta" as const, text: `reply to ${input.text}`, stream: "output" };
+        yield { type: "done" as const, stopReason: "end_turn" };
+      });
+      const manager = new AcpSessionManager();
+      const send = (text: string, requestId: string) =>
+        manager.runTurn({
+          cfg: baseCfg,
+          sessionKey: "agent:codex:acp:session-1",
+          text,
+          mode: "prompt",
+          requestId,
+          onEvent: (event) => {
+            if (event.type === "text_delta") {
+              events.push(event.text);
+            }
+          },
+        });
+
+      await send("first message", "run-1");
+      const second = send("second message", "run-2");
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(turnOrder).toEqual(["first message", "second message"]);
+      const third = send("third message", "run-3");
+      await vi.advanceTimersByTimeAsync(20_000);
+      await Promise.all([second, third]);
+
+      expect(turnOrder).toEqual(["first message", "second message", "third message"]);
+      expect(events).toEqual(["reply to first message", "reply to third message"]);
+      expect(runtimeState.cancel).toHaveBeenCalled();
+      expect(extractStatesFromUpserts()).not.toContain("error");
+      expect(extractStatesFromUpserts().at(-1)).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not cancel a running turn for a steer", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+    let firstEntered = false;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+      if (input.text === "long task") {
+        firstEntered = true;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const steer = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "also check the tests",
+      mode: "steer",
+      requestId: "run-2",
+    });
+    await sleep(10);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+    releaseFirst();
+    await Promise.all([first, steer]);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+  });
+
+  it("asks skipTurn when a waiting turn takes the session, and runs nothing for it when it says skip", async () => {
+    // A notice that waited behind a turn its manager's halt cut must see the halt.
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+    let firstEntered = false;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+      if (input.text === "long task") {
+        firstEntered = true;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    let halted = false;
+    const hooks: string[] = [];
+    const notice = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "You now hold the lock",
+      mode: "steer",
+      requestId: "run-2",
+      skipTurn: () => halted,
+      onTurnStart: () => void hooks.push("start"),
+      onTurnSettled: () => void hooks.push("settled"),
+    });
+    await sleep(10);
+    // Asked when it takes the session, not when it was queued.
+    halted = true;
+    releaseFirst();
+    await Promise.all([first, notice]);
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(1);
+    expect(hooks).toEqual([]);
+  });
+
+  it("leaves a one-shot session's running task to finish, since a one-shot session does not resume", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta({ mode: "oneshot" }),
+    });
+    let firstEntered = false;
+    let firstSignal: AbortSignal | undefined;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string; signal?: AbortSignal }) {
+      if (input.text === "task") {
+        firstEntered = true;
+        firstSignal = input.signal;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const second = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "a question",
+      mode: "prompt",
+      requestId: "run-2",
+    });
+    await sleep(10);
+    expect(firstSignal?.aborted).toBe(false);
+    releaseFirst();
+    await Promise.all([first, second]);
   });
 
   it("preempts an active turn on cancel and returns to idle state", async () => {

@@ -16,7 +16,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const rows = new Map<string, Record<string, unknown>>();
 const hostedKeys = new Set<string>();
 const principalOf = new Map<string, "local" | "sandboxed" | "none">();
-const stampOf = new Map<string, string>();
 const jobOf = new Map<string, string>();
 
 const UNREADABLE = "agent:mai:aa:unreadable";
@@ -47,18 +46,14 @@ vi.mock("../jobs/store/jobs.js", async (importOriginal) => ({
   getJobIdForSession: (sessionKey: string) => jobOf.get(sessionKey) ?? null,
 }));
 
-vi.mock("../jobs/store/job-device-mark.js", () => ({
-  readJobDeviceMarkForSession: () => undefined,
+vi.mock("../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: () => undefined,
 }));
 
 vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
     sessionKey && hostedKeys.has(sessionKey) ? { context: null } : null,
-}));
-
-vi.mock("../sessions/operator-device-stamp.js", () => ({
-  readOperatorDeviceStamp: (sessionKey: string) => stampOf.get(sessionKey),
 }));
 
 vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
@@ -68,6 +63,7 @@ vi.mock("./policy/local-resource-principal.js", async (importOriginal) => ({
 }));
 
 const { resolveExecApprovalLeadChat } = await import("./exec-approval-lead.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
 const { openTeamChatThread, setTeamChatDbPathForTests } = await import("./team-chat/thread-store.js");
 
 /** The operator's dashboard chat with Mai: the key the browser chat surface mints. */
@@ -105,8 +101,8 @@ beforeEach(() => {
   rows.clear();
   hostedKeys.clear();
   principalOf.clear();
-  stampOf.clear();
   jobOf.clear();
+  resetRunTurnOriginsForTest();
   setTeamChatDbPathForTests(null);
   // A brand-new dashboard chat: its first turn has not ended, so it carries no
   // owner stamp yet, and that is the turn that starts the teammate.
@@ -191,15 +187,17 @@ describe("the operator's chat a teammate asks", () => {
   });
 
   it("is nobody for work a stranger's turn passed on, or a sandboxed teammate", () => {
+    // A turn a teammate's message carrying a contact's origin started.
     const relayed = startTeammate();
-    expect(
-      resolveExecApprovalLeadChat(
-        turnOf(relayed, { teamChatChain: { id: "c", hop: 2, deviceDenial: "channel-stranger" } }),
-      ),
-    ).toBeUndefined();
+    holdRunTurnOrigin("run-relayed", { origin: "contact", passedOn: true });
+    expect(resolveExecApprovalLeadChat(turnOf(relayed, { runId: "run-relayed" }))).toBeUndefined();
+    // The same teammate on a turn of the operator's chain is asked for.
+    holdRunTurnOrigin("run-operator", { origin: "operator", passedOn: true });
+    expect(resolveExecApprovalLeadChat(turnOf(relayed, { runId: "run-operator" }))).toBe(LEAD);
 
+    // A teammate a contact's turn started: its row records that origin.
     const stamped = startTeammate();
-    stampOf.set(stamped, "passed-on");
+    rows.set(stamped, { spawnedBy: LEAD, messageOrigin: "contact" });
     expect(resolveExecApprovalLeadChat(turnOf(stamped))).toBeUndefined();
 
     const sandboxed = startTeammate(LEAD, "website");

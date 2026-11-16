@@ -1,17 +1,16 @@
-import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
+  connectionEndpoint,
   DEFAULT_CACHE_TTL_MINUTES,
   normalizeCacheKey,
   postTrustedWebToolsJson,
   readCache,
   resolveCacheTtlMs,
   writeCache,
+  type WebSearchConnection,
 } from "player-one/plugin-sdk/provider-web-search";
 import { wrapExternalContent, wrapWebContent } from "player-one/plugin-sdk/security-runtime";
 import {
   DEFAULT_TAVILY_BASE_URL,
-  resolveTavilyApiKey,
-  resolveTavilyBaseUrl,
   resolveTavilyExtractTimeoutSeconds,
   resolveTavilySearchTimeoutSeconds,
 } from "./config.js";
@@ -20,8 +19,10 @@ const SEARCH_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt
 const EXTRACT_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
 const DEFAULT_SEARCH_COUNT = 5;
 
+// Wire code only: the caller hands over the Tavily connection's key and endpoint.
+
 export type TavilySearchParams = {
-  cfg?: PlayerOneConfig;
+  connection: WebSearchConnection;
   query: string;
   searchDepth?: string;
   topic?: string;
@@ -34,7 +35,7 @@ export type TavilySearchParams = {
 };
 
 export type TavilyExtractParams = {
-  cfg?: PlayerOneConfig;
+  connection: WebSearchConnection;
   urls: string[];
   query?: string;
   extractDepth?: string;
@@ -43,42 +44,25 @@ export type TavilyExtractParams = {
   timeoutSeconds?: number;
 };
 
-function resolveEndpoint(baseUrl: string, pathname: string): string {
-  const trimmed = baseUrl.trim();
-  if (!trimmed) {
-    return `${DEFAULT_TAVILY_BASE_URL}${pathname}`;
-  }
-  try {
-    const url = new URL(trimmed);
-    // Always append the endpoint pathname to the base URL path,
-    // supporting both bare hosts and reverse-proxy path prefixes.
-    url.pathname = url.pathname.replace(/\/$/, "") + pathname;
-    return url.toString();
-  } catch {
-    return `${DEFAULT_TAVILY_BASE_URL}${pathname}`;
-  }
+/** The connection's endpoint (a reverse-proxy path prefix kept) with Tavily's path after it. */
+function tavilyEndpoint(connection: WebSearchConnection, pathname: string): string {
+  return `${connectionEndpoint(connection, DEFAULT_TAVILY_BASE_URL)}${pathname}`;
 }
 
 export async function runTavilySearch(params: TavilySearchParams): Promise<Record<string, unknown>> {
-  const apiKey = resolveTavilyApiKey(params.cfg);
-  if (!apiKey) {
-    throw new Error(
-      "web_search (tavily) needs a Tavily API key. Set TAVILY_API_KEY in the Gateway environment, or configure plugins.entries.tavily.config.webSearch.apiKey.",
-    );
-  }
   const count =
     typeof params.maxResults === "number" && Number.isFinite(params.maxResults)
       ? Math.max(1, Math.min(20, Math.floor(params.maxResults)))
       : DEFAULT_SEARCH_COUNT;
   const timeoutSeconds = resolveTavilySearchTimeoutSeconds(params.timeoutSeconds);
-  const baseUrl = resolveTavilyBaseUrl(params.cfg);
+  const url = tavilyEndpoint(params.connection, "/search");
 
   const cacheKey = normalizeCacheKey(
     JSON.stringify({
       type: "tavily-search",
       q: params.query,
       count,
-      baseUrl,
+      url,
       searchDepth: params.searchDepth,
       topic: params.topic,
       includeAnswer: params.includeAnswer,
@@ -106,9 +90,9 @@ export async function runTavilySearch(params: TavilySearchParams): Promise<Recor
   const start = Date.now();
   const payload = await postTrustedWebToolsJson(
     {
-      url: resolveEndpoint(baseUrl, "/search"),
+      url,
       timeoutSeconds,
-      apiKey,
+      apiKey: params.connection.apiKey, // secret-scan-ok: inert fixture or the connection's key passed on
       body,
       errorLabel: "Tavily Search",
     },
@@ -146,20 +130,14 @@ export async function runTavilySearch(params: TavilySearchParams): Promise<Recor
 }
 
 export async function runTavilyExtract(params: TavilyExtractParams): Promise<Record<string, unknown>> {
-  const apiKey = resolveTavilyApiKey(params.cfg);
-  if (!apiKey) {
-    throw new Error(
-      "tavily_extract needs a Tavily API key. Set TAVILY_API_KEY in the Gateway environment, or configure plugins.entries.tavily.config.webSearch.apiKey.",
-    );
-  }
-  const baseUrl = resolveTavilyBaseUrl(params.cfg);
+  const url = tavilyEndpoint(params.connection, "/extract");
   const timeoutSeconds = resolveTavilyExtractTimeoutSeconds(params.timeoutSeconds);
 
   const cacheKey = normalizeCacheKey(
     JSON.stringify({
       type: "tavily-extract",
       urls: params.urls,
-      baseUrl,
+      url,
       query: params.query,
       extractDepth: params.extractDepth,
       chunksPerSource: params.chunksPerSource,
@@ -180,9 +158,9 @@ export async function runTavilyExtract(params: TavilyExtractParams): Promise<Rec
   const start = Date.now();
   const payload = await postTrustedWebToolsJson(
     {
-      url: resolveEndpoint(baseUrl, "/extract"),
+      url,
       timeoutSeconds,
-      apiKey,
+      apiKey: params.connection.apiKey, // secret-scan-ok: inert fixture or the connection's key passed on
       body,
       errorLabel: "Tavily Extract",
     },
@@ -227,7 +205,3 @@ export async function runTavilyExtract(params: TavilyExtractParams): Promise<Rec
   writeCache(EXTRACT_CACHE, cacheKey, result, resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES));
   return result;
 }
-
-export const __testing = {
-  resolveEndpoint,
-};

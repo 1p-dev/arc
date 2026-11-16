@@ -17,10 +17,11 @@ export type ProviderUsageBalance = {
 };
 
 /**
- * Anthropic "extra usage" (usage credits): the account keeps serving after a
- * five-hour or weekly window reads 100%, billed against credits. `canServe` is
- * the single derived fact the cooldown consumes -- everything else is for
- * display and logs. Absent when the provider reports no extra-usage block.
+ * Anthropic "extra usage" (usage credits), and xAI's on-demand usage: the
+ * account keeps serving after a five-hour or weekly window reads 100%, billed
+ * against credits. `canServe` is the single derived fact the cooldown consumes
+ * -- everything else is for display and logs. Absent when the provider reports
+ * no extra-usage block.
  */
 export type ProviderUsageExtraUsage = {
   /** The provider says extra usage is switched on for this account. */
@@ -93,7 +94,7 @@ export type ProviderUsageSnapshot = {
   refreshIssue?: ProviderUsageRefreshIssue;
   /**
    * Extra usage / usage credits, when the provider reports them (Anthropic
-   * subscriptions). `extraUsage.canServe` overrides a maxed window: the account
+   * subscriptions, xAI sign-ins' on-demand usage). `extraUsage.canServe` overrides a maxed window: the account
    * is still being served, so the usage cooldown must not bench it.
    */
   extraUsage?: ProviderUsageExtraUsage;
@@ -115,5 +116,6 @@ export type UsageProviderId =
   | "minimax"
   | "moonshot"
   | "openai-codex"
+  | "xai"
   | "xiaomi"
   | "zai";

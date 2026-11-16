@@ -54,7 +54,7 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
 
 // Same reason as the client mock above: the tool is a runtime module now and
 // imports the billing helper directly, so mocking the seam would be inert.
-vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/model-billing.js", () => ({
   isSubscriptionServed: () => true,
 }));
 

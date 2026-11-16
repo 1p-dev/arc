@@ -9,40 +9,11 @@
  * runner (`agentLoop`) over the real adapter, with a scripted model, and read
  * the tool result the way the nudge does.
  */
-import { agentLoop, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { createFauxCore, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 import { detectToolFailure } from "./memory/turn-failures.js";
-import { toToolDefinitions } from "./pi-tool-definition-adapter.js";
+import { runOneToolCall, type ToolResultMessage, toolResultText } from "./test-helpers/faux-tool-call.js";
 import { jsonResult, ToolInputError } from "./tools/common.js";
-
-type ToolResultMessage = Extract<AgentMessage, { role: "toolResult" }>;
-
-/** One model turn that calls `toolName` with `args`, then one that stops. */
-async function runOneCall(tool: AgentTool, args: Record<string, unknown>): Promise<ToolResultMessage> {
-  const core = createFauxCore({});
-  core.setResponses([
-    fauxAssistantMessage(fauxToolCall(tool.name, args, { id: "call-1" }), { stopReason: "toolUse" }),
-    fauxAssistantMessage("done"),
-  ]);
-  const tools = toToolDefinitions([tool]) as unknown as AgentTool[];
-  const stream = agentLoop(
-    [{ role: "user", content: [{ type: "text", text: "go" }], timestamp: Date.now() }],
-    { systemPrompt: "", messages: [], tools },
-    { model: core.getModel(), convertToLlm: (messages) => messages as never },
-    undefined,
-    core.stream,
-  );
-  for await (const _event of stream) {
-    // drain
-  }
-  const messages = await stream.result();
-  const result = messages.find((message): message is ToolResultMessage => message.role === "toolResult");
-  if (!result) {
-    throw new Error("the run produced no tool result");
-  }
-  return result;
-}
 
 /** What the save_memory nudge reads, in the shape `before_message_write` passes. */
 function nudgeVerdict(message: ToolResultMessage) {
@@ -52,10 +23,6 @@ function nudgeVerdict(message: ToolResultMessage) {
     result: message.content,
     details: message.details,
   });
-}
-
-function resultText(message: ToolResultMessage): string {
-  return message.content.map((block) => ("text" in block ? block.text : "")).join("\n");
 }
 
 function searchTool(execute: AgentTool["execute"]): AgentTool {
@@ -79,12 +46,12 @@ function searchTool(execute: AgentTool["execute"]): AgentTool {
 describe("an argument the schema refuses", () => {
   it("never runs the tool and never arms the save_memory nudge", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
-    const result = await runOneCall(searchTool(execute), { query: "deploy notes", limit: "lots" });
+    const result = await runOneToolCall(searchTool(execute), { query: "deploy notes", limit: "lots" });
 
     expect(execute).not.toHaveBeenCalled();
     expect(result.isError).toBe(true);
     // The model still reads which argument was wrong.
-    expect(resultText(result)).toContain("limit");
+    expect(toolResultText(result)).toContain("limit");
     const verdict = nudgeVerdict(result);
     expect(verdict).not.toBeNull();
     expect(verdict?.exploratory).toBe(true);
@@ -92,16 +59,16 @@ describe("an argument the schema refuses", () => {
 
   it("treats a missing required argument the same way", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
-    const result = await runOneCall(searchTool(execute), { brief: "looking for the deploy notes" });
+    const result = await runOneToolCall(searchTool(execute), { brief: "looking for the deploy notes" });
 
     expect(execute).not.toHaveBeenCalled();
-    expect(resultText(result)).toContain("query");
+    expect(toolResultText(result)).toContain("query");
     expect(nudgeVerdict(result)?.exploratory).toBe(true);
   });
 
   it("runs the tool with arguments the schema accepts", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
-    const result = await runOneCall(searchTool(execute), { query: "deploy notes", limit: 5 });
+    const result = await runOneToolCall(searchTool(execute), { query: "deploy notes", limit: 5 });
 
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[1]).toEqual({ query: "deploy notes", limit: 5 });
@@ -111,7 +78,7 @@ describe("an argument the schema refuses", () => {
 
 describe("a tool that refuses its input itself", () => {
   it("is a refusal when it throws ToolInputError", async () => {
-    const result = await runOneCall(
+    const result = await runOneToolCall(
       searchTool(async () => {
         throw new ToolInputError("query required");
       }),
@@ -120,12 +87,12 @@ describe("a tool that refuses its input itself", () => {
 
     // The boundary answers a thrown error with an error envelope; the runtime
     // aligns `isError` from it later, so the envelope is what is read here.
-    expect(resultText(result)).toContain("query required");
+    expect(toolResultText(result)).toContain("query required");
     expect(nudgeVerdict(result)?.exploratory).toBe(true);
   });
 
   it("still arms the nudge for a real failure", async () => {
-    const result = await runOneCall(
+    const result = await runOneToolCall(
       searchTool(async () => {
         throw new Error("search index is locked by another writer");
       }),
@@ -184,7 +151,7 @@ describe("a parameter the tool does not take", () => {
 
   it("reads the other spelling of a declared parameter as that parameter", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
-    await runOneCall(writeTool(execute), { workspace_id: "ws-2", path: "notes.md", content: "hello" });
+    await runOneToolCall(writeTool(execute), { workspace_id: "ws-2", path: "notes.md", content: "hello" });
 
     expect(execute).toHaveBeenCalledTimes(1);
     // The write goes where it was aimed, not into the default Workspace.
@@ -193,14 +160,14 @@ describe("a parameter the tool does not take", () => {
 
   it("refuses an undeclared object instead of answering a no-op as done", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok", message: "Updated." }));
-    const result = await runOneCall(settingsTool(execute), {
+    const result = await runOneToolCall(settingsTool(execute), {
       slug: "team-notes",
       settings: { sleep: { enabled: true } },
     });
 
     expect(execute).not.toHaveBeenCalled();
     expect(result.isError).toBe(true);
-    const text = resultText(result);
+    const text = toolResultText(result);
     expect(text).toContain("`settings` is not a parameter of memory_system_settings_set");
     expect(text).toContain("threshold_files");
     expect(nudgeVerdict(result)?.exploratory).toBe(true);
@@ -208,10 +175,10 @@ describe("a parameter the tool does not take", () => {
 
   it("names the parameter a typo meant", async () => {
     const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
-    const result = await runOneCall(writeTool(execute), { workspcaeId: "ws-2", path: "notes.md", content: "x" });
+    const result = await runOneToolCall(writeTool(execute), { workspcaeId: "ws-2", path: "notes.md", content: "x" });
 
     expect(execute).not.toHaveBeenCalled();
-    expect(resultText(result)).toContain("did you mean `workspaceId`?");
+    expect(toolResultText(result)).toContain("did you mean `workspaceId`?");
   });
 
   it("lets a tool that takes free-form keys keep them", async () => {
@@ -223,7 +190,7 @@ describe("a parameter the tool does not take", () => {
       parameters: { type: "object", properties: { action: { type: "string" } }, additionalProperties: true } as never,
       execute,
     };
-    await runOneCall(tool, { action: "add", project_id: "p-1", schedule: "0 9 * * *" });
+    await runOneToolCall(tool, { action: "add", project_id: "p-1", schedule: "0 9 * * *" });
 
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[1]).toEqual({ action: "add", project_id: "p-1", schedule: "0 9 * * *" });

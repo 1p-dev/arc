@@ -1,8 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, LogIn } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, UserX, Ban, Power, PowerOff, LogIn } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+// The tile of an account's actions panel, shared with the kind pages' row options.
+import { RowOptionTile as ProviderAccountActionItem } from "@/components/row-options/RowOptions";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import {
@@ -13,23 +16,31 @@ import {
   type ProviderIssue,
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
+import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
-import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
+import { setupIdForProvider } from "@/components/setup/provider-defs";
+import { providerDisplayName } from "@/lib/provider-display";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
-import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { BillingChip } from "@/components/routing-list/BillingChip";
+import { AccountRowName } from "@/components/settings/AccountRowName";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
-import { useReorderDrag } from "@/hooks/useReorderDrag";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
+import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { AccountUsedForPanel, SummaryWithChevron } from "@/components/settings/used-for/AccountUsedForPanel";
+import { groupUsedFor, usedForSummary } from "@/components/settings/used-for/usedForWords";
+import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
+import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
+import { type AccountPlace, readUsedFor, setUsedForPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { useRegisterAccountCount, useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
@@ -39,13 +50,15 @@ import {
   availabilityToneClasses,
   formatAvailabilityUntil,
   GROUP_SWITCHED_OFF_ROW_CLASSES,
-  SWITCHED_OFF_LOGO_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
-import type { AccountKind } from "@/lib/accountKind";
+import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import { accountDisplayName } from "@/lib/accountName";
+import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
+import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -105,10 +118,21 @@ type ProviderInfo = {
   catalogueAccount?: ProviderAccountNotes;
   /** The catalogue's links to the provider's own pages, parsed so only https URLs remain. */
   catalogueLinks?: ProviderPageLinks;
+  /** The kinds of model the row's provider offers, from its catalogue file
+   *  (onboard.status), parsed so only kinds this build can name remain. */
+  catalogueKinds?: ProviderOfferKind[];
   /** This account's kind ("API", "Subscription" or "Included"), from its own
    *  credential and its provider's catalogue facts, read before the account
    *  block is cut down to its notes. */
   accountKind?: AccountKind;
+  /** Where the account was placed (routable or not) and what chat does with it
+   *  (onboard.status). Absent on a row with no stored profile, which is routable. */
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  notRoutableReason?: string;
+  /** The last step of adding this account was closed before it was confirmed:
+   *  what it can bill for is held off until the operator chooses (onboard.status). */
+  placeStepOpen?: true;
   /** Its last sign-in attempt, when that failed or never finished within the
    *  last day and nothing has signed it in since (onboard.status, from the
    *  runtime's durable sign-in record). `summary` is the runtime's words. */
@@ -157,29 +181,14 @@ function describeLastSignIn(attempt: LastSignIn): string {
 }
 
 type TestResult = {
-  // "media" => a specialist provider with no chat model to probe -- fal's image
-  // generation, TypeSafe's decision models. The chat credential test does not
-  // apply; the API is NOT called. `verifyHint` names the honest next step, and
-  // `specialist` says which kind so the icon and tooltip match.
-  status: "idle" | "testing" | "ok" | "fail" | "media";
-  specialist?: "media" | "judgement";
-  model?: string;
-  reply?: string;
-  latencyMs?: number;
+  // The account's own test, as its provider defines it (providers.testAccount):
+  // `method` says which test ran, pass or fail, and `line` is a pass in one line.
+  status: "idle" | "testing" | "ok" | "fail";
+  method?: string;
+  line?: string;
+  title?: string;
   error?: string;
   issue?: ProviderIssue;
-  verifyHint?: string;
-};
-
-type ModelEntry = {
-  id: string;
-  provider: string;
-  name?: string;
-  /** Stamped by models.list: this provider's derived connectivity-test pick
-   *  (canon test-model.ts owns the derivation; at most one row per provider). */
-  testModel?: boolean;
-  /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
-  capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
 
 /**
@@ -217,50 +226,6 @@ export function formatCooldownRemaining(until: number, now: number = Date.now())
 // Display helpers
 // ---------------------------------------------------------------------------
 
-const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  // Names only: whether an account is an API key or a subscription is its own
-  // fact, shown beside the name by AccountKindLabel. "Claude Subscription"
-  // named an Anthropic API-key account a subscription.
-  anthropic: { name: "Claude", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
-  gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
-  google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
-  "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
-  together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
-  deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  xai: { name: "xAI", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
-  fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
-  typesafe: { name: "TypeSafe (decision models)", color: "bg-emerald-500/10 text-emerald-600" },
-  kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  moonshot: { name: "Kimi API", color: "bg-teal-500/10 text-teal-600" },
-  "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
-};
-
-/** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
-const PROVIDER_TO_SETUP_ID: Record<string, string> = {
-  anthropic: "claude-code",
-  "openai-codex": "codex",
-  openrouter: "openrouter",
-  openai: "openai-api",
-  gemini: "google-api",
-  google: "google-api",
-  xai: "xai-api",
-  fal: "fal",
-  typesafe: "typesafe",
-  kimi: "kimi",
-  "kimi-code": "kimi",
-  "kimi-coding": "kimi",
-  moonshot: "moonshot",
-};
-
 /** Subsidised subscriptions surfaced as one-tap chips in the empty state --
  *  the same four the cost warning calls out. `logo` is the ProviderLogo key;
  *  `setupId` is the ProviderSetupScreen def to open. */
@@ -273,39 +238,10 @@ const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
 
 const PROVIDER_REFRESH_DEBOUNCE_MS = 150;
 
-/** Pick the setup-screen def for re-authenticating an existing credential. The
- *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
- *  API-key def ("xai-api"), so choose by credential type -- otherwise a
- *  SuperGrok/OAuth xAI provider would re-auth through the API-key flow. */
-/**
- * The setup card to reopen for an account. A generic catalogue card's id IS
- * its provider's id, and so is Z.AI's hand-written one, so a provider the
- * table does not name reopens under its own id; the setup screen falls back to
- * the chooser when no card has it.
- */
-export function setupIdForProvider(info: Pick<ProviderInfo, "provider" | "type">): string {
-  if (info.provider === "xai") return info.type === "api_key" ? "xai-api" : "xai";
-  return PROVIDER_TO_SETUP_ID[info.provider] ?? info.provider;
-}
-
-/** Credential-compatible aliases, tried only when the exact provider has no models. */
-const PROVIDER_FALLBACKS: Record<string, string[]> = {
-  google: ["gemini"],
-  gemini: ["google"],
-};
-
-export function providerDisplayName(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.name ?? provider;
-}
-
 /** Keep manual OAuth refresh account-scoped. Provider alone is ambiguous once
  *  more than one subscription of the same provider is connected. */
 export function buildOAuthRefreshRequest(provider: string, profileId: string) {
   return { provider, profileId };
-}
-
-function providerColor(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
 }
 
 function credTypeBadge(info: ProviderInfo): string {
@@ -315,65 +251,75 @@ function credTypeBadge(info: ProviderInfo): string {
   return "Profile";
 }
 
-/** Freemail providers whose domain identifies nothing about the account
- *  owner -- safe to show in full on the providers list. Anything else
- *  (company / personal domains, where the domain IS the identity) gets
- *  partially masked like the local part. */
-const FREEMAIL_DOMAINS = new Set([
-  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
-  "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
-  "aol.com", "msn.com", "gmx.com", "gmx.net", "mail.com", "fastmail.com",
-]);
-
-/** Up to 4 leading chars, always hiding at least one. */
-function maskPart(part: string): string {
-  return part.length <= 2 ? part.slice(0, 1) : part.slice(0, Math.min(4, part.length - 1));
+function isAccountKind(value: unknown): value is AccountKind {
+  return typeof value === "string" && (ACCOUNT_KINDS as readonly string[]).includes(value);
 }
 
-/** Partially censor an account identity for the always-visible providers
- *  list. Freemail domains show in full ("alex**@gmail.com" style) since they
- *  identify nothing; custom/company domains ARE the identity, so they mask
- *  like the local part, keeping the TLD ("m**@exam**.com" style). Enough to
- *  tell accounts apart at a glance without handing shoulder-surfers or
- *  screenshots the whole address; the detail panel shows it in full. */
-function maskAccountIdentity(value: string): string {
-  const at = value.indexOf("@");
-  if (at > 0) {
-    const local = value.slice(0, at);
-    const domain = value.slice(at + 1);
-    if (FREEMAIL_DOMAINS.has(domain.toLowerCase())) {
-      return `${maskPart(local)}**@${domain}`;
+/**
+ * The account as the list, its Used for panel, the account window and the last
+ * step name it: the operator's name for the connection, else the account's
+ * email (shown in full, this is the operator's own page), else the provider's
+ * name. One rule (`accountDisplayName`, pinned to the runtime's), so a key with
+ * neither reads as its provider.
+ */
+function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "account">): string {
+  return accountDisplayName({
+    accountName: info.customName,
+    email: info.account?.email,
+    providerName: providerDisplayName(info.provider),
+  });
+}
+
+type AccountGroup = {
+  position: "start" | "middle" | "end";
+  kind: AccountKind | undefined;
+  /** The first account's id: the group's own key. */
+  id: string;
+  /** Every account of the group, in order. */
+  members: string[];
+};
+
+/** The type an account is grouped by: its provider and its kind. */
+const accountTypeKey = (info: Pick<ProviderInfo, "provider" | "accountKind">) => `${info.provider}\u0000${info.accountKind ?? ""}`;
+
+/**
+ * Which accounts form a group, from the order they are already in. A group is
+ * a run of two or more neighbours of one type; everything else is alone and
+ * gets nothing.
+ */
+function accountGroups(ordered: readonly ProviderInfo[]) {
+  const groups = new Map<string, AccountGroup>();
+  let start = 0;
+  while (start < ordered.length) {
+    let end = start + 1;
+    while (end < ordered.length && accountTypeKey(ordered[end]) === accountTypeKey(ordered[start])) end += 1;
+    if (end - start >= 2) {
+      const members = ordered.slice(start, end).map((member) => member.id);
+      for (let i = start; i < end; i += 1) {
+        const position = i === start ? "start" : i === end - 1 ? "end" : "middle";
+        groups.set(ordered[i].id, { position, kind: ordered[i].accountKind, id: ordered[start].id, members });
+      }
     }
-    const lastDot = domain.lastIndexOf(".");
-    const name = lastDot > 0 ? domain.slice(0, lastDot) : domain;
-    const tld = lastDot > 0 ? domain.slice(lastDot) : "";
-    return `${maskPart(local)}**@${maskPart(name)}**${tld}`;
+    start = end;
   }
-  if (value.length <= 4) return `${value.slice(0, 1)}**`;
-  return `${value.slice(0, 3)}**${value.slice(-3)}`;
+  return groups;
 }
 
-/** Find a model from the given provider to probe for the connectivity test.
- *
- *  The choice is a catalogue DERIVATION owned server-side (canon
- *  test-model.ts, #500 operator ruling: lowest cost, quickest, text able, no
- *  hardcoding): models.list stamps exactly one row per provider with
- *  `testModel: true`, and this function reads the verdict off the wire. The
- *  old UI-side pick (tier + oldest-id + chat-capability rules) migrated into
- *  that derivation, which also excludes fault-injection fixtures -- the
- *  echo-error pick that made dev-fake Tests fail by design. Only the
- *  credential-alias fallback chain stays here. */
-function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  for (const p of [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])]) {
-    const stamped = models.find(
-      (m) => m.provider.toLowerCase() === p.toLowerCase() && m.testModel === true,
-    );
-    if (stamped) return stamped;
-  }
-  return undefined;
+/**
+ * The row's second line: the provider when the title is not already the provider
+ * (a grouped row has the provider on its group's header), then the plan. The
+ * email is the title's, never repeated here.
+ */
+function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+  const providerName = providerDisplayName(info.provider);
+  const parts = [
+    grouped || accountName(info) === providerName ? undefined : providerName,
+    info.account?.planLabel,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-/** Every line the Test button produces -- probing, ok, failed, media-only --
+/** Every line the Test button produces -- probing, ok, failed --
  *  is the same kind of statement in the same place, so it is one typography
  *  with the colour varying. It used to be four independent choices at 11px,
  *  which showed the moment the failure line grew to read properly and the
@@ -400,7 +346,7 @@ function showRemoveError(label: string, message?: string): void {
 
 const PROVIDERS_ASSIST_DEF = defineAssist({
   id: "settings-providers",
-  title: "Providers",
+  title: "Accounts",
   coverage: {
     level: "partial",
     notes:
@@ -410,21 +356,21 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
       "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
-    "Settings → Providers shows one card per connected account, with same-provider accounts grouped together. " +
+    "The Accounts page shows one card per connected account, with same-provider accounts grouped together. " +
     "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
     "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
     "on. Its card then reads \"Off\" or \"Off until 14:00\" in the red-with-white of operator intent, with a one-click way back — deliberately " +
     "unlike the amber \"Cooling\" of a rate limit, which is transient and heals itself, or the red \"Signed " +
     "out\" of an expired sign-in, which means something broke: this means the operator chose it. A signed-out " +
-    "card has its own one-click way back too, a button beside the tag that opens that account's sign-in, and a card " +
+    "card has its own one-click way back too, a Sign in again item in its account actions menu, and a card " +
     "whose last sign-in failed or never finished says so, with the reason and time, until dismissed. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
   panel: {
     autoOpen: true,
-    title: "Providers",
+    title: "Accounts",
     placeholder: "Ask about your connected services…",
     greeting: "I can check which services are connected, what each is signed in as, and fix stale model lists.",
   },
@@ -456,17 +402,16 @@ type ProvidersSectionProps = {
 };
 
 /**
- * The Providers page's header actions: the walkthrough video, then routing.
+ * The Accounts page's header actions: routing.
  *
  * Routing is the question this page raises and cannot answer -- which of these
  * providers actually gets used, and when -- so rather than sending the
  * operator elsewhere to work it out, it hands the question to the assistant
- * already asked. Both controls are h-8 so the row reads as one bar.
+ * already asked.
  */
 export function ProvidersHeaderActions() {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <ProviderHelpVideo className="shrink-0" />
       <UpdateRoutingButton />
     </div>
   );
@@ -487,18 +432,10 @@ export function ProvidersSection({
   const [migrating, setMigrating] = useState<string | null>(null);
   // The env row whose Migrate is asking the data terms question first.
   const [migrateAsk, setMigrateAsk] = useState<ProviderInfo | null>(null);
-  const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
-  // Reconnect intent (#485): the profile row the flow was initiated from.
-  const [modalProfileId, setModalProfileId] = useState<string | undefined>(undefined);
-  const [showModal, setShowModal] = useState(false);
-  // Why the operator is being asked to sign in (a refresh the provider refused).
-  const [modalNotice, setModalNotice] = useState<string | undefined>(undefined);
-  // A sign-in's finishing call is in flight: the dialog stays open, or its
-  // answer would reach nobody.
-  const [modalBusy, setModalBusy] = useState(false);
-  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
-  // Display name of the provider picked inside the add-modal, for its title.
-  const [addingName, setAddingName] = useState<string | null>(null);
+  // The Add an account dialog: open, and what it opens on (the chooser, a card's
+  // connect step with a reconnect's account and why, or an account's last step).
+  const [addOpen, setAddOpen] = useState(false);
+  const [addOpening, setAddOpening] = useState<AddAccountOpening>({ step: "choose" });
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   // Raw provider error strings, folded away by default. They are the text a
   // support thread needs and the text nobody reading the page wants: keeping
@@ -506,7 +443,6 @@ export function ProvidersSection({
   // look like a stack trace. Per-account, so opening one does not open all.
   const [testDetailOpen, setTestDetailOpen] = useState<Record<string, boolean>>({});
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
-  const modelsRef = useRef<ModelEntry[] | null>(null);
   // Per-account cooldowns (keyed by profileId == ProviderInfo.id), polled from
   // the cheap cooldowns.list RPC. A cooled account shows a tag in place of its
   // Test button; the engine skips it until it recovers.
@@ -527,6 +463,11 @@ export function ProvidersSection({
   const [disablingAccount, setDisablingAccount] = useState<string | null>(null);
   const [switchingProvider, setSwitchingProvider] = useState<string | null>(null);
   const [disableMenuFor, setDisableMenuFor] = useState<string | null>(null);
+  // The single per-row actions menu (ruling: one "..." trigger replaces the
+  // 4-5 icon buttons that used to repeat on every grouped account row).
+  // `disableMenuFor` doubles as this menu's "Turn off" drill-down step while
+  // it is open for the same row.
+  const [actionsMenuFor, setActionsMenuFor] = useState<string | null>(null);
   // A refresh-time auth issue means the stored sign-in can no longer refresh
   // itself. Router health is the provider-agnostic authority; usage remains a
   // compatibility source for providers whose usage reader already surfaced it.
@@ -558,30 +499,22 @@ export function ProvidersSection({
   // so reordering accounts here changes which account the engine tries first.
   const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
 
-  // Each provider's default pick (THE RULE: its recommended row, else its
-  // first agentic model) -- shown on the card so the drag order reads as
-  // "what would actually run". Re-fetched on routing events (re-order, edits).
-  const [flagships, setFlagships] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (status !== "connected") return;
-    let cancelled = false;
-    const fetchFlagships = () => {
-      void gw.request("routing.flagships", {}).then((res) => {
-        if (cancelled || !res.ok) return;
-        const payload = res.payload as { flagships?: Record<string, string> };
-        setFlagships(payload.flagships ?? {});
-      });
-    };
-    fetchFlagships();
-    const unsub = gw.on("routing.event", (event: unknown) => {
-      const type = (event as { type?: string } | undefined)?.type;
-      if (type && type !== "route.resolved") fetchFlagships();
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-    };
-  }, [status, gw]);
+  // What each stored account is used for, kind by kind: the runtime's answer
+  // (providers.usedFor), read with the accounts and drawn as it comes.
+  const [usedFor, setUsedFor] = useState<Record<string, UsedForAnswer>>({});
+  // The Used for panels the operator opened or closed; the rest open by themselves when a use can bill.
+  const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
+  // A group's Used for line, open: every account of it shows its own panel, so a switch is always on one account.
+  const [groupPanelOpen, setGroupPanelOpen] = useState<Record<string, boolean>>({});
+  // An account a link named (`?account=<id>`) or the top line's Show: its panel opens and it comes into view.
+  const [focusAccount, setFocusAccount] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("account");
+    } catch {
+      return null;
+    }
+  });
+  const purposes = useModelPurposes();
 
   const fetchProviders = useCallback(async () => {
     try {
@@ -598,17 +531,21 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, lastSignIn: rawLastSignIn, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
+        const kinds = parseProviderOfferKinds(catalogueKinds);
         const lastSignIn = parseLastSignIn(rawLastSignIn);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
-        const accountKind = accountKindFor(row as AccountKindEvidence);
+        // A stored account carries the runtime's answer; a row it has none for
+        // (an environment key, a keyless endpoint) is read from its evidence.
+        const accountKind = isAccountKind(row.accountKind) ? row.accountKind : accountKindFor(row as AccountKindEvidence);
         return {
           ...rest,
           ...(notes ? { catalogueAccount: notes } : {}),
           ...(links ? { catalogueLinks: links } : {}),
+          ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
           ...(accountKind ? { accountKind } : {}),
           ...(lastSignIn ? { lastSignIn } : {}),
         };
@@ -626,19 +563,18 @@ export function ProvidersSection({
         // entries on every boot so the curated default models stay dispatchable.
         // They are NOT user-managed providers: listing them here makes them look
         // removable, but the next boot re-injects them -- the "I deleted ChatGPT
-        // and it came back" bug. Skip the keyless curated ids. Operator-configured
-        // providers (real apiKey) and keyless local providers (e.g. ollama) still
-        // show. Mirrors checkOnboardStatus + useConnectedModels.
+        // and it came back" bug. Skip the curated ids. A config entry holds no
+        // key (an inline key is retired, plan one-provider-connection, phase 7):
+        // a keyed endpoint is listed through its connection's row above, and a
+        // config-only entry is listed only when it runs with no key, as
+        // checkOnboardStatus counts it.
         const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
-            const e = entry as { apiKey?: string };
-            const hasKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
-            if (!hasKey && curatedProviderIds.has(id)) continue;
-            const preview = e.apiKey ? `${e.apiKey.slice(0, 4)}...${e.apiKey.slice(-4)}` : "";
-            const row = { provider: id, source: "env" as const, type: "api_key", ...(hasKey ? {} : { keyless: true as const }) };
+            if (curatedProviderIds.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
+            const row = { provider: id, source: "env" as const, type: "api_key", keyless: true as const };
             const accountKind = accountKindFor(row);
-            list.push({ ...row, preview, id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
+            list.push({ ...row, preview: "", id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
           }
         }
       }
@@ -654,7 +590,17 @@ export function ProvidersSection({
         (p) => !(p.source === "env" && profileProviders.has(p.canonicalProvider ?? p.provider)),
       );
 
+      // What each stored account is used for. A failed read leaves that
+      // account's panel out rather than drawing a guess.
+      const profileIds = deduped.filter((row) => row.source === "profile").map((row) => row.id);
+      const answers = await Promise.all(profileIds.map((id) => readUsedFor(gw, id).catch(() => undefined)));
+      const nextUsedFor: Record<string, UsedForAnswer> = {};
+      for (const answer of answers) {
+        if (answer) nextUsedFor[answer.profileId] = answer;
+      }
+
       setProviders(deduped);
+      setUsedFor(nextUsedFor);
       setAccountOrder(statusAccountOrder);
       try {
         const table = await routingApi.getTable();
@@ -705,12 +651,6 @@ export function ProvidersSection({
    * provider the accounts read top-to-bottom in the fallback order the engine
    * uses. The sort is stable, so equal-rank cards keep their load order.
    */
-  // Any provider with several linked accounts? Gates the one-off failover
-  // notice under the section description (adjacent same-provider cards render
-  // as one chained group).
-  const hasAccountGroups = providers.length > 1 &&
-    new Set(providers.map((p) => p.provider)).size < providers.length;
-
   const orderedProviders = (() => {
     const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
     const rankProvider = (p: ProviderInfo) =>
@@ -728,59 +668,149 @@ export function ProvidersSection({
     });
   })();
 
-  const handleProviderReorder = useCallback(
-    async (srcIdx: number, targetIdx: number) => {
-      const src = orderedProviders[srcIdx];
-      const tgt = orderedProviders[targetIdx];
-      if (!src || !tgt) return;
+  // One list of accounts, in the order they are tried. Where each is used, kind
+  // by kind, is its Used for panel; a move here writes an order and nothing else.
+  const providerById = new Map(orderedProviders.map((row) => [row.id, row]));
+  // Groups are accounts of the same TYPE (provider plus account kind) that sit
+  // next to each other in the order: two or more make a group, with a header
+  // that names the type and a chain between its rows. One alone, or two of a
+  // type with another between them, are not grouped: the order is never
+  // re-sorted to make a group. So "xAI subscription" and "xAI API" are two rows
+  // of their own, not xAI's group.
+  const groupOf = accountGroups(orderedProviders);
+  // An account that bills per use says so beside its kind, in the shared chip: from the runtime's Used for answer
+  // (every use it serves bills per use), never from the kind tag. A group whose accounts all do says it once, on its
+  // header beside the kind, and its rows do not repeat it.
+  const billsPerUse = (id: string): boolean => {
+    const rows = usedFor[id]?.rows ?? [];
+    return rows.length > 0 && rows.every((use) => use.phrase === "pay_per_use");
+  };
+  const groupBillsPerUse = (group: AccountGroup | undefined): boolean => group !== undefined && group.members.every(billsPerUse);
+  const accountRows: RoutingRow[] = orderedProviders.map((row) => {
+    const group = groupOf.get(row.id);
+    return {
+      id: row.id,
+      place: "routable" as const,
+      name: accountName(row),
+      provider: row.provider,
+      account: accountIdentity(row, group !== undefined),
+      // A group's kind is on its header; a lone row carries its own.
+      ...(group ? {} : { accountKind: row.accountKind }),
+      ...(billsPerUse(row.id) && !groupBillsPerUse(group) ? { accountBilling: "pay_per_use" as const } : {}),
+      ...(group ? { group: group.position } : {}),
+      ...(row.migratable ? { note: "Legacy env key" } : {}),
+      // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
+      ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
+    };
+  });
 
-      // Same provider, different account cards -> reorder ACCOUNTS within that
-      // provider (auth-profile failover order). This is what the engine reads
-      // first, so dragging account A above account B makes A the first try.
-      if (src.provider === tgt.provider) {
-        const provider = src.provider;
-        const ids = orderedProviders.filter((p) => p.provider === provider).map((p) => p.id);
-        const from = ids.indexOf(src.id);
-        const to = ids.indexOf(tgt.id);
-        if (from === -1 || to === -1 || from === to) return;
-        const next = ids.filter((id) => id !== src.id);
-        next.splice(next.indexOf(tgt.id) + (from < to ? 1 : 0), 0, src.id);
-        setAccountOrder((prev) => ({ ...prev, [provider]: next }));
-        try {
-          const res = await gw.request("providers.setAccountOrder", { provider, order: next });
-          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
-          toast.success("Account order saved.");
-        } catch (err) {
-          toast.error(
-            `Couldn't save account order: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+  // A move writes through the operator's own RPCs: the accounts' order (the
+  // credential store) or the providers' order (the routing store,
+  // read-modify-write so rules and lists are preserved).
+  const [movingAccount, setMovingAccount] = useState(false);
+  // The account whose name is being edited on its row, if any.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const writeOrder = useCallback(
+    async (order: OrderWrite) => {
+      if (order.kind === "accounts") {
+        const res = await gw.request("providers.setAccountOrder", { provider: order.provider, order: order.order });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
         return;
       }
-
-      // Different providers -> reorder by unique provider id (provider priority).
-      const uniqueIds = [...new Set(orderedProviders.map((p) => p.provider))];
-      const fromId = src.provider;
-      const toId = tgt.provider;
-      const next = uniqueIds.filter((id) => id !== fromId);
-      next.splice(next.indexOf(toId) + (srcIdx < targetIdx ? 1 : 0), 0, fromId);
-      setProviderOrder(next);
+      const table = await routingApi.getTable();
+      await routingApi.setTable({ ...table, providerOrder: order.order });
+    },
+    [gw, routingApi],
+  );
+  const handleListMove = useCallback(
+    async (move: RoutingMove) => {
+      const order = planReorder(orderedProviders, orderedProviders, move.from.index, move.to.index);
+      if (!order) return;
+      // Show the move at once; the runtime's answer replaces it on the next read.
+      if (order.kind === "accounts") setAccountOrder((prev) => ({ ...prev, [order.provider]: order.order }));
+      else setProviderOrder(order.order);
+      setMovingAccount(true);
       try {
-        const table = await routingApi.getTable();
-        await routingApi.setTable({ ...table, providerOrder: next });
-        toast.success("Provider order saved.");
+        await writeOrder(order);
+        toast.success(order.kind === "accounts" ? "Account order saved." : "Provider order saved.");
       } catch (err) {
-        toast.error(
-          `Couldn't save provider order: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
+        void loadProviders();
+      } finally {
+        setMovingAccount(false);
       }
     },
-    [orderedProviders, routingApi, gw],
+    [orderedProviders, writeOrder, loadProviders],
   );
 
-  // Pointer-driven reorder: one path for mouse, finger and pen. Only the grip
-  // is wired, so the rest of the card stays scrollable on touch.
-  const reorder = useReorderDrag((from, to) => void handleProviderReorder(from, to));
+  // One switch of an account's Used for panel. The panel shows the switch where
+  // it was moved while this writes; the runtime's answer, read back after the
+  // write whether it took or not, is what the page draws next.
+  const switchUse = useCallback(
+    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace): Promise<void> => {
+      try {
+        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
+        if (clearedAllowed.length > 0) {
+          const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
+          toast.success(
+            `${count} allowed one by one for ${ROUTING_KIND_LABELS[kind]} on ${providerDisplayName(p.provider)} switched off with it.`,
+          );
+        }
+      } catch (err) {
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
+      setUsedFor((prev) => {
+        if (fresh) return { ...prev, [p.id]: fresh };
+        // No answer: the account's panel goes rather than show a switch the runtime did not confirm.
+        const { [p.id]: _gone, ...rest } = prev;
+        return rest;
+      });
+    },
+    [gw],
+  );
+
+  // A plan account the runtime names as covering a kind, as the list names it.
+  const nameOfAccount = useCallback(
+    (profileId: string): string | undefined => {
+      const row = providers.find((entry) => entry.id === profileId);
+      return row ? accountName(row) : undefined;
+    },
+    [providers],
+  );
+
+  // The top line reads every account's rows; the kinds nothing is used for
+  // automatically are the runtime's lists (models.purposes), and chat's is the
+  // accounts' own answer for chat.
+  const billLineAccounts = orderedProviders.flatMap((row) => {
+    const answer = usedFor[row.id];
+    return answer ? [{ profileId: row.id, name: accountName(row), rows: answer.rows }] : [];
+  });
+  // Every account on the page has the runtime's answer: a legacy key or a
+  // failed read is no evidence that nothing bills, nor that chat has nothing.
+  const usedForComplete = providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined);
+  const quietKinds = kindsWithNothingAutomatic({
+    purposes: purposes.purposes,
+    served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
+    // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
+    chatHasAutomaticAccount:
+      !usedForComplete ||
+      providers.some((row) => row.keyless === true) ||
+      Object.values(usedFor).some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
+  });
+
+  const showAccount = useCallback((profileId: string) => {
+    setPanelOpen((prev) => ({ ...prev, [profileId]: true }));
+    setFocusAccount(profileId);
+  }, []);
+  // Bring the named account into view once its row is drawn.
+  useEffect(() => {
+    if (!focusAccount || !providerById.has(focusAccount)) return;
+    setPanelOpen((prev) => (prev[focusAccount] ? prev : { ...prev, [focusAccount]: true }));
+    const row = document.querySelector(`[data-routing-row="${focusAccount.replace(/["\\]/g, "\\$&")}"]`);
+    row?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    setFocusAccount(null);
+  }, [focusAccount, providerById]);
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -916,112 +946,62 @@ export function ProvidersSection({
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
-
     try {
-      if (!modelsRef.current) {
-        const modelsRes = await gw.request("models.list", {});
-        if (!modelsRes.ok) throw new Error("Failed to fetch models");
-        const payload = modelsRes.payload as { models?: ModelEntry[] };
-        modelsRef.current = payload.models ?? [];
-      }
-
-      const model = pickTestModel(modelsRef.current, p.provider);
-      if (!model) {
-        // A MEDIA-ONLY provider (e.g. fal) has models, but none are chat-capable,
-        // so pickTestModel finds nothing to probe and the API is NOT called.
-        // Report the honest "configured" state (not "connected") and name the real
-        // check. The server-side derivation applies the same chat-capability gate.
-        const providerModels = modelsRef.current.filter(
-          (m) => m.provider.toLowerCase() === p.provider.toLowerCase(),
-        );
-        const mediaOnly =
-          providerModels.length > 0 &&
-          providerModels.every((m) => m.capabilities?.chat === "unsupported");
-        // A decision model provider's key is proven with the provider at connect time
-        // (the runtime refuses to link one it rejects), so "verified" is honest
-        // here in a way it is not for a media provider, whose key is first
-        // exercised by generating something.
-        const judgementOnly =
-          mediaOnly && providerModels.some((m) => m.capabilities?.judgement === "native");
-        setTestResults(prev => ({
-          ...prev,
-          [p.id]: judgementOnly
-            ? {
-                status: "media",
-                specialist: "judgement",
-                verifyHint: "Key verified when it was connected: ask an agent to decide something to try it",
-              }
-            : mediaOnly
-              ? { status: "media", specialist: "media", verifyHint: "Configured: generate media to verify" }
-              : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
-        }));
-        return;
-      }
-
-      const probeRes = await gw.request("providers.probe", {
+      // The provider decides how its account is tested; a row with no stored
+      // account (a legacy environment key, a keyless endpoint) names none.
+      const result = await testAccount(gw, {
         provider: p.provider,
-        model: `${model.provider}/${model.id}`,
-        ...(p.source === "profile" ? { profileId: p.id } : {}),
+        ...(p.source === "profile" ? { account: p.id } : {}),
       });
-      if (!probeRes.ok) {
-        throw new Error(probeRes.error?.message ?? "Provider test failed");
-      }
-      const result = (probeRes.payload as {
-        result?: {
-          status?: string;
-          model?: string;
-          latencyMs?: number;
-          error?: string;
-          issue?: ProviderIssue;
-        };
-      }).result;
-      if (!result) {
-        throw new Error("Provider test returned no result");
-      }
-      if (result.status !== "ok") {
-        const message = result.issue
-          ? `${result.issue.title}: ${result.issue.message}`
-          : result.error || "Provider test failed";
-        setTestResults(prev => ({
-          ...prev,
-          [p.id]: { status: "fail", error: message, issue: result.issue },
-        }));
-        invalidateProviderUsage();
-        return;
-      }
       setTestResults(prev => ({
         ...prev,
-        [p.id]: {
-          status: "ok",
-          model: result.model ?? `${model.provider}/${model.id}`,
-          latencyMs: result.latencyMs,
-        },
+        [p.id]: result.ok
+          ? { status: "ok", method: result.method, line: accountTestPassLine(result) }
+          : {
+              status: "fail",
+              method: result.method,
+              title: accountTestFailureTitle(result),
+              error: result.message,
+              issue: result.issue,
+            },
       }));
       invalidateProviderUsage();
     } catch (err) {
       setTestResults(prev => ({
         ...prev,
-        [p.id]: { status: "fail", error: err instanceof Error ? err.message : String(err) },
+        [p.id]: {
+          status: "fail",
+          title: "The test could not run",
+          error: err instanceof Error ? err.message : String(err),
+        },
       }));
     }
   }, [gw]);
 
+  // `providerId` opens that card's connect step; a reconnect names the account and, when a refresh fell back to
+  // a sign-in, why.
   const openModal = useCallback((providerId?: string, profileId?: string, notice?: string) => {
-    modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    setModalProviderId(providerId);
-    setModalProfileId(profileId);
-    setModalNotice(notice);
-    setShowModal(true);
+    setAddOpening(providerId ? { step: "connect", providerId, profileId, notice } : { step: "choose" });
+    setAddOpen(true);
   }, []);
 
-  const closeModal = useCallback(() => {
-    setShowModal(false);
-    setModalProviderId(undefined);
-    setModalProfileId(undefined);
-    setModalNotice(undefined);
-    setAddingName(null);
+  // The page title's own "Add an account" button (Settings.tsx's PageHeader
+  // actions) opens this same dialog; hidden while the list is empty, since
+  // the empty state carries its own quick-add CTA. Memoized: the registered
+  // function's identity must stay stable across renders, or re-registering
+  // it on every render loops with the provider's own state update.
+  const providersPresent = providers.length > 0;
+  const addProviderTrigger = useMemo(
+    () => (providersPresent ? () => openModal() : null),
+    [providersPresent, openModal],
+  );
+  useRegisterProviderAddTrigger(addProviderTrigger);
+  useRegisterAccountCount(embedded || loading || accountRows.length === 0 ? null : accountRows.length);
+
+  // The row of an account whose last step was closed early offers it again, in the same dialog.
+  const openStep = useCallback((p: ProviderInfo) => {
+    setAddOpening({ step: "used-for", profileId: p.id, accountName: accountName(p) });
+    setAddOpen(true);
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
@@ -1099,9 +1079,18 @@ export function ProvidersSection({
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
   }, []);
 
-  const handleAddSuccess = useCallback(() => {
-    closeModal();
-    modelsRef.current = null;
+  // The first-run gate lets the operator in once a provider is connected; told
+  // only after the last step, it does not take the dialog away mid-step.
+  const announceAdded = useCallback(() => {
+    onProviderAdded?.();
+    // Only the first-run readiness gate needs a delayed second check, for
+    // discovery-backed providers.
+    if (onProviderAdded) setTimeout(onProviderAdded, 2000);
+  }, [onProviderAdded]);
+
+  // A connect or a sign-in went through: the dialog moves on to the last step
+  // itself, and the page reads its accounts again.
+  const handleConnected = useCallback(() => {
     // Provider tests are point-in-time results tied to the old credential.
     // OAuth reconnect can replace a credential without remounting this page,
     // so discard those results at the same boundary as the usage/account
@@ -1109,12 +1098,8 @@ export function ProvidersSection({
     // though the newly issued credential is already working.
     setTestResults({});
     setRefreshMsg({});
-    onProviderAdded?.();
-    // ProviderSetupScreen follows onSuccess with recheck(loadProviders), while
-    // config.changed covers external changes. Only the first-run readiness gate
-    // needs a delayed second check for discovery-backed providers.
-    if (onProviderAdded) setTimeout(onProviderAdded, 2000);
-  }, [closeModal, onProviderAdded]);
+    void loadProviders();
+  }, [loadProviders]);
 
   const handleRenameAccount = useCallback(
     async (profileId: string, name: string) => {
@@ -1267,178 +1252,80 @@ export function ProvidersSection({
     return () => clearTimeout(timer);
   }, [providers, disableExpiryTick]);
 
-  return (
-    // No card wrapper: this section IS the Providers page body, so a card here
-    // was a container inside the page container. `embedded` now only marks the
-    // in-modal use, which already sits on its own surface.
-    <div className="space-y-4">
-      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
-          pill plus the tip button) and never shrink, so on a narrow row the
-          title column absorbed the whole deficit and wrapped one word per
-          line. `flex-wrap` plus a text basis drops the actions onto a second
-          ROW as soon as both no longer fit.
+  /**
+   * One account's parts in the list: the provider's own band above the first
+   * account of each provider (header), what the row adds beside its name
+   * (status chips, the week's meter, the actions), and what sits under it (the
+   * last step offered again, the Used for panel, then refresh, sign-in and
+   * test results). The row's name, logo and kind are the list's own.
+   */
+  // A group's accounts share a type, so they mostly share what they are used for: said once, for the group, and only
+  // an account that differs says how.
+  const groupLines = new Map<string, ReturnType<typeof groupUsedFor>>();
+  for (const group of groupOf.values()) {
+    if (!groupLines.has(group.id)) groupLines.set(group.id, groupUsedFor(group.members.map((id) => usedFor[id])));
+  }
 
-          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
-          missed the case that actually bit us, since this card is also narrow
-          on a wide screen (embedded in the gate + provider modals). */}
-      {/* Two notes side by side: how linked accounts fail over, and what the
-          order means. They answer the same question from two angles, so they
-          read better as a pair than stacked. The failover note only appears
-          when some provider actually has several accounts, in which case the
-          guidance takes the full width on its own. */}
-      <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
-        {hasAccountGroups && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <span>
-              Linked accounts back each other up, top to bottom: when one hits its limit, the next
-              takes over — so your chosen model keeps working as long as any of its accounts has
-              capacity left.
-            </span>
-          </div>
+  const accountRowParts = (p: ProviderInfo, index: number) => {
+    const providerName = providerDisplayName(p.provider);
+    const test = testResults[p.id] ?? { status: "idle" as const };
+    // Operator intent outranks every failure state for what the row
+    // REPORTS (canon availability precedence): while you have this
+    // account off, "you turned it off" is the honest reason it is not
+    // serving, not whatever the failure bookkeeping also noticed.
+    const operatorDisabled = standingOperatorDisable(p);
+    // A group is accounts of one TYPE (provider and kind), two or more side by
+    // side; its header, drawn above the group's first account, names the type
+    // and carries the provider's switch. An account alone in its type has no
+    // header and is never drawn as if it belonged to the group above.
+    const group = groupOf.get(p.id);
+    const isGroupHead = group?.position === "start";
+    // Consumed, never derived: the runtime normalises aliased ids once.
+    const providerSwitchedOff = p.providerSwitchedOff === true;
+    // A rate limit reaches this row by two routes (providers.health as an
+    // account issue with no `until`, cooldowns.list with one); the cooldown
+    // tag wins for the reasons a cooldown covers, and an account the operator
+    // switched off says only that.
+    const accountIssue =
+      signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
+        ? undefined
+        : accountIssues[p.id];
+    const cooldownSaysIt =
+      !!cooldowns[p.id] &&
+      !operatorDisabled &&
+      (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
+    // Short weekly-quota bar, for whichever providers report one.
+    const weekWindow = providerUsage?.providers
+      ?.find((snap) => snap.profileId === p.id)
+      ?.windows?.find((w) => w.label === "Week");
+    const answer = usedFor[p.id];
+    // The last step of adding it was closed early: what can bill is held off
+    // until the operator chooses, and the row offers the step again.
+    const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
+
+    const groupSharedLine = isGroupHead && group ? groupLines.get(group.id)?.shared : undefined;
+    const header = isGroupHead ? (
+      /* The group's own band, above its first account: the type's name (the
+         provider, then the kind tag every row of the group shares) and the
+         provider's switch, title left and switch right. When the provider is
+         off this is where "Off" is said once. */
+      <div data-group-header>
+      <div
+        className={cn(
+          "flex items-center gap-2 px-3 pb-0.5 pt-3",
+          providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
         )}
-        <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <span>
-            Providers may expire; use the refresh button if you have problems. Drag to reorder —
-            when no model selections are made, providers are chosen in this order.
-          </span>
-        </div>
-      </div>
-
-      {/* Current providers list */}
-      {loading ? (
-        <div className="space-y-1.5">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="flex min-h-[4.5rem] items-center gap-3 pr-3 rounded-lg border border-border animate-pulse overflow-hidden">
-              <div className="shrink-0 h-[4.5rem] w-[4.5rem] border-r border-border bg-muted" />
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="h-4 w-24 rounded bg-muted" />
-                <div className="h-3 w-16 rounded bg-muted" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : providers.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
-            <Zap className="h-7 w-7 text-primary" />
-          </div>
-          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Agents need a model provider to think. Subscriptions cost 5–10× less than
-            API keys — start with one of these:
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            {QUICK_ADD_PROVIDERS.map((q) => (
-              <button
-                key={q.setupId}
-                onClick={() => openModal(q.setupId)}
-                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-              >
-                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
-                {q.name}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => openModal()}
-            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Or browse all providers →
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {/* The gap separates GROUPS (linked account segments zero it with
-              !mt-0), so it can be generous -- it is the visual group boundary. */}
-          {orderedProviders.map((p, i) => {
-            const providerName = providerDisplayName(p.provider);
-            const test = testResults[p.id] ?? { status: "idle" as const };
-            // Operator intent outranks every failure state for what the row
-            // REPORTS (canon availability precedence): while you have this
-            // account off, "you turned it off" is the honest reason it is not
-            // serving, not whatever the failure bookkeeping also noticed.
-            const operatorDisabled = standingOperatorDisable(p);
-            // Accounts of one provider move as ONE unit on cross-provider drags
-            // (provider priority), so render them as one segmented card: merged
-            // borders, no gap, each segment's bottom border doubling as the
-            // internal divider. Within the group a drag still reorders accounts.
-            const groupedWithPrev = orderedProviders[i - 1]?.provider === p.provider;
-            const groupedWithNext = orderedProviders[i + 1]?.provider === p.provider;
-            // The provider-level switch belongs to the GROUP, and the group has
-            // no element of its own -- it is merged borders across sibling
-            // cards. So it renders on the group's first card, which is its top
-            // edge. (A true overhang is not available: the card sets
-            // overflow-hidden to clip the segmented rounded corners.)
-            const isGroupHead = !groupedWithPrev;
-            // Consumed, never derived: my earlier local read matched ids by a
-            // plain lowercase compare and would have shown an ALIASED
-            // switched-off provider as on -- the exact defeat 25743a4e2's
-            // comment warns about. The runtime normalises once instead.
-            const providerSwitchedOff = p.providerSwitchedOff === true;
-            // A rate limit reaches this row by TWO routes: providers.health
-            // reports it as an account ISSUE (which carries no `until`), and
-            // cooldowns.list carries the real cooldown ROW (which does). When
-            // both arrive the row says the same thing twice -- once with a
-            // time, once without -- so the cooldown tag wins, because it is
-            // the one that can answer "for how long". Suppression is scoped to
-            // the reasons a cooldown actually covers: an auth or billing issue
-            // sitting alongside a cooldown is a DIFFERENT fact and still gets
-            // said. Do not paper over the missing time by copying the
-            // cooldown's `until` onto the issue line -- the issue path genuinely
-            // does not know it, and a surface must not invent what it was not told.
-            // The precedence noted above, applied: operator intent outranks the
-            // failure bookkeeping, so a row the operator switched off says only
-            // that. A limit it hit before being turned off is stale the moment
-            // it stops serving, and reporting both invites the reading that the
-            // switch failed to take.
-            const accountIssue =
-              signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
-                ? undefined
-                : accountIssues[p.id];
-            const cooldownSaysIt =
-              !!cooldowns[p.id] &&
-              !operatorDisabled &&
-              (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
-            const accountsInGroup = orderedProviders.filter(
-              (entry) => entry.provider === p.provider,
-            ).length;
-            // Shown when the provider/account distinction is real (more than
-            // one account) OR when it is already off -- the second half is a
-            // RECOVERY guarantee, not a nicety: a provider switched off by RPC
-            // or CLI, or one that drops to a single account while off, must
-            // stay reachable from the UI or the state is unrecoverable here.
-            const showProviderSwitch = isGroupHead && (accountsInGroup > 1 || providerSwitchedOff);
-            return (
-              <Fragment key={p.id}>
-              {showProviderSwitch && (
-                /* The provider's own row, above its account cards: the group
-                   finally has an element of its own. Deliberately NOT a
-                   wrapper -- it is a sibling, so per-account drag hit-testing
-                   (reorder.itemProps lives on the cards) is untouched, and it
-                   carries no itemProps of its own so it can never become a
-                   drop target.
-
-                   Title left, switch right: the convention the account rows
-                   below already use, so the eye finds controls in one column.
-
-                   When the group is off this row is where "Off" is said ONCE -- the group fact stated at the group, which is
-                   the operator's decluttering instinct landing at the right
-                   level. Per-account labels stay only where independently
-                   true, so turning the provider back on cannot reveal an
-                   account state that was quietly suppressed. */
-                <div className="flex items-center justify-between gap-3 px-3 pb-1.5 pt-1">
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <span
-                      className={`truncate text-sm font-semibold ${
-                        providerSwitchedOff ? "text-muted-foreground" : "text-foreground"
-                      }`}
-                    >
-                      {providerName}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
+        data-account-group={p.provider}
+      >
+        <span
+          className={cn("min-w-0 truncate text-sm font-semibold", providerSwitchedOff ? "text-muted-foreground" : "text-foreground")}
+          data-provider-band={p.provider}
+        >
+          {providerName}
+        </span>
+        <AccountKindLabel kind={group?.kind} />
+        {groupBillsPerUse(group) ? <BillingChip phrase="pay_per_use" /> : null}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
                       /* Sits immediately LEFT of the switch (operator
                          placement): the state and the control that changes it
@@ -1466,153 +1353,45 @@ export function ProvidersSection({
                         : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
                     }
                   />
-                  </div>
-                </div>
-              )}
-              <div
-                {...reorder.itemProps(i)}
-                className={`relative overflow-hidden border transition-all hover:shadow-sm ${
-                  // A provider row directly above owns the spacing.
-                  showProviderSwitch ? "!mt-0" : ""
-                } ${
-                  // The whole group greys while the provider is switched off --
-                  // muted tokens, never opacity, so the red state labels inside
-                  // stay legible (the cascade lesson: a child cannot be more
-                  // opaque than its parent). Grey informs here and blocks
-                  // nothing: every control below stays clickable.
-                  // Red border across the group while it is switched off, so
-                  // the state reads from the container's edge and not only
-                  // from the chip. The border colour is set here and the
-                  // neutral one below is skipped, or the two would fight.
-                  providerSwitchedOff
-                    ? `border-destructive/60 ${GROUP_SWITCHED_OFF_ROW_CLASSES}`
-                    : ""
-                } ${
-                  groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
-                } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
-                  reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
-                    ? "border-primary/40 bg-primary/5"
-                    : providerSwitchedOff
-                      ? // Skipped on purpose: the switched-off border is set
-                        // above. Emitting `border-border` as well would leave
-                        // two same-specificity colours racing on stylesheet
-                        // order instead of on intent.
-                        ""
-                      : "border-border"
-                } ${reorder.activeIndex === i ? "opacity-40" : ""} ${p.migratable ? "opacity-70" : ""}`}
-              >
-                  {/* Internal divider between linked accounts of one provider:
-                      a hairline with a chain link, so the group visibly reads
-                      as accounts chained to the same provider. */}
-                  {groupedWithPrev && (
-                    <div aria-hidden className="flex items-center px-3 pt-0.5 text-muted-foreground/50">
-                      <div className="h-px flex-1 bg-border" />
-                      <Link2 className="mx-2 h-3 w-3 shrink-0" />
-                      <div className="h-px flex-1 bg-border" />
-                    </div>
-                  )}
-                  <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
-                    {/* The GRIP is the drag source, not the whole card. A
-                        `draggable` card covers the entire list, and on iOS
-                        Safari touching one starts a drag lift instead of
-                        scrolling -- which left the list, and the buttons below
-                        it, unreachable on a phone. Confining the gesture to the
-                        handle leaves the rest of the card scrollable.
-                        Wide enough to be a real touch target. */}
-                    <div
-                      {...reorder.handleProps(i)}
-                      title="Drag to reorder"
-                      aria-label={`Reorder ${providerName}`}
-                      className="shrink-0 self-stretch flex items-center justify-center w-8 -mr-1.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </div>
-                    {/* Logo + identity open the full-detail modal; the action
-                        buttons stay separate so they aren't nested in a button. */}
-                    <button
-                      type="button"
-                      onClick={() => setDetailProvider(p)}
-                      title="View provider details"
-                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch rounded-lg px-1.5 text-left transition-colors hover:bg-accent/40 group"
-                    >
-                    <ProviderLogo
-                      providerId={p.provider}
-                      name={providerName}
-                      className={`h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-border ${
-                        providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
-                      }`}
-                      fallbackClassName={providerColor(p.provider)}
-                      fallback={p.source === "env" ? (
-                        <Globe className="w-5 h-5 sm:w-6 sm:h-6" />
-                      ) : p.type === "oauth" ? (
-                        <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
-                      ) : (
-                        undefined
-                      )}
-                    />
+        </div>
+      </div>
+        {groupSharedLine && group ? (
+          /* What the group is used for, once: its accounts share a type, so they
+             share the answer. Opening it opens each account's own panel under
+             that account, so a switch always changes the one account it sits on. */
+          <div className="px-3 pb-1 text-xs" data-group-used-for={group.id}>
+            <button
+              type="button"
+              aria-expanded={groupPanelOpen[group.id] === true}
+              onClick={() => setGroupPanelOpen((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
+              className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+            >
+              <SummaryWithChevron
+                text={usedForSummary(groupSharedLine)}
+                open={groupPanelOpen[group.id] === true}
+              />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
 
-                    <div className="flex-1 min-w-0">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-sm font-medium text-foreground truncate">{providerName}</span>
-                        <AccountKindLabel kind={p.accountKind} />
-                      </div>
-                      {/* The provider's default pick: what routing leads with
-                          when nothing is specified (recommended row, else the
-                          first agentic model). */}
-                      {flagships[p.provider] && (
-                        <div className="text-[11px] text-muted-foreground truncate mt-0.5" title="Default model — what routing picks from this provider when nothing is specified">
-                          Default: <span className="font-mono">{flagships[p.provider]}</span>
-                        </div>
-                      )}
-                      {/* Credential-type line. Hidden for OAuth providers --
-                          the signed-in account (email + plan) below says more
-                          than a bare "OAuth" badge. */}
-                      {p.type !== "oauth" && (
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[11px] text-muted-foreground font-mono truncate">
-                            {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
-                          </span>
-                        </div>
-                      )}
-                      {p.migratable && (
-                        <div className="text-[10px] text-[hsl(var(--status-warn))] mt-0.5">
-                          Legacy env key
-                        </div>
-                      )}
-
-                      {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
-                          Email + plan badge, with org / rate tier underneath.
-                          Email is optional -- some tokens expose only the plan. */}
-                      {(p.customName || p.account?.email || p.account?.planLabel) && (
-                        <div className="mt-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            {p.customName && (
-                              <span className="truncate text-[11px] font-medium text-foreground" title={p.customName}>
-                                {p.customName}
-                              </span>
-                            )}
-                            {/* Only when there is no name to show instead. A
-                                name is what the operator called this account,
-                                so "alex**@gmail.com" beside it identifies
-                                nothing they did not already know and reads as
-                                clutter. Masked either way (hover too -- a
-                                title would leak the full address); the detail
-                                panel shows the real value. */}
-                            {!p.customName && p.account?.email && (
-                              <span
-                                className="truncate text-[11px] text-foreground"
-                                title={maskAccountIdentity(p.account.email)}
-                              >
-                                {maskAccountIdentity(p.account.email)}
-                              </span>
-                            )}
-                            {p.account?.planLabel && (
-                              <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
-                                {p.account.planLabel}
-                              </span>
-                            )}
-                          </div>
-                        </div>
+    const controls = (
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {!group && providerSwitchedOff && (
+                        /* The provider's switch lives on a group's header, and an
+                           account alone in its type has none. A provider switched
+                           off must stay reachable from here (the recovery
+                           guarantee), so the way back is on the row. */
+                        <button
+                          type="button"
+                          disabled={switchingProvider === p.provider.toLowerCase()}
+                          onClick={() => void handleToggleProvider(p.provider, true)}
+                          className="inline-flex h-8 items-center rounded-full bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run.`}
+                        >
+                          {`Switch ${providerName} on`}
+                        </button>
                       )}
                       {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
@@ -1633,53 +1412,27 @@ export function ProvidersSection({
                           <span className="truncate">{accountIssue.title}</span>
                         </div>
                       )}
-                    </div>
-
-                      <ChevronRight className="mr-1 h-4 w-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground" />
-                    </button>
-
-                    {/* Every control in this strip is pinned to h-7 rather than
-                        left to whatever its padding happens to produce. They
-                        used to fall into two heights -- 24px for the ones
-                        carrying text or a tag, 28px for the icon buttons --
-                        which nobody could see until a state tag gained a solid
-                        background and the ragged edge showed. Height is stated
-                        here; a control that needs to be wider (Remove, which
-                        swaps to a "Remove?" label) varies its width, never its
-                        height. */}
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      {/* MIGRATE: move a legacy env-var credential onto the secure
-                          store (auth-profiles + providers.db) -- hot, no restart.
-                          Only shown for migratable env rows. */}
-                      {p.migratable && (
-                        <button
-                          onClick={() => setMigrateAsk(p)}
-                          disabled={migrating === p.id}
-                          className="flex h-7 items-center gap-1 px-2 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                          title={
-                            p.envSource === "process"
-                              ? "This key comes from a container/system env var. Migrate copies it into the secure store (no restart); the env var stays as an inert fallback."
-                              : "This provider's key lives in an env var (legacy). Migrate moves it into the secure store so it's managed here -- no runtime restart."
-                          }
-                        >
-                          {migrating === p.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <span>Migrate</span>
-                          )}
-                        </button>
-                      )}
-                      {/* An account you turned off reads as OFF, in your own
-                          words, in the strong operator-intent tone (solid
-                          `--destructive` with white text) -- the loudest state
-                          on the row, because it holds until you lift it, while
-                          a rate limit's amber is transient and heals itself.
-                          The colour comes from the shared map so a palette
-                          ruling lands here too; the geometry is this row's.
-                          The tag takes the state slot outright: showing
-                          "Cooling 20m" beside it would answer a question
-                          nobody asked, since nothing is routing here either
-                          way. */}
+                    {/* The row keeps only its STATUS chips visible -- Off,
+                        Signed out, Cooling -- each stated once, in the
+                        operator-intent weight it always had. Every action
+                        that used to sit beside them as its own icon button
+                        (migrate, turn back on, sign in again, turn off, test,
+                        refresh, remove) now lives behind the single "..."
+                        trigger's panel, so a grouped list of linked accounts
+                        doesn't repeat 4-5 icon buttons per row. */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* A reserved width, empty or not: at most one of the three
+                          chips below ever shows, and without a reserved slot
+                          for "none of them" the week bar after it would sit
+                          hard against the menu on a quiet row and further out
+                          on a row with a chip -- the same drift the bar's own
+                          fixed label column already fixes on the other side.
+                          A floor, not a cap, and the chip never wraps: a fixed
+                          7.5rem broke "Cooling 2h 44m" onto two lines that
+                          spilled out of its 28px chip. This strip sits at the
+                          row's right end, so a wider chip grows the slot to its
+                          left and the bar and the menu stay where they are. */}
+                      <span className="flex items-center whitespace-nowrap sm:min-w-[7.5rem] sm:shrink-0">
                       {/* Operator ruling: while the WHOLE provider is off, the
                           per-account Off tags come down -- the group states it
                           once, at the level the operator acted on, instead of
@@ -1687,46 +1440,25 @@ export function ProvidersSection({
                           is untouched underneath and its tag returns the moment
                           the provider comes back on. */}
                       {operatorDisabled && !providerSwitchedOff && (
-                        <>
-                          <span
-                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
-                            title={
-                              (operatorDisabled.until === null
-                                ? "You turned this account off. It stays off until you turn it back on."
-                                : `You turned this account off until ${formatAvailabilityUntil(
-                                    operatorDisabled.until,
-                                  )}. It comes back on by itself then.`) +
-                              " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
-                              (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
-                            }
-                          >
-                            <Ban className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">
-                              {operatorDisabled.until === null
-                                ? "Off"
-                                : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
-                            </span>
+                        <span
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
+                          title={
+                            (operatorDisabled.until === null
+                              ? "You turned this account off. It stays off until you turn it back on."
+                              : `You turned this account off until ${formatAvailabilityUntil(
+                                  operatorDisabled.until,
+                                )}. It comes back on by itself then.`) +
+                            " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
+                            (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
+                          }
+                        >
+                          <Ban className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">
+                            {operatorDisabled.until === null
+                              ? "Off"
+                              : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
                           </span>
-                          {/* One click back on -- the ruled re-enable, and the
-                              operator asked for it BOLD: while an account is
-                              off, turning it back on is the one thing you came
-                              to this row to do, so it carries solid primary
-                              weight instead of sitting quiet among the muted
-                              icon actions beside it. */}
-                          <button
-                            onClick={() => void handleReEnableAccount(p)}
-                            disabled={disablingAccount === p.id}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-                            title={`Turn ${providerName} back on`}
-                            aria-label={`Turn ${providerName} back on`}
-                          >
-                            {disablingAccount === p.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Power className="w-4 h-4" strokeWidth={2.75} />
-                            )}
-                          </button>
-                        </>
+                        </span>
                       )}
                       {/* Keep the signed-out state visible, but do not let a
                           cached usage snapshot veto the exact-account probe.
@@ -1734,202 +1466,306 @@ export function ProvidersSection({
                           rotate to a healthy sibling, so Test is now an honest
                           way to re-check a credential after reconnect. */}
                       {!operatorDisabled && signedOutAccounts[p.id] && (
-                        <>
-                          <span
-                            className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
-                            title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
-                          >
-                            <UserX className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Signed out</span>
+                        <span
+                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
+                          title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
+                        >
+                          <UserX className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Signed out</span>
+                        </span>
+                      )}
+                      {/* Solid red with white text, at the same scale as the
+                          "Off until" tag -- OPERATOR RULING: the tinted amber
+                          chip was too quiet to notice on a page you scan ("too
+                          small ... should be a decent red label with white
+                          writing"). Suppressed while the account is off or
+                          signed out, same precedence as the Test/Clear-cooldown
+                          choice below: one state wins the slot. */}
+                      {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] && (
+                        <span
+                          className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
+                            "intent",
+                          )}`}
+                          title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
+                            cooldowns[p.id].until,
+                          )}.`}
+                        >
+                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">
+                            Cooling {formatCooldownRemaining(cooldowns[p.id].until, nowMs)}
                           </span>
-                          {/* One click to sign this account back in, the same
-                              shape as the Off tag's way back on. It opens the
-                              sign-in for THIS row, so the callback knows which
-                              account it is meant to reconnect and can say so
-                              when the browser signs in as a different one. The
-                              refresh button below would get there too, but
-                              only after spending a refresh the provider has
-                              already refused. */}
-                          <button
-                            onClick={() => openModal(setupIdForProvider(p), p.id)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors"
-                            title={`Sign in to ${providerName} again`}
-                            aria-label={`Sign in to ${providerName} again`}
-                          >
-                            <LogIn className="w-4 h-4" strokeWidth={2.75} />
-                          </button>
-                        </>
+                        </span>
                       )}
-                      {/* Turn off: park this account without disconnecting it.
-                          Sits to the LEFT of Test (operator placement): the
-                          two controls you reach for on a working account come
-                          first, and Remove stays at the far end where the
-                          irreversible action belongs. Hidden while it IS off;
-                          the tag above owns that state and its own one-click
-                          way back -- and gone entirely while the whole
-                          PROVIDER is off, because parking one account inside a
-                          switched-off provider changes nothing. */}
-                      {!operatorDisabled && !providerSwitchedOff && p.source === "profile" && (
-                        <Popover
-                          open={disableMenuFor === p.id}
-                          onOpenChange={(open) => setDisableMenuFor(open ? p.id : null)}
+                      </span>
+
+                      {/* The week window, short: no label, no reset line,
+                          just the fill -- the full breakdown is one click
+                          away in the detail modal. To the left of the "..."
+                          trigger and the right of any status chip, so it
+                          lands in the same spot on a grouped row or a
+                          standalone one, "Claude Pro" or "Claude Max 20x"
+                          alike. Only for providers that report one. */}
+                      {weekWindow && (
+                        <span
+                          className="hidden h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted sm:block"
+                          role="meter"
+                          title={`Week: ${Math.round(weekWindow.usedPercent)}% used`}
+                          aria-label={`Week usage: ${Math.round(weekWindow.usedPercent)}% used`}
+                          aria-valuenow={Math.round(weekWindow.usedPercent)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
                         >
-                          <PopoverTrigger asChild>
-                            <button
-                              disabled={disablingAccount === p.id}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                              title={`Turn ${providerName} off for a while`}
-                              aria-label={`Turn ${providerName} off`}
-                            >
-                              {disablingAccount === p.id ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Power className="w-4 h-4" strokeWidth={2.75} />
-                              )}
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent align="end" arrow className="w-60 p-1.5">
-                            <p className="px-2 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground">
-                              Stop using this account for a while. Your other accounts carry the
-                              work, and it stays connected — nothing is signed out or deleted.
-                            </p>
-                            {DISABLE_DURATIONS.map((option) => (
-                              <button
-                                key={option.label}
-                                onClick={() => void handleDisableAccount(p, option.durationMs)}
-                                className="flex w-full items-center rounded px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-                              >
-                                {option.label}
-                              </button>
-                            ))}
-                          </PopoverContent>
-                        </Popover>
-                      )}
-
-                      {/* Test STAYS while an account is off (operator ruling,
-                          superseding the earlier hide): the probe is pinned to
-                          this exact profile and still works, so re-checking a
-                          credential is a legitimate thing to do on an account
-                          you have deliberately parked.
-
-                          The COOLING tag is still suppressed while it is off,
-                          which is why the operator-disable test rides this
-                          condition too: one state wins the slot, and your own
-                          intent outranks a cooldown for what the row reports.
-                          Dropping the guard wholesale to free Test also freed
-                          the cooling tag and put two answers on one row. */}
-                      {(!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
-                        <>
-                          {/* Solid red with white text, at the same scale as the
-                              "Off until" tag -- OPERATOR RULING: the tinted
-                              amber chip was too quiet to notice on a page you
-                              scan ("too small ... should be a decent red label
-                              with white writing").
-
-                              This deliberately overrides the tone rule that
-                              reserved red for the operator's own choices and
-                              gave automatic states amber. Do NOT quietly put
-                              it back to amber for consistency: the operator
-                              chose prominence over the colour split, knowing
-                              it, and the two states stay distinguishable by
-                              the snowflake icon and the "Cooling" wording
-                              rather than by hue. */}
                           <span
-                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
-                              "intent",
-                            )}`}
-                            title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
-                              cooldowns[p.id].until,
-                            )}.`}
-                          >
-                            <Snowflake className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">
-                              Cooling {formatCooldownRemaining(cooldowns[p.id].until, nowMs)}
-                            </span>
-                          </span>
-                          <button
-                            onClick={() => void handleClearCooldown(p)}
-                            disabled={clearingCooldown === p.id}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                            title="Clear cooldown"
-                          >
-                            {clearingCooldown === p.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <X className="w-4 h-4" />
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        /* Test button — label hidden on mobile, icon only. */
-                        <button
-                          onClick={() => void handleTest(p)}
-                          disabled={test.status === "testing"}
-                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                          title={test.status === "media"
-                            ? test.specialist === "judgement"
-                              ? "Decision-model-only provider -- there is no chat model to test. The key was checked with the provider when it was connected."
-                              : "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
-                            : "Test credential"}
-                        >
-                          {test.status === "testing" ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : test.status === "ok" ? (
-                            <Check className="w-4 h-4 text-green-500" />
-                          ) : test.status === "fail" ? (
-                            <X className="w-4 h-4 text-destructive" />
-                          ) : test.status === "media" ? (
-                            test.specialist === "judgement" ? (
-                              <Scale className="w-4 h-4 text-emerald-500" />
-                            ) : (
-                              <ImageIcon className="w-4 h-4 text-sky-500" />
-                            )
-                          ) : (
-                            <Zap className="w-4 h-4" />
-                          )}
-                          <span className="hidden sm:inline text-xs">Test</span>
-                        </button>
-                        ))}
-
-                      {/* Refresh / Re-auth button -- only for OAuth providers */}
-                      {p.type === "oauth" && (
-                        <button
-                          onClick={() => void handleRefresh(p)}
-                          disabled={refreshing === p.id}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
-                          title="Refresh token (re-authenticates if refresh fails)"
-                        >
-                          {refreshing === p.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <RefreshCw className="w-4 h-4" />
-                          )}
-                        </button>
+                            className={`block h-full rounded-full ${usageBarColor(weekWindow.usedPercent)}`}
+                            style={{ width: `${Math.max(0, Math.min(100, weekWindow.usedPercent))}%` }}
+                          />
+                        </span>
                       )}
 
-
-                      {/* Remove button (two-step) */}
-                      <button
-                        onClick={() => handleRemoveClick(p.id)}
-                        disabled={removing === p.id}
-                        className={`inline-flex h-7 items-center justify-center rounded px-1.5 transition-colors disabled:opacity-50 ${
-                          confirmRemove === p.id
-                            ? "bg-destructive/10 text-destructive"
-                            : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                        }`}
-                        title={confirmRemove === p.id ? "Click again to confirm" : "Remove provider"}
+                      <Popover
+                        open={actionsMenuFor === p.id}
+                        onOpenChange={(open) => {
+                          setActionsMenuFor(open ? p.id : null);
+                          if (!open) setDisableMenuFor(null);
+                        }}
                       >
-                        {removing === p.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : confirmRemove === p.id ? (
-                          <span className="text-xs font-medium px-0.5">Remove?</span>
-                        ) : (
-                          <Trash2 className="w-4 h-4" />
-                        )}
-                      </button>
+                        <PopoverTrigger asChild>
+                          {/* Its own glyph: the grip's menu (a click on the grip) is the one that moves the row. */}
+                          <button
+                            className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:size-11"
+                            aria-label={`${providerName} account actions`}
+                            title="Test, refresh, turn off or remove this account"
+                          >
+                            <SlidersHorizontal className="size-4" aria-hidden="true" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" arrow className="w-60 max-w-[calc(100vw-2rem)] p-2">
+                          {disableMenuFor === p.id ? (
+                            /* Turn off: park this account without disconnecting
+                               it. A drill-down step in the same panel, not a
+                               nested popover -- Back returns to the action list. */
+                            <div className="space-y-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setDisableMenuFor(null)}
+                                className="-ml-1 mb-1 flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                              >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                                Back
+                              </button>
+                              <p className="px-2.5 pb-1.5 pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                                Stop using this account for a while. Your other accounts carry the
+                                work, and it stays connected: nothing is signed out or deleted.
+                              </p>
+                              {DISABLE_DURATIONS.map((option) => (
+                                <button
+                                  key={option.label}
+                                  onClick={() => {
+                                    void handleDisableAccount(p, option.durationMs);
+                                    setDisableMenuFor(null);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-0.5">
+                              {/* MIGRATE: move a legacy env-var credential onto
+                                  the secure store (auth-profiles + providers.db)
+                                  -- hot, no restart. Only shown for migratable
+                                  env rows. */}
+                              {p.migratable && (
+                                <ProviderAccountActionItem
+                                  icon={Key}
+                                  tone="primary"
+                                  title={migrating === p.id ? "Migrating…" : "Migrate"}
+                                  description={
+                                    p.envSource === "process"
+                                      ? "Comes from a container/system env var. Copies it into the secure store; the env var stays as a fallback."
+                                      : "Lives in an env var (legacy). Moves it into the secure store so it's managed here."
+                                  }
+                                  onClick={() => {
+                                    setMigrateAsk(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={migrating === p.id}
+                                />
+                              )}
+                              {/* One click back on -- the ruled re-enable, and
+                                  the operator asked for it BOLD: while an
+                                  account is off, turning it back on is the one
+                                  thing you came here to do. */}
+                              {operatorDisabled && !providerSwitchedOff && (
+                                <ProviderAccountActionItem
+                                  icon={Power}
+                                  tone="primary"
+                                  title={disablingAccount === p.id ? "Turning back on…" : "Turn back on"}
+                                  description={`Start routing to ${providerName} on this account again.`}
+                                  onClick={() => {
+                                    void handleReEnableAccount(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={disablingAccount === p.id}
+                                />
+                              )}
+                              {/* One click to sign this account back in, the
+                                  same weight as the Off tag's way back on. It
+                                  opens the sign-in for THIS row, so the
+                                  callback knows which account it is meant to
+                                  reconnect. */}
+                              {!operatorDisabled && signedOutAccounts[p.id] && (
+                                <ProviderAccountActionItem
+                                  icon={LogIn}
+                                  tone="primary"
+                                  title="Sign in again"
+                                  description="This account's sign-in has expired; reconnect it to use it again."
+                                  onClick={() => {
+                                    openModal(setupIdForProvider(p), p.id);
+                                    setActionsMenuFor(null);
+                                  }}
+                                />
+                              )}
+                              {/* Hidden while the account IS off (the tag above
+                                  owns that state) and while the whole PROVIDER
+                                  is off, because parking one account inside a
+                                  switched-off provider changes nothing. */}
+                              {!operatorDisabled && !providerSwitchedOff && p.source === "profile" && (
+                                <ProviderAccountActionItem
+                                  icon={PowerOff}
+                                  title="Turn off"
+                                  description="Park this account for a while without disconnecting it. Your other accounts carry the work."
+                                  onClick={() => setDisableMenuFor(p.id)}
+                                  disabled={disablingAccount === p.id}
+                                />
+                              )}
+                              {/* Test STAYS available while an account is off
+                                  (operator ruling): the probe is pinned to this
+                                  exact profile and still works, so re-checking
+                                  a credential is legitimate on a parked
+                                  account. It and Clear cooldown share one slot
+                                  -- one state wins, same precedence as the tag
+                                  above. */}
+                              {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
+                                <ProviderAccountActionItem
+                                  icon={Snowflake}
+                                  title={clearingCooldown === p.id ? "Clearing…" : "Clear cooldown"}
+                                  description={`Rate-limited (${cooldowns[p.id].reason}); recovers ${formatLocalInstant(
+                                    cooldowns[p.id].until,
+                                  )}.`}
+                                  onClick={() => {
+                                    void handleClearCooldown(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={clearingCooldown === p.id}
+                                />
+                              ) : (
+                                <ProviderAccountActionItem
+                                  icon={test.status === "ok" ? Check : test.status === "fail" ? X : Zap}
+                                  title={test.status === "testing" ? "Testing…" : "Test"}
+                                  description={
+                                    test.status === "ok"
+                                      ? "Last check passed. Run it again any time."
+                                      : test.status === "fail"
+                                        ? "Last check failed. Try again."
+                                        : "Check this account works right now."
+                                  }
+                                  onClick={() => {
+                                    void handleTest(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={test.status === "testing"}
+                                />
+                              )}
+                              {/* Refresh / Re-auth -- only for OAuth providers */}
+                              {p.type === "oauth" && (
+                                <ProviderAccountActionItem
+                                  icon={RefreshCw}
+                                  title={refreshing === p.id ? "Refreshing…" : "Refresh"}
+                                  description="Re-authenticates if the refresh fails."
+                                  onClick={() => {
+                                    void handleRefresh(p);
+                                    setActionsMenuFor(null);
+                                  }}
+                                  disabled={refreshing === p.id}
+                                />
+                              )}
+                              {/* Remove (two-step): the first click sets the
+                                  confirm state and keeps the panel open so the
+                                  second click lands on the same row; it also
+                                  auto-reverts after 3s. */}
+                              <ProviderAccountActionItem
+                                icon={Trash2}
+                                tone="destructive"
+                                title={
+                                  removing === p.id
+                                    ? "Removing…"
+                                    : confirmRemove === p.id
+                                      ? "Confirm remove"
+                                      : "Remove"
+                                }
+                                description={
+                                  confirmRemove === p.id
+                                    ? "This disconnects the account for good."
+                                    : "Disconnect this account. You can reconnect it later."
+                                }
+                                onClick={() => {
+                                  const wasConfirming = confirmRemove === p.id;
+                                  handleRemoveClick(p.id);
+                                  if (wasConfirming) setActionsMenuFor(null);
+                                }}
+                                disabled={removing === p.id}
+                              />
+                            </div>
+                          )}
+                        </PopoverContent>
+                      </Popover>
                     </div>
-                  </div>
+      </div>
+    );
 
+    // In a group the line is the group's, said once on its header. An account shows its own only where it differs from
+    // the group (how, in one sentence), or when it is opened: from the group's line, or by a link that names it.
+    const groupLine = group ? groupLines.get(group.id) : undefined;
+    const memberIndex = group ? group.members.indexOf(p.id) : -1;
+    const ownDifference = groupLine?.differences[memberIndex];
+    const showOwnUsedFor =
+      !group || ownDifference !== undefined || panelOpen[p.id] === true || groupPanelOpen[group.id] === true;
+
+    const footer = (
+      <>
+        {stepOffered ? (
+          <Notice tone="warning" compact className="my-1" data-step-offered={p.id}>
+            <NoticeText>Not finished: anything it can bill for stays off until you choose what it is used for.</NoticeText>
+            <NoticeText>
+              <button
+                type="button"
+                onClick={() => openStep(p)}
+                className="inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              >
+                Choose what it is used for
+              </button>
+            </NoticeText>
+          </Notice>
+        ) : null}
+        {answer && answer.rows.length > 0 && showOwnUsedFor ? (
+          <AccountUsedForPanel
+            answer={answer}
+            accountName={accountName(p)}
+            biller={providerName}
+            nameOf={nameOfAccount}
+            open={
+              group
+                ? (panelOpen[p.id] ?? groupPanelOpen[group.id] ?? false)
+                : (panelOpen[p.id] ?? false)
+            }
+            onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
+            onSwitch={(kind, place) => switchUse(p, kind, place)}
+            closedSummary={ownDifference}
+          />
+        ) : null}
                   {/* Refresh message row -- animates into view. A failure
                       stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
@@ -1980,7 +1816,7 @@ export function ProvidersSection({
                   {/* Test result row -- animates into view */}
                   <div
                     className="grid transition-[grid-template-rows] duration-150 ease-out"
-                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" || test.status === "media" ? "1fr" : "0fr" }}
+                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" ? "1fr" : "0fr" }}
                   >
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
@@ -1988,15 +1824,16 @@ export function ProvidersSection({
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
                             <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
                             <span className={`${TEST_RESULT_LINE_CLASSES} text-muted-foreground`}>
-                              Testing connection...
+                              Testing this account…
                             </span>
                           </div>
                         )}
                         {test.status === "ok" && (
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
                             <Check className="h-3 w-3 shrink-0 text-green-500" />
-                            <span className={`${TEST_RESULT_LINE_CLASSES} text-green-600`}>
-                              {test.model} &middot; {test.latencyMs}ms
+                            {/* Which test ran, what it found and how long it took, in the provider's own terms. */}
+                            <span className={`${TEST_RESULT_LINE_CLASSES} text-green-600`} title={test.line}>
+                              {test.line}
                             </span>
                           </div>
                         )}
@@ -2011,7 +1848,7 @@ export function ProvidersSection({
                              once, put the human sentence in body text, and
                              fold the machine string away. */
                           const issue = test.issue;
-                          const title = issue?.title ?? "Provider test failed";
+                          const title = issue?.title ?? test.title ?? "The test failed";
                           const message = issue?.message ?? test.error ?? "";
                           /* Suppress the title only when the row above is
                              ACTUALLY carrying it -- same account, same words,
@@ -2064,6 +1901,12 @@ export function ProvidersSection({
                                   </button>
                                 )}
                               </div>
+                              {test.method && (
+                                /* Which test ran, so a failure says what was tried as well as what went wrong. */
+                                <div className="ml-[1.125rem] text-xs text-muted-foreground" data-account-test-method>
+                                  {test.method}
+                                </div>
+                              )}
                               {detail && detailOpen && (
                                 <div className="ml-[1.125rem] break-words rounded bg-muted/60 px-1.5 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
                                   {detail}
@@ -2072,93 +1915,130 @@ export function ProvidersSection({
                             </div>
                           );
                         })()}
-                        {/* Media-only provider (e.g. fal): no chat probe runs, so
-                            the API was NOT called. Report the honest "configured"
-                            state and name the real check (verifyHint), rather than
-                            implying the credential is verified. */}
-                        {test.status === "media" && (
-                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            {test.specialist === "judgement" ? (
-                              <Scale className="h-3 w-3 shrink-0 text-emerald-500" />
-                            ) : (
-                              <ImageIcon className="h-3 w-3 shrink-0 text-sky-500" />
-                            )}
-                            <span
-                              className={`${TEST_RESULT_LINE_CLASSES} ${test.specialist === "judgement" ? "text-emerald-600" : "text-sky-600"}`}
-                            >
-                              {test.verifyHint ?? "Configured: generate media to verify"}
-                            </span>
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>
-              </div>
-              </Fragment>
-            );
-          })}
+
+      </>
+    );
+    return { header, controls, footer };
+  };
+
+  const rowParts = new Map(orderedProviders.map((row, index) => [row.id, accountRowParts(row, index)]));
+  const rowTitles = new Map<string, ReactNode>(
+    orderedProviders.map((row): [string, ReactNode] => [
+      row.id,
+      <AccountRowName
+        key={row.id}
+        name={accountName(row)}
+        customName={row.customName}
+        defaultName={accountName({ ...row, customName: undefined })}
+        editing={renamingId === row.id}
+        onEditingChange={(next) => setRenamingId(next ? row.id : null)}
+        onRename={row.source === "profile" ? (name) => handleRenameAccount(row.id, name) : undefined}
+      />,
+    ]),
+  );
+
+  return (
+    // No card wrapper: this section IS the Accounts page body, so a card here
+    // was a container inside the page container. `embedded` now only marks the
+    // in-modal use, which already sits on its own surface.
+    <div className="space-y-4">
+      {/* The top line: what can add to a bill, and any kind nothing is used
+          for automatically (routing experience, section 05). */}
+      {!loading && providers.length > 0 ? (
+        <ProvidersBillLine
+          accounts={billLineAccounts}
+          quietKinds={quietKinds}
+          onShow={showAccount}
+          complete={usedForComplete}
+        />
+      ) : null}
+
+      {/* Current providers list */}
+      {loading ? (
+        // The lists' own loader: the space is held and the skeleton joins after
+        // 300 ms, so a fast load never flashes one.
+        <RoutingList rows={[]} line={false} loading onChange={() => {}} />
+      ) : providers.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
+            <Zap className="h-7 w-7 text-primary" />
+          </div>
+          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            Agents need a model provider to think. Subscriptions cost 5-10x less than
+            API keys, so start with one of these:
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {QUICK_ADD_PROVIDERS.map((q) => (
+              <button
+                key={q.setupId}
+                onClick={() => openModal(q.setupId)}
+                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
+                {q.name}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => openModal()}
+            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Or browse all providers →
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <RoutingList
+            rows={accountRows.map((row) => ({ ...row, title: rowTitles.get(row.id) }))}
+            line={false}
+            plainWhenAlone
+            label="Accounts"
+            automaticHeading={embedded ? "Accounts" : undefined}
+            automaticHint="Tried in this order when more than one can serve."
+            onChange={(_next, move) => void handleListMove(move)}
+            disabled={movingAccount}
+            renderHeader={(row) => rowParts.get(row.id)?.header}
+            renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderFooter={(row) => rowParts.get(row.id)?.footer}
+            onOpen={(row) => {
+              const info = providerById.get(row.id);
+              if (info) setDetailProvider(info);
+            }}
+          />
         </div>
       )}
 
-      {/* Add provider button at the bottom -- hidden when empty, since the
-          empty state carries its own quick-add chips + CTA. */}
-      {providers.length > 0 && (
+      {/* Embedded (the first-run and update gates) has no page header to carry
+          the top-right "Add an account" action, so it keeps its own button here;
+          the real Settings page gets it from the title row instead. */}
+      {embedded && providers.length > 0 && (
         <button
           onClick={() => openModal()}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          Add provider
+          Add an account
         </button>
       )}
 
-      {/* Add/re-auth provider dialog. The Radix portal keeps this viewport-bound
-          when ProvidersSection is embedded inside another dialog. */}
-      <Dialog
-        open={showModal}
-        onOpenChange={(open) => {
-          if (open || modalBusy) return;
-          closeModal();
-          // A sign-in that failed in the dialog is now on the card's record.
+      {/* The Add an account dialog: every way in on this page opens this one. Closing it reads the accounts
+          again: a sign-in that failed in it is on the card's record, and a last step closed early leaves its row
+          offering it again. */}
+      <AddAccountDialog
+        open={addOpen}
+        opensOn={addOpening}
+        onClose={() => {
+          setAddOpen(false);
           void loadProviders();
         }}
-      >
-        <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
-          onInteractOutside={(event) => {
-            if (modalBusy) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (modalBusy) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (modalReturnFocusRef.current?.isConnected) modalReturnFocusRef.current.focus();
-          }}
-        >
-          <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
-            <DialogTitle className="text-base">
-              {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              Choose and connect an AI provider.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 overflow-y-auto p-6">
-            <ProviderSetupScreen
-              key={modalProviderId ?? "add"}
-              recheck={loadProviders}
-              embedded
-              onSuccess={handleAddSuccess}
-              onSelectedNameChange={setAddingName}
-              initialProviderId={modalProviderId}
-              initialProfileId={modalProfileId}
-              notice={modalNotice}
-              onBusyChange={setModalBusy}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
+        onConnected={handleConnected}
+        onAdded={announceAdded}
+        nameOf={nameOfAccount}
+      />
 
       {/* Migrate asks the data terms question before a key goes into use. */}
       {migrateAsk && (
@@ -2184,11 +2064,13 @@ export function ProvidersSection({
           providerId={detailProvider.provider}
           profileId={detailProvider.id}
           title={providerDisplayName(detailProvider.provider)}
+          defaultName={accountName({ ...detailProvider, customName: undefined })}
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}
           catalogueAccount={detailProvider.catalogueAccount}
           catalogueLinks={detailProvider.catalogueLinks}
           accountKind={detailProvider.accountKind}
+          uses={usedFor[detailProvider.id]?.rows}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"
@@ -2196,7 +2078,7 @@ export function ProvidersSection({
               : undefined
           }
           credential={{
-            authType: credTypeBadge(detailProvider),
+            authType: detailProvider.keyless ? "No key (a keyless endpoint)" : credTypeBadge(detailProvider),
             keyPreview: detailProvider.preview,
             source:
               detailProvider.source === "env"

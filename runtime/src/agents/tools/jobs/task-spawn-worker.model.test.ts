@@ -60,6 +60,13 @@ vi.mock("../../../jobs/store/worker-ledger.js", () => ({
 }));
 vi.mock("../../../jobs/store/task-sessions.js", () => ({ recordTaskSession: vi.fn() }));
 vi.mock("../../announce-suppression/worker-inflight.js", () => ({ markWorkerInFlight: vi.fn() }));
+// Whether a decision model can answer, for `auto`: answering unless a test says not.
+const auto = vi.hoisted(() => ({ unavailable: undefined as string | undefined }));
+vi.mock("../../auto-model/available.js", () => ({ autoModelUnavailable: () => auto.unavailable }));
+vi.mock("../../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../config/config.js")>()),
+  loadConfig: () => ({}),
+}));
 
 const { createTaskSpawnWorkerTool, TaskSpawnWorkerInput } = await import("./task-spawn-worker.js");
 
@@ -174,5 +181,50 @@ describe("task_spawn_worker — naming the worker's model and effort", () => {
       // not be the level.
       expect(body(result).error).not.toBe("invalid_effort");
     }
+  });
+});
+
+describe("task_spawn_worker — starting the worker on Auto", () => {
+  it("carries auto into the spawn, naming no model or effort", async () => {
+    gate.hold.mockResolvedValue(null);
+    const { tool, spawn } = toolWithSpy();
+
+    const result = await tool.execute("id", { ...SPAWN_ARGS, auto: true });
+
+    expect(body(result)).toMatchObject({ status: "ok" });
+    expect(spawn.mock.calls[0][0]).toMatchObject({ autoModel: true });
+    expect(spawn.mock.calls[0][0]).not.toHaveProperty("model");
+    expect(spawn.mock.calls[0][0]).not.toHaveProperty("thinking");
+  });
+
+  it("refuses auto beside a model or effort, before the claim", async () => {
+    gate.hold.mockClear();
+    const { tool, spawn } = toolWithSpy();
+    for (const named of [{ model: "player-one-dev-fake/echo-128k" }, { effort: "high" }]) {
+      const result = await tool.execute("id", { ...SPAWN_ARGS, auto: true, ...named });
+      expect(body(result)).toMatchObject({ status: "error", error: "invalid_params" });
+    }
+    expect(spawn).not.toHaveBeenCalled();
+    expect(gate.hold).not.toHaveBeenCalled();
+  });
+
+  it("refuses auto while no decision model can answer, before the claim", async () => {
+    gate.hold.mockClear();
+    auto.unavailable = "Auto needs a decision model connected";
+    const { tool, spawn } = toolWithSpy();
+    try {
+      const result = await tool.execute("id", { ...SPAWN_ARGS, auto: true });
+      expect(body(result)).toMatchObject({ status: "error", error: "auto_unavailable" });
+      expect(spawn).not.toHaveBeenCalled();
+      expect(gate.hold).not.toHaveBeenCalled();
+    } finally {
+      auto.unavailable = undefined;
+    }
+  });
+
+  it("offers auto on the schema, not required", () => {
+    const properties = TaskSpawnWorkerInput.properties as Record<string, { description?: string }>;
+    expect(properties.auto?.description).toMatch(/decision model/);
+    expect(TaskSpawnWorkerInput.required).not.toContain("auto");
   });
 });

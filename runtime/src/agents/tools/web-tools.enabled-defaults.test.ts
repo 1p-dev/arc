@@ -1,11 +1,48 @@
 import { EnvHttpProxyAgent } from "undici";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as providerAuth from "../../plugin-sdk/provider-auth.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
+import type { ProviderAccessReason } from "../providers/provider-access.js";
 import { __testing as webSearchTesting } from "./web-search.js";
 import { createWebFetchTool, createWebSearchTool } from "./web-tools.js";
+
+// The provider access seam: every provider is connected, with its connection's
+// key and the registry's endpoint, unless a test says otherwise. A search key in
+// the config or the environment is never read (plan one-provider-connection,
+// phase 4).
+const access = vi.hoisted(() => ({ refused: new Map<string, ProviderAccessReason>() }));
+
+vi.mock("../providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../providers/provider-access.js")>();
+  const { getKnownProvider } = await import("../providers/known-providers.js");
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) => {
+      const reason = access.refused.get(provider);
+      return reason ? { ok: false, provider, reason } : { ok: true, provider, profileId: `${provider}:default` };
+    },
+    resolveProviderAccess: async ({ provider }: { provider: string }) => {
+      const reason = access.refused.get(provider);
+      if (reason) {
+        return { ok: false, provider, reason };
+      }
+      const baseUrl = getKnownProvider(provider)?.baseUrl;
+      return {
+        ok: true,
+        provider,
+        apiKey: connectionKey(provider), // secret-scan-ok: inert fixture or the connection's key passed on
+        profileId: `${provider}:default`,
+        ...(baseUrl ? { baseUrl } : {}),
+      };
+    },
+  };
+});
+
+/** The inert key a provider's test connection carries. */
+function connectionKey(provider: string): string {
+  return `fixture-${provider}-connection-key`; // secret-scan-ok: inert fixture
+}
 
 function installMockFetch(payload: unknown) {
   const mockFetch = vi.fn((_input?: unknown, _init?: unknown) =>
@@ -18,76 +55,31 @@ function installMockFetch(payload: unknown) {
   return mockFetch;
 }
 
-function createPerplexitySearchTool(perplexityConfig?: { apiKey?: string; baseUrl?: string; model?: string }) {
+// The provider under test is named on purpose (`providerId`): the one tried, with no fallback. Which provider
+// answers when none is named is the Web Search lists' (web-search/runtime.test.ts).
+function createSearchTool(search: Record<string, unknown>) {
+  const { provider, ...settings } = search;
   return createWebSearchTool({
-    config: {
-      tools: {
-        web: {
-          search: {
-            provider: "perplexity",
-            ...(perplexityConfig ? { perplexity: perplexityConfig } : {}),
-          },
-        },
-      },
-    },
+    config: { tools: { web: { search: settings } } },
     sandboxed: true,
+    ...(typeof provider === "string" ? { providerId: provider } : {}),
   });
+}
+
+function createPerplexitySearchTool() {
+  return createSearchTool({ provider: "perplexity" });
 }
 
 function createBraveSearchTool(braveConfig?: { mode?: "web" | "llm-context" }) {
-  return createWebSearchTool({
-    config: {
-      tools: {
-        web: {
-          search: {
-            provider: "brave",
-            apiKey: "brave-config-test", // pragma: allowlist secret
-            ...(braveConfig ? { brave: braveConfig } : {}),
-          },
-        },
-      },
-    },
-    sandboxed: true,
-  });
+  return createSearchTool({ provider: "brave", ...(braveConfig ? { brave: braveConfig } : {}) });
 }
 
-function createKimiSearchTool(kimiConfig?: { apiKey?: string; baseUrl?: string; mode?: string }) {
-  return createWebSearchTool({
-    config: {
-      tools: {
-        web: {
-          search: {
-            provider: "kimi",
-            ...(kimiConfig ? { kimi: kimiConfig } : {}),
-          },
-        },
-      },
-    },
-    sandboxed: true,
-  });
+function createKimiSearchTool(kimiConfig?: { mode?: string }) {
+  return createSearchTool({ provider: "kimi", ...(kimiConfig ? { kimi: kimiConfig } : {}) });
 }
 
-function createProviderSearchTool(provider: "brave" | "perplexity" | "grok" | "gemini" | "kimi") {
-  const searchConfig =
-    provider === "perplexity"
-      ? { provider, perplexity: { apiKey: "pplx-config-test" } } // pragma: allowlist secret
-      : provider === "grok"
-        ? { provider, grok: { apiKey: "xai-config-test" } } // pragma: allowlist secret
-        : provider === "gemini"
-          ? { provider, gemini: { apiKey: "gemini-config-test" } } // pragma: allowlist secret
-          : provider === "kimi"
-            ? { provider, kimi: { apiKey: "moonshot-config-test" } } // pragma: allowlist secret
-            : { provider, apiKey: "brave-config-test" }; // pragma: allowlist secret
-  return createWebSearchTool({
-    config: {
-      tools: {
-        web: {
-          search: searchConfig,
-        },
-      },
-    },
-    sandboxed: true,
-  });
+function createProviderSearchTool(provider: "brave" | "perplexity" | "gemini" | "kimi") {
+  return createSearchTool({ provider });
 }
 
 function parseFirstRequestBody(mockFetch: ReturnType<typeof installMockFetch>) {
@@ -109,24 +101,12 @@ function installPerplexitySearchApiFetch(results?: Array<Record<string, unknown>
   });
 }
 
-function installPerplexityChatFetch(payload?: Record<string, unknown>) {
-  return installMockFetch(
-    payload ?? {
-      choices: [{ message: { content: "ok" } }],
-      citations: ["https://example.com"],
-    },
-  );
-}
-
-function createProviderSuccessPayload(provider: "brave" | "perplexity" | "grok" | "gemini" | "kimi") {
+function createProviderSuccessPayload(provider: "brave" | "perplexity" | "gemini" | "kimi") {
   if (provider === "brave") {
     return { web: { results: [] } };
   }
   if (provider === "perplexity") {
     return { results: [] };
-  }
-  if (provider === "grok") {
-    return { output_text: "ok", citations: [] };
   }
   if (provider === "gemini") {
     return {
@@ -142,6 +122,7 @@ function createProviderSuccessPayload(provider: "brave" | "perplexity" | "grok" 
 }
 
 afterEach(() => {
+  access.refused.clear();
   setActivePluginRegistry(createEmptyPluginRegistry());
 });
 
@@ -164,39 +145,6 @@ describe("web tools defaults", () => {
     expect(tool?.name).toBe("web_search");
   });
 
-  it("prefers runtime-selected web_search provider over local provider config", async () => {
-    const mockFetch = installMockFetch(createProviderSuccessPayload("gemini"));
-    const tool = createWebSearchTool({
-      config: {
-        tools: {
-          web: {
-            search: {
-              provider: "brave",
-              apiKey: "brave-config-test", // pragma: allowlist secret
-              gemini: {
-                apiKey: "gemini-config-test", // pragma: allowlist secret
-              },
-            },
-          },
-        },
-      },
-      sandboxed: true,
-      runtimeWebSearch: {
-        providerConfigured: "brave",
-        providerSource: "auto-detect",
-        selectedProvider: "gemini",
-        selectedProviderKeySource: "secretRef",
-        diagnostics: [],
-      },
-    });
-
-    const result = await tool?.execute?.("call-runtime-provider", { query: "runtime override" });
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(String(mockFetch.mock.calls[0]?.[0])).toContain("generativelanguage.googleapis.com");
-    expect((result?.details as { provider?: string } | undefined)?.provider).toBe("gemini");
-  });
-
   it("uses runtime-only web_search providers when runtime metadata is present", () => {
     const registry = createEmptyPluginRegistry();
     registry.webSearchProviders.push({
@@ -207,13 +155,7 @@ describe("web tools defaults", () => {
         id: "custom",
         label: "Custom Search",
         hint: "Custom runtime provider",
-        envVars: ["CUSTOM_SEARCH_API_KEY"],
-        placeholder: "custom-...",
-        signupUrl: "https://example.com/signup",
         autoDetectOrder: 1,
-        credentialPath: "tools.web.search.custom.apiKey",
-        getCredentialValue: () => "configured",
-        setCredentialValue: () => {},
         createTool: () => ({
           description: "custom runtime tool",
           parameters: {},
@@ -237,8 +179,6 @@ describe("web tools defaults", () => {
       runtimeWebSearch: {
         providerConfigured: "custom",
         providerSource: "configured",
-        selectedProvider: "custom",
-        selectedProviderKeySource: "config",
         diagnostics: [],
       },
     });
@@ -249,10 +189,6 @@ describe("web tools defaults", () => {
 
 describe("web_search country and language parameters", () => {
   const priorFetch = global.fetch;
-
-  beforeEach(() => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
-  });
 
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -369,22 +305,14 @@ describe("web_search provider proxy dispatch", () => {
 
 describe("web_search perplexity Search API", () => {
   const priorFetch = global.fetch;
-  const savedEnv = { ...process.env };
-
-  beforeEach(() => {
-    delete process.env.PERPLEXITY_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-  });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    process.env = { ...savedEnv };
     global.fetch = priorFetch;
     webSearchTesting.SEARCH_CACHE.clear();
   });
 
-  it("uses Perplexity Search API when PERPLEXITY_API_KEY is set", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
+  it("searches the Perplexity Search API on the Perplexity connection", async () => {
     const mockFetch = installPerplexitySearchApiFetch();
     const tool = createPerplexitySearchTool();
     const result = await tool?.execute?.("call-1", { query: "test" });
@@ -408,7 +336,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("passes country parameter to Perplexity Search API", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     await tool?.execute?.("call-1", { query: "test", country: "DE" });
@@ -418,20 +345,51 @@ describe("web_search perplexity Search API", () => {
     expect(body.country).toBe("DE");
   });
 
-  it("uses config API key when provided", async () => {
+  it("sends the Perplexity connection's key, never a configured or environment key", async () => {
+    vi.stubEnv("PERPLEXITY_API_KEY", "fixture-pplx-environment-key"); // secret-scan-ok: inert fixture
+    vi.stubEnv("OPENROUTER_API_KEY", "fixture-openrouter-environment-key"); // secret-scan-ok: inert fixture
     const mockFetch = installPerplexitySearchApiFetch([]);
-    const tool = createPerplexitySearchTool({ apiKey: "pplx-config" });
-    await tool?.execute?.("call-1", { query: "test" });
+    const tool = createSearchTool({
+      provider: "perplexity",
+      perplexity: { apiKey: "fixture-pplx-config-key", baseUrl: "https://config-endpoint.example.test" }, // secret-scan-ok: inert fixture
+    });
+    await tool?.execute?.("call-1", { query: "connection key only" });
 
-    expect(mockFetch).toHaveBeenCalled();
+    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.perplexity.ai/search");
     const headers = (mockFetch.mock.calls[0]?.[1] as RequestInit | undefined)?.headers as
       | Record<string, string>
       | undefined;
-    expect(headers?.Authorization).toBe("Bearer pplx-config");
+    expect(headers?.Authorization).toBe(`Bearer ${connectionKey("perplexity")}`);
+  });
+
+  it("answers with the reason, and makes no call, while Perplexity is not connected", async () => {
+    access.refused.set("perplexity", "not-connected");
+    const mockFetch = installPerplexitySearchApiFetch([]);
+    const result = await createPerplexitySearchTool()?.execute?.("call-1", { query: "not connected" });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(result?.details).toMatchObject({ error: "provider_not_connected", provider: "perplexity" });
+  });
+
+  it("offers the Search API's structured filters", () => {
+    const properties = (
+      createPerplexitySearchTool()?.parameters as { properties?: Record<string, unknown> } | undefined
+    )?.properties;
+    for (const name of [
+      "freshness",
+      "country",
+      "language",
+      "date_after",
+      "date_before",
+      "domain_filter",
+      "max_tokens",
+      "max_tokens_per_page",
+    ]) {
+      expect(properties?.[name]).toBeDefined();
+    }
   });
 
   it("passes freshness filter to Perplexity Search API", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     await tool?.execute?.("call-1", { query: "test", freshness: "week" });
@@ -442,7 +400,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("accepts all valid freshness values for Perplexity", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const tool = createPerplexitySearchTool();
 
     for (const freshness of ["day", "week", "month", "year"]) {
@@ -455,7 +412,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("rejects invalid freshness values", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     const result = await tool?.execute?.("call-1", { query: "test", freshness: "yesterday" });
@@ -465,7 +421,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("passes domain filter to Perplexity Search API", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     await tool?.execute?.("call-1", {
@@ -479,7 +434,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("passes language to Perplexity Search API as search_language_filter array", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     await tool?.execute?.("call-1", { query: "test", language: "en" });
@@ -490,7 +444,6 @@ describe("web_search perplexity Search API", () => {
   });
 
   it("passes multiple filters together to Perplexity Search API", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const mockFetch = installPerplexitySearchApiFetch([]);
     const tool = createPerplexitySearchTool();
     await tool?.execute?.("call-1", {
@@ -511,300 +464,29 @@ describe("web_search perplexity Search API", () => {
   });
 });
 
-describe("web_search perplexity OpenRouter compatibility", () => {
-  const priorFetch = global.fetch;
-  const savedEnv = { ...process.env };
-
-  beforeEach(() => {
-    delete process.env.PERPLEXITY_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    process.env = { ...savedEnv };
-    global.fetch = priorFetch;
-    webSearchTesting.SEARCH_CACHE.clear();
-  });
-
-  it("routes OPENROUTER_API_KEY through chat completions", async () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "");
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-    const mockFetch = installPerplexityChatFetch();
-    const tool = createPerplexitySearchTool();
-    const result = await tool?.execute?.("call-1", { query: "test" });
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
-    const body = parseFirstRequestBody(mockFetch);
-    expect(body.model).toBe("perplexity/sonar-pro");
-    expect(result?.details).toMatchObject({
-      provider: "perplexity",
-      citations: ["https://example.com"],
-      content: expect.stringContaining("ok"),
-    });
-  });
-
-  it("routes configured sk-or key through chat completions", async () => {
-    const mockFetch = installPerplexityChatFetch();
-    const tool = createPerplexitySearchTool({ apiKey: "sk-or-v1-test" }); // pragma: allowlist secret
-    await tool?.execute?.("call-1", { query: "test" });
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
-    const headers = (mockFetch.mock.calls[0]?.[1] as RequestInit | undefined)?.headers as
-      | Record<string, string>
-      | undefined;
-    expect(headers?.Authorization).toBe("Bearer sk-or-v1-test");
-  });
-
-  it("keeps freshness support on the compatibility path", async () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-    const mockFetch = installPerplexityChatFetch();
-    const tool = createPerplexitySearchTool();
-    await tool?.execute?.("call-1", { query: "test", freshness: "week" });
-
-    expect(mockFetch).toHaveBeenCalled();
-    const body = parseFirstRequestBody(mockFetch);
-    expect(body.search_recency_filter).toBe("week");
-  });
-
-  it("falls back to message annotations when top-level citations are missing", async () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-    const mockFetch = installPerplexityChatFetch({
-      choices: [
-        {
-          message: {
-            content: "ok",
-            annotations: [
-              {
-                type: "url_citation",
-                url_citation: { url: "https://example.com/a" },
-              },
-              {
-                type: "url_citation",
-                url_citation: { url: "https://example.com/b" },
-              },
-              {
-                type: "url_citation",
-                url_citation: { url: "https://example.com/a" },
-              },
-            ],
-          },
-        },
-      ],
-    });
-    const tool = createPerplexitySearchTool();
-    const result = await tool?.execute?.("call-1", { query: "test" });
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(result?.details).toMatchObject({
-      provider: "perplexity",
-      citations: ["https://example.com/a", "https://example.com/b"],
-      content: expect.stringContaining("ok"),
-    });
-  });
-
-  it("fails loud for Search API-only filters on the compatibility path", async () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-    const mockFetch = installPerplexityChatFetch();
-    const tool = createPerplexitySearchTool();
-    const result = await tool?.execute?.("call-1", {
-      query: "test",
-      domain_filter: ["nature.com"],
-    });
-
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect((result?.details as { error?: string } | undefined)?.error).toMatch(
-      /^unsupported_(domain_filter|structured_filter)$/,
-    );
-  });
-
-  it("keeps Search API schema params visible before runtime auth routing", () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-    const tool = createPerplexitySearchTool();
-    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties;
-
-    expect(properties?.freshness).toBeDefined();
-    expect(properties?.country).toBeDefined();
-    expect(properties?.language).toBeDefined();
-    expect(properties?.date_after).toBeDefined();
-    expect(properties?.date_before).toBeDefined();
-    expect(properties?.domain_filter).toBeDefined();
-    expect(properties?.max_tokens).toBeDefined();
-    expect(properties?.max_tokens_per_page).toBeDefined();
-    expect(
-      (
-        properties?.country as
-          | {
-              description?: string;
-            }
-          | undefined
-      )?.description,
-    ).toContain("Native Perplexity Search API only.");
-    expect(
-      (
-        properties?.language as
-          | {
-              description?: string;
-            }
-          | undefined
-      )?.description,
-    ).toContain("Native Perplexity Search API only.");
-    expect(
-      (
-        properties?.date_after as
-          | {
-              description?: string;
-            }
-          | undefined
-      )?.description,
-    ).toContain("Native Perplexity Search API only.");
-    expect(
-      (
-        properties?.date_before as
-          | {
-              description?: string;
-            }
-          | undefined
-      )?.description,
-    ).toContain("Native Perplexity Search API only.");
-  });
-
-  it("keeps structured schema params on the native Search API path", () => {
-    vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
-    const tool = createPerplexitySearchTool();
-    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties;
-
-    expect(properties?.country).toBeDefined();
-    expect(properties?.language).toBeDefined();
-    expect(properties?.freshness).toBeDefined();
-    expect(properties?.date_after).toBeDefined();
-    expect(properties?.date_before).toBeDefined();
-    expect(properties?.domain_filter).toBeDefined();
-    expect(properties?.max_tokens).toBeDefined();
-    expect(properties?.max_tokens_per_page).toBeDefined();
-  });
-});
-
-describe("web_search Perplexity lazy resolution", () => {
-  const priorFetch = global.fetch;
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    global.fetch = priorFetch;
-  });
-
-  it("does not read Perplexity credentials while creating non-Perplexity tools", () => {
-    const perplexityConfig: Record<string, unknown> = {};
-    Object.defineProperty(perplexityConfig, "apiKey", {
-      enumerable: true,
-      get() {
-        throw new Error("perplexity-apiKey-getter-called");
-      },
-    });
-
-    const tool = createWebSearchTool({
-      config: {
-        tools: {
-          web: {
-            search: {
-              provider: "gemini",
-              gemini: { apiKey: "gemini-config-test" }, // pragma: allowlist secret
-              perplexity: perplexityConfig as { apiKey?: string; baseUrl?: string; model?: string },
-            },
-          },
-        },
-      },
-      sandboxed: true,
-    });
-
-    expect(tool?.name).toBe("web_search");
-  });
-
-  it("defers Perplexity credential reads until execute", async () => {
-    const perplexityConfig: Record<string, unknown> = {};
-    Object.defineProperty(perplexityConfig, "apiKey", {
-      enumerable: true,
-      get() {
-        throw new Error("perplexity-apiKey-getter-called");
-      },
-    });
-
-    const tool = createPerplexitySearchTool(perplexityConfig as { apiKey?: string; baseUrl?: string; model?: string });
-
-    expect(tool?.name).toBe("web_search");
-    await expect(tool?.execute?.("call-1", { query: "test" })).rejects.toThrow(/perplexity-apiKey-getter-called/);
-  });
-});
-
 describe("web_search kimi provider", () => {
   const priorFetch = global.fetch;
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.restoreAllMocks();
     global.fetch = priorFetch;
   });
 
-  it("returns a setup hint when Kimi key is missing", async () => {
-    vi.stubEnv("KIMI_API_KEY", "");
-    vi.stubEnv("MOONSHOT_API_KEY", "");
-    const tool = createKimiSearchTool();
-    const result = await tool?.execute?.("call-1", { query: "test" });
-    expect(result?.details).toMatchObject({ error: "missing_kimi_api_key" });
+  it("answers with the reason, and makes no call, while Moonshot is not connected", async () => {
+    vi.stubEnv("MOONSHOT_API_KEY", "fixture-moonshot-environment-key"); // secret-scan-ok: inert fixture
+    access.refused.set("moonshot", "not-connected");
+    const mockFetch = installMockFetch({ search_results: [] });
+    const result = await createKimiSearchTool()?.execute?.("call-1", { query: "kimi not connected" });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(result?.details).toMatchObject({
+      error: "provider_not_connected",
+      provider: "moonshot",
+      reason: "not-connected",
+    });
   });
 
-  // #850: an instance with a Kimi API account connected (China platform) and no search key anywhere.
-  it("runs a configured Kimi search on the connected account's key and platform, and never picks Kimi on the account alone", async () => {
-    for (const envVar of [
-      "BRAVE_API_KEY",
-      "GEMINI_API_KEY",
-      "MOONSHOT_API_KEY",
-      "PERPLEXITY_API_KEY",
-      "OPENROUTER_API_KEY",
-      "FIRECRAWL_API_KEY",
-      "EXA_API_KEY",
-      "TAVILY_API_KEY",
-    ]) {
-      vi.stubEnv(envVar, "");
-    }
-    vi.spyOn(providerAuth, "ensureAuthProfileStore").mockReturnValue({
-      version: 1,
-      profiles: { "moonshot:default": { type: "api_key", provider: "moonshot", key: "kimi-cn-account-key" } }, // pragma: allowlist secret
-    });
-    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Promise.resolve(
-        new Response(JSON.stringify({ search_results: [] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
-      ),
-    );
-    global.fetch = withFetchPreconnect(mockFetch);
-    const moonshotConnection = {
-      providers: {
-        moonshot: { baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions" as const, models: [] },
-      },
-    };
-
-    // No search provider configured: the account does not switch search to Kimi.
-    const unconfigured = createWebSearchTool({ config: { models: moonshotConnection }, sandboxed: true });
-    expect(unconfigured?.description).toContain("DuckDuckGo");
-
-    const tool = createWebSearchTool({
-      config: { models: moonshotConnection, tools: { web: { search: { provider: "kimi" } } } },
-      sandboxed: true,
-    });
-    const result = await tool?.execute?.("call-1", { query: "kimi configured on the account" });
-
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.moonshot.cn/v1/tools/search_pro");
-    expect(new Headers(mockFetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe("Bearer kimi-cn-account-key");
-    expect(result?.details).toMatchObject({ provider: "kimi" });
-  });
-
-  it("makes one search call to the Pro endpoint and returns its results with citations", async () => {
+  it("makes one search call to the Pro endpoint on the Moonshot connection and returns its results with citations", async () => {
     // Pro's documented response example (https://platform.kimi.ai/docs/api/tools-search-pro, read 2026-09-25).
     const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       Promise.resolve(
@@ -830,14 +512,13 @@ describe("web_search kimi provider", () => {
     );
     global.fetch = withFetchPreconnect(mockFetch);
 
-    const tool = createKimiSearchTool({
-      apiKey: "kimi-config-key", // pragma: allowlist secret
-      baseUrl: "https://api.moonshot.ai/v1",
-    });
-    const result = await tool?.execute?.("call-1", { query: "latest kimi api docs" });
+    const result = await createKimiSearchTool()?.execute?.("call-1", { query: "latest kimi api docs" });
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.moonshot.ai/v1/tools/search_pro");
+    expect(new Headers(mockFetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
+      `Bearer ${connectionKey("moonshot")}`,
+    );
     const request = mockFetch.mock.calls[0]?.[1];
     expect(JSON.parse(typeof request?.body === "string" ? request.body : "{}")).toMatchObject({
       text_query: "latest kimi api docs",
@@ -908,7 +589,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("wraps Brave result descriptions", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     installBraveResultsFetch({
       title: "Example",
       url: "https://example.com",
@@ -930,7 +610,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("uses Brave llm-context endpoint when mode is configured", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     const mockFetch = installBraveLlmContextFetch({
       title: "Context title",
       url: "https://example.com/ctx",
@@ -984,7 +663,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("rejects freshness in Brave llm-context mode", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     const mockFetch = installBraveLlmContextFetch({
       title: "unused",
       url: "https://example.com",
@@ -1031,7 +709,6 @@ describe("web_search external content wrapping", () => {
       "unsupported_ui_lang",
     ],
   ])("%s", async (_name, input, expectedError) => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     const mockFetch = installBraveLlmContextFetch({
       title: "unused",
       url: "https://example.com",
@@ -1060,7 +737,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("does not wrap Brave result urls (raw for tool chaining)", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     const url = "https://example.com/some-page";
     installBraveResultsFetch({
       title: "Example",
@@ -1076,7 +752,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("does not wrap Brave site names", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     installBraveResultsFetch({
       title: "Example",
       url: "https://example.com/some/path",
@@ -1090,7 +765,6 @@ describe("web_search external content wrapping", () => {
   });
 
   it("does not wrap Brave published ages", async () => {
-    vi.stubEnv("BRAVE_API_KEY", "test-key");
     installBraveResultsFetch({
       title: "Example",
       url: "https://example.com",

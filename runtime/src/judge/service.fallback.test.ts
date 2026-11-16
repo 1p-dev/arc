@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import { judge, judgementCandidates, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
@@ -13,15 +12,21 @@ import { JudgementError, type JudgementAdapter } from "./types.js";
 const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
 const state = "I want my money back.";
 
-const answering = (provider: string): JudgementAdapter => ({
+// judge as a property, not the interface's method, so asserting on the mock is not an unbound method.
+type MockAdapter = Omit<JudgementAdapter, "judge"> & { judge: Mock<JudgementAdapter["judge"]> };
+
+const answering = (provider: string): MockAdapter => ({
   provider,
   supports: ["choice", "score", "noul"],
-  judge: vi.fn(async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.9 } } })),
+  judge: vi.fn<JudgementAdapter["judge"]>(async ({ model }) => ({
+    model,
+    answers: { refund: { type: "noul" as const, noul: 0.9 } },
+  })),
 });
-const failing = (provider: string, error: JudgementError): JudgementAdapter => ({
+const failing = (provider: string, error: JudgementError): MockAdapter => ({
   provider,
   supports: ["choice", "score", "noul"],
-  judge: vi.fn(async () => {
+  judge: vi.fn<JudgementAdapter["judge"]>(async () => {
     throw error;
   }),
 });
@@ -67,6 +72,31 @@ describe("judge falls back along the chain", () => {
     expect(result.provider).toBe("openai");
   });
 
+  it("leaves the next model its share of the deadline when one hangs", async () => {
+    let clock = 0;
+    const hung: MockAdapter = {
+      provider: "typesafe",
+      supports: ["choice", "score", "noul"],
+      // Cut off at its share: a third of the 20 seconds, with two models after it.
+      judge: vi.fn<JudgementAdapter["judge"]>(async () => {
+        clock += 7_000;
+        throw new JudgementError("transient", "timed out");
+      }),
+    };
+    const next = answering("openai");
+    const result = await judge(
+      { state, questions },
+      deps([hung, next, answering("vercel-ai-gateway")], {
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms;
+        },
+      }),
+    );
+    expect(result.provider).toBe("openai");
+    expect(hung.judge).toHaveBeenCalledOnce();
+  });
+
   it("never moves a pinned call: its caller tuned a threshold against that model", async () => {
     const pinned = failing("typesafe", new JudgementError("auth", "bad key", 401));
     const other = answering("openai");
@@ -98,11 +128,13 @@ describe("judge falls back along the chain", () => {
     ).rejects.toMatchObject({ message: "gateway key" });
   });
 
-  it("tries the operator's choice first, then the rest of the chain", () => {
-    const cfg = { agents: { defaults: { judgementModel: "openai/gpt-6-luna" } } } as unknown as PlayerOneConfig;
+  it("tries the first placed row first, then the rest of the chain", () => {
     const order = judgementCandidates(
-      { cfg },
-      deps([answering("typesafe"), answering("openai"), answering("vercel-ai-gateway")]),
+      {},
+      {
+        ...deps([answering("typesafe"), answering("openai"), answering("vercel-ai-gateway")]),
+        kindLists: () => ({ routable: ["openai/gpt-6-luna"], notRoutable: [] }),
+      },
     ).map((target) => target.provider);
     expect(order).toEqual(["openai", "typesafe", "vercel-ai-gateway"]);
   });

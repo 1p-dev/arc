@@ -17,6 +17,7 @@ import type {
   TaskActivityKind,
   TeamMember,
 } from "../../orchestration/types.js";
+import { isMessageOrigin } from "../../sessions/message-origin.js";
 
 // ---------------------------------------------------------------------------
 // SQLite binding helper -- node:sqlite rejects undefined values
@@ -47,6 +48,7 @@ function rowToJob(row: Record<string, unknown>): Job {
     runs: JSON.parse((row.runs as string) || "[]"),
     createdByAgent: (row.createdByAgent as string) || undefined,
     createdBySession: (row.createdBySession as string) || undefined,
+    ...(isMessageOrigin(row.origin) ? { origin: row.origin } : {}),
     operatorDeviceDenial: (row.operatorDeviceDenial as string) || undefined,
     operatorSession: (row.operatorSession as string) || undefined,
     plan: (row.plan as string) || undefined,

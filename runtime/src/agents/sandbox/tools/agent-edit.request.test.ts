@@ -53,7 +53,11 @@ describe("sandbox_agent_edit and shares", () => {
   it("asks the operator for the share, and still writes the agent's own content", async () => {
     const tool = createSandboxAgentEditTool("main", undefined, {
       sessionKey: "agent:main:main",
-      operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", senderIsOwner: true },
+      operatorDeviceTurn: {
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        origin: { origin: "operator", passedOn: false },
+      },
     });
 
     const result = await tool.execute("call", {

@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +12,9 @@ const state = vi.hoisted(() => ({
   allProjects: false,
   listParams: [] as Array<Record<string, unknown>>,
   listHookCalls: 0,
+  // The list as useJobList answers it: three jobs by default, or none (the empty state) while it reloads.
+  allJobs: 3,
+  loading: false,
 }));
 
 vi.mock("@/contexts/HeaderSearchContext", () => ({
@@ -31,29 +35,48 @@ vi.mock("@/contexts/ProjectContext", () => ({
       ? "project-a"
       : undefined,
     selectedProjectId: "project-a",
+    selectedProject: { id: "project-a", name: "Alpha Project" },
+    projects: [{ id: "project-a", name: "Alpha Project" }, { id: "project-b", name: "Beta Project" }],
     setSelectedProjectId: vi.fn(),
   }),
 }));
 
+// Add existing reads each project's members; this gateway knows of one job, in Beta Project.
+const gateway = vi.hoisted(() => ({
+  status: "connected",
+  request: async (method: string, params: Record<string, unknown>) => method === "project.members.list"
+    ? { ok: true, payload: { entityIds: params.projectId === "project-b" ? ["job-1"] : [], linkedEntityIds: ["job-1"] } }
+    : { ok: true, payload: {} },
+  on: () => () => undefined,
+  onStatus: () => () => undefined,
+}));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: vi.fn(async () => undefined) } }));
+
 vi.mock("@/gateway/jobsApi", () => ({
+  useJobsApi: () => ({ listJobsPaged: async () => ({ jobs: [{ id: "job-1", title: "Quarterly report" }], total: 1, offset: 0, limit: 1000 }) }),
   useJobList: (params: Record<string, unknown>) => {
     state.listHookCalls += 1;
     state.listParams.push(params);
     return {
       jobs: [],
-      total: 3,
+      total: state.allJobs,
       counts: {
-        active: 1,
-        all: 3,
+        active: state.allJobs > 0 ? 1 : 0,
+        all: state.allJobs,
         working: 0,
         needs_input: 0,
         paused: 0,
         completed: 0,
-        failed: 2,
+        failed: state.allJobs > 0 ? 2 : 0,
         cancelled: 0,
         archived: 0,
       },
-      loading: false,
+      loading: state.loading,
+      refresh: vi.fn(),
     };
   },
 }));
@@ -107,11 +130,14 @@ function PageTree({ entry }: { entry: string }) {
   );
 }
 
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
 function renderAt(entry: string) {
-  const result = render(<PageTree entry={entry} />);
+  const tree = () => <QueryClientProvider client={queryClient}><PageTree entry={entry} /></QueryClientProvider>;
+  const result = render(tree());
   return {
     ...result,
-    rerenderPage: () => result.rerender(<PageTree entry={entry} />),
+    rerenderPage: () => result.rerender(tree()),
   };
 }
 
@@ -121,6 +147,8 @@ beforeEach(() => {
   state.allProjects = false;
   state.listParams = [];
   state.listHookCalls = 0;
+  state.allJobs = 3;
+  state.loading = false;
 });
 
 describe("Jobs project scope", () => {
@@ -209,5 +237,27 @@ describe("Jobs project scope", () => {
 
     expect(state.listParams.at(-1)).not.toHaveProperty("projectId");
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Add existing on the Jobs empty state", () => {
+  it("stays open with what is ticked while the list reloads under it", async () => {
+    // The sheet was drawn inside the empty state's branch, which a reload (the poll, a job's events, the read after
+    // adding) leaves while it loads: the sheet closed and lost its ticks and refusals.
+    state.allJobs = 0;
+    const view = renderAt("/jobs");
+    fireEvent.click(await screen.findByRole("button", { name: "Add existing…" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add existing jobs" }));
+    const box = await sheet.findByRole("checkbox", { name: "Quarterly report" });
+    expect(sheet.getByText("Beta Project")).toBeInTheDocument();
+    fireEvent.click(box);
+
+    state.loading = true;
+    view.rerenderPage();
+    state.loading = false;
+    view.rerenderPage();
+
+    const after = within(screen.getByRole("dialog", { name: "Add existing jobs" }));
+    expect(after.getByRole("checkbox", { name: "Quarterly report" })).toBeChecked();
   });
 });

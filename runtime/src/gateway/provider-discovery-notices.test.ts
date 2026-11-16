@@ -37,7 +37,7 @@ describe("provider discovery notices (shakedown F4)", () => {
     });
     expect(text).toContain("refused its stored API key (HTTP 401)");
     expect(text).toContain("backed off");
-    expect(text).toContain("Settings -> Providers");
+    expect(text).toContain("Admin → Accounts");
   });
 
   it("writes one durable connection-status card on the main session", async () => {

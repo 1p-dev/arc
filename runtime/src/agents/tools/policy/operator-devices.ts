@@ -10,11 +10,12 @@
  * (`prompt/sidekick-lines.ts`). The companion's own access mode is the operator's
  * gate for WHAT an agent may do there; this is the platform's gate for WHO.
  *
- * DENY BY FACT, NOT BY OWNER AUTHORITY. The owner-only rule is a property of
- * one run's sender, and helpers, workers and system entries of the operator's
- * own chats resolve "not the owner" while doing the operator's work on their
- * computer. So the rule names the turns that are somebody else's, from facts a
- * turn cannot talk its way out of:
+ * DENY BY FACT, NOT BY OWNER AUTHORITY. Helpers, workers and system entries of
+ * the operator's own chats resolve "not the owner" while doing the operator's
+ * work on their computer, so the rule reads where the turn came from: its
+ * origin (`sessions/message-origin.ts`), the one stamp the inside-turn rule
+ * reads too (`pins/turn-from-inside.ts`), set where the message entered and
+ * carried across every session the work passed through. The reasons:
  *
  *   `hosted-chat`      a chat somebody on another instance or on a public link
  *                      started (`a2a/conversation/hosted-turn.ts`), for EVERY
@@ -22,41 +23,33 @@
  *                      carries the other side's words, and a result can be
  *                      sent across. A helper of such a chat inherits it
  *                      through its lineage. A store that will not read answers
- *                      "hosted", so this fails closed.
+ *                      "hosted", so this fails closed. A turn another instance
+ *                      started (`remote`) is refused with the same reason.
  *   `not-local-agent`  an agent whose local resource principal is not `local`:
  *                      sandboxed agents (customer-facing, public links,
  *                      visitors) and agents with no principal here at all.
- *   `passed-on`        work a denied turn handed on. A team-chat message
- *                      carries the mark on its causal chain
- *                      (`TeamChatCausalChain.deviceDenial`), so the local agent
- *                      it reaches does not act for that turn; a helper chat or
- *                      coding-harness session a denied turn started carries it
- *                      on its session row (`sessions/operator-device-stamp.ts`),
- *                      for good; a job a denied turn created carries it on its
- *                      record, and its coordinator and workers are judged by it
- *                      whoever runs the job (`jobs/store/job-device-mark.ts`).
- *   `phone-caller`     a phone call whose caller is not the operator. Phone
- *                      turns reach the runtime as `webchat`, so the call says
- *                      so itself (`telephonyTurn`) and its owner flag is the
- *                      line's verdict on the caller.
- *   `channel-stranger` a turn from an external messaging channel whose sender
- *                      the channel's own owner check did not match. A helper
- *                      is judged by its lineage and stamp instead, because its
- *                      channel is inherited and its owner flag is always false.
+ *   `passed-on`        work an outside turn handed on: a turn whose message
+ *                      came from another session with an outside origin, a
+ *                      session or job an outside turn started, and a turn with
+ *                      no origin at all.
+ *   `phone-caller`     a phone call whose caller is not the operator.
+ *   `channel-stranger` a message from somebody on a channel who is not the
+ *                      operator.
  *
- * Everything else is the operator's: their own chats, their channel accounts,
- * their own phone number, and the helpers those start.
+ * The operator's turns may reach them, and so may this instance's own hooks,
+ * scheduled jobs and API clients, as they could before the stamp.
  */
 
 import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
-import { readJobDeviceMarkForSession } from "../../../jobs/store/job-device-mark.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
-import { readOperatorDeviceStamp } from "../../../sessions/operator-device-stamp.js";
+import { originReachesOperatorDevices, type TurnOrigin } from "../../../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
-import { isAcpSessionKey, isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
-import type { TeamChatCausalChain } from "../../../sessions/team-chat.js";
-import { isDeliverableMessageChannel, normalizeMessageChannel } from "../../../utils/message-channel.js";
+import { isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
+import { readSessionOrigin } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
+import type { AnyAgentTool } from "../common.js";
+import { PlatformRefusalError } from "../tool-refusal.js";
 import type { OperatorDeviceDenial } from "./operator-device-denials.js";
 
 export {
@@ -72,14 +65,12 @@ export type OperatorDeviceTurn = {
   agentId?: string | null;
   /** The parent chat of a helper, when the run knows it before the store does. */
   spawnedBy?: string | null;
-  /** The run's owner authority. Read for a channel's turn and a phone call's. */
-  senderIsOwner?: boolean;
-  /** The channel the turn arrived on (the run's message provider). */
-  messageChannel?: string | null;
-  /** A phone call's turn (the telephony routing scope): `senderIsOwner` is the caller's verdict. */
+  /** The run the turn executes in: its origin is the one that run holds (`agents/turn-origin.ts`). */
+  runId?: string | null;
+  /** The turn's origin, when the caller holds it already; read in place of the run's. */
+  origin?: TurnOrigin;
+  /** A phone call's turn: names the refusal for a caller who is not the operator. */
   telephonyTurn?: boolean;
-  /** The causal chain of the team-chat message that started this turn, if one did. */
-  teamChatChain?: TeamChatCausalChain | null;
 };
 
 /** Is this chat, or the chat a helper was started from, hosted for somebody else? */
@@ -99,34 +90,38 @@ function chatIsHosted(turn: OperatorDeviceTurn): boolean {
   return false;
 }
 
-function isHelperSessionKey(sessionKey: string | undefined): sessionKey is string {
-  return Boolean(sessionKey && (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey)));
+/** Pure. The reason a turn of this origin may not reach the devices, or undefined when it may. */
+export function deviceDenialForOrigin(turn: TurnOrigin, telephonyTurn?: boolean): OperatorDeviceDenial | undefined {
+  if (originReachesOperatorDevices(turn.origin)) {
+    return undefined;
+  }
+  if (turn.passedOn || turn.origin === undefined) {
+    return "passed-on";
+  }
+  if (turn.origin === "remote") {
+    return "hosted-chat";
+  }
+  return telephonyTurn ? "phone-caller" : "channel-stranger";
 }
 
 /**
- * Was this work handed on by a denied turn? The chain says so for a turn a
- * team-chat message started; the row says so for a helper chat; the job says
- * so for a job's coordinator and workers, whoever runs the job now. Only a
- * helper can carry a stamp or work for a job, so an ordinary chat costs no
- * read. A store that will not read refuses.
+ * A question about a session with no turn named (which chats a Sidekick
+ * announcement may reach): answered from the origin its row records. A
+ * session started by an outside turn is that turn's; any other is the
+ * operator's, as it was before the stamp. A store that will not read refuses.
  */
-function passedOnFromDeniedTurn(turn: OperatorDeviceTurn, sessionKey: string | undefined): boolean {
-  if (turn.teamChatChain?.deviceDenial) {
-    return true;
-  }
-  if (!isHelperSessionKey(sessionKey)) {
-    return false;
+function sessionQuestionOrigin(sessionKey: string | undefined): TurnOrigin {
+  if (!sessionKey) {
+    return { passedOn: true };
   }
   try {
-    return readOperatorDeviceStamp(sessionKey) !== undefined || readJobDeviceMarkForSession(sessionKey) !== undefined;
+    const origin = readSessionOrigin(sessionKey);
+    return origin === undefined || origin === "operator"
+      ? { origin: "operator", passedOn: false }
+      : { origin, passedOn: true };
   } catch {
-    return true;
+    return { passedOn: true };
   }
-}
-
-function isExternalMessagingChannel(channel: string | null | undefined): boolean {
-  const normalized = normalizeMessageChannel(channel);
-  return Boolean(normalized && isDeliverableMessageChannel(normalized));
 }
 
 /** Why this turn may not reach the operator's paired devices, or undefined when it may. */
@@ -139,19 +134,14 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
   if (agentId && resolveAgentLocalResourcePrincipal(agentId) !== "local") {
     return "not-local-agent";
   }
-  if (passedOnFromDeniedTurn(turn, sessionKey)) {
-    return "passed-on";
-  }
-  if (turn.senderIsOwner === true) {
+  const runId = turn.runId?.trim();
+  if (!turn.origin && !runId && !sessionKey) {
+    // A tool set built for no session and no run (a tool catalogue) has no
+    // turn to judge, and is answered as it was before the stamp.
     return undefined;
   }
-  if (turn.telephonyTurn === true) {
-    return "phone-caller";
-  }
-  if (!isHelperSessionKey(sessionKey) && isExternalMessagingChannel(turn.messageChannel)) {
-    return "channel-stranger";
-  }
-  return undefined;
+  const origin = turn.origin ?? (runId ? readRunTurnOrigin(runId) : sessionQuestionOrigin(sessionKey));
+  return deviceDenialForOrigin(origin, turn.telephonyTurn);
 }
 
 const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
@@ -201,4 +191,27 @@ export function resolveOperatorDeviceRefusal(
 ): string | undefined {
   const denial = resolveOperatorDeviceDenial(turn);
   return denial ? operatorDeviceRefusal(denial, surface) : undefined;
+}
+
+/**
+ * A device tool that asks this decider again on every call, as exec and the
+ * browser do, so a turn cannot call a device tool it was built with once it
+ * may not reach the devices. A call that names neither a session nor a run
+ * (nor an origin its caller holds) has no turn to judge, and is refused.
+ */
+export function withOperatorDeviceCheckAtCall(turn: OperatorDeviceTurn, tool: AnyAgentTool): AnyAgentTool {
+  const execute = tool.execute;
+  return {
+    ...tool,
+    execute: async (...args: Parameters<AnyAgentTool["execute"]>) => {
+      const noTurn = !turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin;
+      const refusal = noTurn
+        ? operatorDeviceRefusal("passed-on", "computer")
+        : resolveOperatorDeviceRefusal(turn, "computer");
+      if (refusal) {
+        throw new PlatformRefusalError(refusal);
+      }
+      return await execute.apply(tool, args);
+    },
+  };
 }

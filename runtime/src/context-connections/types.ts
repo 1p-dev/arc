@@ -165,13 +165,28 @@ export type ContextConnectionsInspectInput = {
   agentId?: string;
 };
 
+/**
+ * How many rows the project has and how many there are, whatever filter and
+ * search the page of `items` was asked with, so a header can read "3 of 7 in
+ * project" and keep reading it while the list narrows. `linked` is the rows
+ * the `linked` filter lists and `all` every row the kind offers. Neither
+ * counts a row the project stopped getting from above: those fold into one
+ * removed line instead of being listed.
+ */
+export type ContextConnectionInspectTotals = {
+  linked: number;
+  all: number;
+};
+
 export type ContextConnectionsInspectResult = {
   project: ContextConnectionProject;
   kind: ContextConnectionKind;
   membership: ContextConnectionMembershipFilter;
   query: string;
   items: ContextConnectionInspectItem[];
+  /** The rows matching this filter and search, which `nextCursor` pages through. */
   total: number;
+  totals: ContextConnectionInspectTotals;
   nextCursor: string | null;
 };
 

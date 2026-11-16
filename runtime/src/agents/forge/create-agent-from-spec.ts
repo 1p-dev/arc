@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { profileDefaultDomain } from "../agent-profiles/creation.js";
 import { createAgentCreateTool } from "../registry/create.js";
 import type { AgentSpec } from "./agent-spec.js";
 import { applyPackToAgent, listPackSkillSlugs, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
@@ -30,6 +31,8 @@ export interface CreateAgentSuccess {
   agentId: string;
   workspaceDir: string;
   applied: ApplyPackResult;
+  /** For a chosen profile: what `agent_create` stored. */
+  profiled?: Record<string, unknown>;
 }
 
 export interface CreateAgentFailure {
@@ -268,7 +271,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
     // required-name constraint is met when no friendly name was picked.
     name: name || title,
     title,
-    domain: spec.domain ?? (spec.sandbox ? "support" : "general"),
+    // The spec's domain, else the one its chosen profile has of its own (the
+    // coding profile's), else the forge's.
+    domain: spec.domain ?? profileDefaultDomain(spec.profile) ?? (spec.sandbox ? "support" : "general"),
     description,
     strengths: description,
   };
@@ -291,6 +296,12 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   }
   if (spec.emoji) {
     createParams.emoji = spec.emoji;
+  }
+  if (spec.profile !== undefined) {
+    createParams.profile = spec.profile;
+  }
+  if (spec.toolOverrides !== undefined) {
+    createParams.tools = spec.toolOverrides;
   }
   const createResult = await tool.execute("create-agent-from-spec", createParams);
   const createText = (createResult as any).content?.[0]?.text;
@@ -328,5 +339,13 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
     // Non-fatal.
   }
 
-  return { ok: true, agentId: newAgentId, workspaceDir, applied };
+  const profiled =
+    parsed.profile !== undefined
+      ? Object.fromEntries(
+          ["profile", "tools", "profileNotes"]
+            .filter((key) => parsed[key] !== undefined)
+            .map((key) => [key, parsed[key]]),
+        )
+      : undefined;
+  return { ok: true, agentId: newAgentId, workspaceDir, applied, ...(profiled ? { profiled } : {}) };
 }

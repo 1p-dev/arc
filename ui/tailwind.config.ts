@@ -29,6 +29,17 @@ export default {
          * useHeroFontReady probe together to change the look. */
         display: ['Newsreader', 'ui-serif', 'Georgia', 'Cambria', '"Times New Roman"', 'Times', 'serif'],
       },
+      /* The phone's own room, the four safe-area tokens in index.css
+       * (private-repo/1p/plans/mobile-shell/, section 02): pb-safe-bottom,
+       * pt-safe-top, top-safe-top, h-safe-top and the rest. Only the phone's
+       * frame, the overlay primitives and the full-screen surfaces use them
+       * (src/test/safe-area-owners.test.ts). */
+      spacing: {
+        "safe-top": "var(--safe-top)",
+        "safe-right": "var(--safe-right)",
+        "safe-bottom": "var(--safe-bottom)",
+        "safe-left": "var(--safe-left)",
+      },
       letterSpacing: {
         /* Figma applies a subtle negative tracking on Inter (~-0.02em across the
          * scale: -0.32px on 16px titles, -0.28px on 14px body, -0.24px on 12px

@@ -247,7 +247,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // here so a copy of the same envelope arriving unmarked reads alike.
   "main_agent_only",
   // `models` list, pick and set: a filter that does not fit the kind
-  // (`invalid_filter`), a pick with no need (`need_required`), and a set from
+  // (`invalid_filter`), a pick with no need (`need_required`), a recommend with
+  // no work (`work_required`), and a set from
   // an agent that is not main without the reason the approval card shows
   // (`reason_required`) are bad input, each answered with the remedy.
   // `set_refused` is a model default that cannot be made or asked for (a
@@ -256,8 +257,30 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // result. A lookup that fails underneath throws and is `models_failed`.
   "invalid_filter",
   "need_required",
+  "work_required",
   "reason_required",
   "set_refused",
+  // `models` ask_pin that cannot be asked (a chat that may not ask the operator),
+  // and `routing` writing a route whose first model the operator keeps out of
+  // automatic use (`model_not_routable`): the sentence names `ask_pin`, the way
+  // to the operator's yes, and nothing was changed.
+  "ask_pin_refused",
+  "model_not_routable",
+  // An agent's choice of a model outside routing while the operator's switch
+  // "Agents can ask to use models outside routing" is off
+  // (`outside_routing_off`: the sentence says the operator picks it in the
+  // model picker), and `models` allow when this chat may not ask the operator
+  // (`ask_refused`). Nothing was changed.
+  "outside_routing_off",
+  "ask_refused",
+  // `models` allow or block on a model the operator turned off for the kind
+  // (`turned_off`): it serves nothing there, named or not, and the sentence
+  // says only the operator turns it back on, under Turned off on the kind's
+  // page. Nothing was changed.
+  "turned_off",
+  // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
+  // cannot choose the worker's model; the sentence says to spawn without it.
+  "auto_unavailable",
   // `contacts_manage`: the operator's own card cannot be deleted or taken out
   // of the main list; the sentence says to edit its name, description or
   // picture instead.
@@ -525,8 +548,34 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "would_drop_keys",
   // `site_admin` update_config (acf56a2ad5): signed-request destinations, and
   // the MCP servers bound to them, are the operator's to change; the sentence
-  // says where (Admin, or the config file).
+  // says where (Admin, or the config file). Also `lock`'s break, which only a
+  // turn with the operator's authority may make.
   "operator_only",
+  // `lock`: the session already holds or waits for the resource as the other
+  // kind (exclusive or shared); the sentence says to release it first.
+  "kind_mismatch",
+  // `machines` add: a machine of that name is already in the list; the sentence says to update it.
+  "machine_exists",
+  // `machines` add: the list holds the most servers it takes; the sentence says to remove one.
+  "machines_full",
+  // `machines` seat_key: the local machine needs no seat key (a harness here uses the
+  // installation directly), and a damaged record has no address; each sentence says what to do.
+  "local_machine",
+  "machine_damaged",
+  // `machines` seat_key passes the seat keys' own refusals through (`seat-keys/refusals.ts`),
+  // each with its sentence and nextAction: the operator's switch is off, no shared seat is held
+  // (or it is still queued, or exclusive), the holder is halted, the chat has no project, or a
+  // bound on how many keys are made has been reached.
+  "not_operator_agent",
+  "switch_off",
+  "not_machine_seat",
+  "no_seat",
+  "seat_waiting",
+  "seat_not_shared",
+  "holder_halted",
+  "no_project",
+  "rate_limited",
+  "installation_limit",
   // ── Census pass, 2026-09-15: the codes the scan itself could not see.
   //
   // The 2026-09-10 pass ruled every code the census showed it and emptied the
@@ -583,6 +632,25 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // resolves to nothing (#899). An argument refusal: nothing was written, and
   // the message names each missing name and where to find the real one.
   "unresolved_skills",
+  // ── Teams, 2026-11-11 (private-repo/1p/plans/teams/PLAN.md). The teams
+  // store answers every refusal as a value whose sentence names the fix
+  // (`TeamRefusalCode`, `teams/types.ts`), and `team_list` and `team_admin`
+  // pass it on unchanged; `tools/teams/refusals.test.ts` holds this list to
+  // that union. `project_not_found` is listed above. The last two are the
+  // tools' own: who may change a team (the sentence says who can), and a
+  // second team of one name in a project (it gives the first one's id).
+  "team_not_found",
+  "team_text_invalid",
+  "team_too_many_members",
+  "team_member_duplicate",
+  "team_member_not_found",
+  "team_agent_not_registered",
+  "team_agent_not_eligible",
+  "team_reports_to_invalid",
+  "team_reports_to_loop",
+  "team_not_in_project",
+  "team_change_not_allowed",
+  "team_name_taken",
 ]);
 
 /**
@@ -600,6 +668,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
+  // `machines` seat_key: the key could not be made (a vault write failed or timed out) and nothing was left behind.
+  "seat_key_failed",
+  // `machines` seat_key: the key is made but the seat listener could not be opened, so there is no command.
+  "seat_listener_unavailable",
+  // `machines` seat_key outside the running gateway (a CLI `agent --local` run): no listener would outlive the run.
+  "seat_key_needs_gateway",
   "no_agent",
   "load_failed",
   "vault_unavailable",
@@ -612,6 +686,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "connection_unavailable",
   "sync_unavailable",
   "temporarily_unavailable",
+  // `journal`: journal.db could not be opened (journal/database.ts). Nothing the
+  // agent passed was wrong; the store failed on the tool's behalf.
+  "journal_unavailable",
   // The Workspace file and cloud tools. Every one of these is a subsystem that
   // failed on the tool's behalf (a read, a write, a sync, a mount), which is
   // exactly the shape the save_memory nudge exists for.
@@ -700,6 +777,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "logs_unavailable",
   "manage_failed",
   "models_failed",
+  // `models` action=recommend: neither a decision model nor the chat fallback answered.
+  "recommend_failed",
   "mutate_failed",
   "no_agent_id",
   "no_session_key",

@@ -192,7 +192,7 @@ export default function ExternalConnections() {
               title="Help with connections"
             />
           )}
-          description="Accounts, storage and messaging apps your agents can reach. Your AI models are on Providers."
+          description="Accounts, storage and messaging apps your agents can reach. Your AI services are on Accounts."
           actions={(
             <Button size="sm" variant="outline" className="h-8 text-xs" disabled={refreshing || loading} onClick={() => void refresh()}>
               {refreshing

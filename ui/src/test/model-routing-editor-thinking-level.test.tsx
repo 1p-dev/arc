@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
@@ -8,9 +8,10 @@ import type { ModelChoice } from "@/monitors/hooks";
 
 /**
  * Each chain entry carries its own thinking level (`provider/model[level]`,
- * lib/chainEntry.ts): the row's select offers Default and the model's own
- * levels, writes the level back into the entry string, and a level the model
- * cannot express stays selected with a chip naming what it will run at.
+ * lib/chainEntry.ts). The row shows the chat picker's own effort button: it
+ * opens the picker's control with the model's own levels and nothing else,
+ * writes the level back into the entry string, and "Use the default" strips
+ * it. A level the model cannot express says what it will run at.
  */
 const MODELS: ModelChoice[] = [
   {
@@ -27,105 +28,66 @@ const MODELS: ModelChoice[] = [
   },
 ];
 
-describe("ModelRoutingEditor thinking level per entry", () => {
-  it("offers Default and the model's own levels, and reads the entry's level", () => {
-    render(
-      <ModelRoutingEditor
-        modelList={["anthropic/claude-fable-5[low]", "openai-codex/gpt-5.6-terra"]}
-        onChange={vi.fn()}
-        connectedModels={MODELS}
-      />,
-    );
+const CHAIN = ["anthropic/claude-fable-5[low]", "openai-codex/gpt-5.6-terra"];
 
-    // One select per row, in chain order; the accessible name carries the model.
-    const [fable, terra] = screen.getAllByRole("combobox") as HTMLSelectElement[];
-    expect(fable).toHaveAccessibleName("Thinking level for Claude Fable");
-    expect(terra).toHaveAccessibleName(/Thinking level for .*Terra/);
-    expect(fable.value).toBe("low");
-    expect(Array.from(fable.options).map((o) => o.textContent)).toEqual(["Default", "Off", "Low", "Medium", "High"]);
+function radios(name: string): string[] {
+  const group = screen.getByRole("radiogroup", { name: `Effort for ${name}` });
+  return within(group)
+    .getAllByRole("radio")
+    .map((radio) => radio.getAttribute("aria-label") ?? "");
+}
 
-    expect(terra.value).toBe("");
-    expect(Array.from(terra.options).map((o) => o.textContent)).toEqual(["Default", "Medium", "High", "Extra high"]);
+describe("a chain entry's effort", () => {
+  it("shows the entry's level on the picker's button, and no dropdown", () => {
+    render(<ModelRoutingEditor modelList={CHAIN} onChange={vi.fn()} connectedModels={MODELS} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Effort for Claude Fable: Low" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Effort for GPT Terra: Default" })).toBeInTheDocument();
   });
 
-  it("writes the chosen level into the entry and Default strips it", () => {
+  it("offers only the levels the model has", () => {
+    render(<ModelRoutingEditor modelList={CHAIN} onChange={vi.fn()} connectedModels={MODELS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Effort for GPT Terra: Default" }));
+    expect(radios("GPT Terra").map((label) => label.split(" (")[0])).toEqual(["Medium", "High", "Extra"]);
+  });
+
+  it("writes the chosen level into the entry", () => {
     const onChange = vi.fn();
-    render(
-      <ModelRoutingEditor
-        modelList={["anthropic/claude-fable-5[low]", "openai-codex/gpt-5.6-terra"]}
-        onChange={onChange}
-        connectedModels={MODELS}
-      />,
-    );
-
-    const [fable, terra] = screen.getAllByRole("combobox");
-    fireEvent.change(terra, { target: { value: "medium" } });
+    render(<ModelRoutingEditor modelList={CHAIN} onChange={onChange} connectedModels={MODELS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Effort for GPT Terra: Default" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Effort for GPT Terra" })).getAllByRole("radio")[0]);
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[low]", "openai-codex/gpt-5.6-terra[medium]"]);
+  });
 
-    fireEvent.change(fable, { target: { value: "" } });
+  it("Use the default strips the entry's level", () => {
+    const onChange = vi.fn();
+    render(<ModelRoutingEditor modelList={CHAIN} onChange={onChange} connectedModels={MODELS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Effort for Claude Fable: Low" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the default" }));
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"]);
   });
 
-  it("keeps an unsupported level selected and names what the model will run at", () => {
+  it("a model with no levels to choose has a button that cannot be pressed", () => {
     render(
       <ModelRoutingEditor
-        modelList={["openai-codex/gpt-5.6-terra[off]"]}
+        modelList={["anthropic/plain"]}
         onChange={vi.fn()}
-        connectedModels={MODELS}
+        connectedModels={[{ id: "plain", name: "Plain", provider: "anthropic" }]}
       />,
     );
-
-    const terra = screen.getByRole("combobox") as HTMLSelectElement;
-    expect(terra.value).toBe("off");
-    expect(screen.getByText(/runs at/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Effort for Plain: Default" })).toBeDisabled();
   });
 
-  it("gives every row's control the same width, so the rows line up", () => {
-    // The selects are sized to their own text otherwise, which leaves the
-    // labels beside them ragged down a chain (operator, 2026-09-04).
-    render(
-      <ModelRoutingEditor
-        modelList={["anthropic/claude-fable-5[medium]", "openai-codex/gpt-5.6-terra", "anthropic/claude-fable-5[off]"]}
-        onChange={vi.fn()}
-        connectedModels={MODELS}
-      />,
-    );
-    const widths = new Set(
-      screen.getAllByRole("combobox").map((select) => {
-        const width = Array.from(select.classList).find((name) => name.startsWith("w-"));
-        if (!width) throw new Error("the level control has no width class");
-        return width;
-      }),
-    );
-    expect(widths.size).toBe(1);
-  });
-
-  it("names the control, so an off level is not read as the model being switched off", () => {
-    // The availability chip on the same row uses the word "Off" for the
-    // operator switching a model off; the level control must not present a
-    // bare second "Off" beside it.
-    render(
-      <ModelRoutingEditor
-        modelList={["anthropic/claude-fable-5[off]"]}
-        onChange={vi.fn()}
-        connectedModels={MODELS}
-      />,
-    );
-    const select = screen.getByRole("combobox") as HTMLSelectElement;
-    expect(select.value).toBe("off");
-    expect(select.previousElementSibling).toHaveTextContent("effort");
+  it("keeps an unsupported level in the entry and names what the model will run at", () => {
+    const onChange = vi.fn();
+    render(<ModelRoutingEditor modelList={["openai-codex/gpt-5.6-terra[off]"]} onChange={onChange} connectedModels={MODELS} />);
+    expect(document.querySelector("[data-effort-clamped]")).toHaveTextContent(/runs at/);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("still resolves the model behind an entry that carries a level", () => {
-    render(
-      <ModelRoutingEditor
-        modelList={["anthropic/claude-fable-5[high]"]}
-        onChange={vi.fn()}
-        connectedModels={MODELS}
-      />,
-    );
-
-    // The label comes from the catalogue row, so the level did not hide it.
-    expect(screen.getByRole("button", { name: /Claude Fable — model information/ })).toBeInTheDocument();
+    render(<ModelRoutingEditor modelList={["anthropic/claude-fable-5[high]"]} onChange={vi.fn()} connectedModels={MODELS} />);
+    // The name comes from the catalogue row, so the level did not hide it.
+    expect(screen.getByRole("button", { name: "Claude Fable: details" })).toBeInTheDocument();
   });
 });

@@ -11,12 +11,7 @@ import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
-import {
-  coerceSecretRef,
-  DEFAULT_SECRET_PROVIDER_ALIAS,
-  type SecretInput,
-  type SecretRef,
-} from "../config/types.secrets.js";
+import { coerceSecretRef, type SecretInput, type SecretRef } from "../config/types.secrets.js";
 import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import type { SecretInputMode } from "./provider-auth-types.js";
@@ -55,39 +50,51 @@ export async function storeProviderAuthProfile(params: {
   return { profileId: params.preferredProfileId, credential };
 }
 
-function buildEnvSecretRef(id: string): SecretRef {
-  return { source: "env", provider: DEFAULT_SECRET_PROVIDER_ALIAS, id };
+function parseEnvSecretRefName(value: string): string | undefined {
+  return ENV_REF_PATTERN.exec(value)?.[1];
 }
 
-function parseEnvSecretRef(value: string): SecretRef | null {
-  const match = ENV_REF_PATTERN.exec(value);
-  if (!match) {
-    return null;
-  }
-  return buildEnvSecretRef(match[1]);
-}
-
-function resolveProviderDefaultEnvSecretRef(provider: string): SecretRef {
+function resolveProviderDefaultEnvVar(provider: string): string {
   const envVars = getProviderEnvVars(provider);
   const envVar = envVars?.find((candidate) => candidate.trim().length > 0);
   if (!envVar) {
     throw new Error(`Provider "${provider}" does not have a default env var mapping for secret-input-mode=ref.`);
   }
-  return buildEnvSecretRef(envVar);
+  return envVar;
 }
 
+/**
+ * The key an environment variable holds, imported: a profile that only
+ * references the environment is not a provider connection (operator,
+ * 2026-11-13), so the key itself is stored, in the Vault, as the one-click
+ * import on the Accounts page does. The value never leaves this process
+ * except into the store.
+ */
+function importEnvironmentKey(provider: string, envVar: string): string {
+  const value = normalizeSecretInput(process.env[envVar]);
+  if (!value) {
+    throw new Error(`Environment variable "${envVar}" is missing or empty, so there is no ${provider} key to import.`);
+  }
+  return value;
+}
+
+/**
+ * What a provider's API-key profile stores. A key, or a reference to a file
+ * or a command, is stored as given. A reference to the environment (explicit,
+ * as `${NAME}`, or the provider's own variable in `ref` mode) is imported.
+ */
 function resolveApiKeySecretInput(provider: string, input: SecretInput, options?: ApiKeyStorageOptions): SecretInput {
   const coercedRef = coerceSecretRef(input);
   if (coercedRef) {
-    return coercedRef;
+    return coercedRef.source === "env" ? importEnvironmentKey(provider, coercedRef.id) : coercedRef;
   }
   const normalized = normalizeSecretInput(input);
-  const inlineEnvRef = parseEnvSecretRef(normalized);
-  if (inlineEnvRef) {
-    return inlineEnvRef;
+  const inlineEnvVar = parseEnvSecretRefName(normalized);
+  if (inlineEnvVar) {
+    return importEnvironmentKey(provider, inlineEnvVar);
   }
   if (options?.secretInputMode === "ref") {
-    return resolveProviderDefaultEnvSecretRef(provider);
+    return importEnvironmentKey(provider, resolveProviderDefaultEnvVar(provider));
   }
   return normalized;
 }

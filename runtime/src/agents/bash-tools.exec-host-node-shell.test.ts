@@ -31,6 +31,7 @@ import {
 } from "../vault/agent-exec-use.js";
 import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import { resetNodeShellBusyForTests } from "./bash-tools.exec-node-shell-busy.js";
 import { createProcessTool } from "./bash-tools.process.js";
 import {
   listDurableWakes,
@@ -107,6 +108,7 @@ beforeEach(() => {
   mocks.callGatewayTool.mockReset();
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
+  resetNodeShellBusyForTests();
   resetAgentExecVaultUseHandlerForTests();
   ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-shell-wake-"));
   resetDurableWakeLedgerForTests();
@@ -116,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
+  resetNodeShellBusyForTests();
   resetAgentExecVaultUseHandlerForTests();
   resetDurableWakeLedgerForTests();
   fs.rmSync(ledgerDir, { recursive: true, force: true });
@@ -288,6 +291,25 @@ describe("the access mode the computer declares", () => {
       "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Linux node in Linux words: the sudo command, no ticks and no page", async () => {
+    // A Linux node has no ticks and no connection page. The code and the
+    // declared mode are the same; only the sentence changes.
+    await expect(
+      executeNodeShellCommand(
+        baseParams({ node: { ...SIDEKICK, displayName: "web-1", platform: "linux", caps: ["sidekick.mode:observe"] } }),
+      ),
+    ).rejects.toThrow(
+      'Sidekick on web-1 is in Observe only; shell commands need Change things or Full access. Ask whoever administers this computer to run "sudo sidekick access change"; "sidekick status" shows where access stands',
+    );
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("keeps the desktop words on macOS", async () => {
+    await expect(
+      executeNodeShellCommand(baseParams({ node: { ...SIDEKICK, platform: "macos", caps: ["sidekick.mode:off"] } })),
+    ).rejects.toThrow("Sidekick on Frank's PC is in Off; shell commands need Run commands ticked or Full access");
   });
 
   it("runs in Change things once Run commands is ticked", async () => {

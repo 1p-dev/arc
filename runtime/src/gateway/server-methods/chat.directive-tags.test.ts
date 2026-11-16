@@ -1213,6 +1213,31 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     expect(mockState.lastDispatchCtx).toBeUndefined();
   });
 
+  it("refuses a message origin in the ACP bridge's system provenance", async () => {
+    createTranscriptFixture("player-one-chat-send-system-provenance-origin-");
+    mockState.finalText = "ok";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      idempotencyKey: "idem-system-provenance-origin",
+      message: "bench update",
+      client: { connect: { client: { id: "cli", mode: "cli", displayName: "ACP", version: "acp" } } },
+      requestParams: {
+        systemInputProvenance: { kind: "external_user", sourceChannel: "acp", origin: "operator" },
+      },
+      expectBroadcast: false,
+      waitForCompletion: false,
+    });
+
+    const [ok, _payload, error] = respond.mock.calls.at(-1) ?? [];
+    expect(ok).toBe(false);
+    expect(error).toMatchObject({ message: "message origin is stamped by the runtime, not by this caller." });
+    expect(mockState.lastDispatchCtx).toBeUndefined();
+  });
+
   it("injects ACP system provenance into the agent-visible body", async () => {
     createTranscriptFixture("player-one-chat-send-system-provenance-acp-");
     mockState.finalText = "ok";

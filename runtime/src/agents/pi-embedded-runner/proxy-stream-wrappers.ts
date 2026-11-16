@@ -2,8 +2,14 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import { promptCacheRoutingKey } from "./prompt-cache-key.js";
-import { type RunToolPlan, isRunToolPlanActive } from "./run-tool-plan.js";
+import {
+  type RunToolPlan,
+  type RunToolPlanDrift,
+  createPlanNameResolver,
+  isRunToolPlanActive,
+} from "./run-tool-plan.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { getEphemeralModelContent } from "./trailing-model-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
@@ -15,7 +21,7 @@ function resolveKilocodeAppHeaders(): Record<string, string> {
   return { [KILOCODE_FEATURE_HEADER]: feature };
 }
 
-function isOpenRouterAnthropicModel(provider: string, modelId: string): boolean {
+export function isOpenRouterAnthropicModel(provider: string, modelId: string): boolean {
   return provider.toLowerCase() === "openrouter" && modelId.toLowerCase().startsWith("anthropic/");
 }
 
@@ -59,24 +65,27 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   }
 }
 
+export type AnthropicCacheControl = {
+  type: "ephemeral";
+  ttl?: "5m" | "1h";
+};
+
+/** The mark the OpenRouter wrapper gives its Claude rows: no ttl, so Anthropic's default lifetime. */
+export const OPENROUTER_ANTHROPIC_CACHE_CONTROL: Readonly<AnthropicCacheControl> = { type: "ephemeral" };
+
 // Marks the last item in an array (system message content blocks, or tool
-// definitions) with cache_control: { type: "ephemeral" }. Anthropic caches
-// from the start of the payload up to and including each cache breakpoint,
-// so a single marker on the last entry caches the entire prefix.
+// definitions) with OpenRouter's Claude mark. Anthropic caches from the start
+// of the payload up to and including each cache breakpoint, so a single
+// marker on the last entry caches the entire prefix.
 function markLastEntryEphemeral(arr: unknown[]): void {
   if (arr.length === 0) {
     return;
   }
   const last = arr[arr.length - 1];
   if (last && typeof last === "object") {
-    (last as Record<string, unknown>).cache_control = { type: "ephemeral" };
+    (last as Record<string, unknown>).cache_control = { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL };
   }
 }
-
-type AnthropicCacheControl = {
-  type: "ephemeral";
-  ttl?: "5m" | "1h";
-};
 
 function normalizeAnthropicCacheControl(value: unknown): AnthropicCacheControl | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -160,7 +169,8 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
  *
  * `cache_control` is not touched here. `markLastImmediateAnthropicTool` runs
  * straight after, strips every tool marker and places exactly one on the last
- * non-deferred entry, which after this reordering is the last kernel tool.
+ * non-deferred entry, which after this reordering is the last kernel tool, or
+ * the last tool kept in full behind it (see the two cases in the body).
  */
 /**
  * Names the payload's transcript CALLS but never reveals.
@@ -216,26 +226,46 @@ function anthropicToolNamesUsedWithoutReference(messages: unknown): Set<string> 
   return used;
 }
 
-function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | undefined, messages?: unknown): void {
+function applyRunToolPlanToAnthropicTools(
+  arr: unknown[],
+  plan: RunToolPlan | undefined,
+  messages?: unknown,
+): RunToolPlanDrift | undefined {
   if (!isRunToolPlanActive(plan) || arr.length === 0) {
-    return;
+    return undefined;
   }
   const active = plan as RunToolPlan;
-  // The one case where pi's transcript beats the plan: a tool the context
+  // Where pi's transcript beats the plan, the first case: a tool the context
   // already CALLS with no reference to reveal it. Deferring it would hide a
   // schema the transcript depends on; leaving it immediate costs one re-cache
   // on a turn whose context has changed shape anyway (compaction, a rewind, a
   // voice mode flip). Empty for every ordinary turn, so nothing else moves.
   const usedWithoutReference = anthropicToolNamesUsedWithoutReference(messages);
+  // The second case: a tool the session already holds that pi left immediate.
+  // pi defers a name only when a `tools_load` result in the transcript names
+  // it, so a tool written straight to the row (the reply tool a delivery gives
+  // a session before its run, a pin on another session) is immediate here and
+  // nothing in the transcript would ever reveal it. Deferring it would declare
+  // a tool the run counts as loaded and the model cannot see. A tool the
+  // transcript does reveal arrives from pi already deferred and is untouched.
+  const held = new Set(active.heldAtRunStart ?? []);
   const entries: Record<string, unknown>[] = [];
   for (const entry of arr) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       // A shape we do not recognise: leave the array exactly as pi built it
       // rather than reordering around something we cannot classify.
-      return;
+      return undefined;
     }
     entries.push(entry as Record<string, unknown>);
   }
+  // The array carries the names that go on the wire, which on a Claude sign-in
+  // are not always the plan's spelling (`read` goes out as `Read`). The plan and
+  // the row's loads are looked up by the plan's own spelling; the transcript's
+  // blocks above are read off the wire, so they are compared by the wire name.
+  const planName = createPlanNameResolver(
+    active,
+    new Set(entries.flatMap((entry) => (typeof entry.name === "string" ? [entry.name] : []))),
+  );
 
   const kernelRank = new Map(active.kernel.map((name, index) => [name, index]));
   const deferredRank = new Map(active.deferred.map((name, index) => [name, index]));
@@ -243,14 +273,25 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
   const deferred: Array<{ rank: number; entry: Record<string, unknown> }> = [];
   const unplannedImmediate: Record<string, unknown>[] = [];
   const unplannedDeferred: Record<string, unknown>[] = [];
+  // For the tripwire: the plan's deferred names some tool answered to, and the
+  // names on the request that the plan does not name.
+  const answered = new Set<string>();
+  const unplanned: string[] = [];
 
   for (const entry of entries) {
-    const name = typeof entry.name === "string" ? entry.name : undefined;
+    const wireName = typeof entry.name === "string" ? entry.name : undefined;
+    const name = wireName === undefined ? undefined : planName(wireName);
     const deferredIndex = name === undefined ? undefined : deferredRank.get(name);
-    if (deferredIndex !== undefined) {
-      if (name !== undefined && entry.defer_loading !== true && usedWithoutReference.has(name)) {
-        // pi left it immediate because the context calls it and nothing
-        // reveals it. Keep its full schema on this request.
+    if (name !== undefined && deferredIndex !== undefined) {
+      answered.add(name);
+      if (
+        wireName !== undefined &&
+        entry.defer_loading !== true &&
+        (usedWithoutReference.has(wireName) || held.has(name))
+      ) {
+        // pi left it immediate because the context calls it, or the session
+        // holds it, and nothing reveals it. Keep its full schema on this
+        // request.
         unplannedImmediate.push(entry);
         continue;
       }
@@ -262,6 +303,9 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
       kernel.push({ rank: kernelIndex, entry });
       continue;
     }
+    if (wireName !== undefined) {
+      unplanned.push(wireName);
+    }
     if (entry.defer_loading === true) {
       unplannedDeferred.push(entry);
       continue;
@@ -271,9 +315,17 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
 
   if (deferred.length === 0) {
     // None of the plan's deferred tools are on this request. Nothing of ours to
-    // impose, and reordering the kernel alone would only risk churn.
-    return;
+    // impose, and reordering the kernel alone would only risk churn. It is also
+    // how a call that does not use the plan looks, so the tripwire stays silent
+    // here (a plan whose every deferred name is renamed is the blind spot).
+    return undefined;
   }
+  // A request built from the plan that still has plan names nobody answers to
+  // beside names the plan does not know: a rename we do not read. The array is
+  // shaped as below either way; this only says so once.
+  const unmatchedDeferred = active.deferred.filter((name) => !answered.has(name));
+  const drift: RunToolPlanDrift | undefined =
+    unmatchedDeferred.length > 0 && unplanned.length > 0 ? { unmatchedDeferred, unplanned } : undefined;
 
   kernel.sort((a, b) => a.rank - b.rank);
   deferred.sort((a, b) => a.rank - b.rank);
@@ -294,6 +346,7 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
   ];
   arr.length = 0;
   arr.push(...ordered);
+  return drift;
 }
 
 function visitAnthropicContentBlocks(
@@ -610,7 +663,9 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
               continue;
             }
             if (typeof msg.content === "string") {
-              msg.content = [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }];
+              msg.content = [
+                { type: "text", text: msg.content, cache_control: { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL } },
+              ];
             } else if (Array.isArray(msg.content) && msg.content.length > 0) {
               markLastEntryEphemeral(msg.content);
             }
@@ -630,6 +685,27 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
         return originalOnPayload?.(payload, model);
       },
     });
+  };
+}
+
+/**
+ * The tripwire's reporter: the first finding a wrapper sees goes to `report`,
+ * the rest are dropped. A wrapper is built for each attempt of a run, so this is
+ * a line an attempt, not a line a request. A report that throws is dropped too:
+ * the tripwire is a log, and it never fails the request it is watching.
+ */
+function reportOnce(report: ((drift: RunToolPlanDrift) => void) | undefined): (drift?: RunToolPlanDrift) => void {
+  let reported = false;
+  return (drift) => {
+    if (reported || !drift || !report) {
+      return;
+    }
+    reported = true;
+    try {
+      report(drift);
+    } catch {
+      // Nowhere to say so that would not be the thing that just failed.
+    }
   };
 }
 
@@ -656,8 +732,10 @@ function createAnthropicCacheControlWrapper(
   baseStreamFn: StreamFn | undefined,
   nativeCacheControl?: AnthropicCacheControl,
   toolPlan?: RunToolPlan,
+  onPlanDrift?: (drift: RunToolPlanDrift) => void,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
+  const reportDrift = reportOnce(onPlanDrift);
   return (model, context, options) => {
     if (
       typeof model.provider !== "string" ||
@@ -695,8 +773,9 @@ function createAnthropicCacheControlWrapper(
           const tools = payloadObj?.tools;
           if (Array.isArray(tools)) {
             // Order and mark first, so the breakpoint below lands on the last
-            // KERNEL tool rather than on whatever pi happened to leave last.
-            applyRunToolPlanToAnthropicTools(tools, toolPlan, payloadObj.messages);
+            // tool kept in full (the kernel's, or a held one behind it) rather
+            // than on whatever pi happened to leave last.
+            reportDrift(applyRunToolPlanToAnthropicTools(tools, toolPlan, payloadObj.messages));
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {
               markLastImmediateAnthropicTool(tools, cacheControl);
@@ -728,8 +807,10 @@ function createAnthropicCacheControlWrapper(
 function createAnthropicMessageCachePlacementWrapper(
   baseStreamFn: StreamFn | undefined,
   toolPlan?: RunToolPlan,
+  onPlanDrift?: (drift: RunToolPlanDrift) => void,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
+  const reportDrift = reportOnce(onPlanDrift);
   return (model, context, options) => {
     if (
       typeof model.provider !== "string" ||
@@ -750,7 +831,7 @@ function createAnthropicMessageCachePlacementWrapper(
           // the plan has to shape it either way, or it keeps changing shape
           // across a load and the marker placement is moot.
           if (Array.isArray(payloadObj.tools)) {
-            applyRunToolPlanToAnthropicTools(payloadObj.tools, toolPlan);
+            reportDrift(applyRunToolPlanToAnthropicTools(payloadObj.tools, toolPlan, payloadObj.messages));
           }
           placeFinalMessageCacheMarkerOnStableContent(payloadObj, ephemeralModelContent);
         }
@@ -764,21 +845,74 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
   return createAnthropicCacheControlWrapper(baseStreamFn);
 }
 
+/**
+ * Whether the native cache-control wrapper is installed for a model: direct
+ * Anthropic, Claude on Vertex, and the test harness's Anthropic models. Vertex
+ * takes the rows' `ttl: "1h"` as Anthropic's API does
+ * (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/prompt-caching: "You can
+ * extend the TTL to one hour by setting "ttl": "1h" within the cache_control
+ * object"), on every model but the Claude 3 ones its rows no longer carry.
+ */
+export function appliesAnthropicNativeCacheControl(provider: string, modelId: string): boolean {
+  return provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId);
+}
+
+/**
+ * The cache_control the native wrapper applies: the catalogue's or the
+ * config's own entry. Undefined when there is none, and when an explicit
+ * generic setting owns the TTL: pi-ai's markers are then left as they are
+ * rather than overlaid with a translation of the native param.
+ */
+export function resolveAnthropicNativeCacheControl(
+  extraParams: Record<string, unknown> | undefined,
+): AnthropicCacheControl | undefined {
+  return hasExplicitGenericAnthropicCacheSetting(extraParams)
+    ? undefined
+    : normalizeAnthropicCacheControl(extraParams?.cache_control);
+}
+
 /** Apply Anthropic's own cache_control catalogue/config entry without translating it. */
 export function createAnthropicNativeCacheControlWrapper(
   baseStreamFn: StreamFn | undefined,
   extraParams: Record<string, unknown> | undefined,
   toolPlan?: RunToolPlan,
+  onPlanDrift?: (drift: RunToolPlanDrift) => void,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
-  // An explicit generic setting owns the TTL: leave pi-ai's markers as they are
-  // rather than overlaying a translation of the catalogue's native param.
-  const nativeCacheControl = hasExplicitGenericAnthropicCacheSetting(extraParams)
-    ? undefined
-    : normalizeAnthropicCacheControl(extraParams?.cache_control);
+  const nativeCacheControl = resolveAnthropicNativeCacheControl(extraParams);
   return nativeCacheControl
-    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl, toolPlan)
-    : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan);
+    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl, toolPlan, onPlanDrift)
+    : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan, onPlanDrift);
+}
+
+/**
+ * The placement rule alone, on every route that sends Anthropic's message
+ * format. pi-ai's adapter marks the last user message of each request on all of
+ * them, and when that message is this request's alone (a trailing-context copy
+ * on the call that introduces it, the compaction call's instruction) the mark
+ * is moved onto the message before it, which the next request sends the same.
+ * The native wrapper does this already for Anthropic's own API and Vertex;
+ * this covers Kimi, MiniMax and the Claude rows of the gateways. It changes no TTL, adds no
+ * mark, and does nothing on a request that registered no one-off message.
+ */
+export function createAnthropicMessagesStableCachePlacementWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    const ephemeralModelContent = getEphemeralModelContent(context);
+    if (model.api !== "anthropic-messages" || !ephemeralModelContent?.length) {
+      return underlying(model, context, options);
+    }
+    const originalOnPayload = options?.onPayload;
+    return underlying(model, context, {
+      ...options,
+      onPayload: (payload) => {
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          placeFinalMessageCacheMarkerOnStableContent(payload as Record<string, unknown>, ephemeralModelContent);
+        }
+        return originalOnPayload?.(payload, model);
+      },
+    });
+  };
 }
 
 export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {

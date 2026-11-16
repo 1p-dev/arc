@@ -2,11 +2,13 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listAgentIds } from "../agents/agent-scope.js";
+import { isInternalPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import { messageSpeakerKind } from "../sessions/message-speaker.js";
 import { isRecordedPublicChat } from "../sessions/public-chat.js";
+import { isSystemEntryKeptInMemory } from "../sessions/system-entry-reader.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -219,6 +221,12 @@ function paginateSessionMessages(
  * (`messageSpeakerKind`): read off the message's provenance here, where the
  * whole message is, because the search index keeps only the text and the
  * role (review of audit item A3, S4). A row that is no message is left as it is.
+ *
+ * A system row no memory keeps (`SYSTEM_ENTRY_MEMORY_POLICY`) is also marked
+ * `searchable: false`, and the indexer leaves it out: the per-turn context
+ * block and the save-your-learning reminder filled the Search page with
+ * copies, and a hit on one opened a chat that cannot show it. The policy's
+ * `keep` rows (a worker's task, a voice request, a job's result) stay findable.
  */
 function withSpeakerKind(message: unknown): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
@@ -230,7 +238,11 @@ function withSpeakerKind(message: unknown): unknown {
   if (!speaker || !meta || typeof meta !== "object" || Array.isArray(meta)) {
     return message;
   }
-  return { ...record, __playerOne: { ...(meta as Record<string, unknown>), speaker } };
+  const searchable = speaker !== "system" || isSystemEntryKeptInMemory(record);
+  return {
+    ...record,
+    __playerOne: { ...(meta as Record<string, unknown>), speaker, ...(searchable ? {} : { searchable: false }) },
+  };
 }
 
 function canonicalizePath(value: string | undefined): string | undefined {
@@ -297,6 +309,15 @@ function isCurrentGenerationTrashed(sessionKey: string, sessionId: string): bool
   }
 }
 
+/**
+ * Left out of search, and removed from it on the next sync: a trashed
+ * generation, and any chat that is Player One's own passthrough
+ * infrastructure (Fold's file summaries and the like), which nobody had.
+ */
+function isExcludedFromSearch(sessionKey: string, sessionId: string): boolean {
+  return isInternalPassthroughSessionKey(sessionKey) || isCurrentGenerationTrashed(sessionKey, sessionId);
+}
+
 function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[]): unknown[] {
   const storedHeaders = new Map(
     getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map((header) => [
@@ -350,7 +371,7 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
     sessionId,
     updatedAt: entry.updatedAt ?? 0,
     title: typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : null,
-    excluded: isCurrentGenerationTrashed(target.canonicalKey, sessionId),
+    excluded: isExcludedFromSearch(target.canonicalKey, sessionId),
     storePath: target.storePath,
     agentId: target.agentId,
     ...(entry.sessionFile ? { sessionFile: entry.sessionFile } : {}),
@@ -417,7 +438,7 @@ function readSessionCatalog(
         sessionId,
         updatedAt: row.entry.updatedAt ?? 0,
         title: typeof row.entry.title === "string" && row.entry.title.trim() ? row.entry.title.trim() : null,
-        excluded: isCurrentGenerationTrashed(sessionKey, sessionId),
+        excluded: isExcludedFromSearch(sessionKey, sessionId),
         storePath,
         agentId,
         ...(row.entry.sessionFile ? { sessionFile: row.entry.sessionFile } : {}),
@@ -516,7 +537,10 @@ export async function handleSessionHistoryHttpRequest(
     if (!catalog.ok) {
       sendInvalidRequest(res, catalog.message);
     } else {
-      sendJson(res, 200, catalog.payload);
+      // Tells the indexer this gateway marks the rows search leaves out
+      // (`searchable: false`, `withSpeakerKind`), so its index-version 6
+      // rebuild runs only against a gateway that does, whichever rolls first.
+      sendJson(res, 200, { ...catalog.payload, searchableMarks: true });
     }
     return true;
   }

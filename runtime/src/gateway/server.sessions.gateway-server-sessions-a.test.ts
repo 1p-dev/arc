@@ -977,6 +977,77 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("an agent's switch to a not-routable model is answered at once while its own turn holds the chat's lane", async () => {
+    // mai roll 44: the refusal's system entry is written in the chat's own lane,
+    // behind the running turn, and the agent's `models switch` is called from
+    // inside that turn, so waiting for the entry timed the tool call out at 30 s.
+    const { dir } = await createSessionStoreDir();
+    const sessionId = "sess-not-routable-refusal";
+    const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
+    await fs.writeFile(
+      transcriptPath,
+      `${JSON.stringify(createSessionTranscriptHeader({ sessionId, cwd: dir }))}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId,
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+        },
+      },
+    });
+    const { setModelNotRoutable } = await import("../agents/routing/store.js");
+    setModelNotRoutable("openai/gpt-small", true);
+    const { enqueueCommandInLane } = await import("../process/command-queue.js");
+    const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
+    // The running turn: the chat's lane is held until the test lets it go.
+    let endTurn: () => void = () => {};
+    const turn = enqueueCommandInLane(
+      resolveSessionLane("agent:main:main"),
+      () => new Promise<void>((resolve) => (endTurn = resolve)),
+    );
+    const respond = vi.fn();
+    const sessionsHandlers = await getSessionsHandlers();
+    const startedAt = Date.now();
+    await sessionsHandlers["sessions.patch"]({
+      req: {} as never,
+      params: { key: "agent:main:main", model: "openai/gpt-small", initiatedBy: "agent" },
+      respond,
+      context: {
+        broadcastToConnIds: vi.fn(),
+        getSessionEventSubscriberConnIds: () => new Set(),
+        loadGatewayModelCatalog: async () => [
+          { id: "gpt-small", name: "GPT Small", provider: "openai", contextWindow: 128_000 },
+          { id: "claude-opus-4-8", name: "Opus", provider: "anthropic", contextWindow: 200_000 },
+        ],
+      } as never,
+      client: null,
+      isWebchatConnect: () => false,
+    });
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(respond).toHaveBeenCalledWith(true, expect.any(Object), undefined);
+    const patched = respond.mock.calls[0]?.[1] as { modelRefused?: { candidate?: string; message?: string } };
+    expect(patched.modelRefused?.candidate).toBe("openai/gpt-small");
+    // Agents may not ask for models outside routing until the operator says so: the operator picks it.
+    expect(patched.modelRefused?.message).toContain("model picker");
+
+    // No lock is left held for the transcript: the turn's own writer can take it.
+    const lock = await acquireSessionWriteLock({ sessionFile: transcriptPath, timeoutMs: 1_000 });
+    await lock.release();
+
+    // The entry waited its turn in the lane, and lands once the turn is over.
+    endTurn();
+    await turn;
+    await vi.waitFor(async () => {
+      const lines = (await fs.readFile(transcriptPath, "utf-8")).trim().split(/\r?\n/);
+      expect(lines.at(-1)).toContain("model-refused");
+      expect(lines.at(-1)).toContain("model_not_routable");
+    });
+  });
+
   test("sessions.patch persists a context-fit refusal before returning", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     const sessionId = "sess-model-refusal";
@@ -1226,7 +1297,6 @@ describe("gateway server sessions", () => {
         "sessions.patch",
         "sessions.reset",
         "sessions.delete",
-        "sessions.compact",
       ]),
     );
 
@@ -1472,40 +1542,6 @@ describe("gateway server sessions", () => {
     expect(mainAfterModelPatch?.modelProvider).toBe("openai");
     expect(mainAfterModelPatch?.model).toBe("gpt-test-a");
     expect(loadSessionStore(storePath, "test")["agent:main:main"]?.lastCallOutputTokens).toBe(5);
-    const chatTimestamp = new Date(now).toISOString();
-    importChats([
-      {
-        sessionKey: "agent:main:main",
-        sessionId: "sess-main",
-        agentId: "main",
-        lastTurnPromptTokens: 1,
-        createdAt: chatTimestamp,
-        updatedAt: chatTimestamp,
-      },
-    ]);
-
-    const compacted = await rpcReq<{ ok: true; compacted: boolean }>(ws, "sessions.compact", {
-      key: "agent:main:main",
-      maxLines: 3,
-    });
-    expect(compacted.ok).toBe(true);
-    expect(compacted.payload?.compacted).toBe(true);
-    const compactedLines = (await fs.readFile(path.join(dir, "sess-main.jsonl"), "utf-8"))
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
-    expect(compactedLines).toHaveLength(3);
-    const filesAfterCompact = await fs.readdir(dir);
-    expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
-    const entryAfterCompact = loadSessionStore(storePath, "test")["agent:main:main"];
-    // A compaction like any other: context_search tells a session how to read
-    // its results again after one, from this count.
-    expect(entryAfterCompact?.compactionCount).toBe(1);
-    expect(entryAfterCompact?.inputTokens).toBe(15);
-    expect(entryAfterCompact?.outputTokens).toBeUndefined();
-    expect(entryAfterCompact?.lastCallOutputTokens).toBeUndefined();
-    expect(entryAfterCompact?.totalTokens).toBeUndefined();
-    expect(entryAfterCompact?.totalTokensFresh).toBe(false);
-    expect(getChat("agent:main:main")?.lastTurnPromptTokens).toBe(15);
 
     const internal = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(internal.ws, "sessions.delete", {
@@ -1679,6 +1715,79 @@ describe("gateway server sessions", () => {
     resetModelFallbackFixture();
   });
 
+  // Review of arc teams, S5: `/new` mid-arc dropped the main chat's team, so
+  // its next start had none and its entries lost the top team. The team
+  // belongs to the position, like the label, not to the conversation.
+  // And the core team it works in (teams), which a chat stays in.
+  test("sessions.reset keeps the chat's arc team, role, the team it leads and the team it works in", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-arc-main",
+          updatedAt: Date.now(),
+          label: "arc1",
+          arcTeam: "team-top-3f9a1c2e",
+          role: "manager",
+          arcTeamsLed: ["team-ui-7c41d09e"],
+          team: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{
+      ok: true;
+      entry: {
+        sessionId: string;
+        label?: string;
+        arcTeam?: string;
+        role?: string;
+        arcTeamsLed?: string[];
+        team?: string;
+      };
+    }>(ws, "sessions.reset", { key: "main" });
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry).toMatchObject({
+      label: "arc1",
+      arcTeam: "team-top-3f9a1c2e",
+      role: "manager",
+      arcTeamsLed: ["team-ui-7c41d09e"],
+      team: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+    });
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-arc-main");
+
+    ws.close();
+  });
+
+  test("sessions.patch sets a chat's compaction settings and sessions.reset keeps them", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: { main: { sessionId: "sess-compaction-main", updatedAt: Date.now() } },
+    });
+
+    const { ws } = await openClient();
+    const refused = await rpcReq(ws, "sessions.patch", { key: "main", compaction: { trigger: { percent: 0 } } });
+    expect(refused.ok).toBe(false);
+
+    const patched = await rpcReq<{ ok: true; entry: { compaction?: unknown } }>(ws, "sessions.patch", {
+      key: "main",
+      compaction: { trigger: { percent: 50 }, summary: { percent: 20 } },
+    });
+    expect(patched.ok).toBe(true);
+    expect(patched.payload?.entry.compaction).toEqual({ trigger: { percent: 50 }, summary: { percent: 20 } });
+
+    const reset = await rpcReq<{ ok: true; entry: { sessionId: string; compaction?: unknown } }>(ws, "sessions.reset", {
+      key: "main",
+    });
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.compaction).toEqual({ trigger: { percent: 50 }, summary: { percent: 20 } });
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-compaction-main");
+
+    ws.close();
+  });
+
   test("sessions.preview resolves legacy mixed-case main alias with custom mainKey", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     testState.agentsConfig = { list: [{ id: "ops", default: true }] };
@@ -1761,19 +1870,6 @@ describe("gateway server sessions", () => {
     store = await readStore();
     expect(Object.keys(store).toSorted()).toEqual(["agent:ops:work"]);
     expect(store["agent:ops:work"]?.thinkingLevel).toBe("medium");
-
-    await writeRawStore({
-      ...store,
-      "agent:ops:MAIN": { ...store["agent:ops:work"] },
-    });
-    const compacted = await rpcReq<{ ok: true; compacted: boolean }>(ws, "sessions.compact", {
-      key: "main",
-      maxLines: 3,
-    });
-    expect(compacted.ok).toBe(true);
-    expect(compacted.payload?.compacted).toBe(true);
-    store = await readStore();
-    expect(Object.keys(store).toSorted()).toEqual(["agent:ops:work"]);
 
     await writeRawStore({
       ...store,

@@ -29,16 +29,25 @@ import { A2A_INCOMING_GRANT_DIRECTION } from "../../../canon/a2a-grant-state.js"
 import { createHookRunner } from "../../../plugins/hooks.js";
 import { createMockPluginRegistry } from "../../../plugins/hooks.test-helpers.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
-import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import type { InputProvenance, InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import { isTurnFromInside } from "../../pins/turn-from-inside.js";
+import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
+import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
+import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
 import {
   CONNECTION_CHAT_ONLY_TOOLS,
   OPEN_TURN_NOT_SANDBOXED_ALLOW,
   OPEN_TURN_TOOLS,
   OPEN_TURN_WITHHELD_TOOLS,
+  resolveTurnToolDispatch,
 } from "../../tools/policy/turn-allow-list.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { resolvePromptBuildHookResult } from "./attempt.js";
 import {
   applyTurnToolsFilter,
+  classifyEmptyToolDecision,
+  EMPTY_DECISION_FAILED_CLOSED_ALLOW,
+  resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
   TOOLS_PHASE_FAILED_CLOSED_ALLOW,
@@ -215,13 +224,286 @@ describe("a tools phase that hands over nothing", () => {
       tools: [{ name: "read" }],
       droppedFromAllow: ["missing_tool"],
     });
-    // An empty decider output is "no filter from the decider", the old `return {}`.
-    expect(
-      resolveTurnToolsFilter({
-        toolsPhaseResult: { toolVisibilityInputs: {} as never },
-        decidedAllow: [],
-        failClosed: null,
+  });
+});
+
+/**
+ * A tools phase that handed over inputs, and a decider that still answered with
+ * no tool. That answer meant "no filter": every tool the attempt built, in
+ * full, nothing deferred. On mai (2026-11-10) a freshly created agent's policy
+ * read came back empty and its every call carried 91 schemas; on a stranger's
+ * turn the same answer would skip the narrowing the decider applies for them.
+ * The chats below are real ones in the real store; the decision is the empty
+ * one, and the attempt asks `resolveTurnToolsFailClosed` on that path too.
+ */
+describe("a decider that answers with no tool", () => {
+  /** What the attempt builds for an ordinary agent: the kernel and the rest. */
+  const ORDINARY_BUILT = [...LEAN_TOOL_KERNEL, "read", "exec", "web_search", "oc_vault"].map((name) => ({ name }));
+  /** The operator in their own web chat. */
+  const OPERATOR = { senderIsOwner: true, ownerAuthoritySource: "connection" as const };
+
+  type Turn = {
+    sessionKey: string;
+    agentId: string;
+    isSandbox: boolean;
+    built: Array<{ name: string }>;
+    provenance?: InputProvenance;
+    /** A turn a timer, a notice or a job's callback started: a system entry, no provenance. */
+    systemEntry?: boolean;
+    senderIsOwner?: boolean;
+    ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  };
+
+  /** The filter for one turn, with the attempt's two questions asked the way it asks them. */
+  function toolsForEmptyDecision(turn: Turn): string[] {
+    const failClosed = resolveTurnToolsFailClosed({
+      sessionKey: turn.sessionKey,
+      inputProvenanceKind: turn.provenance?.kind,
+      senderIsOwner: turn.senderIsOwner,
+    });
+    // The origin the run holds, read from the turn's facts when it starts.
+    const runId = `run-empty-decision-${(runs += 1)}`;
+    holdRunTurnOrigin(
+      runId,
+      readTurnOrigin({
+        sessionKey: turn.sessionKey,
+        inputProvenance: turn.provenance,
+        inputSystemEntry: turn.systemEntry ? { type: "system-notice" } : undefined,
+        senderIsOwner: turn.senderIsOwner,
+        ownerAuthoritySource: turn.ownerAuthoritySource,
       }),
-    ).toBeUndefined();
+    );
+    const filter = resolveTurnToolsFilter({
+      toolsPhaseResult: { toolVisibilityInputs: { agentId: turn.agentId, isSandbox: turn.isSandbox } as never },
+      decidedAllow: [],
+      failClosed,
+      fromInside: isTurnFromInside(runId),
+    });
+    return applyTurnToolsFilter(turn.built, filter).tools.map((tool) => tool.name);
+  }
+
+  let runs = 0;
+  afterEach(() => {
+    resetRunTurnOriginsForTest();
+  });
+
+  it("gives a visitor's turn on a public link no tool at all, jailed or not", async () => {
+    const chat = await hostedChat(link.grantId);
+    for (const isSandbox of [true, false]) {
+      expect(
+        toolsForEmptyDecision({ sessionKey: chat, agentId: harness.agentId, isSandbox, built: BUILT, ...OPERATOR }),
+      ).toEqual([]);
+    }
+  });
+
+  it("gives a connected instance's chat no tool at all, the owner typing in it included", async () => {
+    const grant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: harness.selfPeerId,
+      publicationId: harness.publicationId,
+      state: "active",
+    });
+    const chat = await hostedChat(grant.grantId);
+    for (const owner of [{ senderIsOwner: false }, OPERATOR]) {
+      expect(
+        toolsForEmptyDecision({
+          sessionKey: chat,
+          agentId: harness.agentId,
+          isSandbox: false,
+          built: ORDINARY_BUILT,
+          ...owner,
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("gives a remote peer's turn no tool at all, even on an agent named like a system agent", () => {
+    for (const agentId of [harness.agentId, PASSTHROUGH_AGENT_ID, ENGRAM_AGENT_ID]) {
+      expect(
+        toolsForEmptyDecision({
+          sessionKey: `agent:${agentId}:main`,
+          agentId,
+          isSandbox: false,
+          built: ORDINARY_BUILT,
+          provenance: { kind: "remote_peer", sourceChannel: "a2a" },
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("gives an outsider's turn in the agent's own chat no tool at all: a channel contact, an app on the API", () => {
+    const outsiders: Turn[] = [
+      // A Telegram contact who is not the owner.
+      {
+        sessionKey: "agent:pip:telegram:direct:42",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      },
+      // An app on the HTTP API, even with the operator's key behind it.
+      {
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "external_user", sourceChannel: "openai-http" },
+        ...OPERATOR,
+      },
+      // A cron or hook run: the owner flag, with no resolver behind it.
+      {
+        sessionKey: "agent:pip:cron:job-1",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        senderIsOwner: true,
+      },
+      // A sender nothing vouched for.
+      { sessionKey: "agent:pip:main", agentId: "pip", isSandbox: false, built: ORDINARY_BUILT },
+      // A teammate's message carrying a contact's origin, and one carrying none.
+      {
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "contact" },
+        ...OPERATOR,
+      },
+      {
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main" },
+        ...OPERATOR,
+      },
+    ];
+    for (const turn of outsiders) {
+      expect(toolsForEmptyDecision(turn), JSON.stringify(turn.provenance ?? "none")).toEqual([]);
+    }
+  });
+
+  it("gives a jailed agent no tool at all on the operator's own turn: its floor is its whole surface", () => {
+    expect(
+      toolsForEmptyDecision({
+        sessionKey: `agent:${harness.agentId}:main`,
+        agentId: harness.agentId,
+        isSandbox: true,
+        built: BUILT,
+        ...OPERATOR,
+      }),
+    ).toEqual([]);
+    expect(EMPTY_DECISION_FAILED_CLOSED_ALLOW).toHaveLength(1);
+    expect(JAIL_FLOOR).not.toContain(EMPTY_DECISION_FAILED_CLOSED_ALLOW[0]);
+  });
+
+  it("gives an ordinary agent the lean kernel on a turn from inside: the operator, their harness, a teammate, a timer, the system", () => {
+    const inside: Array<Pick<Turn, "provenance" | "systemEntry" | "senderIsOwner" | "ownerAuthoritySource">> = [
+      OPERATOR,
+      {
+        provenance: { kind: "remote_peer", sourceChannel: "a2a" },
+        senderIsOwner: true,
+        ownerAuthoritySource: "delegated",
+      },
+      // A teammate's message, carrying the operator's turn's origin.
+      { provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" } },
+      // A timer, a notice or a job's callback: a system entry and no
+      // provenance, whatever the owner fields say.
+      { systemEntry: true },
+      { systemEntry: true, senderIsOwner: true },
+      { provenance: { kind: "internal_system", sourceChannel: "timer" } },
+    ];
+    for (const turn of inside) {
+      expect(
+        toolsForEmptyDecision({
+          sessionKey: "agent:pip:main",
+          agentId: "pip",
+          isSandbox: false,
+          built: ORDINARY_BUILT,
+          ...turn,
+        }),
+        JSON.stringify(turn),
+      ).toEqual([...LEAN_TOOL_KERNEL]);
+    }
+  });
+
+  it("leaves Engram and passthrough unfiltered on a turn from inside: their surfaces are clamped where they are built", () => {
+    for (const agentId of [ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]) {
+      expect(
+        resolveTurnToolsFilter({
+          toolsPhaseResult: { toolVisibilityInputs: { agentId, isSandbox: false } as never },
+          decidedAllow: [],
+          failClosed: null,
+          fromInside: true,
+        }),
+      ).toBeUndefined();
+    }
+  });
+
+  it("leaves passthrough unfiltered for an app on the API, its usual caller, and fails it closed only in a jail or a hosted chat", () => {
+    const passthrough = { agentId: PASSTHROUGH_AGENT_ID, isSandbox: false };
+    // Every passthrough request has an empty decision and comes from outside:
+    // failed closed, each one would warn and withhold nothing.
+    expect(classifyEmptyToolDecision({ inputs: passthrough, failClosed: null, fromInside: false })).toBe("unfiltered");
+    expect(
+      classifyEmptyToolDecision({ inputs: { ...passthrough, isSandbox: true }, failClosed: null, fromInside: false }),
+    ).toBe("failed_closed");
+    for (const failClosed of ["public_link", "connection_chat", "remote_peer"] as const) {
+      expect(classifyEmptyToolDecision({ inputs: passthrough, failClosed, fromInside: true })).toBe("failed_closed");
+    }
+  });
+
+  it("fails Engram closed on a turn from outside: it owns tools, so only a turn from inside leaves it unfiltered", () => {
+    const engram = { agentId: ENGRAM_AGENT_ID, isSandbox: false };
+    expect(classifyEmptyToolDecision({ inputs: engram, failClosed: null, fromInside: false })).toBe("failed_closed");
+    expect(classifyEmptyToolDecision({ inputs: engram, failClosed: null, fromInside: true })).toBe("unfiltered");
+  });
+
+  it("keeps a plain filter another plugin returned on top of the fallback", () => {
+    const filter = resolveTurnToolsFilter({
+      toolsPhaseResult: {
+        toolVisibilityInputs: { agentId: "pip", isSandbox: false } as never,
+        tools: { deny: ["skills_load"] },
+      },
+      decidedAllow: [],
+      failClosed: null,
+      fromInside: true,
+    });
+    expect(applyTurnToolsFilter(ORDINARY_BUILT, filter).tools.map((tool) => tool.name)).toEqual(
+      LEAN_TOOL_KERNEL.filter((name) => name !== "skills_load"),
+    );
+  });
+
+  it("dispatches none of a session's loads on a turn whose empty decision failed closed", () => {
+    // The real decider, on a model that takes a deferred universe: a stored
+    // kernel the policy no longer grants leaves the kernel empty, while the
+    // session's load of a granted tool stays dispatchable outside it.
+    const dispatch = resolveTurnToolDispatch(
+      {
+        agentId: "pip",
+        isSandbox: false,
+        effective: { forceLoaded: ["dropped_tool"], hinted: [] },
+        allowlist: ["web_search"],
+        toolPolicy: { alsoAllow: ["web_search"] },
+        loadedTools: ["web_search"],
+        registryToolNames: ["dropped_tool", "web_search"],
+        modeForcedTools: [],
+      },
+      { supportsDeferredToolUniverse: true, senderIsOwner: false },
+    );
+    expect(dispatch.kernel).toEqual([]);
+    expect(dispatch.dispatchable).toContain("web_search");
+
+    const extras = (emptyToolDecision: "failed_closed" | "kernel") =>
+      resolveTurnDispatchExtras({
+        dispatchable: dispatch.dispatchable,
+        emptyToolDecision,
+        runToolNames: ["web_search", "read"],
+        deny: [],
+      });
+    expect(extras("failed_closed")).toEqual([]);
+    expect(extras("kernel")).toEqual(["web_search"]);
   });
 });

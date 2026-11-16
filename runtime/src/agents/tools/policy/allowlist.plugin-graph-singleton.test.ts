@@ -10,7 +10,7 @@ import { __clearAllowlistCache, readAgentToolAllowlistSync } from "./allowlist.j
 import { claimOperatorTool, clearOperatorToolClaimsForTest } from "./operator-tool-claims.js";
 
 /**
- * The sync reader's mtime cache is ONE per process across the plugin loader's
+ * The sync reader's config cache is ONE per process across the plugin loader's
  * second graph.
  *
  * The cache exists because the not-found classifier runs on a synchronous hook
@@ -18,9 +18,9 @@ import { claimOperatorTool, clearOperatorToolClaimsForTest } from "./operator-to
  * -- but `__clearAllowlistCache` in one graph would leave the other serving a
  * config the operator has already changed, which is the shape of every stale
  * policy incident this reader is the authority for. The case below forces the
- * question: the file changes with its mtime held back, so ONLY a shared cache
- * can produce the stale answer, and only a shared clear can produce the fresh
- * one.
+ * question: the file changes with its mtime and size held back (the cache key
+ * is `configSourceCacheKey`, which reads both), so ONLY a shared cache can
+ * produce the stale answer, and only a shared clear can produce the fresh one.
  */
 
 type AllowlistModule = typeof import("./allowlist.js");
@@ -91,16 +91,16 @@ describe("the allowlist reader's config cache is one across the plugin loader's 
 
     expect([...(readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("web_search");
 
-    // Same mtime, different content: a reader with its own empty cache would
-    // read the file and see the new tool.
-    writeConfig(["web_fetch"], pinned);
+    // Same mtime and size, different content: a reader with its own empty
+    // cache would read the file and see the new tool.
+    writeConfig(["site_admin"], pinned);
     const throughSeam = [...(pluginGraph.readAgentToolAllowlistSync(AGENT) ?? [])];
     expect(throughSeam).toContain("web_search");
-    expect(throughSeam).not.toContain("web_fetch");
+    expect(throughSeam).not.toContain("site_admin");
 
     // The clear is shared too: core drops the entry, the plugin graph re-reads.
     __clearAllowlistCache();
-    expect([...(pluginGraph.readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("web_fetch");
+    expect([...(pluginGraph.readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("site_admin");
   });
 
   it("clears in the other direction as well", () => {
@@ -109,11 +109,11 @@ describe("the allowlist reader's config cache is one across the plugin loader's 
     pluginGraph.__clearAllowlistCache();
     expect([...(pluginGraph.readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("todo");
 
-    writeConfig(["timer"], pinned);
+    writeConfig(["exec"], pinned);
     expect([...(readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("todo");
 
     pluginGraph.__clearAllowlistCache();
-    expect([...(readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("timer");
+    expect([...(readAgentToolAllowlistSync(AGENT) ?? [])]).toContain("exec");
   });
 });
 

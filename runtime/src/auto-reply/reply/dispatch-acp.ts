@@ -302,10 +302,13 @@ export async function tryDispatchAcpReply(params: {
           ttsAuto: params.sessionTtsAuto,
           ...(params.ttsSession ? { session: params.ttsSession } : {}),
         });
-        if (ttsSyntheticReply.mediaUrl) {
+        if (ttsSyntheticReply.mediaUrl || ttsSyntheticReply.ttsNotice) {
+          // The audio, and the line about how it was spoken when there is one (a later provider, or an own voice that could not).
           const delivered = await delivery.deliver("final", {
-            mediaUrl: ttsSyntheticReply.mediaUrl,
-            audioAsVoice: ttsSyntheticReply.audioAsVoice,
+            ...(ttsSyntheticReply.mediaUrl
+              ? { mediaUrl: ttsSyntheticReply.mediaUrl, audioAsVoice: ttsSyntheticReply.audioAsVoice }
+              : {}),
+            ...(ttsSyntheticReply.ttsNotice ? { text: ttsSyntheticReply.ttsNotice } : {}),
           });
           queuedFinal = queuedFinal || delivered;
         }

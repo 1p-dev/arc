@@ -22,6 +22,7 @@ import {
   estimateRunsStarted,
   lookAtBackupSizing,
   measureBackup,
+  SIZING_TIME_LIMIT_MS,
   setSizingLimitsForTests,
   SizingBusyError,
 } from "./estimate.js";
@@ -1095,12 +1096,16 @@ describe("sizing a full backup before it starts", () => {
   });
 
   it("fails a run that holds the slot past the time limit, and the next run gets the slot", async () => {
-    setSizingLimitsForTests({ timeLimitMs: 200 });
+    // The limit's timer is the only clock faked: the run is stopped when the test says the limit has passed, not
+    // when a loaded machine happens to take 200 ms, which would also stop the run that is meant to be measured.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stuck = released();
+    const entered = released();
     const original = instancePacker.pack.bind(instancePacker);
     const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
       if (!ctx.includeWorkspaceFiles) {
         // A read that never returns, and does not look at the abort.
+        entered.resolve();
         await stuck.promise;
       }
       return await original(id, ctx);
@@ -1109,7 +1114,10 @@ describe("sizing a full backup before it starts", () => {
       const runs = estimateRunsStarted();
       const held = measureBackup(sizingOf(false, false), DEFAULT_PART_BYTES);
       const next = measureBackup(sizingOf(true, false), DEFAULT_PART_BYTES);
-      await expect(held).rejects.toThrow("took longer than");
+      const heldFailed = expect(held).rejects.toThrow("took longer than");
+      await entered.promise;
+      await vi.advanceTimersByTimeAsync(SIZING_TIME_LIMIT_MS);
+      await heldFailed;
       // The read is still stuck, yet the run behind it is measured.
       expect((await next).measure.archiveBytes).toBeGreaterThan(0);
       // The failure is kept a while: a page asking again sees it, and does not start the stuck run again.
@@ -1118,7 +1126,7 @@ describe("sizing a full backup before it starts", () => {
     } finally {
       stuck.resolve();
       packs.mockRestore();
-      setSizingLimitsForTests({ timeLimitMs: null });
+      vi.useRealTimers();
     }
   });
 
@@ -1197,13 +1205,17 @@ describe("sizing a full backup before it starts", () => {
   });
 
   it("keeps a sizing stopped at the time limit failed until someone asks again on purpose", async () => {
-    setSizingLimitsForTests({ timeLimitMs: 200 });
+    // Only the limit's timer is faked (see the test above): the run Measure again starts must not be stopped by a
+    // 200 ms real-time limit while it measures on a loaded machine.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stuck = released();
+    const entered = released();
     const original = instancePacker.pack.bind(instancePacker);
     let first = true;
     const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
       if (first) {
         first = false;
+        entered.resolve();
         await stuck.promise;
       }
       return await original(id, ctx);
@@ -1212,9 +1224,9 @@ describe("sizing a full backup before it starts", () => {
     try {
       const runs = estimateRunsStarted();
       expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("measuring");
-      await vi.waitFor(() =>
-        expect(() => lookAtBackupSizing(request, DEFAULT_PART_BYTES, null)).toThrow("took longer than"),
-      );
+      await entered.promise;
+      await vi.advanceTimersByTimeAsync(SIZING_TIME_LIMIT_MS);
+      expect(() => lookAtBackupSizing(request, DEFAULT_PART_BYTES, null)).toThrow("took longer than");
       // Long after an ordinary failure would be forgotten, a page that is only polling still reads the failure...
       const later = Date.now() + 10 * 60_000;
       const now = vi.spyOn(Date, "now").mockReturnValue(later);
@@ -1231,7 +1243,7 @@ describe("sizing a full backup before it starts", () => {
     } finally {
       stuck.resolve();
       packs.mockRestore();
-      setSizingLimitsForTests({ timeLimitMs: null });
+      vi.useRealTimers();
     }
   });
 

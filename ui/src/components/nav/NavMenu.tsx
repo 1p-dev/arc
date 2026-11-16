@@ -5,13 +5,16 @@ import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
 /**
  * The sidebar nav rows, shared by the main menu and the Admin menu. It owns the
- * row styling, the active and section-active states, the collapsed rail form and
- * the one-open-group accordion. The two menus differ in the tree they pass, the
+ * row styling, the active and section-active states and the open groups. An
+ * Admin section's heading is a link to its hub page with its own chevron
+ * beside it, which opens or closes the group. The
+ * Admin menu's icon rail is its own (sidebar/AdminRail.tsx). The two menus differ in the tree they pass, the
  * ground they sit on (the `--sidebar-*` tokens) and the rows' shape: the Admin
- * menu keeps its pills, the main sidebar's single column takes the mock's rows
- * (private-repo/1p/plans/ui-shell/, shell-mock.html `.row` and `.sub-rows`).
+ * menu's quiet rows, or the main sidebar's single column, which takes the
+ * mock's rows (private-repo/1p/plans/ui-shell/, shell-mock.html `.row` and
+ * `.sub-rows`).
  */
-export type NavMenuShape = "pill" | "row";
+export type NavMenuShape = "admin" | "row";
 
 export interface NavMenuProps {
   tree: readonly NavNode[];
@@ -22,11 +25,7 @@ export interface NavMenuProps {
    *  can keep several sections open at once. */
   openKeys?: ReadonlySet<string>;
   onToggle: (key: string) => void;
-  /** Collapsed icon rail (pill shape only). Groups are not expandable here; clicking one expands the sidebar. */
-  collapsed?: boolean;
   onNavigate: (event: ReactMouseEvent<HTMLAnchorElement>, node: NavNode, destination: string) => void;
-  /** Clicking a group row while collapsed, which expands the sidebar rather than toggling. */
-  onCollapsedGroupClick?: (key: string) => void;
   /** Overrides the default pathname match. Used by New chat, which is only active on a blank chat. */
   isLeafActive?: (node: NavNode) => boolean | undefined;
   /** Overrides where a row navigates. Used by New chat, which aims at the scoped agent. */
@@ -35,8 +34,8 @@ export interface NavMenuProps {
   renderLabelSuffix?: (node: NavNode, active: boolean) => ReactNode;
   badgeCounts?: Record<string, number>;
   /**
-   * "pill" (the default) is the Admin menu's row: rounded on the left only,
-   * bleeding to the sidebar's right edge, brand-tinted icons. "row" is the
+   * "admin" (the default) is the Admin menu's row: no fill at rest, on hover
+   * or for the current page, which shows in its label and icon alone. "row" is the
    * main sidebar's single column: 34px rows with 9px corners inside the
    * column's 8px gutter, 30px 13px sub-rows indented 26px, muted 16px icons
    * in every state, and the selected row on the Active ground in medium
@@ -45,18 +44,29 @@ export interface NavMenuProps {
   shape?: NavMenuShape;
 }
 
-// Exported so a row that lives outside the tree (the Admin menu's "Back to
-// site" head) lines its icon and label up with the rows below it.
-export const ROW_BASE = "flex items-center text-sm font-normal";
-export const TOP_ROW = "px-2.5 py-1.5 gap-2 rounded-l-full";
-export const RAIL_ROW = "w-11 h-11 mx-auto justify-center rounded-full";
-const CHILD_ROW = "flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal";
-export const INACTIVE = "text-sidebar-foreground hover:bg-sidebar-accent";
-const LEAF_ACTIVE = "bg-sidebar-primary text-sidebar-primary-foreground";
-// The open section's parent row is marked by its background only. Its label
-// keeps the same colour as every other row, so the one row that reads
-// differently is the selected leaf.
-const SECTION_ACTIVE = "bg-sidebar-accent text-sidebar-foreground";
+// The Admin menu's rows (shape "admin"). Nothing is filled: not the current
+// page, not a hovered row (operator, 2026-11-15: the white pill and the hover
+// block read as "very 1990s"). A page's row is in --admin-row-foreground, a
+// step under the text colour that still reads at 7:1 ("the text is a bit
+// faint" was the first build's muted grey); the current page takes the full
+// text colour in semibold, so it stays the strongest row; a hover takes a
+// row's label halfway to the text colour, so a hovered row never reads as the
+// current one. A row's icon wears its label's colour. The group rows are
+// headings, in the text colour, and their chevron answers the hover.
+// Exported so the Admin menu's head and its icon rail (AdminRail) match.
+export const ROW_BASE = "flex items-center text-sm";
+export const TOP_ROW = "px-2.5 py-1.5 gap-2 rounded-[9px]";
+const CHILD_ROW = "flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-[9px] text-sm";
+const ROW_HOVER = "hover:text-[color:color-mix(in_srgb,hsl(var(--sidebar-foreground))_50%,hsl(var(--admin-row-foreground)))]";
+export const INACTIVE =
+  `font-normal text-[color:hsl(var(--admin-row-foreground))] transition-colors duration-150 ${ROW_HOVER}`;
+/** The Admin menu's collapse toggle and way back: the muted tone, a step quieter than the section rows, so they read as navigation and not as sections (operator, 2026-11-15). Same hover as a row. */
+export const NAV_QUIET = `font-normal text-muted-foreground transition-colors duration-150 ${ROW_HOVER}`;
+export const LEAF_ACTIVE = "font-semibold text-sidebar-foreground";
+const GROUP_HEAD = "group/head font-normal text-sidebar-foreground";
+/** An Admin section's open-or-close control beside its heading, the keyboard ring inside it as the rows draw theirs. */
+const SECTION_CHEVRON =
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
 
 // The single column's rows (shape "row"), the mock's geometry. Exported so the
 // pinned New chat row, which lives outside the tree, is the same row.
@@ -80,14 +90,12 @@ export default function NavMenu({
   openKey = null,
   openKeys,
   onToggle,
-  collapsed = false,
   onNavigate,
-  onCollapsedGroupClick,
   isLeafActive,
   destinationFor,
   renderLabelSuffix,
   badgeCounts,
-  shape = "pill",
+  shape = "admin",
 }: NavMenuProps) {
   // The single route the operator is on. Longest match wins, so /admin does not
   // claim every page beneath it.
@@ -99,8 +107,8 @@ export default function NavMenu({
       {tree.map((node) => {
         const isGroup = Boolean(node.children?.length);
         // A group is "section active" when the current route is its own or any
-        // child's: it shows the light accent bar while the child row carries the
-        // primary selected colour.
+        // child's: the column shows it on the hover tone while the child row
+        // carries the selected one.
         const sectionActive = isGroup
           && activeRoute !== null
           && nodeRoutes(node).includes(activeRoute);
@@ -118,6 +126,7 @@ export default function NavMenu({
         const open = openKeys ? openKeys.has(node.key) : openKey === node.key;
         const destination = destinationFor?.(node) ?? node.to;
         const badge = node.badge ? badgeCounts?.[node.badge] ?? 0 : 0;
+        const current = (leafActive && !isGroup) || ownPage;
 
         const rowClasses = column
           ? `${COLUMN_ROW} ${
@@ -127,19 +136,11 @@ export default function NavMenu({
                 : COLUMN_SECTION_ACTIVE
               : COLUMN_INACTIVE
           }`
-          : `${collapsed ? RAIL_ROW : TOP_ROW} ${ROW_BASE} ${
-            active
-              ? selected
-                ? `${LEAF_ACTIVE} shadow-sm`
-                : SECTION_ACTIVE
-              : INACTIVE
+          : `${TOP_ROW} ${ROW_BASE} ${
+            selected ? LEAF_ACTIVE : isGroup ? GROUP_HEAD : INACTIVE
           }`;
-        const iconClasses = column
-          ? COLUMN_ICON
-          : `w-5 h-5 shrink-0 ${
-            selected ? "text-sidebar-primary-foreground" : "text-brand-icon"
-          }`;
-        const children = (open && !collapsed)
+        const iconClasses = column ? COLUMN_ICON : "w-5 h-5 shrink-0";
+        const children = open
           ? node.children?.map((child) => (
             <NavMenuChild
               key={child.key}
@@ -156,6 +157,46 @@ export default function NavMenu({
           ? <div data-sidebar-navigation-children className="flex flex-col gap-px pl-[26px]">{children}</div>
           : children;
 
+        // An Admin section: its heading is a link to the section's hub page,
+        // and the chevron beside it opens or closes the group, so the menu
+        // still folds without leaving the page (operator, 2026-11-15).
+        if (isGroup && node.to && !column) {
+          return (
+            <div key={node.key}>
+              <div className="group/head flex items-center gap-0.5">
+                <NavLink
+                  to={node.to}
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={ownPage ? "true" : undefined}
+                  data-admin-section-heading={node.key}
+                  end={!ownPage}
+                  onClick={(event) => onNavigate(event, node, node.to ?? "/admin")}
+                  className={`${TOP_ROW} ${ROW_BASE} min-w-0 flex-1 ${ownPage ? LEAF_ACTIVE : GROUP_HEAD}`}
+                >
+                  <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
+                  <span className="flex-1 min-w-0 truncate">{node.label}</span>
+                </NavLink>
+                <button
+                  type="button"
+                  data-sidebar-navigation-parent-key={node.key}
+                  data-sidebar-touch-target
+                  aria-expanded={open}
+                  aria-label={`${node.label} pages`}
+                  onClick={() => onToggle(node.key)}
+                  className={SECTION_CHEVRON}
+                >
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 transition-[transform,color] duration-150 group-hover/head:text-sidebar-foreground ${open ? "rotate-90" : ""}`}
+                    strokeWidth={iconStroke}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              {children}
+            </div>
+          );
+        }
+
         // A pure group (no `to`) is a button. A group that is also a destination
         // (Dashboard) is a link with a chevron zone on its right edge.
         if (isGroup && !node.to) {
@@ -165,24 +206,17 @@ export default function NavMenu({
                 type="button"
                 data-sidebar-navigation-row
                 data-sidebar-navigation-parent-key={node.key}
-                aria-expanded={collapsed ? undefined : open}
-                title={collapsed ? node.label : undefined}
-                onClick={() => (collapsed && onCollapsedGroupClick
-                  ? onCollapsedGroupClick(node.key)
-                  : onToggle(node.key))}
-                className={`${rowClasses} ${collapsed ? "" : "w-full"}`}
+                aria-expanded={open}
+                onClick={() => onToggle(node.key)}
+                className={`${rowClasses} w-full`}
               >
                 <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 min-w-0 truncate text-left">{node.label}</span>
-                    <ChevronRight
-                      className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-                      strokeWidth={iconStroke}
-                      aria-hidden="true"
-                    />
-                  </>
-                )}
+                <span className="flex-1 min-w-0 truncate text-left">{node.label}</span>
+                <ChevronRight
+                  className={`w-4 h-4 shrink-0 text-muted-foreground duration-150 ${column ? "transition-transform" : "transition-[transform,color] group-hover/head:text-sidebar-foreground"} ${open ? "rotate-90" : ""}`}
+                  strokeWidth={iconStroke}
+                  aria-hidden="true"
+                />
               </button>
               {childBlock}
             </div>
@@ -195,7 +229,11 @@ export default function NavMenu({
               <NavLink
                 to={destination ?? "/"}
                 data-sidebar-navigation-row
-                data-sidebar-navigation-current={(leafActive && !isGroup) || ownPage ? "true" : undefined}
+                data-sidebar-navigation-current={current ? "true" : undefined}
+                // Only the current row may match a longer path: NavLink would
+                // otherwise mark Overview (/admin) as the current page on every
+                // Admin page, beside the page itself.
+                end={!current}
                 data-sidebar-navigation-parent-key={isGroup ? node.key : undefined}
                 // The row names itself as its parent only when its page is a
                 // child's page, so a click paints it in the section tone; on
@@ -205,34 +243,29 @@ export default function NavMenu({
                 // goes to the page, and on the page it opens or closes the
                 // section (the caller's onNavigate decides; operator,
                 // 2026-10-13). Its open state is said on the link.
-                aria-expanded={isGroup && !collapsed ? open : undefined}
+                aria-expanded={isGroup ? open : undefined}
                 onClick={(event) => onNavigate(event, node, destination ?? "/")}
                 className={rowClasses}
-                title={collapsed ? node.label : undefined}
               >
                 <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 min-w-0 truncate">
-                      {node.label}
-                      {renderLabelSuffix?.(node, active)}
-                    </span>
-                    {badge > 0 && (
-                      // The run count on an opaque fill (ruling 4: no
-                      // translucent tint under text), the primary tone the
-                      // corner's running-jobs count wears (B67).
-                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] bg-primary text-primary-foreground text-[10px] font-semibold tabular-nums">
-                        {badge}
-                      </span>
-                    )}
-                    {isGroup && (
-                      <ChevronDown
-                        className={`w-4 h-4 shrink-0 transition-transform ${column ? "text-muted-foreground duration-150" : "opacity-60"} ${open ? "" : "-rotate-90"}`}
-                        strokeWidth={iconStroke}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </>
+                <span className="flex-1 min-w-0 truncate">
+                  {node.label}
+                  {renderLabelSuffix?.(node, active)}
+                </span>
+                {badge > 0 && (
+                  // The run count on an opaque fill (ruling 4: no
+                  // translucent tint under text), the primary tone the
+                  // corner's running-jobs count wears (B67).
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] bg-primary text-primary-foreground text-[10px] font-semibold tabular-nums">
+                    {badge}
+                  </span>
+                )}
+                {isGroup && (
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform ${column ? "text-muted-foreground duration-150" : "opacity-60"} ${open ? "" : "-rotate-90"}`}
+                    strokeWidth={iconStroke}
+                    aria-hidden="true"
+                  />
                 )}
               </NavLink>
             </div>
@@ -264,6 +297,7 @@ function NavMenuChild({
       to={node.to ?? "/"}
       data-sidebar-navigation-row
       data-sidebar-navigation-current={active ? "true" : undefined}
+      end={!active}
       data-sidebar-navigation-parent-keys={parentKey}
       onClick={(event) => onNavigate(event, node, node.to ?? "/")}
       className={column
@@ -271,9 +305,7 @@ function NavMenuChild({
         : `${CHILD_ROW} ${active ? LEAF_ACTIVE : INACTIVE}`}
     >
       <node.icon
-        className={column
-          ? COLUMN_ICON
-          : `w-4 h-4 shrink-0 ${active ? "text-sidebar-primary-foreground" : "text-brand-icon"}`}
+        className={column ? COLUMN_ICON : "w-4 h-4 shrink-0"}
         strokeWidth={column ? COLUMN_ICON_STROKE : 2}
         aria-hidden="true"
       />

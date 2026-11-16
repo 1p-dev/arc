@@ -4,7 +4,7 @@ import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-prof
 import { emitCooldownEvent } from "./events.js";
 import { genericStrategy } from "./strategies/generic.js";
 import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
-import type { RateLimitEvent, UsageProvider } from "./types.js";
+import type { CooldownDecision, RateLimitEvent, UsageProvider } from "./types.js";
 
 /**
  * The cooldown decision path for the ACCOUNT (auth profile) that just hit a
@@ -39,18 +39,27 @@ export interface ProviderCooldownInput {
   now: number;
   /** Genuine rate-limit events for this ACCOUNT (non-meter / fallback path). */
   rateLimitEvents?: readonly RateLimitEvent[];
+  /**
+   * A limit the provider stated in the failure itself, such as a harness's
+   * "You've hit your session limit · resets 4:50pm". Used in place of the
+   * burst count when no meter can be read; a meter that can be read still
+   * decides.
+   */
+  stated?: CooldownDecision;
   agentDir?: string;
   cfg?: PlayerOneConfig;
 }
 
 async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
   const { provider, profileId, store, now, agentDir } = input;
-  const decision = genericStrategy.evaluate({
-    providerId: provider,
-    providerType: provider,
-    now,
-    rateLimitEvents: input.rateLimitEvents,
-  });
+  const decision =
+    input.stated ??
+    genericStrategy.evaluate({
+      providerId: provider,
+      providerType: provider,
+      now,
+      rateLimitEvents: input.rateLimitEvents,
+    });
   if (!decision) {
     return false;
   }

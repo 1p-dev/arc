@@ -3,8 +3,8 @@
  * card, not here. Until 2026-09-23 this section edited `userName`, `userRole`
  * and an avatar in Branding; those moved onto the operator's card (operator
  * ruling), which the chat, the sidebar and connections all read. This is the
- * short line that sends the operator there, on Admin > User and Admin >
- * Branding alike.
+ * short line that sends the operator there from Admin > Branding; Admin > User
+ * shows the card itself (`pages/admin/user/UserCardSection.tsx`).
  */
 import { Link } from "react-router-dom";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
@@ -18,16 +18,5 @@ export function OperatorCardLink() {
       </Link>
       {" "}in Contacts, with the notes your agents read about you. Your name and picture are how you appear in chats, in the sidebar and to your connections.
     </p>
-  );
-}
-
-export function UserSection() {
-  return (
-    <div className="space-y-3 sm:space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">You</h2>
-      </div>
-      <OperatorCardLink />
-    </div>
   );
 }

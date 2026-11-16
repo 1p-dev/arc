@@ -44,7 +44,7 @@ describe("the side chat and the sidebar", () => {
 
   it("leaves Admin's menu alone", () => {
     assist.isOpen = true;
-    render(shell("/admin/providers"));
+    render(shell("/admin/accounts"));
     expect(screen.getByTestId("override").textContent).toBe("pinned");
     assist.isOpen = false;
   });

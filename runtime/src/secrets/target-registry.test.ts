@@ -6,8 +6,8 @@ describe("secret target registry", () => {
   it("supports filtered discovery by target ids", () => {
     const targets = discoverConfigSecretTargetsByIds(
       {
-        talk: {
-          apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+        cron: {
+          webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
         },
         gateway: {
           remote: {
@@ -15,12 +15,12 @@ describe("secret target registry", () => {
           },
         },
       } as unknown as PlayerOneConfig,
-      new Set(["talk.apiKey"]),
+      new Set(["cron.webhookToken"]),
     );
 
     expect(targets).toHaveLength(1);
-    expect(targets[0]?.entry.id).toBe("talk.apiKey");
-    expect(targets[0]?.path).toBe("talk.apiKey");
+    expect(targets[0]?.entry.id).toBe("cron.webhookToken");
+    expect(targets[0]?.path).toBe("cron.webhookToken");
   });
 
   it("resolves config targets by exact path including sibling ref metadata", () => {

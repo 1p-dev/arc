@@ -158,17 +158,60 @@ describe("PressureTracker PSI guard", () => {
   it("escalates one level on a reclaim stall even at a low byte fraction", () => {
     const tracker = new PressureTracker();
     // The case the byte fix deliberately stops seeing: a hot file working
-    // set refault-grinding while anon stays low (#185).
+    // set refault-grinding while anon stays low (#185). File cache fills the
+    // rest of the envelope, so the charge is near the limit.
     const result = tracker.update({
       atMs: 0,
       usedBytes: 0.3 * LIMIT,
       limitBytes: LIMIT,
       psi: stall,
+      chargedBytes: 0.97 * LIMIT,
     });
     expect(result.state).toBe("elevated");
     expect(result.psiEscalated).toBe(true);
     // The reported fraction stays byte-based: PSI never inflates the gauge.
     expect(result.fraction).toBeCloseTo(0.3);
+  });
+
+  it("ignores a stall when the cgroup is far below its limit (the host is swapping)", () => {
+    const tracker = new PressureTracker();
+    // mai, 2026-11-09: 21% anon, about 25% charged, PSI stalling because the
+    // shared host was swapping. Not this container's pressure.
+    const result = tracker.update({
+      atMs: 0,
+      usedBytes: 0.21 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+      chargedBytes: 0.25 * LIMIT,
+    });
+    expect(result.state).toBe("ok");
+    expect(result.psiEscalated).toBe(false);
+  });
+
+  it("counts a stall once the charge reaches the floor", () => {
+    const tracker = new PressureTracker();
+    const result = tracker.update({
+      atMs: 0,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+      chargedBytes: 0.7 * LIMIT,
+    });
+    expect(result.state).toBe("elevated");
+    expect(result.psiEscalated).toBe(true);
+  });
+
+  it("a host stall does not hold a state once usage has fallen", () => {
+    const tracker = new PressureTracker();
+    feed(tracker, [0.5, 0.87]); // high
+    const result = tracker.update({
+      atMs: 30_000,
+      usedBytes: 0.3 * LIMIT,
+      limitBytes: LIMIT,
+      psi: stall,
+      chargedBytes: 0.35 * LIMIT,
+    });
+    expect(result.state).toBe("elevated");
   });
 
   it("refuses de-escalation while PSI stays elevated, then decays normally", () => {

@@ -10,6 +10,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import * as zlib from "zlib";
+import { readUnsharedFile } from "./pinned-fs.js";
 
 function writeUint32LE(buf: Buffer, offset: number, value: number): void {
   buf.writeUInt32LE(value >>> 0, offset);
@@ -69,6 +70,11 @@ async function collectFiles(
       await collectFiles(absPath, relPath, entries);
     } else if (item.isFile()) {
       const stat = await fs.stat(absPath);
+      // A file another name shares may be a file outside the workspace, read
+      // through a name inside it: like a link, it is left out of the archive.
+      if (stat.nlink > 1) {
+        continue;
+      }
       entries.push({ absPath, relPath, mtime: stat.mtime });
     }
   }
@@ -119,6 +125,9 @@ export async function summarizeDirForZip(dirPath: string): Promise<DirZipSummary
         }
         try {
           const stat = await fs.stat(absPath);
+          if (stat.nlink > 1) {
+            continue;
+          }
           files.push({ path: relPath, size: stat.size });
           totalBytes += stat.size;
         } catch {
@@ -139,7 +148,8 @@ export async function summarizeDirForZip(dirPath: string): Promise<DirZipSummary
   };
 }
 
-export async function buildZipFromDir(dirPath: string, _root: string): Promise<Buffer> {
+export async function buildZipFromDir(dirPath: string, root: string): Promise<Buffer> {
+  const rootReal = await fs.realpath(root);
   const fileList: Array<{ absPath: string; relPath: string; mtime: Date }> = [];
   await collectFiles(dirPath, "", fileList);
 
@@ -149,7 +159,12 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
   let offset = 0;
 
   for (const { absPath, relPath, mtime } of fileList) {
-    const raw = await fs.readFile(absPath);
+    // Opened without following a link and re-checked for a shared inode, so a
+    // name swapped after the walk is left out rather than read.
+    const raw = await readUnsharedFile(rootReal, absPath);
+    if (!raw) {
+      continue;
+    }
     if (offset + raw.length > MAX_ZIP_SIZE) {
       throw new Error("workspace_zip_too_large");
     }

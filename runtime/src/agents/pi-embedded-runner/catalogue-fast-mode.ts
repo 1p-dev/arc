@@ -9,6 +9,7 @@
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { curatedFastMode } from "../../catalog/curated-models.js";
+import { isAnthropicOAuthApiKey } from "../anthropic-oauth.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { isOpenAIPublicApiBaseUrl } from "./openai-stream-wrappers.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
@@ -40,6 +41,21 @@ export function createCatalogueFastModeWrapper(baseStreamFn: StreamFn | undefine
       }
       case "model-id":
         return underlying({ ...model, id: fast.id }, context, options);
+      case "speed": {
+        // Anthropic's top-level `speed`. The Claude sign-in answers it with a
+        // 429 "Usage credits are required for fast mode" (probed 2026-11-09),
+        // which would read as a rate limit and cool the account down, so a
+        // sign-in turn is sent at standard speed.
+        if (model.api !== "anthropic-messages" || isAnthropicOAuthApiKey(options?.apiKey)) {
+          return underlying(model, context, options);
+        }
+        return streamWithPayloadPatch(underlying, model, context, options, (payload) => {
+          // An explicit speed (operator params) wins.
+          if (payload.speed === undefined) {
+            payload.speed = "fast";
+          }
+        });
+      }
     }
   };
 }

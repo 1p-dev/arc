@@ -17,6 +17,12 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
       actual.ensureAuthProfileStore(...args),
   };
 });
+// Whether a decision model can answer, for the Auto arm: answering by
+// default, switched off by a test.
+const autoMock = vi.hoisted(() => ({ unavailable: undefined as string | undefined }));
+vi.mock("../agents/auto-model/available.js", () => ({
+  autoModelUnavailable: () => autoMock.unavailable,
+}));
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
@@ -40,6 +46,7 @@ const EMPTY_CFG = {} as PlayerOneConfig;
 
 afterEach(() => {
   authStoreMock.store = null;
+  autoMock.unavailable = undefined;
   resetVoiceRoutingSessionsForTests();
   resetModelFallbackFixture();
 });
@@ -60,6 +67,11 @@ async function runPatch(params: {
     patch: params.patch,
     loadGatewayModelCatalog: params.loadGatewayModelCatalog,
   });
+}
+
+/** The main session's row: an agent's patch changes a session that exists. */
+function liveMainSession(): Record<string, SessionEntry> {
+  return { [MAIN_SESSION_KEY]: { sessionId: "s-main", updatedAt: 1 } };
 }
 
 function expectPatchOk(result: Awaited<ReturnType<typeof applySessionsPatchToStore>>): SessionEntry {
@@ -436,7 +448,7 @@ describe("gateway sessions patch", () => {
       expect(result.ok && result.modelRefused).toMatchObject({
         kind: "PROVIDER_SWITCHED_OFF",
         candidate: "openai/gpt-5.2",
-        message: 'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-5.2".',
+        message: 'Provider "openai" is switched off. Re-enable it under Admin → Accounts to use "openai/gpt-5.2".',
       });
 
       // Switched back on: the same patch is accepted.
@@ -685,32 +697,45 @@ describe("gateway sessions patch", () => {
     expectPatchError(result, "spawnDepth is only supported");
   });
 
-  test("stamps a helper that may not reach the operator's paired devices, for good", async () => {
+  test("records the origin of the turn that started a helper, for good", async () => {
     const key = "agent:main:subagent:child";
-    const entry = expectPatchOk(
-      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "channel-stranger" } }),
-    );
-    expect(entry.operatorDeviceDenial).toBe("channel-stranger");
+    const entry = expectPatchOk(await runPatch({ storeKey: key, patch: { key, messageOrigin: "contact" } }));
+    expect(entry.messageOrigin).toBe("contact");
+    // The same origin again is no change.
+    expectPatchOk(await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: "contact" } }));
 
     expectPatchError(
-      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: null } }),
-      "operatorDeviceDenial cannot be cleared once set",
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: null } }),
+      "messageOrigin cannot be cleared once set",
     );
     expectPatchError(
-      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: "hosted-chat" } }),
-      "operatorDeviceDenial cannot be changed once set",
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: "operator" } }),
+      "messageOrigin cannot be changed once set",
     );
   });
 
-  test("refuses an operator-device stamp on an ordinary chat, or one naming no known reason", async () => {
+  test("keeps a helper an older build stamped as outside: its origin cannot be set inside", async () => {
+    const key = "agent:main:subagent:child";
+    const legacy = { sessionId: "s-legacy", updatedAt: 1, operatorDeviceDenial: "channel-stranger" } as SessionEntry;
     expectPatchError(
-      await runPatch({ patch: { key: MAIN_SESSION_KEY, operatorDeviceDenial: "hosted-chat" } }),
-      "operatorDeviceDenial is only supported",
+      await runPatch({ storeKey: key, store: { [key]: legacy }, patch: { key, messageOrigin: "operator" } }),
+      "messageOrigin cannot be changed once set",
+    );
+    expectPatchError(
+      await runPatch({ storeKey: key, store: { [key]: legacy }, patch: { key, messageOrigin: null } }),
+      "messageOrigin cannot be cleared once set",
+    );
+  });
+
+  test("refuses an origin on an ordinary chat, or one that names no origin", async () => {
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, messageOrigin: "contact" } }),
+      "messageOrigin is only supported",
     );
     const key = "agent:main:subagent:child";
     expectPatchError(
-      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "because" } }),
-      "invalid operatorDeviceDenial",
+      await runPatch({ storeKey: key, patch: { key, messageOrigin: "because" as never } }),
+      "invalid messageOrigin",
     );
   });
 
@@ -838,6 +863,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     ];
     const refused = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "nobody/ghost-1", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: catalogue,
     });
     const entry = expectPatchOk(refused);
@@ -853,6 +879,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     // The control: the connected provider's row still pins.
     const pinned = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: catalogue,
     });
     expect(expectPatchOk(pinned).modelOverride).toBe("claude-opus-4-8");
@@ -869,6 +896,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("refuses an agent's pin on a model the catalogue does not carry, by name", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: CATALOG,
     });
     const entry = expectPatchOk(result);
@@ -900,6 +928,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("admits an agent's pin on a model the catalogue does carry", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: CATALOG,
     });
     const entry = expectPatchOk(result);
@@ -912,11 +941,55 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("fails OPEN on an empty catalogue rather than refusing every agent pin", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: async () => [],
     });
     const entry = expectPatchOk(result);
 
     expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
     expect(entry.modelOverride).toBe("claude-imaginary-9");
+  });
+  test("autoModel starts a chat with no pin on Auto", async () => {
+    const entry = expectPatchOk(
+      await runPatch({
+        storeKey: "agent:main:subagent:child",
+        patch: { key: "agent:main:subagent:child", autoModel: true },
+      }),
+    );
+    expect(entry.autoModelPending).toBe(true);
+  });
+
+  test("autoModel is refused beside a named model or effort", async () => {
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true, model: "anthropic/claude-opus-5-5" } }),
+      "autoModel chooses the model and the effort",
+    );
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true, thinkingLevel: "high" } }),
+      "autoModel chooses the model and the effort",
+    );
+  });
+
+  test("autoModel is refused on a pinned chat", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        sessionId: "s1",
+        updatedAt: 1,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+      },
+    };
+    expectPatchError(
+      await runPatch({ store, patch: { key: MAIN_SESSION_KEY, autoModel: true } }),
+      "pinned to anthropic/claude-opus-5-5",
+    );
+  });
+
+  test("autoModel is refused while no decision model can answer", async () => {
+    autoMock.unavailable = "Auto needs a decision model connected";
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, autoModel: true } }),
+      "Auto needs a decision model connected",
+    );
   });
 });

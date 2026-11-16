@@ -1,8 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import type { PlacementRequest } from "../../teams/placement/types.js";
+import { __testing as teamChatTesting } from "../team-chat/runtime.js";
 import { createTeammateTool } from "./teammate-tool.js";
+
+// Placement stood in for at the start's deps, where the runtime takes it:
+// the tool and the runtime run for real up to it.
+const placement = vi.hoisted(() => ({ requests: [] as unknown[] }));
+vi.mock("../team-chat/start-team.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../team-chat/start-team.js")>();
+  return {
+    ...original,
+    START_TEAM_DEPS: {
+      ...original.START_TEAM_DEPS,
+      list: () => [],
+      place: async (request: unknown) => {
+        placement.requests.push(request);
+        return {
+          ok: true,
+          outcome: {
+            scope: { among: "any", teams: [], candidates: [], notInProject: [], wider: [] },
+            decidedBy: "fallback",
+            next: [],
+            fallback: { reason: "no-candidates" },
+          },
+        };
+      },
+    },
+  };
+});
+
+afterEach(() => {
+  placement.requests.length = 0;
+  teamChatTesting.setAgentProjectScopeResolver();
+});
 
 const config = {
   tools: {
@@ -12,7 +45,17 @@ const config = {
 } as PlayerOneConfig;
 
 describe("teammate tool", () => {
-  it("exposes start, send and the wait that is only for an agent on a connected instance", () => {
+  // Arc's hand-down skill tells a manager to name `model` and `effort`, or `auto`, in the start
+  // call (platform-tests/unit/arc-skill-routes.test.ts pins the wording): a rename fails here.
+  it("takes the start call's model, effort and auto", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
+    for (const parameter of ["model", "effort", "auto"]) {
+      expect(properties).toHaveProperty(parameter);
+    }
+  });
+
+  it("exposes start, send, pin and the wait that is only for an agent on a connected instance", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
       properties?: {
@@ -46,28 +89,97 @@ describe("teammate tool", () => {
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
-  it("requires agentId for start and a sessionKey or label for send", async () => {
+  it("offers start the new session's compaction settings, and says what idle does", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const compaction = (
+      tool.parameters as {
+        properties?: { compaction?: { description?: string; properties?: Record<string, { description?: string }> } };
+      }
+    ).properties?.compaction;
+
+    expect(compaction?.description).toMatch(/^start only\. /);
+    // The flat fields the compaction tool takes too: one shape for the three tools.
+    expect(Object.keys(compaction?.properties ?? {})).toEqual([
+      "trigger",
+      "triggerPercent",
+      "summaryTokens",
+      "summaryPercent",
+      "idleEnabled",
+      "idlePercent",
+    ]);
+    expect(compaction?.properties?.idleEnabled?.description).toContain("just before the provider's prompt cache");
+    expect(compaction?.properties?.idleEnabled?.description).toContain("long-lived worker");
+  });
+
+  it("reads arcTeam, the old name of arcDivision, as it before the schema check, which knows only arcDivision", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
+    const props = (tool.parameters as { properties: Record<string, unknown> }).properties;
+    expect(Object.keys(props)).toContain("arcDivision");
+    expect(Object.keys(props)).not.toContain("arcTeam");
+    expect(prepare({ action: "start", arcTeam: "team-ui" })).toEqual({ action: "start", arcDivision: "team-ui" });
+    expect(prepare({ action: "start", arcTeam: "team-ui", arcDivision: "team-ui" })).toEqual({
+      action: "start",
+      arcDivision: "team-ui",
+    });
+    // Two different ids are left as sent, for the check to refuse the old name.
+    expect(prepare({ action: "start", arcTeam: "team-ui", arcDivision: "div-ui" })).toEqual({
+      action: "start",
+      arcTeam: "team-ui",
+      arcDivision: "div-ui",
+    });
+  });
+
+  it("reads a compaction argument in the nested shape onto the flat fields before the schema check", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
+    expect(prepare({ action: "start", compaction: { idle: { enabled: true, percent: 30 } } })).toEqual({
+      action: "start",
+      compaction: { idleEnabled: true, idlePercent: 30 },
+    });
+  });
+
+  // A start with no agentId is placed (`team-chat/runtime.placement.test.ts`),
+  // so the tool no longer refuses it; send still needs its target.
+  it("leaves agentId optional on start, and describes the placement that takes its place", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+
+    expect(tool.description).toContain("places the work when it is left off");
+    expect(props.agentId?.description).toContain("Left off, the work is placed");
+    expect(props.among?.description).toMatch(/^start only, with no agentId: /);
+    expect(props.among?.description).toContain("else General");
+    expect(props.among?.description).toContain("it never widens itself");
+    expect(props.team?.description).toMatch(/^start only\. /);
+    expect(props.team?.description).toContain("Not arcDivision");
+    // Left out under among my_teams the chat works in the chosen member's team, not this chat's.
+    expect(props.team?.description).toContain("Left out: the team it is placed from, else this chat's.");
+  });
+
+  it("takes a start with no agentId to placement, and passes on what placement did", async () => {
+    teamChatTesting.setAgentProjectScopeResolver(() => ({ projectId: "project-1", agentIds: new Set(["main"]) }));
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const result = await tool.execute("start-placed", {
+      action: "start",
+      title: "Contract review",
+      message: "Review the attached NDA for risks.",
+    });
+
+    expect(placement.requests).toHaveLength(1);
+    expect((placement.requests[0] as PlacementRequest).brief).toEqual({
+      title: "Contract review",
+      message: "Review the attached NDA for risks.",
+    });
+    expect(result.details).toMatchObject({
+      status: "not_placed",
+      placement: { decidedBy: "fallback", considered: "every agent you can start in this project" },
+    });
+    expect((result.details as { error?: unknown }).error).toBeUndefined();
+  });
+
+  it("requires a sessionKey or label for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
-    await expect(
-      tool.execute("start-1", { action: "start", title: "Test job", message: "Hello" }),
-    ).resolves.toMatchObject({
-      details: { status: "error", error: "agentId is required for start." },
-    });
-    await expect(
-      tool.execute("start-2", {
-        action: "start",
-        title: "Test job",
-        agentId: "researcher",
-        label: "some-label",
-        message: "Hello",
-      }),
-    ).resolves.toMatchObject({
-      details: {
-        status: "error",
-        error: expect.stringContaining("start does not accept label."),
-      },
-    });
     await expect(tool.execute("send-1", { action: "send", message: "Hello" })).resolves.toMatchObject({
       details: { status: "error", error: "sessionKey or label is required for send." },
     });
@@ -97,6 +209,31 @@ describe("teammate tool", () => {
     ).resolves.toMatchObject({ details: { status: "error", error: "message is required for send." } });
   });
 
+  // Where every session is the same agent, the title is what tells a person
+  // one from another (the team tree, a team-chat card), so start says so.
+  it("says a start's title is the short line people see for the session", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const schema = tool.parameters as { properties?: { title?: { description?: string } } };
+    expect(schema.properties?.title?.description).toContain("the short line people see for this session");
+  });
+
+  // Every session that has the tool pays for this text on every call, so it
+  // stays short: it was 5,368 characters before it was cut. A new parameter may
+  // need the ceiling raised; a longer sentence for an old one should not.
+  // Raised from 4,000 for team and among (core Teams' placement, 2026-11-11),
+  // and from 4,550 for compaction (session compaction strategies, task 5.3,
+  // 2026-11-13), whose three fields carry about 450 characters more of their own,
+  // and from 4,650 for harness and cwd (a coding harness as a worker, 2026-11-14).
+  it("sends the model at most 4,900 characters of description, the tool's and its parameters' together", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+    const total = Object.values(props).reduce(
+      (sum, prop) => sum + (prop.description?.length ?? 0),
+      tool.description.length,
+    );
+    expect(total).toBeLessThanOrEqual(4900);
+  });
+
   it("advertises label targeting for send", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
@@ -108,11 +245,13 @@ describe("teammate tool", () => {
   });
 
   // Parity guard: the schema is flat, so nothing structural stops an optional
-  // field being offered to an action that rejects it. `label` is send-only by
-  // deliberate design (482841d33: it resolves an EXISTING session, and
-  // set-label names one), and an agent reaching for it on start met a refusal
-  // that named no alternative. These pin the field-to-action mapping in the
-  // descriptions AND in the refusals, so the two cannot drift apart.
+  // field being offered to an action that rejects it. These pin the
+  // field-to-action mapping in the descriptions AND in the refusals, so the two
+  // cannot drift apart. `label` was send-only (482841d33); arc gives a session
+  // its label, its position, in the call that creates it, so start takes it
+  // too, and the description says what it means on each. A field names its
+  // action by the bare word ("start only.", "send:"), which costs less on every
+  // call, and the tool's description spells each one once as action=<name>.
   describe("optional fields stay pinned to the action that accepts them", () => {
     const schemaOf = (tool: ReturnType<typeof createTeammateTool>) =>
       tool.parameters as {
@@ -121,33 +260,36 @@ describe("teammate tool", () => {
 
     it("names the owning action in each action-scoped field description", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.agentId?.description).toContain("action=start");
-      expect(props?.label?.description).toContain("action=send");
+      expect(props?.agentId?.description).toMatch(/^start: /);
+      expect(props?.label?.description).toMatch(/^send: /);
       // sessionKey is the one field both actions legitimately take.
-      expect(props?.sessionKey?.description).toContain("action=send");
-      expect(props?.sessionKey?.description).toContain("action=start");
+      expect(props?.sessionKey?.description).toContain("send: ");
+      expect(props?.sessionKey?.description).toContain("start: ");
     });
 
-    it("states label is not a naming mechanism, so start is not the place to reach for it", () => {
+    it("spells each action as action=<name> in the tool's description, which the fields' bare words rest on", () => {
+      const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+      for (const action of ["start", "send", "wait"]) {
+        expect(tool.description).toContain(`action=${action}`);
+      }
+    });
+
+    it("pinnedFiles, pinnedText, skills and tools are start's, and a live session is pinned with the pins tool", () => {
       const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
-      expect(props?.label?.description).toContain("set-label");
+      for (const field of ["pinnedFiles", "pinnedText", "skills", "tools"]) {
+        expect(props?.[field]?.description).toMatch(/^start only\. /);
+      }
+      expect(props?.pinnedFiles?.description).toContain("use the pins tool");
+    });
+
+    it("says what label means on each action: the new session's label on start, an existing target on send", () => {
+      const props = schemaOf(createTeammateTool({ agentSessionKey: "agent:main:main", config })).properties;
+      expect(props?.label?.description).toContain("start: optional, the unique label the new session takes");
+      expect(props?.label?.description).toContain("send: targets an EXISTING session");
     });
 
     it("refuses a misplaced field with the action that would accept it", async () => {
       const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
-
-      const startWithLabel = await tool.execute("parity-start", {
-        action: "start",
-        title: "Test job",
-        agentId: "researcher",
-        label: "some-label",
-        message: "Hello",
-      });
-      const startError = textFromUnknown((startWithLabel.details as { error?: unknown } | undefined)?.error ?? "");
-      expect(startError).toContain("start does not accept label");
-      // The point of the fix: the refusal has to carry the way forward.
-      expect(startError).toContain("set-label");
-      expect(startError).toContain("action=send");
 
       const sendWithAgentId = await tool.execute("parity-send", {
         action: "send",
@@ -178,5 +320,79 @@ describe("teammate tool", () => {
     expect(result.content).toContainEqual(
       expect.objectContaining({ text: expect.stringContaining('"hopsRemaining": 0') }),
     );
+  });
+});
+
+// The route a helper is given for its answer is a call it makes. It named a
+// `replyId` parameter `teammate` does not take, so every helper's first reply
+// was refused ("did you mean replyTo?") and only the retry got through (arc
+// live test on mai, 2026-11-10).
+describe("the reply route a teammate message carries", () => {
+  it("names only parameters the teammate tool takes", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const declared = Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties);
+    for (const replyGuidance of [true, false]) {
+      const route = buildTeamChatInboundSystemContext({
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "researcher",
+        deliveryMode: "wake",
+        direction: "incoming",
+        replyId: "reply-1",
+        replyTo: ["reply-0"],
+        replyGuidance,
+      });
+      const named = [...(route ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1]);
+      expect(named).toEqual(expect.arrayContaining(["action", "sessionKey", "message", "replyTo"]));
+      expect(named.filter((name) => !declared.includes(name))).toEqual([]);
+    }
+  });
+
+  // A job's task reports through task_complete, task_fail or task_drop, which
+  // take neither replyId nor replyTo; offering them got the same refusal (arc
+  // lane E review). The job branch names no parameter at all, so none can be
+  // one those tools lack.
+  it("names no parameter on a job's task, whose tools take no correlation", () => {
+    const route = buildTeamChatInboundSystemContext({
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      deliveryMode: "wake",
+      direction: "incoming",
+      replyId: "reply-1",
+      replyTo: ["reply-0"],
+      jobId: "job-1",
+      taskId: "task-1",
+    });
+    expect(route).toContain("task_complete, task_fail, or task_drop");
+    expect([...(route ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1])).toEqual([]);
+  });
+
+  // A chat started into a team is told its team and role once, on the
+  // start's message; a message that carries no team says nothing of teams.
+  it("tells a chat a start put in a team its team and role, and says nothing of teams otherwise", () => {
+    const declared = Object.keys(
+      (createTeammateTool({ agentSessionKey: "agent:main:main", config }).parameters as { properties: object })
+        .properties,
+    );
+    const record = {
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "lex",
+      deliveryMode: "wake" as const,
+      direction: "incoming" as const,
+      replyId: "reply-1",
+    };
+    const started = buildTeamChatInboundSystemContext({
+      ...record,
+      team: { id: "t-legal", name: "Legal", role: "reviewer" },
+    });
+    expect(started).toMatch(/^You work in team "Legal" as reviewer; team_list shows its members\. Use teammate/);
+    const named = [...(started ?? "").matchAll(/\b([A-Za-z_]+)=/g)].map((match) => match[1]);
+    expect(named.filter((name) => !declared.includes(name))).toEqual([]);
+    expect(buildTeamChatInboundSystemContext(record)).not.toContain("You work in team");
   });
 });

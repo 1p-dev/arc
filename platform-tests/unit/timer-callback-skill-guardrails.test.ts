@@ -21,13 +21,15 @@ describe("timer callback skill guardrails", () => {
 
   it("does not treat automatic origin or narration as a stopping condition", () => {
     const silentReply = readSkill("nano-silent-reply");
-    const narration = readSkill("nano-narration");
+    // The narration rules are the web chat's (channel-webchat), the surface
+    // whose progress line shows the notes.
+    const narration = readFileSync(join(root, "runtime/assets/skills/channel-webchat/SKILL.md"), "utf8");
 
     expect(silentReply).toContain(
       "An automatic source only makes silence available; it does not make the message a no-op",
     );
     expect(silentReply).toContain("do that work before considering `NO_REPLY`");
-    expect(narration).toContain("A narration sentence is a preamble, never a stopping point");
-    expect(narration).toContain("Make the described tool call immediately in the same turn");
+    expect(narration).toContain("**A note is a preamble, never a stopping point.**");
+    expect(narration).toContain("Make the call it describes straight after it, in the same turn");
   });
 });

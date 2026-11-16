@@ -36,7 +36,12 @@ export interface BackupInfoInput {
   totalBytes: number;
 }
 
-/** Each kind's words, singular and plural, in the order the note lists them. Kinds not here are not counted. */
+/**
+ * Each kind's words, singular and plural, in the order the note lists them.
+ * Kinds not here are not counted. Teams are not a kind: they travel only
+ * inside a full backup's `instance` part, and a single project's export does
+ * not carry them in this version.
+ */
 const KIND_WORDS: ReadonlyArray<[EntityType, string, string]> = [
   ["agent", "agent", "agents"],
   ["skill", "shared skill", "shared skills"],

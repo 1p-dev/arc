@@ -372,16 +372,12 @@ function buildProviderConfig(params: {
   mergedModels: ModelDefinitionConfig[];
   fallbackModels: ModelDefinitionConfig[];
 }): ModelProviderConfig {
-  const { apiKey: existingApiKey, ...existingProviderRest } = (params.existingProvider ?? {}) as {
-    apiKey?: string;
-  };
-  const normalizedApiKey = typeof existingApiKey === "string" ? existingApiKey.trim() : undefined;
-
+  // A config entry carries no key (retired, removed on load): a provider's key
+  // is its connection's (plan one-provider-connection, phase 7).
   return {
-    ...existingProviderRest,
+    ...params.existingProvider,
     baseUrl: params.baseUrl,
     ...(params.api !== undefined ? { api: params.api } : {}),
-    ...(normalizedApiKey ? { apiKey: normalizedApiKey } : {}),
     models: params.mergedModels.length > 0 ? params.mergedModels : params.fallbackModels,
   };
 }

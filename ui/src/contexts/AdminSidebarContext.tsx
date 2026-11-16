@@ -50,9 +50,20 @@ function readWidth(): number {
     : ADMIN_SIDEBAR_DEFAULT_WIDTH;
 }
 
-function readCollapsed(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === "1";
+/**
+ * The Admin menu starts compact, as its icon rail (operator, 2026-11-15:
+ * "admin sidebar should default to compact mode"), until the operator widens
+ * or narrows it with its toggle; that choice is stored and wins from then on.
+ * Separate from the main sidebar's own hidden state (`aa:sidebarHidden`).
+ */
+export function readAdminSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const stored = window.localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY);
+    return stored === null ? true : stored === "1";
+  } catch {
+    return true;
+  }
 }
 
 const AdminSidebarContext = createContext<AdminSidebarContextValue>({
@@ -64,7 +75,7 @@ const AdminSidebarContext = createContext<AdminSidebarContextValue>({
 
 export function AdminSidebarProvider({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(readWidth);
-  const [collapsed, setCollapsedState] = useState(readCollapsed);
+  const [collapsed, setCollapsedState] = useState(readAdminSidebarCollapsed);
 
   // Collapse persists on the click; width persists on pointer release (see
   // useSidebarResize) so a drag doesn't write on every frame.

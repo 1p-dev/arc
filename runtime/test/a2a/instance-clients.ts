@@ -80,8 +80,20 @@ export function isGatewayNotConnected(error: unknown): boolean {
 }
 
 /**
+ * The same client in the half-second after its instance restarted: it
+ * reconnected on its own, its new socket is OPEN so `request` lets the call
+ * out, and the handshake has not finished. The runtime refuses a first frame
+ * that is not `connect` ("invalid handshake: first request must be connect")
+ * and runs nothing, so the call can be made again on a fresh client
+ * (pairing-lifecycle, run 43511748892, straight after `restart()`).
+ */
+export function isRefusedBeforeConnect(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("first request must be connect");
+}
+
+/**
  * One RPC on a client a helper keeps and reuses, replaced once if its socket
- * is down.
+ * is down or its handshake has not finished.
  *
  * A reused client whose socket closed under it is still reconnecting on its
  * own backoff, which grows to 30 s, when the next call comes. It happens when
@@ -105,7 +117,7 @@ export async function requestOnReusedClient<T>(params: {
   try {
     return await client.request<T>(params.method, params.params);
   } catch (error) {
-    if (!isGatewayNotConnected(error)) {
+    if (!isGatewayNotConnected(error) && !isRefusedBeforeConnect(error)) {
       throw error;
     }
     await params.forget(client);

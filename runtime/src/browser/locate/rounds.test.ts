@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
 import type { LocateCandidate } from "./candidates.js";
 import type { LocateJudgeRequest } from "./questions.js";
-import { judgeLocate, planFirstRound } from "./rounds.js";
+import { judgeLocate, locateShape, planFirstRound } from "./rounds.js";
 
 const PAGE = { title: "東京都", url: "https://ja.wikipedia.org/wiki/東京都" };
 const STEP = [{ kind: "click" as const, find: "edit the History section" }];
@@ -50,11 +50,11 @@ function fakeJudge(pick: string, decoy?: string) {
 
 describe("planFirstRound", () => {
   it("is one request when the options fit", () => {
-    expect(planFirstRound(STEP, [BIG.slice(0, 10)], PAGE, "typesafe")).toHaveLength(1);
+    expect(planFirstRound(locateShape(STEP, PAGE, "typesafe"), [BIG.slice(0, 10)])).toHaveLength(1);
   });
 
   it("splits options that do not fit into parts that each fit, offering every option exactly once", () => {
-    const rounds = planFirstRound(STEP, [BIG], PAGE, "typesafe");
+    const rounds = planFirstRound(locateShape(STEP, PAGE, "typesafe"), [BIG]);
     expect(rounds.length).toBeGreaterThan(1);
     const offered = rounds.flatMap((round) => optionsIn(round.request));
     expect(offered.toSorted()).toEqual(BIG.map((entry) => entry.ref).toSorted());

@@ -29,7 +29,6 @@ import {
   recommendedModelForProvider,
 } from "player-one/plugin-sdk/curated-models";
 import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
-import { getProviderEnvVars } from "player-one/plugin-sdk/provider-env-vars";
 import { bedrockGlobalProfileIdFor, isBedrockGlobalProfileId } from "player-one/plugin-sdk/provider-models";
 import { providerAuthState, type AuthState } from "./auth-state.js";
 
@@ -98,41 +97,33 @@ const PROVIDERS_WITH_OWN_HOOK: ReadonlySet<string> = new Set([
   "kimi-coding",
 ]);
 
-// The env vars that carry a key for a provider taking the generic hook: its
-// own manifest's, and those of the provider its auth id normalises to (a plan
-// variant shares its base provider's key).
-function genericHookEnvVars(provider: string): string[] {
-  const authId = normalizeProviderIdForAuth(provider);
-  return [...new Set([...getProviderEnvVars(provider), ...(authId === provider ? [] : getProviderEnvVars(authId))])];
-}
-
 // ── Provider auth detection ─────────────────────────────────────────────────
 // xai/zai suppression is GATED on the provider credential: a box without that
 // provider's auth must not advertise its (bundled / onboard-preset) rows.
 //
 // Tri-state on purpose: a provider is suppressed only when we can POSITIVELY
 // confirm it has no credential (auth-profiles.json readable + no matching
-// profile secret + no env key). If the profile store can't be read at all we
+// profile secret; a key in the environment never counts). If the profile store can't be read at all we
 // return "unknown" and callers fail OPEN — a transient read error must never
 // blank the picker.
 
-// xAI: OAuth subscription profile or XAI_API_KEY env.
+// xAI: an OAuth subscription or API-key profile.
 function xaiAuth(): AuthState {
-  return providerAuthState(["xai"], ["XAI_API_KEY"]);
+  return providerAuthState(["xai"]);
 }
-// Z.AI: api-key profile (the bundled zai extension writes zai:default; the
-// "z-ai" alias is also accepted) or ZAI_API_KEY / Z_AI_API_KEY env.
+// Z.AI: an api-key profile (the bundled zai extension writes zai:default; the
+// "z-ai" alias is also accepted).
 function zaiAuth(): AuthState {
-  return providerAuthState(["zai", "z-ai"], ["ZAI_API_KEY", "Z_AI_API_KEY"]);
+  return providerAuthState(["zai", "z-ai"]);
 }
-// Moonshot (Kimi open platform): api-key profile or MOONSHOT_API_KEY env.
+// Moonshot (Kimi open platform): an api-key profile.
 function moonshotAuth(): AuthState {
-  return providerAuthState(["moonshot"], ["MOONSHOT_API_KEY"]);
+  return providerAuthState(["moonshot"]);
 }
 // Kimi Code subscription: the bundled kimi-coding extension writes kimi:default
-// (kimi-code / kimi-coding aliases accepted) or KIMI_API_KEY / KIMICODE_API_KEY env.
+// (kimi-code / kimi-coding aliases accepted).
 function kimiAuth(): AuthState {
-  return providerAuthState(["kimi", "kimi-code", "kimi-coding"], ["KIMI_API_KEY", "KIMICODE_API_KEY"]);
+  return providerAuthState(["kimi", "kimi-code", "kimi-coding"]);
 }
 
 // ── Plugin entry ──────────────────────────────────────────────────────────────
@@ -336,7 +327,7 @@ export default definePluginEntry({
         const provider = ctx.provider.trim().toLowerCase();
         if (PROVIDERS_WITH_OWN_HOOK.has(provider) || !isCuratedProvider(provider)) return undefined;
         if (!curatedRowsForProvider(provider).some((row) => row.api !== undefined)) return undefined;
-        if (providerAuthState([provider], genericHookEnvVars(provider), normalizeProviderIdForAuth) === "absent") {
+        if (providerAuthState([provider], normalizeProviderIdForAuth) === "absent") {
           return { suppress: true };
         }
         if (isCuratedId(provider, ctx.modelId)) return undefined;

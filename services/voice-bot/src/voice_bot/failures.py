@@ -7,9 +7,12 @@ from typing import Any
 
 VOICE_TERMINAL_CLOSE_CODE = 4003
 
-_SUPPORTED_PROVIDERS = frozenset({"elevenlabs", "openai"})
+# The providers build_stt_service and build_tts_service build (providers.py);
+# the runtime's VOICE_CALL_PROVIDERS, pinned by voice-speech-models.test.ts.
+_SUPPORTED_PROVIDERS = frozenset({"elevenlabs", "openai", "xai"})
 _ELEVENLABS_MODEL_PREFIXES = ("eleven_", "scribe_")
 _OPENAI_MODEL_PREFIXES = ("gpt-", "whisper-")
+_XAI_MODEL_PREFIXES = ("grok-",)
 _OPENAI_REALTIME_VOICES = frozenset(
     {
         "alloy",
@@ -77,6 +80,8 @@ def _provider_label(provider: str | None) -> str:
         return "ElevenLabs"
     if provider == "openai":
         return "OpenAI"
+    if provider == "xai":
+        return "xAI"
     return "The voice provider"
 
 
@@ -85,11 +90,11 @@ def _settings_guidance(provider: str | None, action: str) -> str:
     if action == "connect":
         if provider is None:
             return (
-                "Open this agent's Voice settings, connect a valid speech-provider API key, "
+                "Connect a speech provider with an API key on the Accounts page (Settings, Accounts), "
                 "then start the call again."
             )
         return (
-            f"Open this agent's Voice settings, connect a valid {label} API key, "
+            f"Connect {label} with an API key on the Accounts page (Settings, Accounts), "
             "then start the call again."
         )
     if action == "billing":
@@ -97,6 +102,13 @@ def _settings_guidance(provider: str | None, action: str) -> str:
             return "Check the speech provider's credits and billing, then start the call again."
         return (
             f"Check the {label} account's credits and billing, then start the call again."
+        )
+    if action == "permissions" and provider == "xai":
+        # xAI answers a socket's handshake with a bare 403 both when the key may not use voice and when its team is
+        # out of credit or at its spending limit, and the handshake carries no body to tell them apart.
+        return (
+            "Check the xAI account's credits and spending limit, and that the key may use xAI's "
+            "speech-to-text and text-to-speech, then start the call again."
         )
     if action == "permissions":
         if provider is None:
@@ -123,6 +135,8 @@ def _provider_from_error(error_text: str, session: Any | None) -> str | None:
         return "elevenlabs"
     if "openai" in error_text:
         return "openai"
+    if "xai" in error_text or "x.ai" in error_text:
+        return "xai"
     if session is None:
         return None
     if "stt" in error_text or "speech recognition" in error_text or "transcri" in error_text:
@@ -229,7 +243,11 @@ def classify_voice_failure(
     ):
         return VoiceFailure(
             code="voice_provider_permission_denied",
-            message=f"{label} does not allow this API key to use the selected voice service.",
+            message=(
+                "xAI refused the call: its key may be out of credit or not allowed to use voice."
+                if provider == "xai"
+                else f"{label} does not allow this API key to use the selected voice service."
+            ),
             guidance=_settings_guidance(provider, "permissions"),
             provider=provider,
             terminal=terminal,
@@ -362,15 +380,9 @@ def _configured_key(
     kind: str,
     provider: str,
 ) -> str | None:
-    session_key = getattr(session, f"{kind}_api_key", None)
-    if session_key:
-        return session_key
-    configured_provider = (
-        getattr(config.defaults, f"{kind}_provider", "") or ""
-    ).strip().lower()
-    if configured_provider != provider:
-        return None
-    return getattr(config.providers, f"{kind}_api_key", None)
+    # The key comes only with the call, from the provider's connection: there
+    # is no process-wide key to fall back to (one provider connection, phase 6).
+    return getattr(session, f"{kind}_api_key", None) or None
 
 
 def _validate_model_provider(kind: str, provider: str, model: str) -> None:
@@ -383,11 +395,12 @@ def _validate_model_provider(kind: str, provider: str, model: str) -> None:
             action="selection",
         )
 
-    wrong_family = (
-        provider == "elevenlabs" and normalised_model.startswith(_OPENAI_MODEL_PREFIXES)
-    ) or (
-        provider == "openai" and normalised_model.startswith(_ELEVENLABS_MODEL_PREFIXES)
-    )
+    other_families = {
+        "elevenlabs": _OPENAI_MODEL_PREFIXES + _XAI_MODEL_PREFIXES,
+        "openai": _ELEVENLABS_MODEL_PREFIXES + _XAI_MODEL_PREFIXES,
+        "xai": _ELEVENLABS_MODEL_PREFIXES + _OPENAI_MODEL_PREFIXES,
+    }
+    wrong_family = normalised_model.startswith(other_families.get(provider, ()))
     if wrong_family:
         raise _configuration_failure(
             code="voice_provider_model_mismatch",

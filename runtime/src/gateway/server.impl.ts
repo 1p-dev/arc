@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
@@ -11,7 +13,9 @@ import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
+import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -55,6 +59,7 @@ import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordina
 import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
@@ -83,6 +88,7 @@ import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degr
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
 import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
+import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
@@ -93,6 +99,7 @@ import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migration
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import {
@@ -115,6 +122,7 @@ import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
   collectCredentialDegradation,
@@ -136,6 +144,7 @@ import {
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
@@ -150,7 +159,7 @@ import { listActiveSessionRuns } from "./active-session-runs.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { type BootJobs, createBootJobs } from "./boot-jobs.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
-import { abortChatRunById } from "./chat-abort.js";
+import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
@@ -161,14 +170,20 @@ import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from ".
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
+import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
+import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
+import { NEW_MODELS_CHECK_DELAY_MS, runNewModelsCheck } from "./new-models-notice.js";
 import { NodeRegistry } from "./node-registry.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
+import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
+import { captureRetiredProviderSettings } from "./provider-readd-record.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -176,6 +191,7 @@ import {
   installResourcePressureNotices,
   writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
+import { announceKeptOutKeys, placeExistingKeys, ROUTABLE_KEYS_CHECK_DELAY_MS } from "./routable-keys-notice.js";
 import { createGatewaySecretsConfigRefreshCoordinator } from "./secrets-config-refresh.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
@@ -215,6 +231,7 @@ import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
+import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Player One's HTTP surface as core routes (chunk 23, R1).
@@ -224,7 +241,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { wireContactsChangedEvents } from "./server/contacts-events.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -237,15 +253,18 @@ import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
 import { wireSharesChangedEvents } from "./server/shares-events.js";
+import { wireTeamsChangedEvents } from "./server/teams-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
+import { registerSessionStopper } from "./session-run-stop.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
+import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
@@ -512,6 +531,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // in-process and all 47 opted-in suites paid for a full one.
   const minimalTestGateway = isMinimalTestGateway();
 
+  // 1p.db is open before the boot does anything else. Its first open copies a
+  // database whose schema is behind this build's and only then migrates it, and
+  // a copy that cannot be made throws there, the database unchanged (operator
+  // ruling 2026-11-11: no release is rolled back, so a migration without a copy
+  // has no way back; `player-one-db/pre-migration-copy.ts`). Asked for here and
+  // not caught, so that failure stops the boot with its one error whichever
+  // caller met it first: on a real start the first open is at module load, and
+  // a caller there may have swallowed it.
+  getPlayerOneDb();
+
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
 
@@ -601,6 +630,25 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // migration must then run before any ordinary writer can project a
   // files-only root or reconcile paths used during plugin discovery.
   let configSnapshot = await readGatewayBootConfigSnapshot();
+  // The provider settings retired for the provider's connection that this
+  // load still finds, by name only, recorded before the first writer below:
+  // the legacy migration removes them from 1p.json and any config write
+  // rewrites an agent's file without them. The re-add check further down
+  // tells the operator what they served (one-provider-connection, phase 2).
+  // The one-pick settings are read into the kinds' lists first (routable model
+  // lists, phases 4 to 7): a carried pick is no loss, so the check never names
+  // it, and names its row when its provider cannot serve. The ones the sweep
+  // retired (phase 8) are read from the config as stored, since the legacy
+  // migration below removes them and the boot read already left them out.
+  if (!minimalTestGateway) {
+    await seedKindListsFromConfig(configSnapshot.config, configSnapshot.resolved);
+  }
+  // A retired setting the seed could not carry stays in 1p.json until a boot
+  // carries it: the legacy migration's write below is held, and this boot runs
+  // on the config as loaded, which already leaves the setting out.
+  const holdLegacyWrite =
+    !minimalTestGateway && retiredPicksAwaitingCarry(configSnapshot.config, configSnapshot.resolved);
+  const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
   try {
     await migrateAgentsListToFiles({
       config: configSnapshot.config,
@@ -641,13 +689,19 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         "Legacy config entries detected while running in Nix mode. Update your Nix config to the latest schema and restart.",
       );
     }
-    const { config: migrated, changes } = migrateLegacyConfig(configSnapshot.parsed);
+    const { config: migrated, changes, unsetPaths } = migrateLegacyConfig(configSnapshot.parsed);
     if (!migrated) {
       log.warn(
         "gateway: legacy config entries detected but no auto-migration changes were produced; continuing with validation.",
       );
+    } else if (holdLegacyWrite) {
+      log.warn("evt=legacy_config_write_held reason=retired_pick_not_carried");
     } else {
-      await writeConfigFile(migrated, initialConfigRead.writeOptions);
+      // The keys this build retired and accepts on load are unset by name: the write merges onto the file as stored.
+      await writeConfigFile(migrated, {
+        ...initialConfigRead.writeOptions,
+        unsetPaths: [...(initialConfigRead.writeOptions.unsetPaths ?? []), ...unsetPaths],
+      });
       if (changes.length > 0) {
         log.info(`gateway: migrated legacy config entries:\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
       }
@@ -686,8 +740,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
 
   // Before anything can write a membership: the plugin registers the presence
-  // checks for the entities it owns, and agents are ours.
+  // checks for the entities it owns, and agents and teams are ours.
   registerAgentProjectEntityPresenceCheck();
+  registerTeamProjectEntityPresenceCheck();
 
   const autoEnable = applyPluginAutoEnable({ config: configSnapshot.config, env: process.env });
   if (autoEnable.changes.length > 0) {
@@ -802,16 +857,6 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
             } else if (warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED") {
               markStartupDegraded({
                 code: "NATIVE_VAULT_REF_UNRESOLVED",
-                message: warning.message,
-              });
-            } else if (warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK") {
-              markStartupDegraded({
-                code: "WEB_SEARCH_SECRET_UNRESOLVED",
-                message: warning.message,
-              });
-            } else if (warning.code === "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK") {
-              markStartupDegraded({
-                code: "WEB_FETCH_SECRET_UNRESOLVED",
                 message: warning.message,
               });
             } else if (warning.code === "SECRET_UNRESOLVED_DISABLED") {
@@ -1556,6 +1601,47 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (!minimalTestGateway) {
     bootJobs.start("provider-config-notices", () => reportProviderConfigNotices());
   }
+  // The re-add notice: one bell notice, once, when a feature lost its provider
+  // as its own settings were retired for the provider's connection. After a
+  // settle, so the providers store and the plugins' search providers are in
+  // place; it swallows its own failures (provider-readd-notice.ts).
+  if (!minimalTestGateway) {
+    bootJobs.start("provider-readd-check", async (signal) => {
+      await sleepWithAbort(PROVIDER_READD_CHECK_DELAY_MS, signal);
+      await runProviderReaddCheck({ retiredAtLoad: retiredSettingsAtLoad });
+    });
+  }
+  // The settings-swap notice: one bell notice, once, when a 4.0.25 boot swapped
+  // the config for an older backup over a retired key and the original is still
+  // kept beside it (settings-swap-notice.ts). Never restores by itself.
+  if (!minimalTestGateway) {
+    bootJobs.start("settings-swap-check", async (signal) => {
+      await sleepWithAbort(SETTINGS_SWAP_CHECK_DELAY_MS, signal);
+      await runSettingsSwapCheck();
+    });
+  }
+  // The routable-keys upgrade: each API key with no place is placed once, and
+  // one bell notice names the keys placed out of chat's automatic use
+  // (routable model lists plan, phase 1). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("routable-keys-check", async (signal) => {
+      // The placement is at once, so no turn routes on a key before it has its
+      // place; the notice waits for the bell.
+      await placeExistingKeys();
+      await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
+      await announceKeptOutKeys();
+    });
+  }
+  // The new-models notice: one bell notice for each catalogue change that
+  // brings models to an account used automatically (new-models-notice.ts).
+  // At boot it sees a new image's catalogue; a refresh's change runs it too
+  // (catalog/catalogue-gateway.ts). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("new-models-check", async (signal) => {
+      await sleepWithAbort(NEW_MODELS_CHECK_DELAY_MS, signal);
+      await runNewModelsCheck();
+    });
+  }
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
@@ -1786,6 +1872,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireSharesChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // Which teams changed: their ids, to every operator page that may read teams (see the module).
+  const teamsUnsub = minimalTestGateway
+    ? null
+    : wireTeamsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
     ? null
@@ -1894,6 +1985,62 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           );
         },
       });
+
+  // A session above a stopped one stops its runs the way the operator's Stop
+  // does, so the run is recorded as stopped and leaves "running" at once, and
+  // keeps the branch stopped: the wakes each session set are removed and each
+  // is told who stopped it (session-run-stop.ts, agents/session-branch-halt.ts).
+  // One cron list per halt, not per session it quiets: a kill-all walks every
+  // session below, and each list sorts every job (re-check 2 of the
+  // background-command halt). The sessions of one halt share its time.
+  let haltCronList: { haltedAtMs: number; jobs: ReturnType<typeof cron.list> } | undefined;
+  const releaseSessionRunStop = registerSessionStopper({
+    stopRuns: ({ sessionKey, stopReason, abortReason }) =>
+      abortChatRunsForSessionKey(
+        {
+          chatAbortControllers,
+          chatRunBuffers,
+          chatDeltaSentAt,
+          chatDeltaLastBroadcastLen,
+          chatAbortedRuns: chatRunState.abortedRuns,
+          removeChatRun,
+          agentRunSeq,
+          broadcast,
+          nodeSendToSession,
+        },
+        { sessionKey, stopReason, abortReason },
+      ).runIds,
+    cancelHarnessTurn: (sessionKey) => getAcpSessionManager().cancelTurnForStop(sessionKey),
+    quiet: async (sessionKey, haltedAtMs) => {
+      // `cron` is replaced on a config reload; read it when the stop happens.
+      if (haltCronList?.haltedAtMs !== haltedAtMs) {
+        haltCronList = { haltedAtMs, jobs: cron.list({ includeDisabled: true }) };
+      }
+      const wakes = sessionWakeIds(await haltCronList.jobs, sessionKey);
+      for (const id of wakes) {
+        await cron.remove(id);
+      }
+      const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, { queuedBefore: haltedAtMs });
+      return { wakes, queuedInputs: queued.dropped };
+    },
+    recordStop: async (notice) => {
+      // Queued on the session's lane, behind its stopped run, so it is in the
+      // transcript before the session's next model call; written only when no
+      // unread one is there. Not awaited: the manager's stop does not wait on a
+      // run that is still letting go.
+      void writeManagerStopNotice(notice)
+        .then((written) => {
+          if (!written.written && written.reason !== "unread-notice") {
+            log.warn(
+              `manager stop notice not written: session=${notice.sessionKey} error=${written.reason ?? "unknown"}`,
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          log.warn(`manager stop notice not written: session=${notice.sessionKey} error=${String(error)}`);
+        });
+    },
+  });
 
   const resourceMonitor: ResourceMonitor = minimalTestGateway
     ? {
@@ -2264,6 +2411,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // current runtime context without relying on a startup snapshot.
   setFallbackGatewayContextResolver(() => gatewayRequestContext);
 
+  // Seat keys: wired with the lock pool below, so a non-minimal boot refuses no
+  // live seat key it can check and a minimal one refuses every seat key.
+  let stopSeatKeys: (() => void) | undefined;
+  let stopIdleCompaction: (() => void) | undefined;
+  // The recovery and the queue below start before plugin services, and acpx
+  // registers the harnesses' backend when its service starts: until then an
+  // ACP turn waits for its backend instead of failing (roll 55 on mai). Said
+  // started after the sidecars, below.
+  const acpBackendsStarted = minimalTestGateway ? undefined : holdAcpBackendsForStartup();
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -2299,12 +2455,25 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // that a minimal test gateway is not one; the sweep reads
       // `getA2aTransport()` itself and reports honestly when nothing is bound.
       scheduleA2aPendingExchangeSweep();
+      // The installation's locks: settle the time-outs that fell due while the
+      // gateway was down, send the wakes a restart cut off, and arm for the next
+      // deadline. After the queue is bound, since every wake goes through it.
+      // The seat keys listen first, so the time-outs that first tick settles
+      // end the keys made for those seats.
+      stopSeatKeys = startSeatKeys();
+      void startLockService().catch((err) =>
+        logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
+      );
     }
   }
   if (!minimalTestGateway) {
     // Cron catch-up may immediately emit a durable session callback, so start
     // it only after the session-input runtime is bound and draining.
     void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
+    // Idle compaction's timer: armed at each turn's end, and again from the
+    // rows of the sessions active within the longest cache lifetime, since the
+    // timers were in the process that stopped (gateway/idle-compaction.ts).
+    stopIdleCompaction = startIdleCompaction({ bootJobs });
   }
 
   // What a WebSocket connection reaches beyond the core methods. One map, so
@@ -2466,18 +2635,22 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       pinGatewayPluginToolRegistry(pluginRegistry);
     }
     coreBootMark("before-sidecars"); // session-lock cleanup, channels, model prewarm, plugin services
-    ({ browserControl, pluginServices } = await startGatewaySidecars({
-      cfg: cfgAtStart,
-      pluginRegistry,
-      defaultWorkspaceDir,
-      deps,
-      startChannels,
-      log,
-      logHooks,
-      logChannels,
-      logBrowser,
-      bootJobs,
-    }));
+    try {
+      ({ browserControl, pluginServices } = await startGatewaySidecars({
+        cfg: cfgAtStart,
+        pluginRegistry,
+        defaultWorkspaceDir,
+        deps,
+        startChannels,
+        log,
+        logHooks,
+        logChannels,
+        logBrowser,
+        bootJobs,
+      }));
+    } finally {
+      acpBackendsStarted?.();
+    }
   }
 
   if (!minimalTestGateway) {
@@ -2671,6 +2844,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      stopIdleCompaction?.();
+      stopLockService();
+      stopSeatKeys?.();
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
@@ -2707,6 +2883,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // First: no boot job starts from here and the running ones are
       // signalled, while the stop hooks run. The close handler waits for them.
       void bootJobs.stop();
+      releaseSessionRunStop();
       if (!minimalTestGateway) {
         stopSessionLocatorRuntime();
       }
@@ -2726,6 +2903,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       participantsUnsub?.();
       contactsUnsub?.();
       sharesUnsub?.();
+      teamsUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
       projectsChangeUnsub();

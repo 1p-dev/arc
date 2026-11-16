@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FoldRuntimeItem } from "@/gateway/foldApi";
-import { groupFoldRuntimeItems } from "@/pages/Fold";
+import { groupFoldRuntimeItems } from "@/pages/fold/fold-groups";
 
 function runtime(
   runtimeId: string,

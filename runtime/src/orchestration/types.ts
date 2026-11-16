@@ -1,3 +1,5 @@
+import type { MessageOrigin } from "../sessions/message-origin.js";
+
 export type WorkspaceRef = {
   provider: string;
   uri: string;
@@ -572,10 +574,16 @@ export type Job = {
    */
   createdBySession?: string;
   /**
-   * Set when the turn that created this job may not reach the operator's paired
-   * devices, with that turn's reason. Written once and never cleared: the job's
-   * coordinator and every worker are refused the devices, whoever runs the job
-   * later (`agents/tools/policy/operator-devices.ts`).
+   * Where the turn that created this job came from (`sessions/message-origin.ts`).
+   * Written once and never cleared: when it is outside, the job's coordinator
+   * and every worker are judged by it, whoever runs the job later
+   * (`jobs/store/job-origin.ts`).
+   */
+  origin?: MessageOrigin;
+  /**
+   * Written by an older build when the turn that created this job could not
+   * reach the operator's paired devices, with that turn's reason. No longer
+   * written; read as an outside origin (`jobs/store/job-origin.ts`).
    */
   operatorDeviceDenial?: string;
   /**

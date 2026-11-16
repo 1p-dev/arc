@@ -75,8 +75,6 @@ const ALLOWLIST: Record<string, string> = {
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "runtime/src/engram/store.ts":
     "engram_settings_import_v1, a one-time import marker in player_one_meta that pre-dates this runner. The engram_schedule_defaults_v25 handoff that used to be named here was deleted on 2026-08-29; the plugin's similarly-named engram_quieter_schedule_v1 lives in db.ts and belongs to chunk 02.",
-  "runtime/src/memory/manager-sync-ops.ts":
-    "the memory-index database, not the orchestration store. Its meta table holds one index-metadata blob under a single key and marks no migration.",
   "runtime/src/player-one-db/orchestration-store.ts":
     "the orchestration store's store_version stamp (#576): what the store as a whole IS and which build last had it, written on every open. A format gate, not a migration marker.",
   "runtime/src/player-one-db/orchestration-schema.ts":

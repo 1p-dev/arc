@@ -15,6 +15,7 @@ export const MCP_SCOPES = [
   "mcp.decide",
   "mcp.notify",
   "mcp.memory",
+  "mcp.model",
   "mcp.owner",
 ] as const;
 
@@ -28,18 +29,40 @@ export function isMcpScope(value: unknown): value is McpScope {
   return typeof value === "string" && MCP_SCOPE_SET.has(value);
 }
 
+/** The model scope's name, as the page and the key form say it. */
+export const MCP_MODEL_LABEL = "Change a chat's model";
+
+export type McpScopeChoice = {
+  scope: Exclude<McpScope, "mcp.owner">;
+  label: string;
+  hint: string;
+  /** Not ticked on a new key: the operator turns it on. */
+  offByDefault?: true;
+};
+
 /**
  * What each harness scope lets the harness do, in the order the page offers
  * them. `mcp.owner` is the owner switch, offered on its own with a warning,
  * so it is not in this list.
  */
-export const MCP_SCOPE_CHOICES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.owner">; label: string; hint: string }> = [
+export const MCP_SCOPE_CHOICES: ReadonlyArray<McpScopeChoice> = [
   { scope: "mcp.read", label: "Read", hint: "See agents, chats and the decisions waiting for you." },
   { scope: "mcp.chat", label: "Chat", hint: "Start chats with agents and add messages to them." },
   { scope: "mcp.decide", label: "Decide", hint: "Answer the decisions waiting for you." },
   { scope: "mcp.notify", label: "Notify", hint: "Send you a notification." },
   { scope: "mcp.memory", label: "Memory", hint: "Search and read what Player One knows." },
+  {
+    scope: "mcp.model",
+    label: MCP_MODEL_LABEL,
+    hint: "Can change a chat's model: a message that is only /model provider/model sets the model of a chat it started or was given. Needs Chat.",
+    offByDefault: true,
+  },
 ];
+
+/** The choices a new key starts with ticked. */
+export const MCP_DEFAULT_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.filter((choice) => !choice.offByDefault).map(
+  (choice) => choice.scope,
+);
 
 /** The owner switch's name wherever a key's scopes are listed. */
 export const MCP_OWNER_LABEL = "Owner";

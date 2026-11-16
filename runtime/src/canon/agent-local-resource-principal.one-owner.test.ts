@@ -35,7 +35,8 @@ const RESOURCE_DIRECTORIES = [
   "workspaces",
   "knowledge",
   "media",
-  "memory",
+  // `memory` (the per-agent memory index) was removed on 2026-11-15; its embedding layer, `embeddings`, resolves no
+  // resource for an agent id.
   "context-sources",
   "context-connections",
   "search",
@@ -215,8 +216,12 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/policy/allowlist.ts",
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
+  "agents/tools/registry/former-group-dynamic-tools.ts",
   "agents/tools/share/widen.ts",
   "agents/tools/summarise-file-tool.ts",
+  // A test fixture: it only clears the resolver's cache between cases, so the
+  // team tools read each test's agents afresh.
+  "agents/tools/teams/team-tools.test-helpers.ts",
   "agents/tools/timer-tool.ts",
   "context-connections/default-service.ts",
   "context-sources/service.ts",

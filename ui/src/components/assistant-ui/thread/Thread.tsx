@@ -2,7 +2,7 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { chatDebug } from "@/lib/chat-debug";
 import { useAuiState } from "@assistant-ui/store";
@@ -11,7 +11,7 @@ import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
-import VoiceOrb from "@/components/voice/VoiceOrb";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useThreadReveal } from "./useThreadReveal";
@@ -25,7 +25,7 @@ import { createPortal, flushSync } from "react-dom";
 import { usePhoneLaneSlot } from "@/components/shell/phone-lane";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { workingAnimationActive } from "./working-animation-active";
-import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
@@ -40,6 +40,8 @@ import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContex
 import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-slot";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
+import { ChatControlsDock } from "./ChatControlsDock";
+import { ChatControlsDockContext, useRoomForChatStrip, type ChatControlsPlacement } from "./chat-controls-placement";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
@@ -69,6 +71,11 @@ import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsRe
 import { createThreadLanding } from "./thread-landing";
 import { listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
+import { VoiceSetupCard } from "@/components/voice/VoiceSetupCard";
+import type { VoiceSetupNeed } from "@/components/voice/voiceRepairRequest";
+
+// The orb and the voice client it carries load the first time voice mode starts, not with every chat.
+const VoiceOrb = lazyWithRetry(() => import("@/components/voice/VoiceOrb"));
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
  *  avatar-arrival window -- not a global "live" flag -- means the
@@ -284,6 +291,8 @@ interface ThreadProps {
    *  right-side user avatar (keeps the name), and prevents horizontal scroll.
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
+  /** The conversation's top-left corner: in a chat, its own controls (ChatHeaderControls), whose Share and Chat
+   *  settings gear stand in a strip beside the input where the thread has room (ChatControlsDockContext). */
   topLeft?: ReactNode;
   topRight?: ReactNode;
   /** Keep the transcript scrollable without showing its persistent scrollbar. */
@@ -698,6 +707,9 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  // A compaction is the platform working on the conversation, not the agent: the compaction card says so, and the
+  // cube swarm that plays while the agent works stays out of it.
+  const isCompacting = useChatIsCompacting();
   const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -833,6 +845,15 @@ const Thread = ({
     return () => observer.disconnect();
   }, []);
   const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
+  // What a tap on Voice call found missing (VoiceOrb's onSetupNeeded): a card above the composer, gone on dismiss,
+  // on its button, on the next call and on another chat.
+  const [voiceSetupNeed, setVoiceSetupNeed] = useState<VoiceSetupNeed | null>(null);
+  useEffect(() => {
+    if (voiceMode) setVoiceSetupNeed(null);
+  }, [voiceMode]);
+  useEffect(() => {
+    setVoiceSetupNeed(null);
+  }, [runtimeSessionKey]);
   const contentRef = useRef<HTMLDivElement>(null);
   // Less than a pixel of room above the first row, taking up the fraction of a move when older rows come in, so the
   // scroll that holds the reader's place is whole (prepend-anchor.tsx).
@@ -1486,7 +1507,7 @@ const Thread = ({
   // is speaking, but not beside tabs. One flag, two placements (desktop band / phone band).
   const ribbonsActive = workingAnimationActive({
     besideTabs: !!squeezed,
-    running: Boolean(threadIsRunning),
+    running: Boolean(threadIsRunning) && !isCompacting,
     voiceSpeaking: Boolean(voiceMode && voiceResponseActive),
   });
 
@@ -1537,9 +1558,27 @@ const Thread = ({
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
+  // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
+  // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. The agent strip
+  // above the composer and the chat's controls beside it stand in it, so they line up with the input.
+  const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
+  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto";
+  // Share and the Chat settings gear (ChatControlsDock): in the strip beside the centred input where the thread is
+  // wide enough for it on both sides (CHAT_STRIP_MIN_THREAD_PX), in the top-left ⋮'s menu wherever the input is edge
+  // to edge or the thread is narrower. A read-only chat's note stands in the same column as the input would. The
+  // controls in `topLeft` read where through this context and portal the strip into the dock's target.
+  const composerAreaRef = useRef<HTMLDivElement>(null);
+  const roomForChatStrip = useRoomForChatStrip(composerAreaRef);
+  const chatControlsPlacement: ChatControlsPlacement = roomForChatStrip && !composerFlat && !compact ? "strip" : "menu";
+  const [chatDockTarget, setChatDockTarget] = useState<HTMLDivElement | null>(null);
+  const chatDock = useMemo(
+    () => ({ placement: chatControlsPlacement, target: chatDockTarget }),
+    [chatControlsPlacement, chatDockTarget],
+  );
 
   return (
     <MessageCallbacksContext.Provider value={callbacks}>
+    <ChatControlsDockContext.Provider value={chatDock}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
@@ -1789,7 +1828,7 @@ const Thread = ({
           hand-tuned offset and no keyboard transform: it is positioned by the
           composer and follows it. */}
       {!isMobile && <ThreadRibbonBand active={ribbonsActive} placement="thread-bottom" />}
-      <div className="relative">
+      <div ref={composerAreaRef} data-thread-composer-area className="relative">
         <ThreadNavigationPills
           viewportRef={viewportRef}
           contentRef={contentRef}
@@ -1812,11 +1851,7 @@ const Thread = ({
               // higher still on hover), and a stacking context here would cap
               // that lift.
               // The side panel is flat once the chat has started (composer.tsx, `flat`).
-              sidebarHidden || squeezed || isMobile || (sidekickPanel && messageCount > 0)
-                ? "px-0 w-full"
-                : compact
-                  ? "px-1 w-full"
-                  : "px-3 w-full max-w-[795px] mx-auto",
+              composerColumnClass,
               // Keep AgentSlider mounted so its shared group request can
               // resolve in parallel, but hide its avatars until the transcript
               // overlay has gone.
@@ -1865,30 +1900,46 @@ const Thread = ({
             }}
           >
             {isMobile && <ThreadRibbonBand active={ribbonsActive} placement="above-composer" />}
+            {voiceSetupNeed && !voiceMode && (
+              <div className={composerColumnClass}>
+                <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
+              </div>
+            )}
             <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
+        {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
+            the same centred column) and never inside the composer. Share and the gear come from the top-left controls. */}
+        <ChatControlsDock
+          placement={chatControlsPlacement}
+          columnClass={readOnly ? "px-3 w-full max-w-[795px] mx-auto" : composerColumnClass}
+          readOnly={readOnly}
+          onTarget={setChatDockTarget}
+        />
       </div>
       {!readOnly && centered && centerFooter}
 
-      {/* Voice orb -- absolute overlay, animates up from below. On phones
-          the page shell already reserves the bottom-tab bar and safe area,
-          so only a small local gap is needed here. Adding the tab height a
-          second time leaves the whole speech surface floating too high. */}
+      {/* Voice orb -- absolute overlay, animates up from below. On a phone
+          the panel's ground runs under the home indicator and its controls
+          stand clear of it: the frame gives the page the home indicator's
+          room while the panel is up, and places the panel over the room
+          (`[data-voice-call-panel]`, mobile/phone-shell.css), whose rule
+          outranks the `bottom-1` kept for a phone-sized page outside it. */}
       {!readOnly && voiceMode && (
         <div
-          className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
-          style={{
-            bottom: isMobile
-              ? "calc(0.5rem - 20px)"
-              : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
-          }}
+          data-voice-call-panel
+          className={cn(
+            "absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]",
+            isMobile ? "bottom-1" : "bottom-3",
+          )}
         >
           <div className="pointer-events-auto">
+            <Suspense fallback={null}>
             <VoiceOrb
               size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
               autoStart
               onDisconnected={onVoiceEnd}
+              onSetupNeeded={setVoiceSetupNeed}
               statusRight
               controlsBeside={isMobile}
               sessionKey={voiceSessionKey}
@@ -1899,6 +1950,7 @@ const Thread = ({
               // "Listening." instead of the full connection line.
               resumed={messageCount > 0}
             />
+            </Suspense>
           </div>
         </div>
       )}
@@ -1913,6 +1965,7 @@ const Thread = ({
     </HomeQuickActionsSlotContext.Provider>
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
+    </ChatControlsDockContext.Provider>
     </MessageCallbacksContext.Provider>
   );
 };

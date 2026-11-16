@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 import {
   Popover,
@@ -11,10 +12,13 @@ export function TrashIconContextMenu({
   children,
   collapsed = false,
   onEmpty,
+  className,
 }: {
   children: ReactNode;
   collapsed?: boolean;
   onEmpty: () => void;
+  /** Classes on the wrapper, which is the flex item in its row (the sidebar stretches it to the account card's height). */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -22,7 +26,7 @@ export function TrashIconContextMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <span
-          className="inline-flex"
+          className={cn("inline-flex", className)}
           onContextMenu={(event) => {
             event.preventDefault();
             setOpen(true);

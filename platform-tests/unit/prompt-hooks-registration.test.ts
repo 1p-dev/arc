@@ -104,7 +104,7 @@ describe("the install order in the flip recorder", () => {
       expect(source, `${gone} is not installed from the plugin any more`).not.toContain(gone);
     }
     const expected = [
-      "installUnattendedPromiseGuard(api)",
+      "installUnattendedPromiseGuard(api, { hasSessionBelow })",
       "installSilentExitReminderHook(api)",
       "installWorkerLedgerHooks(api)",
       "installLlmCaptureHooks(api)",

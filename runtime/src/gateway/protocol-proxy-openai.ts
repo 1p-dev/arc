@@ -17,21 +17,30 @@ import type {
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
+import { sendJson, setSseHeaders } from "./http-common.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
+import {
+  noteTextFormat,
+  parsePromptCacheKey,
+  scopePromptCacheKey,
+  withoutHostedTools,
+  type DroppedResponsesFeatures,
+} from "./protocol-proxy-responses-compat.js";
 import {
   addBase64Image,
+  announceDropped,
   applyReasoningEffort,
   assertRequestOpen,
   assistantMessage,
   contentText,
-  createAbortScope,
+  createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
-  DEFAULT_UPSTREAM_TIMEOUT_MS,
   hasImages,
   isObject,
   isSystemRole,
   narrowToolsForRefusedChoice,
+  NON_STREAMING_TIMEOUT_MS,
   normalizeToolSchema,
   optionalFiniteNumber,
   optionalPositiveInteger,
@@ -45,6 +54,8 @@ import {
   requiredString,
   resolveRequestModel,
   resolveToolChoiceForApi,
+  STREAM_IDLE_TIMEOUT_MS,
+  STREAM_TOTAL_TIMEOUT_MS,
   summariseRequestPrompt,
   textAndToolCalls,
   TOOL_NAME_PATTERN,
@@ -54,6 +65,7 @@ import {
   type ProxyUsageKey,
   type RawToolChoice,
 } from "./protocol-proxy-shared.js";
+import { createStreamWriter, guardFlush, StreamStalledError } from "./protocol-proxy-stream-writer.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
@@ -73,6 +85,10 @@ type ParsedRequest = {
   temperature?: number;
   reasoningEffort?: "low" | "medium" | "high";
   toolChoice?: RawToolChoice;
+  /** The caller's `prompt_cache_key`, when it is a plain identifier. */
+  promptCacheKey?: string;
+  /** Request features accepted and left out, to be named on the response. */
+  dropped: DroppedResponsesFeatures;
 };
 
 function parseTools(value: unknown): Tool[] | undefined {
@@ -124,11 +140,25 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
   return { type: "function", name };
 }
 
+/** A string field carried as sent: empty is a value, only a non-string is missing. */
+function verbatimString(value: unknown, label: string): string {
+  if (typeof value !== "string") {
+    throw new ProtocolRequestError(400, `Missing required field: \`${label}\`.`);
+  }
+  return value;
+}
+
 function parseContent(params: {
   content: unknown;
   budget: ImageBudget;
   label: string;
   allowImages: boolean;
+  /**
+   * Carry text parts as sent, empty and with their whitespace. A tool's output
+   * is the tool's own bytes, and the plain-string form is already carried that
+   * way; an array of parts must not differ from it.
+   */
+  verbatimText?: boolean;
 }): string | Array<TextContent | ImageContent> {
   if (typeof params.content === "string") {
     return params.content;
@@ -144,7 +174,9 @@ function parseContent(params: {
     if (raw.type === "text" || raw.type === "input_text" || raw.type === "output_text") {
       content.push({
         type: "text",
-        text: requiredString(raw.text, `${params.label}[${index}].text`),
+        text: params.verbatimText
+          ? verbatimString(raw.text, `${params.label}[${index}].text`)
+          : requiredString(raw.text, `${params.label}[${index}].text`),
       });
       continue;
     }
@@ -188,6 +220,18 @@ function parseContent(params: {
     throw new ProtocolRequestError(400, `Unsupported content part "${textFromUnknown(raw.type ?? "unknown")}".`);
   }
   return content;
+}
+
+/** A function call's output: text, or the content array Codex sends when a tool returns an image. */
+function toolOutputContent(value: unknown, budget: ImageBudget, label: string): Array<TextContent | ImageContent> {
+  if (typeof value === "string") {
+    return [{ type: "text", text: value }];
+  }
+  if (!Array.isArray(value)) {
+    throw new ProtocolRequestError(400, `${label} must be text or a content array.`);
+  }
+  const parts = parseContent({ content: value, budget, label, allowImages: true, verbatimText: true });
+  return typeof parts === "string" ? [{ type: "text", text: parts }] : parts;
 }
 
 function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; tools?: Tool[] }): Context {
@@ -288,6 +332,7 @@ function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; t
         budget,
         label: `messages[${index}].content`,
         allowImages: true,
+        verbatimText: true,
       });
       messages.push({
         role: "toolResult",
@@ -320,6 +365,7 @@ function responsesInputToContext(params: {
   instructions: unknown;
   model: Model<Api>;
   tools?: Tool[];
+  dropped: DroppedResponsesFeatures;
 }): Context {
   const budget: ImageBudget = { count: 0, bytes: 0 };
   const system: string[] = [];
@@ -342,7 +388,9 @@ function responsesInputToContext(params: {
         throw new ProtocolRequestError(400, "Responses item references are not supported.");
       }
       if (raw.type === "reasoning") {
-        throw new ProtocolRequestError(400, "Stored reasoning items are not supported.");
+        // Opaque provider state (encrypted content) this endpoint holds none of.
+        params.dropped.add("reasoning-items");
+        continue;
       }
       if (raw.type === "function_call") {
         const id = asString(raw.call_id)?.trim() || asString(raw.id)?.trim() || `call_${randomUUID()}`;
@@ -374,7 +422,7 @@ function responsesInputToContext(params: {
           role: "toolResult",
           toolCallId: callId,
           toolName,
-          content: [{ type: "text", text: requiredString(raw.output, `input[${index}].output`) }],
+          content: toolOutputContent(raw.output, budget, `input[${index}].output`),
           isError: false,
           timestamp: baseTimestamp + index,
         });
@@ -462,6 +510,8 @@ function parseChatRequest(body: unknown, resolved: ProtocolProxyModel): ParsedRe
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
     reasoningEffort: parseReasoningEffort(body.reasoning_effort),
     toolChoice: parseToolChoice(body.tool_choice),
+    promptCacheKey: parsePromptCacheKey(body.prompt_cache_key),
+    dropped: new Set(),
   };
 }
 
@@ -479,7 +529,9 @@ function parseResponsesRequest(body: unknown, resolved: ProtocolProxyModel): Par
     throw new ProtocolRequestError(400, "max_tool_calls is not supported.");
   }
   const reasoning = isObject(body.reasoning) ? body.reasoning : undefined;
-  const tools = parseTools(body.tools);
+  const dropped: DroppedResponsesFeatures = new Set();
+  const tools = parseTools(withoutHostedTools(body.tools, dropped));
+  noteTextFormat(body.text, dropped);
   return {
     requestedModel: requiredString(body.model, "model"),
     context: responsesInputToContext({
@@ -487,12 +539,15 @@ function parseResponsesRequest(body: unknown, resolved: ProtocolProxyModel): Par
       instructions: body.instructions,
       model: resolved.model,
       tools,
+      dropped,
     }),
     stream: body.stream === true,
     maxTokens: optionalPositiveInteger(body.max_output_tokens, "max_output_tokens"),
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
     reasoningEffort: parseReasoningEffort(reasoning?.effort),
     toolChoice: parseToolChoice(body.tool_choice),
+    promptCacheKey: parsePromptCacheKey(body.prompt_cache_key),
+    dropped,
   };
 }
 
@@ -500,14 +555,21 @@ function streamOptionsForRequest(params: {
   parsed: ParsedRequest;
   resolved: ProtocolProxyModel;
   signal: AbortSignal;
+  /** The key that authorised the call: a caller's cache key is only ever sent scoped to it. */
+  callingKey: ProxyUsageKey | undefined;
 }): Omit<ProviderStreamOptions, "apiKey"> {
   const { parsed, resolved } = params;
   const options: ProviderStreamOptions = {
     signal: params.signal,
-    timeoutMs: DEFAULT_UPSTREAM_TIMEOUT_MS,
+    timeoutMs: parsed.stream ? STREAM_IDLE_TIMEOUT_MS : NON_STREAMING_TIMEOUT_MS,
     maxRetries: 0,
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
     ...(parsed.temperature !== undefined ? { temperature: parsed.temperature } : {}),
+    // With no key identity there is nothing to scope the caller's value to, so
+    // none is sent.
+    ...(parsed.promptCacheKey && params.callingKey
+      ? { sessionId: scopePromptCacheKey(params.callingKey.id, parsed.promptCacheKey) }
+      : {}),
   };
   const toolChoice = resolveToolChoiceForApi(resolved.model, parsed.toolChoice);
   if (toolChoice !== undefined) {
@@ -566,11 +628,35 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
           : status >= 500
             ? "api_error"
             : "invalid_request_error";
-  sendJson(res, status, { error: { message, type } });
+  replyJson(res, status, { error: { message, type } });
 }
 
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
   log.warn(`raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)})`);
+}
+
+function logStreamStalled(resolved: ProtocolProxyModel | undefined, caller: ProxyUsageKey | undefined): void {
+  const model = resolved?.id ?? "unknown";
+  const key = caller?.id ?? "-";
+  logProxyEventOnce(PROXY_LOG_EVENTS.streamStalled, `${key}|${model}`, { model, key });
+}
+
+const SSE_DONE = "data: [DONE]\n\n";
+
+/** A whole JSON reply, under the flush deadline: a caller that never reads it cannot hold the body and the socket. */
+function replyJson(res: ServerResponse, status: number, body: unknown): void {
+  sendJson(res, status, body);
+  guardFlush(res);
+}
+
+/**
+ * Whether a failure is the caller not reading: it passed the buffer cap, or
+ * the call was aborted (idle window, ceiling) while the response was backed up
+ * past the socket's own buffer and still open. Neither can be told anything,
+ * so the connection is dropped rather than given a closing frame.
+ */
+function callerStalled(error: unknown, signal: AbortSignal, res: ServerResponse): boolean {
+  return error instanceof StreamStalledError || (signal.aborted && !res.destroyed && res.writableNeedDrain === true);
 }
 
 export async function handleProtocolProxyModelsRequest(
@@ -594,11 +680,15 @@ export async function handleProtocolProxyChatRequest(
   res: ServerResponse,
   opts: RawOpenAiOptions,
 ): Promise<void> {
-  const abort = createAbortScope(req, res);
+  const abort = createIdleAbortScope(req, res, { initialMs: NON_STREAMING_TIMEOUT_MS });
+  const out = createStreamWriter(res, { ms: STREAM_IDLE_TIMEOUT_MS, arm: abort.arm });
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
+  // The call is recorded once. A reply the model completed is `ok` whatever happens to its
+  // delivery afterwards: the provider answered and billed, and the call log is about spend.
+  let recorded = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
@@ -607,16 +697,23 @@ export async function handleProtocolProxyChatRequest(
     const parsed = parseChatRequest(body, resolved);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
+    if (parsed.stream) {
+      // A streaming call ends on silence: each event below restarts this
+      // window. Steady output is bounded by the total ceiling instead.
+      abort.arm(STREAM_IDLE_TIMEOUT_MS);
+      abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
+    }
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
-      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
+      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal, callingKey: opts.apiKey }),
     });
     if (!parsed.stream) {
       const message = await eventStream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recorded = true;
       recordProxyCall({
         apiKey: opts.apiKey,
         resolved,
@@ -627,7 +724,7 @@ export async function handleProtocolProxyChatRequest(
         prompt,
       });
       const { text, toolCalls } = textAndToolCalls(message);
-      sendJson(res, 200, {
+      replyJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
@@ -663,7 +760,7 @@ export async function handleProtocolProxyChatRequest(
     const created = Math.floor(Date.now() / 1000);
     setSseHeaders(res);
     const writeChunk = (choices: unknown[], usage?: ReturnType<typeof openAiUsage>) => {
-      res.write(
+      out.write(
         `data: ${JSON.stringify({
           id,
           object: "chat.completion.chunk",
@@ -677,6 +774,7 @@ export async function handleProtocolProxyChatRequest(
     writeChunk([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
     let toolCallIndex = 0;
     for await (const event of eventStream) {
+      out.onUpstreamEvent();
       if (event.type === "text_delta" && event.delta) {
         writeChunk([{ index: 0, delta: { content: event.delta }, finish_reason: null }]);
       } else if (event.type === "toolcall_end") {
@@ -701,6 +799,7 @@ export async function handleProtocolProxyChatRequest(
           },
         ]);
       } else if (event.type === "done") {
+        recorded = true;
         recordProxyCall({
           apiKey: opts.apiKey,
           resolved,
@@ -715,22 +814,36 @@ export async function handleProtocolProxyChatRequest(
       } else if (event.type === "error") {
         throw new Error(event.error.errorMessage || "provider failed");
       }
+      // Between events, and never inside the burst of frames one event writes.
+      out.checkpoint();
     }
-    writeDone(res);
-    res.end();
+    out.write(SSE_DONE);
+    out.end();
   } catch (error) {
     // A call that failed billed nothing, but it is exactly what someone auditing
     // a key needs to see, so it is logged as an event and kept out of spend.
-    recordProxyCall({
-      apiKey: opts.apiKey,
-      resolved,
-      outcome: abort.signal.aborted ? "aborted" : "error",
-      streaming,
-      startedAt,
-      prompt,
-    });
+    const stalled = callerStalled(error, abort.signal, res);
+    if (!recorded) {
+      recordProxyCall({
+        apiKey: opts.apiKey, // secret-scan-ok: the key's identity record, not a credential
+        resolved,
+        outcome: abort.signal.aborted || stalled ? "aborted" : "error",
+        streaming,
+        startedAt,
+        prompt,
+      });
+    }
+    // Whatever the exit, the upstream call ends with this handler.
+    abort.abort();
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
+      return;
+    }
+    if (stalled) {
+      // Nothing can be delivered to a caller that is not reading, and a closing
+      // frame would only be one more thing held in memory: drop the connection.
+      logStreamStalled(resolved, opts.apiKey);
+      res.destroy();
       return;
     }
     if (resolved) {
@@ -738,13 +851,12 @@ export async function handleProtocolProxyChatRequest(
     }
     const status = providerFailureStatus(error);
     if (res.headersSent) {
-      res.write(
-        `data: ${JSON.stringify({
-          error: { message: providerFailureMessage(status), type: "api_error" },
-        })}\n\n`,
-      );
-      writeDone(res);
-      res.end();
+      out.endWith(() => {
+        out.write(
+          `data: ${JSON.stringify({ error: { message: providerFailureMessage(status), type: "api_error" } })}\n\n`,
+        );
+        out.write(SSE_DONE);
+      });
       return;
     }
     sendProtocolError(res, status, providerFailureMessage(status));
@@ -800,12 +912,12 @@ function responseResource(params: {
   };
 }
 
-function createResponseEventWriter(res: ServerResponse): (event: JsonObject) => void {
+function createResponseEventWriter(write: (chunk: string) => void): (event: JsonObject) => void {
   let sequenceNumber = 0;
   return (event) => {
     const sequenced = { ...event, sequence_number: ++sequenceNumber };
-    res.write(`event: ${String(event.type)}\n`);
-    res.write(`data: ${JSON.stringify(sequenced)}\n\n`);
+    write(`event: ${String(event.type)}\n`);
+    write(`data: ${JSON.stringify(sequenced)}\n\n`);
   };
 }
 
@@ -814,32 +926,44 @@ export async function handleProtocolProxyResponsesRequest(
   res: ServerResponse,
   opts: RawOpenAiOptions,
 ): Promise<void> {
-  const abort = createAbortScope(req, res);
-  const writeEvent = createResponseEventWriter(res);
+  const abort = createIdleAbortScope(req, res, { initialMs: NON_STREAMING_TIMEOUT_MS });
+  const out = createStreamWriter(res, { ms: STREAM_IDLE_TIMEOUT_MS, arm: abort.arm });
+  const writeEvent = createResponseEventWriter(out.write);
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
   let streamResponseId: string | undefined;
   let streamCreatedAt: number | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
+  // The call is recorded once. A reply the model completed is `ok` whatever happens to its
+  // delivery afterwards: the provider answered and billed, and the call log is about spend.
+  let recorded = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
     const parsed = parseResponsesRequest(body, resolved);
+    announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
+    if (parsed.stream) {
+      // A streaming call ends on silence: each event below restarts this
+      // window. Steady output is bounded by the total ceiling instead.
+      abort.arm(STREAM_IDLE_TIMEOUT_MS);
+      abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
+    }
     const eventStream = runProtocolProxyModel({
       resolved,
       context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
-      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
+      options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal, callingKey: opts.apiKey }),
     });
     if (!parsed.stream) {
       const message = await eventStream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recorded = true;
       recordProxyCall({
         apiKey: opts.apiKey,
         resolved,
@@ -850,7 +974,7 @@ export async function handleProtocolProxyResponsesRequest(
         prompt,
       });
       const id = `resp_${randomUUID()}`;
-      sendJson(
+      replyJson(
         res,
         200,
         responseResource({
@@ -888,6 +1012,7 @@ export async function handleProtocolProxyResponsesRequest(
     const outputByIndex: ResponseOutput[] = [];
 
     for await (const event of eventStream) {
+      out.onUpstreamEvent();
       if (event.type === "text_delta") {
         if (!textStarted) {
           textStarted = true;
@@ -959,10 +1084,13 @@ export async function handleProtocolProxyResponsesRequest(
       } else if (event.type === "error") {
         throw new Error(event.error.errorMessage || "provider failed");
       }
+      // Between events, and never inside the burst of frames one event writes.
+      out.checkpoint();
     }
     if (!finalMessage) {
       throw new Error("provider stream ended without a result");
     }
+    recorded = true;
     recordProxyCall({
       apiKey: opts.apiKey,
       resolved,
@@ -1029,20 +1157,32 @@ export async function handleProtocolProxyResponsesRequest(
         createdAt,
       }),
     });
-    writeDone(res);
-    res.end();
+    out.write(SSE_DONE);
+    out.end();
   } catch (error) {
     // As above: failures are inspectable in the log and never counted as spend.
-    recordProxyCall({
-      apiKey: opts.apiKey,
-      resolved,
-      outcome: abort.signal.aborted ? "aborted" : "error",
-      streaming,
-      startedAt,
-      prompt,
-    });
+    const stalled = callerStalled(error, abort.signal, res);
+    if (!recorded) {
+      recordProxyCall({
+        apiKey: opts.apiKey, // secret-scan-ok: the key's identity record, not a credential
+        resolved,
+        outcome: abort.signal.aborted || stalled ? "aborted" : "error",
+        streaming,
+        startedAt,
+        prompt,
+      });
+    }
+    // Whatever the exit, the upstream call ends with this handler.
+    abort.abort();
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
+      return;
+    }
+    if (stalled) {
+      // Nothing can be delivered to a caller that is not reading, and a closing
+      // frame would only be one more thing held in memory: drop the connection.
+      logStreamStalled(resolved, opts.apiKey);
+      res.destroy();
       return;
     }
     if (resolved) {
@@ -1050,21 +1190,22 @@ export async function handleProtocolProxyResponsesRequest(
     }
     const status = providerFailureStatus(error);
     if (res.headersSent) {
-      writeEvent({
-        type: "response.failed",
-        response: {
-          id: streamResponseId ?? `resp_${randomUUID()}`,
-          object: "response",
-          created_at: streamCreatedAt ?? Math.floor(Date.now() / 1000),
-          status: "failed",
-          model: resolved?.id ?? "unknown",
-          output: [],
-          usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
-          error: { code: "upstream_error", message: providerFailureMessage(status) },
-        },
+      out.endWith(() => {
+        writeEvent({
+          type: "response.failed",
+          response: {
+            id: streamResponseId ?? `resp_${randomUUID()}`,
+            object: "response",
+            created_at: streamCreatedAt ?? Math.floor(Date.now() / 1000),
+            status: "failed",
+            model: resolved?.id ?? "unknown",
+            output: [],
+            usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+            error: { code: "upstream_error", message: providerFailureMessage(status) },
+          },
+        });
+        out.write(SSE_DONE);
       });
-      writeDone(res);
-      res.end();
       return;
     }
     sendProtocolError(res, status, providerFailureMessage(status));

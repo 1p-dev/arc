@@ -38,7 +38,7 @@ export function ShareChatInviteEntry({ sessionKey }: { sessionKey: string }) {
         else access to anything.
       </p>
       {link ? (
-        <ShareLink url={link} label="Invite link" className="min-h-9 rounded-lg border border-input bg-background pl-3 pr-1" />
+        <ShareLink url={link} label="Invite link" clickToCopy className="min-h-9 rounded-lg border border-input bg-background pl-1 pr-1" />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-1">
           <ShareExpiryField value={expiry} onChange={setExpiry} disabled={action.busy} />

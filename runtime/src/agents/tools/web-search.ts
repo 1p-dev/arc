@@ -73,9 +73,10 @@ export function createWebSearchTool(options?: {
   runtimeWebSearch?: RuntimeWebSearchMetadata;
   /** The turn's picture store, shared with web_fetch; one of its own otherwise. */
   pictures?: WebPictures;
+  /** A search provider named on purpose: the only one tried, with no fallback. Absent: the Web Search lists decide. */
+  providerId?: string;
 }): AnyAgentTool | null {
-  const runtimeProviderId =
-    options?.runtimeWebSearch?.selectedProvider ?? options?.runtimeWebSearch?.providerConfigured;
+  const runtimeProviderId = options?.runtimeWebSearch?.providerConfigured;
   const resolved = resolveWebSearchDefinition({
     ...options,
     preferRuntimeProviders: Boolean(runtimeProviderId) && !resolveBundledWebSearchPluginId(runtimeProviderId),
@@ -99,6 +100,5 @@ export function createWebSearchTool(options?: {
 
 export const __testing = {
   SEARCH_CACHE,
-  resolveSearchProvider: (search?: Parameters<typeof resolveWebSearchProviderId>[0]["search"]) =>
-    resolveWebSearchProviderId({ search }),
+  resolveSearchProvider: () => resolveWebSearchProviderId({}),
 };

@@ -144,7 +144,7 @@ async function copied(label: string): Promise<string> {
 
 async function createInDialog() {
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-  await screen.findByText(/New key, filled into everything below/);
+  await screen.findByText(/New key, filled into every setup prompt/);
 }
 
 beforeEach(() => {
@@ -260,6 +260,33 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     });
   });
 
+  it("offers 'Change a chat's model' off by default and only with Chat, and sends mcp.model once it is ticked", async () => {
+    await openHarnessDialog();
+    const model = screen.getByRole("button", { name: "Change a chat's model" }) as HTMLButtonElement;
+    expect(model.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(model.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(model.disabled).toBe(false);
+    fireEvent.click(model);
+    await createInDialog();
+    expect(createCalls()[0].params).toEqual({
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.model"],
+    });
+  });
+
+  it("drops the model scope when Chat is switched off again", async () => {
+    await openHarnessDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Change a chat's model" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    await createInDialog();
+    expect(createCalls()[0].params).toEqual({
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.decide", "mcp.notify", "mcp.memory"],
+    });
+  });
+
   it("drops the owner switch when Chat is switched off again", async () => {
     await openHarnessDialog();
     fireEvent.click(screen.getByRole("button", { name: "Owner" }));
@@ -284,6 +311,10 @@ describe("Admin > API keys > Harness access (MCP)", () => {
 
     expect(screen.getByRole("tab", { name: "Claude Code" }).getAttribute("aria-selected")).toBe("true");
     expect(await copied("Claude Code agent prompt")).toBe(harnessAgentPrompt("claude-code", window.location.origin, TOKEN));
+    // The prompt copies on a click anywhere on it, here as on the MCP page.
+    mocks.writeText.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Click to copy Claude Code agent prompt" }));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(harnessAgentPrompt("claude-code", window.location.origin, TOKEN)));
 
     const lines = harnessConnectLines(window.location.origin, TOKEN);
     expect(lines.map((line) => line.harness)).toEqual([

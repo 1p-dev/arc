@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import { FlowdownCredentialIdentitySchema } from "../../flowdown/credential-identity.js";
 import { VAULT_REF_SCHEMA } from "./oc-vault-tool.params.js";
@@ -151,6 +152,37 @@ describe("unknown parameters", () => {
       content: "x",
     });
   });
+
+  it("reads values sent as text as their fields' types after the preparation and the spelling, for a TypeBox schema", () => {
+    const tool = {
+      name: "memory_system_settings_set",
+      parameters: Type.Object({
+        slug: Type.String(),
+        thresholdFiles: Type.Optional(Type.Integer({ minimum: 1 })),
+        enabled: Type.Optional(Type.Boolean()),
+      }),
+      prepareArguments: (args: unknown) => {
+        const { on, ...rest } = args as Record<string, unknown>;
+        return on === undefined ? rest : { ...rest, enabled: on };
+      },
+    };
+
+    expect(prepareCheckedToolArguments(tool, { slug: "team", threshold_files: "4", on: "TRUE" })).toEqual({
+      slug: "team",
+      thresholdFiles: 4,
+      enabled: true,
+    });
+  });
+
+  it("returns the call itself when there was nothing to read, which the runner relies on", () => {
+    const tool = {
+      name: "memory_system_settings_set",
+      parameters: Type.Object({ slug: Type.String(), on: Type.Boolean() }),
+    };
+    const args = { slug: "team", on: true };
+
+    expect(prepareCheckedToolArguments(tool, args)).toBe(args);
+  });
 });
 
 describe("a ref written before the rename", () => {
@@ -232,6 +264,20 @@ describe("a ref written before the rename", () => {
     };
     prepareCheckedToolArguments(tool, { action: "use", ref: { source: "vault", provider: "easy", id: "item-1" } });
     expect(seen).toEqual([{ action: "use", ref: { source: "vault", provider: "player-one", id: "item-1" } }]);
+  });
+
+  it("is read inside JSON text too, once the text is an object", () => {
+    for (const provider of ["easy", "openclaw"]) {
+      const sent = JSON.stringify({ source: "vault", provider, id: "item-1" });
+      expect(prepareCheckedToolArguments(VAULT_TOOL, { action: "use", ref: sent })).toEqual({
+        action: "use",
+        ref: { source: "vault", provider: "player-one", id: "item-1" },
+      });
+    }
+    const never = JSON.stringify({ source: "vault", provider: "acme", id: "item-1" });
+    expect(refusalOf(() => prepareCheckedToolArguments(VAULT_TOOL, { action: "use", ref: never })).code).toBe(
+      TOOL_ARGUMENT_REFUSAL_CODE,
+    );
   });
 
   it("keeps the schema strict for a provider that was never ours, and for a shape that is not a ref", () => {

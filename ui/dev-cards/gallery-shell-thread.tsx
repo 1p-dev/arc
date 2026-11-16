@@ -10,17 +10,35 @@
  * has its real actions menu (fork, rewind, delete, link), and every reply carries its model, usage and accounting, so
  * each footer reads as it does live.
  *
- * The chat controls are a copy of `ChatHeaderControls`' floating panel (its classes and its three triggers), because
- * the real one reads the session, project and folder stores; copied, so it can drift. The thread measures nothing of
- * it but its box, which is the same.
+ * The chat's controls are the real `ChatHeaderControls` for `GALLERY_SESSION_KEY` (the fixture list's "Pottery studio
+ * timetable") in the thread's top-left slot, with Share and the Chat settings gear in the strip beside the input where
+ * the thread has room, over the shell gallery's stand-in gateway; the copy of their floating pill that once stood in
+ * for them is gone. `?call=1` in either gallery puts a telephone call live on that chat (`publishGalleryCall`), so the
+ * "Live call" badge leads the top-left pill; `?shared=1` makes the chat share (`gallerySharing`), so Share is red, and
+ * `&requests=<n>` gives it n join requests waiting.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { useState, type ReactNode } from "react";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { FolderOpen, Info, MoreVertical } from "lucide-react";
-import { Button } from "../src/components/ui/button";
-import { SEGMENT_ICON_STROKE, ShellTouchReach } from "../src/components/shell/corner-segments";
 import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
+import { publishTelephonyCalls } from "../src/lib/telephony-call-store";
+import type { TelephonyCallRecord } from "../src/lib/telephony-calls";
+import type { GallerySharing } from "./gallery-shell-gateway";
+
+/** The galleries' chat: the shell fixtures' "Pottery studio timetable" (gallery-shell-gateway.ts), the fixture thread. */
+export const GALLERY_SESSION_KEY = "agent:main:chat-2";
+
+/** `?call=1`: an inbound telephone call live on the gallery's chat, as the call store hears of one. */
+export function publishGalleryCall() {
+  const live: TelephonyCallRecord = { callId: "gallery-call", direction: "inbound", provider: "vapi", ended: false };
+  publishTelephonyCalls(GALLERY_SESSION_KEY, { calls: new Map([[live.callId, live]]), live });
+}
+
+/** `?shared=1`, with `&requests=<n>`: the gallery's chat shares, n join requests waiting (createShellGateway's `sharing`). */
+export function gallerySharing(params: URLSearchParams): GallerySharing | null {
+  if (params.get("shared") !== "1") return null;
+  return { sessionKey: GALLERY_SESSION_KEY, pendingRequests: Math.max(0, Number(params.get("requests") ?? 0) || 0) };
+}
 
 /** The replies' model unless a gallery names another (`?model=`). */
 const DEFAULT_MODEL = "anthropic/claude-opus-4-6";
@@ -162,34 +180,5 @@ export function GalleryChat({ messages: initial, children }: { messages: ThreadM
         {children}
       </AudioRecordingProvider>
     </AssistantRuntimeProvider>
-  );
-}
-
-/** ChatHeaderControls' FLOATING_REACH: 9px above and below the 26px circle, half the 4px gap to each side. */
-const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
-
-/**
- * A copy of ChatHeaderControls' floating panel: its classes and its three triggers as a chat with a workspace has
- * them (files, information, actions; the files trigger opens a Files tab beside the chat, private-repo/1p/plans/panels/), each with
- * its finger's reach.
- */
-export function ControlsStandIn() {
-  const triggerClass =
-    "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
-  return (
-    <div data-testid="chat-header-controls" className="shell-float pointer-events-auto flex items-center gap-1 px-1">
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Open files" title="Files">
-        <FolderOpen className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} />
-        <ShellTouchReach className={FLOATING_REACH} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat information">
-        <Info className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} />
-        <ShellTouchReach className={FLOATING_REACH} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat actions">
-        <MoreVertical className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} />
-        <ShellTouchReach className={FLOATING_REACH} />
-      </Button>
-    </div>
   );
 }

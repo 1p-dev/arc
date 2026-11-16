@@ -1,21 +1,41 @@
-import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import {
+  findArcTeamLeadInTree,
+  readArcTeamEntryFromStore,
+  recordArcTeamLed,
+  writeArcTeam,
+} from "../../sessions/arc-team-store.js";
+import {
+  namedArcDivision,
+  parseArcStart,
+  readArcTeamPlace,
+  refuseArcStartWithoutAgent,
+} from "../../sessions/arc-team.js";
+import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
+  nextTeamChatWakeChain,
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
+  teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
-import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
+import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -25,6 +45,7 @@ import {
   type TeamChatRuntimeDeps,
   type TeamChatSessionPin,
 } from "./runtime-thread.js";
+import { resolveStartTeam, START_TEAM_DEPS, type StartTeam } from "./start-team.js";
 import {
   checkAgentChatTargetAccess,
   checkAgentChatRequesterAccess,
@@ -41,15 +62,52 @@ const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "sta
  * action; a refusal that names the next step is paid once, a silent drop for
  * ever.
  */
-const NON_START_FIELD_REFUSALS: Record<"model" | "effort" | "title" | "description", (action: string) => string> = {
+const NON_START_FIELD_REFUSALS: Record<
+  | "model"
+  | "effort"
+  | "auto"
+  | "compaction"
+  | "title"
+  | "description"
+  | "pinnedFiles"
+  | "pinnedText"
+  | "skills"
+  | "tools"
+  | "arcDivision"
+  | "arcTeam"
+  | "role"
+  | "team"
+  | "among",
+  (action: string) => string
+> = {
+  pinnedFiles: (action) =>
+    `${action} does not accept pinnedFiles. Files are pinned by action=start on the session it creates; on a live session, use the pins tool. To change a file's text, edit it and tell the session.`,
+  pinnedText: (action) =>
+    `${action} does not accept pinnedText. Texts are pinned by action=start on the session it creates; on a live session, use the pins tool.`,
+  skills: (action) =>
+    `${action} does not accept skills. Skills are handed over by action=start, on the session it creates; on a live session, use the pins tool.`,
+  tools: (action) =>
+    `${action} does not accept tools. Tools are handed over by action=start, on the session it creates; on a live session, use the pins tool.`,
   model: (action) =>
     `${action} does not accept model. A model is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  auto: (action) =>
+    `${action} does not accept auto. Auto chooses the model of a chat action=start creates, from its first message; a running session changes its own model with models(action=switch).`,
   effort: (action) =>
     `${action} does not accept effort. An effort level is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  compaction: (action) =>
+    `${action} does not accept compaction. Compaction settings are given by action=start, for the session it creates.`,
   title: (action) =>
     `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
   description: (action) =>
     `${action} does not accept description. A description says what the chat action=start creates is for.`,
+  arcDivision: (action) =>
+    `${action} does not accept arcDivision. An arc's division is named by action=start, for the session it creates.`,
+  arcTeam: (action) =>
+    `${action} does not accept arcTeam, the old name of arcDivision. An arc's division is named by action=start, for the session it creates.`,
+  role: (action) => `${action} does not accept role. A role is named by action=start, for the session it creates.`,
+  team: (action) =>
+    `${action} does not accept team. A team is named by action=start, for the session it creates; an existing chat stays in its team.`,
+  among: (action) => `${action} does not accept among. among says whom action=start considers when it names no agent.`,
 };
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
@@ -66,24 +124,6 @@ function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionI
   return cachedGatewaySessionInput;
 }
 let agentProjectScopeResolver = resolveAgentProjectScope;
-
-/**
- * The chain a waking send carries. A chain that began in, or passed through, a
- * turn that may not reach the operator's paired devices keeps its mark on
- * every hop, with the first reason; a denied sender marks a chain that had
- * none (`tools/policy/operator-devices.ts`).
- */
-function nextWakeChain(
-  current: TeamChatCausalChain | undefined,
-  senderDeviceDenial: string | undefined,
-): TeamChatCausalChain {
-  const deviceDenial = current?.deviceDenial ?? senderDeviceDenial;
-  return {
-    id: current?.id ?? crypto.randomUUID(),
-    hop: (current?.hop ?? 0) + 1,
-    ...(deviceDenial ? { deviceDenial } : {}),
-  };
-}
 
 function hopsRemaining(chain: TeamChatCausalChain): number {
   return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - chain.hop);
@@ -146,6 +186,15 @@ export function createAgentChatRuntime(
     deliverSessionInput: overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
+    applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
+    labelTakeover: overrides?.labelTakeover ?? { plan: planLabelTakeover, claim: claimLabelFromHolder },
+    arcTeams: overrides?.arcTeams ?? {
+      read: readArcTeamEntryFromStore,
+      write: writeArcTeam,
+      recordLed: recordArcTeamLed,
+      findLead: findArcTeamLeadInTree,
+    },
+    teams: overrides?.teams ?? START_TEAM_DEPS,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -161,16 +210,23 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
-    // Whether the sending turn may reach the operator's paired devices. A
-    // message it sends must not get a local agent to do it on its behalf.
-    const senderDeviceDenial = resolveOperatorDeviceDenial(
-      options.operatorDeviceTurn ?? {
-        sessionKey: options.agentSessionKey,
-        messageChannel: options.agentChannel,
-        teamChatChain: parentChain,
-      },
-    );
-    if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
+    // Where the sending turn came from (`sessions/message-origin.ts`): every
+    // message it sends carries it, and a session it starts keeps it for good,
+    // so a local agent it reaches is judged as that turn is. A send made
+    // outside a known turn (a job tool's, through the plugin runtime) carries
+    // the sending session's own origin, as a runtime notice does.
+    // An origin the caller states is narrowed by the one its run holds.
+    const senderRunId = options.operatorDeviceTurn?.runId ?? options.runId;
+    const heldSenderOrigin: TurnOrigin = senderRunId
+      ? readRunTurnOrigin(senderRunId)
+      : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true };
+    const statedSenderOrigin = options.operatorDeviceTurn?.origin;
+    const senderOrigin: TurnOrigin = !statedSenderOrigin
+      ? heldSenderOrigin
+      : senderRunId
+        ? narrowStatedOrigin(statedSenderOrigin, heldSenderOrigin)
+        : statedSenderOrigin;
+    if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({
         status: "error",
         code: "team_chat_causal_hop_limit",
@@ -219,6 +275,114 @@ export function createAgentChatRuntime(
       return thread
         ? publicResult({ status: "ok", thread: teamChatThreadStatus(thread) })
         : jsonResult({ status: "error", error: "Thread not found." });
+    }
+
+    let startTeam: StartTeam | undefined;
+    // The model and effort `start` named for the session it is about to
+    // create. Checked HERE, before anything is created: a refusal that arrives
+    // after the session exists leaves a teammate to clean up, and the whole
+    // point of the strict pin is that nothing is silently substituted. Only
+    // `start` creates a session, so only `start` can carry a pin.
+    let pin: TeamChatSessionPin | undefined;
+    let handOver: SessionHandOver | undefined;
+    // Its compaction settings, checked here by the applier sessions.patch runs
+    // and written with its parentage, before its first turn.
+    let compaction: CompactionSettings | undefined;
+    // The team the new session joins (arc) and its role.
+    let arcPlace: { team?: string; role?: string } = {};
+    if (action === "start") {
+      // Inside an arc every start names its agent (`sessions/arc-team.ts`),
+      // refused before the thread or the session is looked for.
+      const division = namedArcDivision(args);
+      const refused = refuseArcStartWithoutAgent({
+        agentId: args.agentId,
+        namedTeam: "ok" in division ? undefined : division.value || undefined,
+        starterInATeam: () => Boolean(readArcTeamPlace(context.requesterSessionKey, deps.arcTeams.read)?.team),
+      });
+      if (refused) {
+        return jsonResult({ status: "error", error: refused.message });
+      }
+      // The start's own shape, refused before placement asks a model about it.
+      const namedModel = typeof args.model === "string" ? args.model.trim() : "";
+      const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
+      if (args.auto === true) {
+        // Auto chooses both, from the new chat's first message. The decision
+        // model's availability is checked where the start flag is written
+        // (sessions.patch), inside the rollback that removes the half-made chat.
+        if (namedModel || namedEffort) {
+          return jsonResult({
+            status: "error",
+            error: "auto chooses the model and the effort: name neither beside it, or leave auto off.",
+          });
+        }
+        pin = { auto: true };
+      }
+      if (namedEffort) {
+        const checked = resolveNamedEffortChoice(namedEffort);
+        if (!checked.ok) {
+          return jsonResult({ status: "error", error: checked.refusal.message });
+        }
+        pin = { ...pin, effort: checked.effort };
+      }
+      if (namedModel) {
+        // No pre-flight here: the pin is written by `sessions.patch` on the
+        // same call that records the parentage, inside the rollback that
+        // deletes the half-made session, and that write IS the catalogue
+        // check every other pin goes through. Checking twice would mean two
+        // catalogues and two vocabularies -- the defect the inventory named.
+        pin = { ...pin, model: namedModel };
+      }
+      const readCompaction = readCompactionSettingsParam(args.compaction);
+      if (!readCompaction.ok) {
+        return jsonResult({ status: "error", error: readCompaction.message });
+      }
+      compaction = readCompaction.settings;
+      // What the new session costs is decided only by a turn from inside this
+      // installation, by the `compaction` tool's rule.
+      if (compaction) {
+        const refusal = compactionSettingsTurnRefusal(
+          context.requesterSessionKey
+            ? {
+                sessionKey: context.requesterSessionKey,
+                sandboxed: options.sandboxed,
+                runId: options.runId,
+                senderIsOwner: options.senderIsOwner,
+                ownerAuthoritySource: options.ownerAuthoritySource,
+              }
+            : undefined,
+        );
+        if (refusal) {
+          return jsonResult({ status: "forbidden", error: refusal.message });
+        }
+      }
+      // What the new session is handed, refused here by shape before anything
+      // is created; the files and tools themselves are checked once its row
+      // exists (`createTeamChatSession`).
+      const readHandOver = readSessionHandOver({
+        pinnedFiles: args.pinnedFiles,
+        pinnedText: args.pinnedText,
+        skills: args.skills,
+        tools: args.tools,
+      });
+      if (!readHandOver.ok) {
+        return jsonResult({ status: "error", error: readHandOver.message });
+      }
+      handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
+      // The team the new session joins (arc) and its role, refused by shape
+      // before anything is created, as the hand-over above.
+      const arcStart = parseArcStart(args);
+      if (!arcStart.ok) {
+        return jsonResult({ status: "error", error: arcStart.message });
+      }
+      arcPlace = arcStart.value;
+      // The core team the new session works in, and, when the start names no
+      // agent, the one placement chooses, which is then started as if named.
+      const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
+      if (!resolvedTeam.ok) {
+        return resolvedTeam.result;
+      }
+      startTeam = resolvedTeam.value;
+      args = { ...args, agentId: startTeam.agentId };
     }
 
     const resolved = await resolveTeamChatThread({
@@ -316,6 +480,7 @@ export function createAgentChatRuntime(
         message,
         context,
         chain: parentChain,
+        senderOrigin,
         postId: typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
         jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,
         taskId: typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined,
@@ -338,6 +503,7 @@ export function createAgentChatRuntime(
               kind: "inter_session",
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
+              ...originStamp(senderOrigin.origin),
             },
           },
         ],
@@ -345,14 +511,24 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
-    // The model and effort `start` named for the session it is about to
-    // create. Checked HERE, before anything is created: a refusal that arrives
-    // after the session exists leaves a teammate to clean up, and the whole
-    // point of the strict pin is that nothing is silently substituted. Only
-    // `start` creates a session, so only `start` can carry a pin.
-    let pin: TeamChatSessionPin | undefined;
     if (action !== "start") {
-      for (const key of ["model", "effort", "title", "description"] as const) {
+      for (const key of [
+        "model",
+        "effort",
+        "auto",
+        "compaction",
+        "title",
+        "description",
+        "pinnedFiles",
+        "pinnedText",
+        "skills",
+        "tools",
+        "arcDivision",
+        "arcTeam",
+        "role",
+        "team",
+        "among",
+      ] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
           // sentence, the same shape as the `label` refusal on the tool: only
@@ -365,26 +541,7 @@ export function createAgentChatRuntime(
         }
       }
     }
-    if (action === "start") {
-      const namedModel = typeof args.model === "string" ? args.model.trim() : "";
-      const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
-      if (namedEffort) {
-        const checked = resolveNamedEffortChoice(namedEffort);
-        if (!checked.ok) {
-          return jsonResult({ status: "error", error: checked.refusal.message });
-        }
-        pin = { ...pin, effort: checked.effort };
-      }
-      if (namedModel) {
-        // No pre-flight here: the pin is written by `sessions.patch` on the
-        // same call that records the parentage, inside the rollback that
-        // deletes the half-made session, and that write IS the catalogue
-        // check every other pin goes through. Checking twice would mean two
-        // catalogues and two vocabularies -- the defect the inventory named.
-        pin = { ...pin, model: namedModel };
-      }
-    }
-    const chain = nextWakeChain(parentChain, senderDeviceDenial);
+    const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
@@ -397,14 +554,20 @@ export function createAgentChatRuntime(
                 task: message,
               }),
               description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
+              ...(typeof args.label === "string" && args.label.trim() ? { label: args.label.trim() } : {}),
+              ...arcPlace,
+              ...(startTeam?.coreTeam ? { coreTeam: startTeam.coreTeam } : {}),
+              ...(startTeam?.memberRole ? { memberRole: startTeam.memberRole } : {}),
             }
           : undefined,
+      handOver,
       oriented,
       message,
       context,
       options,
       deps,
       chain,
+      senderOrigin,
       replyTo: normalizeReplyTo(args.replyTo),
       idempotencyKey:
         typeof args.__deliveryIdempotencyKey === "string"
@@ -415,6 +578,7 @@ export function createAgentChatRuntime(
       jobId,
       taskId,
       pin,
+      ...(compaction ? { compaction } : {}),
     });
     if (!started.ok) {
       return started.result;
@@ -427,6 +591,7 @@ export function createAgentChatRuntime(
         kind: "inter_session",
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
+        ...originStamp(senderOrigin.origin),
       },
     };
 
@@ -439,6 +604,15 @@ export function createAgentChatRuntime(
         hopsRemaining: hopsRemaining(chain),
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
+        // The ended session whose position the new one took, under its new label.
+        ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
+        // The start's pins: the 64 KB warning, and a toolset's tools left out.
+        ...(exchange.pins ? { pins: exchange.pins } : {}),
+        ...(exchange.team ? { arcDivision: exchange.team } : {}),
+        ...(exchange.role ? { role: exchange.role } : {}),
+        // The core team it works in, and what placement did when it chose the agent.
+        ...(exchange.coreTeam ? { team: exchange.coreTeam } : {}),
+        ...(startTeam?.placement ? { placement: startTeam.placement } : {}),
       },
       [outgoingDescriptor],
     );

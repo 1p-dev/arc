@@ -42,6 +42,7 @@ describe("image-generation provider registry", () => {
           myimg: { baseUrl: "https://example.com/v1", api: "openai-completions" },
           azureish: { baseUrl: "https://my.openai.azure.com/v1", api: "openai-responses" },
           ollamaish: { baseUrl: "https://ollama.com", api: "ollama" },
+          // An older build's second image endpoint (imageBaseUrl, retired) no longer opts a connection in.
           imgoverride: {
             baseUrl: "https://chat.test",
             api: "ollama",
@@ -58,10 +59,16 @@ describe("image-generation provider registry", () => {
     expect(typeof custom?.generateImage).toBe("function");
     // openai-responses (Azure OpenAI) also speaks the Images API -> generic adapter.
     expect(getImageGenerationProvider("azureish", cfg)?.id).toBe("azureish");
-    // ollama-native (no imageBaseUrl) -> NOT an image provider.
+    // ollama-native -> NOT an image provider.
     expect(getImageGenerationProvider("ollamaish", cfg)).toBeUndefined();
-    // An explicit imageBaseUrl opts a connection in regardless of api.
-    expect(getImageGenerationProvider("imgoverride", cfg)?.id).toBe("imgoverride");
+    // A custom connection generates at its own endpoint, on the OpenAI Images API only.
+    expect(getImageGenerationProvider("imgoverride", cfg)).toBeUndefined();
+    // A built-in provider that holds no chat or image rows (Deepgram transcribes) is never a custom image connection.
+    expect(
+      getImageGenerationProvider("deepgram", {
+        models: { providers: { deepgram: { baseUrl: "https://api.deepgram.com/v1", api: "openai-completions" } } },
+      } as unknown as PlayerOneConfig),
+    ).toBeUndefined();
     // An unknown id with no connection -> nothing.
     expect(getImageGenerationProvider("nope", cfg)).toBeUndefined();
   });

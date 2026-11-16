@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../../../config/config.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../../sessions/message-origin.js";
 import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
 import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
@@ -16,6 +17,7 @@ import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-sub
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
 import type { EmbeddedRunOrigin, EmbeddedRunSteeringClosure } from "../runs.js";
+import type { CompactOnlyRunRequest } from "./compact-only.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {
@@ -239,6 +241,13 @@ export type RunEmbeddedPiAgentParams = {
   enqueue?: typeof enqueueCommand;
   extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
+  /**
+   * Where the message that starts this turn came from, for a turn whose
+   * message has no provenance to carry it: a webhook's or a scheduled job's
+   * run, and any other the run itself records it on from the origin it reads.
+   * A message with provenance carries its origin there (`sessions/message-origin.ts`).
+   */
+  messageOrigin?: MessageOrigin;
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];
@@ -258,4 +267,13 @@ export type RunEmbeddedPiAgentParams = {
    * caller owns `sessionFile` and removes it (`prompt-config.assemble`).
    */
   promptDryRun?: boolean;
+  /**
+   * A run that only compacts (`run/compact-only.ts`): it builds the request
+   * this session's next turn would send, makes the compaction call in place of
+   * the model call, stores the summary and ends. `prompt` is ignored, nothing
+   * is written for an input and nothing is delivered; the result carries
+   * `compactOnly`. Started by the compaction service
+   * (`agents/compaction-request.ts`), never by a turn.
+   */
+  compactOnly?: CompactOnlyRunRequest;
 };

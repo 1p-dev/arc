@@ -93,7 +93,7 @@ const ASSIST_DEFS = [
     title: "Recent runs",
     coverage: { level: "info", notes: "Read-only history." },
     summary:
-      "Admin > Chat Index > Recent runs: the latest 20 indexing runs with their outcome, counts " +
+      "Admin > Chat Index > Recent runs: the latest 50 indexing runs with their outcome, counts " +
       "and any recorded error.",
     skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Recent runs", placeholder: "Ask about indexing runs…" },
@@ -239,7 +239,7 @@ export default function AdminSearch() {
   const TAB_DESCRIPTIONS: Record<SearchTab, string> = {
     session: "The list of chats in your sidebar, kept up to date as you talk. Rebuild it only if the sidebar looks wrong: it refreshes counts and previews, and never changes chat titles.",
     index: "What your agents can search through: your chats, your files and the documents in them. Rebuild it if a search misses something you know is there.",
-    runs: "The last 20 times anything was indexed. Older ones are cleared automatically.",
+    runs: "The last 50 times anything was indexed. Older ones are cleared automatically.",
   };
 
   const stickyHeader = (
@@ -261,6 +261,18 @@ export default function AdminSearch() {
           icon={SearchIcon}
           title={TAB_TITLES[tab]}
           description={TAB_DESCRIPTIONS[tab]}
+          underDescription={tab === "index" ? (
+            // The index finds chats by their words; Search chats by meaning, on its own page, adds what they are about.
+            <p className="text-sm text-muted-foreground" data-chat-meaning-link>
+              To find chats by what they are about as well as by their words, see{" "}
+              <Link
+                to="/admin/chat-meaning"
+                className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                Search chats by meaning →
+              </Link>
+            </p>
+          ) : undefined}
           titleAction={(
             <AssistExplainButton
               prompt={TAB_PROMPTS[tab]}
@@ -330,7 +342,13 @@ export default function AdminSearch() {
             </div>
 
             {sessionReindexResult && (
-              <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
+              <div
+                className={`rounded-lg px-3 py-2 text-sm ${
+                  sessionReindexResult.ok
+                    ? "bg-card shadow-surface text-foreground"
+                    : "bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))] text-destructive"
+                }`}
+              >
                 {describeSessionReindexResult(sessionReindexResult)}
               </div>
             )}

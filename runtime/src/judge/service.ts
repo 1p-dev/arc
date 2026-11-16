@@ -1,20 +1,47 @@
-import { selectAuthProfile } from "../agents/auth-profiles/select.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
-import { resolveApiKeyForProvider } from "../agents/model-auth.js";
-import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { getProvider } from "../agents/providers/store.js";
-import { hasAuthForProvider } from "../agents/tools/model-config.helpers.js";
-import { isOperatorDisableActive } from "../canon/availability.js";
+import { modelKey } from "../agents/model-key.js";
+import {
+  isProviderSwitchedOff,
+  providerAccessStatus,
+  providerEndpoint,
+  type ProviderAccessUse,
+  type ProviderAccount,
+  resolveProviderAccess,
+  rowUse,
+} from "../agents/providers/provider-access.js";
+import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
+import {
+  describeKindDrop,
+  isTurnedOff,
+  resolveKindOrder,
+  turnedOffRefusal,
+  type KindOrder,
+  type KindStoredLists,
+} from "../agents/routing/kind-resolver.js";
+import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
+import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import {
+  curatedDispatchModelId,
+  curatedJudgementChain,
+  curatedJudgementLimits,
+  curatedTokenizerFamily,
+} from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProviderIds } from "./judgement-providers.js";
-import { JudgementError, type JudgementAdapter } from "./types.js";
+import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
+import {
+  judgementAdapters,
+  judgementChain,
+  judgementOfferedRefs,
+  judgementOptInRefs,
+  judgementProviderIds,
+} from "./judgement-providers.js";
+import { finalRoundRequest, type JudgeSplitMode, mergeSplit, planSplit } from "./split.js";
+import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
 
 /**
  * The judge service: one owner for "ask a decision model", read by the `judge`
@@ -24,11 +51,13 @@ import { JudgementError, type JudgementAdapter } from "./types.js";
  * providers exist and which model each leads with; the first one that is
  * connected, not switched off by the operator, has an account that can serve
  * (the account rule chat dispatch uses: an account the operator switched off,
- * or one cooling down, never serves) and has an adapter wins, unless
- * a call pins a model or the operator chose one (`agents.defaults.
- * judgementModel`, Admin > Decision Models). Which providers and adapters
- * exist is judge/judgement-providers.ts: the catalogue's, then the decisions
- * endpoints connected here.
+ * or one cooling down, never serves) and has an adapter wins, unless a call
+ * pins a model. The order is the Decision Models page's routable list, which
+ * the kind resolver (agents/routing/kind-resolver.ts) reads together with the
+ * catalogue's default and the operator's provider order, passing over a model
+ * the operator ignored or placed in the not-routable list. Which providers and adapters
+ * exist is judge/judgement-providers.ts: the catalogue's, each on the wire its
+ * file names (judge/wires.ts), then the decisions endpoints connected here.
  *
  * A model graded `judgement: "limited"` (OpenAI's gpt-6-luna through its
  * Decisions API, a gateway's decision models) is a FALLBACK: the chain takes it
@@ -36,6 +65,14 @@ import { JudgementError, type JudgementAdapter } from "./types.js";
  * whenever it has access to any decision model (operator, 2026-11-08). Search
  * ranking takes the connected decision model before the chat pick, so an
  * OpenAI key alone now ranks search through the Decisions API.
+ *
+ * THE ACCOUNT'S PLACE FOR DECISIONS (routing experience; Frank, 2026-11-14:
+ * no automatic part uses a non-routable model by its own choice). A provider
+ * whose every key the operator kept out of decisions is in the lower list
+ * (`kindAccountFacts`, the one helper every kind reads), so an unpinned call
+ * never picks it. The account a call runs on is chosen for decisions too: a
+ * model the list picked by itself never runs on a key kept out of them, while
+ * a model the call names, or the operator allowed, may.
  *
  * FALLBACK ON FAILURE, like routing: a call that pins no model and fails on its
  * target (a refused key, a spent account, an outage or an unreadable answer)
@@ -66,43 +103,35 @@ export interface JudgementTarget {
  * Whether a provider's stored accounts can serve a call, and which one would.
  * `accounts-off`: every account is switched off by the operator;
  * `accounts-unavailable`: none can serve for another reason (cooling down,
- * failed). A provider with no stored account is usable here: its key comes
- * from the environment or the config, which `isConnected` vouches for.
+ * failed). The rule is the provider access seam's (agents/providers/
+ * provider-access.ts), which is also where a judgement call's key comes from.
  */
-export type JudgementAccount =
-  | { usable: true; profileId?: string }
-  | { usable: false; reason: "accounts-off" | "accounts-unavailable" };
+export type JudgementAccount = ProviderAccount;
 
 /**
- * The account a judgement call on `provider` would use, by the one rule chat
- * dispatch uses: `selectAuthProfile` over the canon availability verdict, so
- * an account the operator switched off (for a while or for good) is never
- * chosen and its key is never read. Used by the judge and by models.purposes,
- * so the Decision Models page and the judge agree.
+ * The account a judgement call on `provider` would use, as the provider access
+ * seam answers it: the API-key account chosen by the rule chat dispatch uses
+ * (an account the operator switched off, or one cooling down, never serves),
+ * or why none can. A provider with no account reads as usable here, because
+ * `isConnected` answers for it. With a use (`kind: "judgement"`), a key kept
+ * out of decisions is passed over, and an automatic call with every key kept
+ * out is refused (`accounts-kept-out`).
  */
 export function judgementAccountFor(
   provider: string,
-  params: { cfg?: PlayerOneConfig; agentDir?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string } & ProviderAccessUse,
 ): JudgementAccount {
-  let store: ReturnType<typeof ensureAuthProfileStore>;
-  try {
-    store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
-  } catch {
-    // No store to read: nothing is known against the provider's accounts.
+  const status = providerAccessStatus({ ...params, provider });
+  if (status.ok) {
+    return { usable: true, profileId: status.profileId };
+  }
+  if (status.reason === "not-connected") {
     return { usable: true };
   }
-  const now = Date.now();
-  const selection = selectAuthProfile({ cfg: params.cfg, store, provider, now });
-  if (selection.order.length === 0) {
-    return { usable: true };
+  if (status.reason === "kept-out") {
+    return { usable: false, reason: "accounts-kept-out" };
   }
-  if (selection.profileId && !selection.allInCooldown) {
-    return { usable: true, profileId: selection.profileId };
-  }
-  const everyOff = selection.order.every((profileId) =>
-    isOperatorDisableActive(store.operatorDisabled?.[profileId], now),
-  );
-  return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+  return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
 }
 
 /** Seams a test replaces; production uses the real catalogue, auth and store. */
@@ -113,49 +142,86 @@ export interface JudgeServiceDeps {
   adapters: readonly JudgementAdapter[];
   isConnected: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
-  /** The account a call would use (judgementAccountFor). Absent: nothing is known against any account. */
-  account?: (provider: string) => JudgementAccount;
-  /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution. */
-  resolveApiKey: (provider: string, profileId?: string) => Promise<string | undefined>;
+  /**
+   * The account a call would use (judgementAccountFor). `use` is the call's (`kind: "judgement"`, chosen on purpose or
+   * by the list); absent, the connection as a page reads it. Absent: nothing is known against any account.
+   */
+  account?: (provider: string, use?: ProviderAccessUse) => JudgementAccount;
+  /** The provider's API key: `profileId`'s when an account was chosen, else the provider's own resolution, for `use`. */
+  resolveApiKey: (provider: string, profileId?: string, use?: ProviderAccessUse) => Promise<string | undefined>;
   resolveBaseUrl: (provider: string) => string | undefined;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   fetchFn?: typeof fetch;
-  /** The id to send for a configured `provider/model` (a superseded id runs as its successor). */
+  /** A model's budget for one call (its row's limits, budget.ts judgeBudgetFor); tests hand in small ones. */
+  budget?: (provider: string, model: string) => JudgeBudget;
+  /** The id to send for a named `provider/model` (a superseded id runs as its successor): the probe's. */
   dispatchModelId?: (provider: string, model: string) => string;
+  /** The tokenizer family a request is counted in (the catalogue's for the model). */
+  tokenizerFamily?: (provider: string, model: string) => string;
+  /** The chain's `native` rows: the first tier of the default order. Absent: every chain row is one tier. */
+  native?: () => readonly string[];
+  /** Every `provider/model` the Decision Models page offers beyond the chain's rows (a provider's other native models). Absent: none. */
+  offered?: () => string[];
+  /** What the operator placed in the Decision Models lists. Absent: nothing, the default order. */
+  kindLists?: () => KindStoredLists;
+  /** The operator's provider order, best first. Absent: none. */
+  providerOrder?: () => readonly string[];
+  /** The models the operator ignored, as `provider/model` keys: off for the judge as for chat. Absent: none. */
+  ignored?: () => ReadonlySet<string>;
+  /**
+   * The account level of the Decision Models rows: why a provider's keys are kept out of decisions, from their stored
+   * place, and whether those keys can bill (`kindAccountFacts`). Absent: no account is kept out.
+   */
+  accountFacts?: KindAccountFacts;
 }
 
-function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
-  const readStore = (provider: string) => {
-    try {
-      return getProvider(provider);
-    } catch {
-      // The providers store is absent in some embedded and test contexts. No
-      // row means no operator override: fall back to the registry's facts.
-      return undefined;
-    }
-  };
+/**
+ * Production wiring: a decision provider is used on its connection and on
+ * nothing else, through the provider access seam (agents/providers/
+ * provider-access.ts): connected means it has an account in the credential
+ * store, and its key and endpoint are the seam's. A key in the environment or
+ * inline in the config is never used (operator, 2026-11-12).
+ */
+export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
   return {
     chain: () => judgementChain(),
     optIns: judgementOptInRefs,
     adapters: judgementAdapters(),
-    isConnected: (provider) => hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg }),
-    isSwitchedOff: (provider) => readStore(provider)?.enabled === false,
-    account: (provider) => judgementAccountFor(provider, params),
-    resolveApiKey: async (provider, profileId) =>
-      (
-        await resolveApiKeyForProvider({
-          provider,
-          cfg: params.cfg,
-          agentDir: params.agentDir,
-          apiKeyOnly: true,
-          ...(profileId ? { profileId } : {}),
-        })
-      ).apiKey,
-    resolveBaseUrl: (provider) => readStore(provider)?.baseUrl ?? getKnownProvider(provider)?.baseUrl,
+    isConnected: (provider) => {
+      const answer = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
+      return answer.ok || answer.reason !== "not-connected";
+    },
+    isSwitchedOff: (provider) => isProviderSwitchedOff(provider),
+    account: (provider, use) => judgementAccountFor(provider, { ...params, ...use }),
+    // The account `account` chose, for the same use, so a key kept out of decisions is never read for a list's pick.
+    resolveApiKey: async (provider, profileId, use) => {
+      const access = await resolveProviderAccess({
+        ...use,
+        provider,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        preferredProfile: profileId,
+      });
+      return access.ok ? access.apiKey : undefined;
+    },
+    resolveBaseUrl: (provider) => providerEndpoint(provider),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     dispatchModelId: curatedDispatchModelId,
+    native: curatedJudgementChain,
+    offered: () => judgementOfferedRefs(),
+    kindLists: () => readKindLists("judgement"),
+    providerOrder: () => {
+      try {
+        return readRoutingTable().providerOrder ?? [];
+      } catch {
+        // No routing store (embedded and test contexts): no operator order.
+        return [];
+      }
+    },
+    ignored: readOperatorIgnoredModelKeys,
+    accountFacts: kindAccountFacts({ kind: "judgement", agentDir: params.agentDir }),
   };
 }
 
@@ -177,11 +243,92 @@ function blockedBy(provider: string, deps: JudgeServiceDeps): string | undefined
   return undefined;
 }
 
+function isIgnored(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
+  return deps.ignored?.().has(modelKey(target.provider, target.model)) ?? false;
+}
+
+/** The operator turned the model off for decisions: it answers nothing, named or not. */
+function isOff(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
+  return isTurnedOff(deps.kindLists?.() ?? {}, modelKey(target.provider, target.model));
+}
+
+/** A model a pin cannot reach: ignored, or turned off for decisions. */
+function servesNothing(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
+  return isIgnored(target, deps) || isOff(target, deps);
+}
+
+/**
+ * The targets a call that names its model may reach: every chain row whose
+ * provider can serve, whatever its place in the lists. A pin is checked against
+ * the ignore at the end (`judgementCandidates`), not here, because the pinned
+ * model need not be the row that shows the provider is usable.
+ */
 function usableTargets(deps: JudgeServiceDeps): JudgementTarget[] {
   return deps
     .chain()
     .map(splitRef)
     .filter((target) => blockedBy(target.provider, deps) === undefined);
+}
+
+/**
+ * The Decision Models lists as the resolver reads them: the chain's rows are
+ * the default routable order (native first), the opt-in rows are offered only,
+ * and what the operator placed goes first. The one place the unpinned order is
+ * decided.
+ */
+export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
+  const native = new Set(deps.native?.() ?? []);
+  const chain = deps.chain();
+  const inChain = new Set(chain);
+  const ignored = deps.ignored?.() ?? new Set<string>();
+  const row = (ref: string, extra: { tier: number; offeredOnly?: true }) => ({
+    key: ref,
+    provider: splitRef(ref).provider,
+    ...extra,
+  });
+  const offered = [...(deps.optIns?.() ?? []), ...(deps.offered?.() ?? [])].filter(
+    (ref, at, all) => !inChain.has(ref) && all.indexOf(ref) === at,
+  );
+  return resolveKindOrder({
+    kind: "judgement",
+    rows: [
+      // The native rows are the first tier, where the operator's provider order applies. Every other chain row
+      // is a tier of its own, so the order the chain gave them (rank, endpoints first) is never reshuffled.
+      ...chain.map((ref, index) => row(ref, { tier: native.has(ref) ? 0 : 1 + index })),
+      ...offered.map((ref) => row(ref, { tier: chain.length + 1, offeredOnly: true })),
+    ],
+    stored: deps.kindLists?.() ?? { routable: [], notRoutable: [] },
+    facts: {
+      providerOrder: deps.providerOrder?.() ?? [],
+      providerBlock: (candidate) => blockedBy(candidate.provider, deps),
+      ignored: (candidate) => ignored.has(modelKey(splitRef(candidate.key).provider, splitRef(candidate.key).model)),
+      // The account's place for decisions: a provider whose every key is kept out is in the lower list, and so is a
+      // model the operator allowed on keys that bill and were never allowed for decisions.
+      ...deps.accountFacts,
+    },
+  });
+}
+
+/**
+ * How the account of a call on `target` is chosen for decisions. A model the
+ * call names (a pin), or one the operator allowed, is chosen on purpose: a key
+ * kept out of decisions serves it when no other key can. A model the list
+ * picked by itself (an unpinned call's, or a helper job's pin of the list's own
+ * pick, `automatic`) never runs on a key kept out of decisions. Allowed is the
+ * list's verdict, not the raw switch: a model allowed on keys that bill and
+ * were never allowed for decisions waits for the operator's OK (canon
+ * `needsOk`), so it is not chosen on purpose by its switch alone.
+ */
+function accountUse(
+  target: JudgementTarget,
+  params: { model?: string; automatic?: boolean },
+  deps: JudgeServiceDeps,
+): ProviderAccessUse {
+  const named = Boolean(params.model?.trim()) && params.automatic !== true;
+  const key = `${target.provider}/${target.model}`;
+  const allowed =
+    !named && judgementKindOrder(deps).routable.some((state) => state.row.key === key && state.decidedBy === "allowed");
+  return rowUse("judgement", { named, allowed });
 }
 
 /** Whether a model id is one the catalogue lists as an opt-in, usable or not. */
@@ -205,7 +352,23 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
   if (!wanted) {
     return undefined;
   }
-  const usable = [...usableTargets(deps), ...usableOptIns(deps)].map((target) => `${target.provider}/${target.model}`);
+  // A pin on a model the operator turned off for decisions is refused with the way back on, `provider/model` or a bare
+  // id alike. Asked only when the pin reached nothing, so a bare id another provider serves never lands here.
+  const lowered = wanted.toLowerCase();
+  const offKey = (deps.kindLists?.().off ?? []).find((key) =>
+    lowered.includes("/") ? key.toLowerCase() === lowered : splitRef(key).model.toLowerCase() === lowered,
+  );
+  if (offKey) {
+    return new JudgementError("invalid_request", turnedOffRefusal("judgement", offKey));
+  }
+  // A model can be in both lists (the chain's fallback row for a provider is also one of its opt-ins): name it once.
+  const usable = [
+    ...new Set(
+      [...usableTargets(deps), ...usableOptIns(deps)]
+        .filter((target) => !servesNothing(target, deps))
+        .map((target) => `${target.provider}/${target.model}`),
+    ),
+  ];
   return usable.length === 0
     ? undefined
     : new JudgementError("invalid_request", `the judge cannot use "${wanted}" here. Usable now: ${usable.join(", ")}`);
@@ -215,22 +378,25 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
  * The refusal when nothing can answer: which provider is blocked and why,
  * past "not connected", and the operator's choice when it names one.
  */
-function notUsableMessage(params: { cfg?: PlayerOneConfig }, deps: JudgeServiceDeps): string {
-  const reasons = deps
-    .chain()
-    .map(splitRef)
-    .map((target) => ({ provider: target.provider, why: blockedBy(target.provider, deps) }))
+function notUsableMessage(deps: JudgeServiceDeps): string {
+  // A decisions endpoint has a ref per model in the chain: name each provider once.
+  const providers = [...new Set(deps.chain().map((ref) => splitRef(ref).provider))];
+  const reasons = providers
+    .map((provider) => ({ provider, why: blockedBy(provider, deps) }))
     .filter((entry) => entry.why !== undefined && entry.why !== "is not connected" && entry.why !== "has no adapter")
     .map((entry) => `${entry.provider} ${entry.why}`);
-  const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
-  const setting = chosen ? ` (agents.defaults.judgementModel names ${chosen})` : "";
-  return reasons.length > 0
-    ? `no decision model provider can be used: ${reasons.join("; ")}${setting}`
-    : `no decision model provider is connected${setting}`;
+  // A model the operator ignored or kept in the Not routable list on a provider that could serve it.
+  const keptOut = judgementKindOrder(deps)
+    .passedOver.filter((entry) => entry.drop !== "provider_unavailable")
+    .map((entry) => `${entry.row.key} (${describeKindDrop(entry)})`);
+  return reasons.length > 0 || keptOut.length > 0
+    ? `no decision model provider can be used: ${[...reasons, ...(keptOut.length > 0 ? [`the Decision Models lists keep out ${keptOut.join(", ")}`] : [])].join("; ")}`
+    : "no decision model provider is connected";
 }
 
-function keepModel(_provider: string, model: string): string {
-  return model;
+/** A model's budget from its catalogue row's limits (budget.ts). */
+function catalogueBudget(provider: string, model: string): JudgeBudget {
+  return judgeBudgetFor(curatedJudgementLimits(provider, model));
 }
 
 function splitRef(ref: string): JudgementTarget {
@@ -243,47 +409,29 @@ function splitRef(ref: string): JudgementTarget {
  * tries them; empty when none can. Cheap (no network), so callers may ask it
  * to decide what to say.
  *
- * The first: the call's own pin; else the operator's choice
- * (`agents.defaults.judgementModel`) when its provider is usable here; else
- * the chain's first usable provider with its leading model. A choice on a
- * provider that is not connected, switched off, has no account that can serve
- * or has no adapter falls to the chain, as if nothing were chosen. An unpinned
- * call then has the rest of the usable chain behind it, to fall back on.
+ * The first: the call's own pin, which has no fallback; else the Decision
+ * Models routable list's first row that can serve (`judgementKindOrder`: the
+ * operator's placement, then the catalogue's order). A row whose provider is
+ * not connected, is switched off, has no account that can serve or no adapter,
+ * or whose model is ignored or in the not-routable list, is passed over. An
+ * unpinned call has the rest of the routable list behind it, to fall back on.
  *
- * A `limited` model is reached by the chain as a fallback, and by a pin or a
- * choice that names it exactly. A bare-id pin that names one is never handed
- * to another vendor.
+ * A `limited` model is reached as a fallback row, and by a pin that names it
+ * exactly or by the operator placing it. A bare-id pin that names one is never
+ * handed to another vendor.
  */
 export function judgementCandidates(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget[] {
-  const usable = usableTargets(deps);
-  // Looked up only when a pin or a choice needs it: the default path never does.
-  let optInCache: JudgementTarget[] | undefined;
-  const optIn = () => (optInCache ??= usableOptIns(deps));
   const pinned = params.model?.trim();
   if (!pinned) {
-    const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
-    const choice = chosen?.includes("/") ? splitRef(chosen) : undefined;
-    const host = choice ? usable.find((target) => target.provider === choice.provider) : undefined;
-    const chosenTarget =
-      host && choice?.model
-        ? { provider: host.provider, model: (deps.dispatchModelId ?? keepModel)(host.provider, choice.model) }
-        : choice
-          ? optIn().find(
-              (target) =>
-                target.provider === choice.provider &&
-                target.model === (deps.dispatchModelId ?? keepModel)(choice.provider, choice.model),
-            )
-          : undefined;
-    if (!chosenTarget) {
-      return usable;
-    }
-    const same = (target: JudgementTarget) =>
-      target.provider === chosenTarget.provider && target.model === chosenTarget.model;
-    return [chosenTarget, ...usable.filter((target) => !same(target))];
+    return judgementKindOrder(deps).candidates.map((candidate) => splitRef(candidate.key));
   }
+  const usable = usableTargets(deps);
+  // Looked up only when a pin needs it.
+  let optInCache: JudgementTarget[] | undefined;
+  const optIn = () => (optInCache ??= usableOptIns(deps));
   // A caller may pin `provider/model` or a bare model id. The pin must name a
   // connected provider; the model id itself is the vendor's to accept or
   // refuse, so a newer pinned version works before the catalogue lists it.
@@ -295,13 +443,16 @@ export function judgementCandidates(
       optIn().find((target) => target.model === wanted.model) ??
       // A bare id that names a `limited` model is never handed to another vendor, even when that model is unusable.
       (isOptInModel(wanted.model, deps) ? undefined : usable[0]));
-  if (host) {
-    return [{ provider: host.provider, model: wanted.model }];
+  // The pinned model itself is what the ignore and the kind's off switch are checked against: off for a pin as for
+  // the lists.
+  const named = host ? { provider: host.provider, model: wanted.model } : undefined;
+  if (named) {
+    return servesNothing(named, deps) ? [] : [named];
   }
   const exact = wanted.provider
     ? optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model)
     : undefined;
-  return exact ? [exact] : [];
+  return exact && !servesNothing(exact, deps) ? [exact] : [];
 }
 
 /** Which decision model would answer first right now, or null when none can (judgementCandidates). */
@@ -315,36 +466,101 @@ export function resolveJudgementTarget(
 /** Failures the next model in the chain may not have: a key, an account, an outage, an unreadable answer. */
 const FALLS_BACK: ReadonlySet<string> = new Set(["auth", "account", "transient", "bad_response", "not_connected"]);
 
+/**
+ * Opt in to a chat model when no decision model can answer (chat-fallback.runtime.ts):
+ * the calling agent and turn, and the helper job the call is, by its routing
+ * scope, so an operator rule for that scope picks the chat model. Off unless a
+ * caller sets it: Auto, search ranking and browser locate never do.
+ */
+export interface JudgeChatFallback {
+  context: HelperModelContext;
+  job: { scope: string; label: string };
+}
+
+export type JudgeParams = {
+  state: JudgementState;
+  questions: JudgementQuestions;
+  /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
+  model?: string;
+  /**
+   * The pinned `model` is the Decision Models list's own pick, not the caller's (a helper job's judgement step,
+   * `resolveJudgementTarget`): its account is chosen as the list's, so a key kept out of decisions never serves it.
+   */
+  automatic?: boolean;
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  deadlineMs?: number;
+  signal?: AbortSignal;
+  /** Ask a chat model when no decision model can (an unpinned call only). */
+  chatFallback?: JudgeChatFallback;
+  /**
+   * How a request too large for one call comes back together (split.ts):
+   * by a final round between the slices' choices (the default), or merged
+   * with no further call.
+   */
+  split?: JudgeSplitMode;
+  /**
+   * `false`: make the one attempt and no more, so a failure is the provider's
+   * own answer and not a retry's (the Test button on Decision Models, probe.ts).
+   * Absent: a transient failure is retried inside the deadline.
+   */
+  retries?: false;
+};
+
 export async function judge(
-  params: {
-    state: JudgementState;
-    questions: JudgementQuestions;
-    /** `provider/model` or a bare model id. Omit to take the catalogue's lead. */
-    model?: string;
-    cfg?: PlayerOneConfig;
-    agentDir?: string;
-    deadlineMs?: number;
-    signal?: AbortSignal;
-  },
+  params: JudgeParams,
   deps: JudgeServiceDeps = productionDeps(params),
 ): Promise<JudgementResult> {
+  const started = deps.now();
+  try {
+    return await judgeWithDecisionModels(params, deps);
+  } catch (error) {
+    // Only an unpinned call that opted in, and only when no decision model
+    // could answer: a request the caller got wrong is never sent elsewhere.
+    if (
+      !params.chatFallback ||
+      params.model?.trim() ||
+      params.signal?.aborted ||
+      !(error instanceof JudgementError) ||
+      !FALLS_BACK.has(error.kind)
+    ) {
+      throw error;
+    }
+    const { judgeWithChatModel } = await import("./chat-fallback.runtime.js");
+    return judgeWithChatModel(
+      {
+        state: params.state,
+        questions: params.questions,
+        chatFallback: params.chatFallback,
+        ...(params.deadlineMs !== undefined ? { deadlineMs: params.deadlineMs } : {}),
+        spentMs: deps.now() - started,
+      },
+      error,
+    );
+  }
+}
+
+async function judgeWithDecisionModels(params: JudgeParams, deps: JudgeServiceDeps): Promise<JudgementResult> {
   const problems = validateJudgementRequest(params.state, params.questions);
   if (problems.length > 0) {
     throw new JudgementError("invalid_request", problems.join("; "));
   }
   const candidates = judgementCandidates(params, deps);
   if (candidates.length === 0) {
-    throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(params, deps));
+    throw pinNotUsable(params.model, deps) ?? new JudgementError("not_connected", notUsableMessage(deps));
   }
   const started = deps.now();
   const deadline = started + (params.deadlineMs ?? DEFAULT_DEADLINE_MS);
   let lastError: unknown;
-  for (const target of candidates) {
-    if (deps.now() >= deadline) {
+  for (const [index, target] of candidates.entries()) {
+    const now = deps.now();
+    if (now >= deadline) {
       break;
     }
+    // An equal share of what is left, so a model that hangs leaves the next ones their time.
+    const share = Math.floor((deadline - now) / (candidates.length - index));
     try {
-      return await judgeOn(target, params, deps, { started, deadline });
+      return await judgeOn(target, params, deps, { started, deadline: now + share });
     } catch (error) {
       lastError = error;
       if (params.signal?.aborted) {
@@ -365,10 +581,23 @@ export async function judge(
   );
 }
 
-/** One target's call, with its retries inside the shared deadline. */
+type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions };
+
+/**
+ * One target's answer: one call when the request fits the target's limits,
+ * else the split's parts side by side, put back together (split.ts). A part
+ * that fails costs only what it held; a question no part answered fails the
+ * whole call, so the next decision model can try.
+ */
 async function judgeOn(
   target: JudgementTarget,
-  params: { state: JudgementState; questions: JudgementQuestions; signal?: AbortSignal },
+  params: JudgeRequestBody & {
+    signal?: AbortSignal;
+    split?: JudgeSplitMode;
+    retries?: false;
+    model?: string;
+    automatic?: boolean;
+  },
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },
 ): Promise<JudgementResult> {
@@ -383,12 +612,87 @@ async function judgeOn(
       `${target.provider} cannot answer ${unsupported.map(([id, q]) => `${id} (${q.type})`).join(", ")}; it supports ${adapter.supports.join(", ")}`,
     );
   }
-  // The chosen account's key only: a switched-off account's key is never read.
-  const account = deps.account?.(target.provider);
-  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined);
+  // The chosen account's key only: a switched-off account's key is never read, nor one kept out of decisions for a
+  // model the list picked by itself.
+  const use = accountUse(target, params, deps);
+  const account = deps.account?.(target.provider, use);
+  if (account && !account.usable && account.reason === "accounts-kept-out") {
+    throw new JudgementError(
+      "account",
+      `every ${target.provider} account is kept out of decisions, so ${target.provider}/${target.model} is used only when named`,
+    );
+  }
+  const apiKey = await deps.resolveApiKey(target.provider, account?.usable ? account.profileId : undefined, use);
   if (!apiKey) {
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
+  const ask = (request: JudgeRequestBody) =>
+    askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock, params.retries);
+  const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
+  const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
+  const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
+  const plan = planSplit(whole, (request) => fitsJudgeBudget(request, family, budget));
+  if (!plan) {
+    const response = await ask(whole);
+    return {
+      provider: target.provider,
+      model: response.model,
+      answers: response.answers,
+      ...(response.usage ? { usage: response.usage } : {}),
+      latencyMs: deps.now() - clock.started,
+    };
+  }
+  const settled = await Promise.allSettled(plan.parts.map((part) => ask(part.request)));
+  const partAnswers = settled.map((outcome) => (outcome.status === "fulfilled" ? outcome.value.answers : null));
+  let answers = mergeSplit(plan, partAnswers);
+  if (Object.keys(params.questions).some((id) => !answers[id])) {
+    const failure = settled.find((outcome) => outcome.status === "rejected")?.reason;
+    throw failure instanceof JudgementError
+      ? failure
+      : new JudgementError("transient", "no part of the split request was answered");
+  }
+  const responses = settled.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []));
+  if (params.split !== "merge") {
+    const final = finalRoundRequest(whole, plan, partAnswers);
+    if (final) {
+      try {
+        const response = await ask(final);
+        responses.push(response);
+        answers = { ...answers, ...response.answers };
+      } catch {
+        // The merged answers stand: a final round that fails changes nothing.
+      }
+    }
+  }
+  const counted = responses.filter((response) => response.usage);
+  return {
+    provider: target.provider,
+    model: responses[0].model,
+    answers,
+    ...(counted.length > 0
+      ? {
+          usage: {
+            inputTokens: counted.reduce((sum, response) => sum + (response.usage?.inputTokens ?? 0), 0), // secret-scan-ok: token counts, not a secret
+            outputTokens: counted.reduce((sum, response) => sum + (response.usage?.outputTokens ?? 0), 0), // secret-scan-ok: token counts, not a secret
+          },
+        }
+      : {}),
+    latencyMs: deps.now() - clock.started,
+    parts: { total: plan.parts.length, failed: settled.filter((outcome) => outcome.status === "rejected").length },
+  };
+}
+
+/** One call to the target's adapter, with its retries inside the shared deadline. */
+async function askWithRetries(
+  target: JudgementTarget,
+  adapter: JudgementAdapter,
+  apiKey: string,
+  request: JudgeRequestBody,
+  callerSignal: AbortSignal | undefined,
+  deps: JudgeServiceDeps,
+  clock: { started: number; deadline: number },
+  retries?: false,
+): Promise<JudgementAdapterResponse> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     const remaining = clock.deadline - deps.now();
@@ -396,30 +700,23 @@ async function judgeOn(
       break;
     }
     const timeout = AbortSignal.timeout(remaining);
-    const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
+    const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
     try {
-      const response = await adapter.judge({
+      return await adapter.judge({
         model: target.model,
         apiKey,
         baseUrl: deps.resolveBaseUrl(target.provider),
-        state: params.state,
-        questions: params.questions,
+        state: request.state,
+        questions: request.questions,
         signal,
         fetchFn: deps.fetchFn,
       });
-      return {
-        provider: target.provider,
-        model: response.model,
-        answers: response.answers,
-        ...(response.usage ? { usage: response.usage } : {}),
-        latencyMs: deps.now() - clock.started,
-      };
     } catch (error) {
       lastError = error;
-      if (params.signal?.aborted) {
+      if (callerSignal?.aborted) {
         throw error;
       }
-      const retryable = error instanceof JudgementError && error.kind === "transient";
+      const retryable = retries !== false && error instanceof JudgementError && error.kind === "transient";
       const delay = RETRY_DELAYS_MS[attempt];
       if (!retryable || delay === undefined || deps.now() + delay >= clock.deadline) {
         break;

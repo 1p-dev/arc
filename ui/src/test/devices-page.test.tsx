@@ -67,6 +67,7 @@ vi.mock("@/components/RowActionsMenu", () => ({
 }));
 
 import Devices from "@/pages/Devices";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 function pairedDevice(overrides: Record<string, unknown> = {}) {
   return {
@@ -105,6 +106,20 @@ async function renderPage() {
 function callParams(method: string): unknown {
   return state.request.mock.calls.find((call) => call[0] === method)?.[1];
 }
+
+describe("Devices page: what the assistant is told", () => {
+  it("covers the page as partial: an agent lists Sidekick computers and forgets a pairing with the nodes tool", async () => {
+    state.list = { paired: [], pending: [] };
+    state.request.mockReset();
+    state.request.mockResolvedValue({ ok: true, payload: state.list });
+    await renderPage();
+    const definition = vi.mocked(useAssistDefinition).mock.calls[0]?.[0];
+    expect(definition?.coverage.level).toBe("partial");
+    expect(definition?.coverage.notes).toContain("`oc_nodes`");
+    expect(definition?.coverage.notes).not.toContain("no agent action");
+    cleanup();
+  });
+});
 
 describe("Devices page", () => {
   beforeEach(() => {

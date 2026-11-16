@@ -340,9 +340,8 @@ describe("gateway server cron", () => {
         sessionTarget: "isolated",
         wakeMode: "next-sentry",
         payload: { kind: "agentTurn", message: "hello", model: "opus" },
-        // These fixtures exist to exercise patch merging, not delivery. A task
-        // that names no destination is refused at creation (#482), so they say
-        // "nowhere" explicitly rather than leaving it unstated.
+        // These fixtures exist to exercise patch merging, not delivery, so they
+        // say "nowhere" explicitly rather than leave the gateway to settle it.
         delivery: { mode: "none" },
       });
       expect(mergeRes.ok).toBe(true);

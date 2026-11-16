@@ -114,6 +114,8 @@ interface ResolvedUsage {
   cacheRead: number;
   cacheWrite: number;
   total: number;
+  /** Cache reads as a whole percentage of all prompt tokens (`input`); 0 when nothing was read from the cache. */
+  cachedPercent: number;
   /** Model calls folded into this reply (1 for a plain answer). */
   calls: number;
   /** The prompt the model last saw (the final call's input + cache read +
@@ -143,13 +145,21 @@ function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
     cacheRead,
     cacheWrite,
     total: input + output,
+    cachedPercent: input > 0 && cacheRead > 0 ? Math.round((cacheRead / input) * 100) : 0,
     calls,
     lastPrompt,
     lastCacheRead: last ? tokenValue(last.cacheRead) : 0,
   };
 }
 
-function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
+function UsageBreakdown({
+  usage,
+  showCachedShare = false,
+}: {
+  usage: ResolvedUsage;
+  /** The reply's own breakdown says what its "% cached" is a share of; the running total has no such figure. */
+  showCachedShare?: boolean;
+}) {
   return (
     <>
       <dl className="mt-1 grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-2 tabular-nums">
@@ -180,6 +190,14 @@ function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
             <dt className="text-popover-foreground/60">Cache read</dt>
             <dd className="text-right font-medium text-popover-foreground">
               {formatExactTokens(usage.cacheRead)}
+            </dd>
+          </>
+        ) : null}
+        {showCachedShare && usage.cacheRead > 0 ? (
+          <>
+            <dt className="text-popover-foreground/60">Cached</dt>
+            <dd className="text-right font-medium text-popover-foreground">
+              {usage.cachedPercent}% of {exactTokenFormatter.format(usage.input)} prompt tokens
             </dd>
           </>
         ) : null}
@@ -229,13 +247,10 @@ export function InlineTurnUsage({ usage }: { usage: AssistantMessageUsage }) {
   const turn = resolveUsage(usage);
   if (turn.total <= 0) return null;
 
-  const cacheRate = turn.input > 0 && turn.cacheRead > 0
-    ? Math.round((turn.cacheRead / turn.input) * 100)
-    : 0;
-  const cacheSummary = turn.cacheRead > 0 ? `${cacheRate}% cached` : null;
+  const cacheSummary = turn.cacheRead > 0 ? `${turn.cachedPercent}% cached` : null;
   const details = (
     <div className="space-y-2.5">
-      <UsageBreakdown usage={turn} />
+      <UsageBreakdown usage={turn} showCachedShare />
       <p className="border-t border-border/70 pt-2">
         Input is direct input plus cache writes. Cache writes and reads use provider-specific
         rates; reads are usually cheaper.
@@ -283,12 +298,7 @@ function UsageDetails({
   const cumulative = resolveUsage(accounting.sinceCompaction);
   if (cumulative.total <= 0) return null;
 
-  const cacheRate = turn.input > 0 && turn.cacheRead > 0
-    ? Math.round((turn.cacheRead / turn.input) * 100)
-    : 0;
-  const cacheSummary = turn.cacheRead > 0
-    ? `${cacheRate}% cached`
-    : null;
+  const cacheSummary = turn.cacheRead > 0 ? `${turn.cachedPercent}% cached` : null;
   const turnHasCacheRead = turn.cacheRead > 0;
   const details = (
     <div className="space-y-2.5">
@@ -296,7 +306,7 @@ function UsageDetails({
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
           This reply
         </h3>
-        <UsageBreakdown usage={turn} />
+        <UsageBreakdown usage={turn} showCachedShare />
       </section>
       <section aria-label="Since last compaction" className="border-t border-border/70 pt-2">
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
@@ -309,9 +319,6 @@ function UsageDetails({
         {turn.calls > 1 ? `, summed over the reply's ${turn.calls} model calls` : ""}. Cache
         writes and reads use provider-specific rates; reads are usually cheaper. The first reply
         includes the base system and tool prompt.
-        {turn.calls > 1
-          ? " A change to the tool set between calls (tools_load) re-reads the prompt uncached."
-          : ""}
       </p>
     </div>
   );

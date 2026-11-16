@@ -82,6 +82,8 @@ const AGENTS = 22;
  * resolver is exactly what should fail here.
  */
 const KEYLESS_CEILING_MS = 50;
+/** Tries per arm; the lowest worst lag counts. */
+const ATTEMPTS = 3;
 
 function agentIdFor(index: number): string {
   return index === 0 ? "main" : `agent${index}`;
@@ -300,43 +302,54 @@ describe("a system entry names its session on the live push", () => {
 
   it("does not pay the session-index walk, and nor does the keyless path any more", async () => {
     const listeners = installGatewayShapedListeners();
+    /**
+     * The loop's worst lag across one append, over ATTEMPTS tries, and the lowest wins. A walk of the
+     * session index blocks the loop on EVERY try, so a regression keeps the lowest high. A
+     * loaded runner's one stall lands on one try and not the others (battery 4.0.26: 54 ms against a
+     * 50 ms ceiling, passing alone on every runner).
+     */
+    async function lowestWorst(append: () => { ok: boolean }): Promise<number> {
+      let lowest = Number.POSITIVE_INFINITY;
+      for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+        // A cleared cache each time: a session the gateway has not seen before is exactly the case
+        // the tenant blocks on.
+        clearSessionTranscriptKeyCache();
+        const probe = startLoopLagProbe();
+        await idle(60);
+        const appended = append();
+        await idle(60);
+        probe.stop();
+        expect(appended.ok).toBe(true);
+        lowest = Math.min(lowest, probe.worst());
+      }
+      return lowest;
+    }
     try {
-      clearSessionTranscriptKeyCache();
-      const keyedProbe = startLoopLagProbe();
-      await idle(60);
-      const keyed = appendSystemEntry({
-        sessionKey: targetKey,
-        type: "system-notice",
-        text: "keyed notice",
-      });
-      await idle(60);
-      keyedProbe.stop();
-
-      // The control last, so its own heap churn cannot inflate the arm above
-      // it, and with a cleared cache because a session the gateway has not
-      // seen before is exactly the case the tenant blocks on.
-      clearSessionTranscriptKeyCache();
-      const controlProbe = startLoopLagProbe();
-      await idle(60);
-      const keyless = appendSystemEntryToTranscript({
-        transcriptPath: targetTranscript,
-        type: "system-notice",
-        text: "keyless notice",
-      });
-      await idle(60);
-      controlProbe.stop();
-
-      report(
-        `[live-push-key] sessions=${SESSIONS} keyed worst=${keyedProbe.worst()}ms ticks=${keyedProbe.ticks()} keyless worst=${controlProbe.worst()}ms ticks=${controlProbe.ticks()} resolves=${listeners.resolves()}`,
+      const keyedWorst = await lowestWorst(() =>
+        appendSystemEntry({
+          sessionKey: targetKey,
+          type: "system-notice",
+          text: "keyed notice",
+        }),
+      );
+      // The control last, so its own heap churn cannot inflate the arm above it.
+      const keylessWorst = await lowestWorst(() =>
+        appendSystemEntryToTranscript({
+          transcriptPath: targetTranscript,
+          type: "system-notice",
+          text: "keyless notice",
+        }),
       );
 
-      expect(keyed.ok).toBe(true);
-      expect(keyless.ok).toBe(true);
+      report(
+        `[live-push-key] sessions=${SESSIONS} keyed worst=${keyedWorst}ms keyless worst=${keylessWorst}ms resolves=${listeners.resolves()}`,
+      );
+
       // Neither path walks the store any more. The keyed one never did; the
       // keyless one used to pay 852 to 1252 ms at the tenant's 5788 sessions,
       // and pays indexed lookups now.
-      expect(controlProbe.worst()).toBeLessThan(KEYLESS_CEILING_MS);
-      expect(keyedProbe.worst()).toBeLessThan(KEYLESS_CEILING_MS);
+      expect(keylessWorst).toBeLessThan(KEYLESS_CEILING_MS);
+      expect(keyedWorst).toBeLessThan(KEYLESS_CEILING_MS);
     } finally {
       listeners.stop();
     }

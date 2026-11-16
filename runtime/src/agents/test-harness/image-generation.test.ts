@@ -12,6 +12,7 @@ import * as mediaStore from "../../media/store.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import * as generatedMediaDestination from "../../sessions/generated-media-destination.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { createImageGenerateTool, resolveImageGenerationModelConfigForTool } from "../tools/image-generate-tool.js";
 import { TEST_HARNESS_IMAGE_MODEL_ID, TEST_HARNESS_PROVIDER_ID } from "./catalog.js";
 import {
@@ -206,9 +207,7 @@ describe("Automatic never picks the avatar model", () => {
     expect(plan.connectedProviders).toContain(TEST_HARNESS_PROVIDER_ID);
     expect(plan.candidates).toEqual([]);
     expect(resolveImageGenerationModelConfigForTool({ cfg })).toBeNull();
-    await expect(generateImage({ cfg, prompt: "a lighthouse" })).rejects.toThrow(
-      /No image-generation model configured/,
-    );
+    await expect(generateImage({ cfg, prompt: "a lighthouse" })).rejects.toThrow(/No image-generation model can serve/);
 
     const result = await createImageGenerateTool({ config: cfg }).execute("call-automatic", {
       prompt: "a lighthouse",
@@ -224,6 +223,8 @@ describe("Automatic never picks the avatar model", () => {
       source: "test",
       provider: {
         id: "failing-image",
+        // A stand-in that calls nothing, so it takes no connection.
+        auth: "none",
         defaultModel: "img-v1",
         capabilities: { generate: {}, edit: { enabled: false } },
         async generateImage() {
@@ -236,6 +237,7 @@ describe("Automatic never picks the avatar model", () => {
       agents: { defaults: { imageGenerationModel: { primary: "failing-image/img-v1" } } },
     } as PlayerOneConfig;
 
+    await placeKindRowsFromConfig(cfg);
     const plan = resolveImageGenerationSelectionPlan({ cfg });
     expect(plan.candidates.map((entry) => `${entry.provider}/${entry.model}`)).toEqual(["failing-image/img-v1"]);
     await expect(generateImage({ cfg, prompt: "a lighthouse" })).rejects.toThrow("failing-image is down");
@@ -255,9 +257,10 @@ describe("image_generate through the harness", () => {
         contentType: contentType ?? "image/webp",
       };
     });
-    const tool = createImageGenerateTool({
-      config: { agents: { defaults: { imageGenerationModel: { primary: REF } } } } as PlayerOneConfig,
-    });
+    // The harness is placed in the Generation list, as the operator chose it: it has no default row of its own.
+    const harnessCfg = { agents: { defaults: { imageGenerationModel: { primary: REF } } } } as PlayerOneConfig;
+    await placeKindRowsFromConfig(harnessCfg);
+    const tool = createImageGenerateTool({ config: harnessCfg });
 
     const result = await tool.execute("call-harness", { prompt: "SEED 7 two lighthouses", count: 2 });
     const lines = ((result.content?.[0] as { text: string } | undefined)?.text ?? "").split("\n");

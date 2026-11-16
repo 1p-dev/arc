@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircle, Database, KeyRound, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, Database, KeyRound, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -29,6 +29,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
   SheetContent,
@@ -41,47 +42,77 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useFoldUnindexed, type FoldUnindexedBlock } from "@/gateway/foldApi";
 import { FoldUnindexedStrip } from "@/components/fold/FoldUnindexedStrip";
+import { ENTITY_PROJECTS_CARD_CLASS } from "@/components/projects/EntityProjectRow";
+import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { type FoldSource, useFoldSourceActions, useFoldSources } from "@/gateway/foldSourcesApi";
 import { useGateway } from "@/gateway/hooks";
 import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import type { Project } from "@/monitors/projects";
-import ProjectKnowledgeStickyHeader, {
-  PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
-} from "./ProjectKnowledgeStickyHeader";
+import { ProjectListToolbar } from "./ProjectListToolbar";
 
 const PAGE_SIZE = 50;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** Fold Spaces' own rule for a space id. */
+const SPACE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
-const foldSourceSchema = z.object({
-  displayName: z.string().trim().min(1, "Enter a display name."),
-  endpointUrl: z
-    .string()
-    .trim()
-    .min(1, "Enter an endpoint URL.")
-    .url("Enter a valid endpoint URL.")
-    .refine((value) => {
-      try {
-        const url = new URL(value);
-        const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-        return (
-          (url.protocol === "https:" || (loopback && url.protocol === "http:")) &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash
-        );
-      } catch {
-        return false;
-      }
-    }, "Use HTTPS without credentials, a query or a fragment. HTTP is available for localhost only."),
-  foldProjectId: z
-    .string()
-    .trim()
-    .regex(UUID_PATTERN, "Enter the Fold project UUID."),
-  apiKey: z.string().optional(), // secret-scan-ok: form schema, not a stored value
-  linkToProject: z.boolean(),
-});
+function isEndpointUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return (
+      (url.protocol === "https:" || (loopback && url.protocol === "http:")) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+const ENDPOINT_RULE = "Use HTTPS without credentials, a query or a fragment. HTTP is available for localhost only.";
+
+const foldSourceSchema = z
+  .object({
+    displayName: z.string().trim().min(1, "Enter a display name."),
+    backend: z.enum(["fold", "fold-spaces"]),
+    endpointUrl: z
+      .string()
+      .trim()
+      .min(1, "Enter an endpoint URL.")
+      .url("Enter a valid endpoint URL.")
+      .refine(isEndpointUrl, ENDPOINT_RULE),
+    foldProjectId: z.string().trim(),
+    controlUrl: z.string().trim().optional(),
+    apiKey: z.string().optional(), // secret-scan-ok: form schema, not a stored value
+    /** Whether a token is saved already, so a Fold Space's edit may leave it blank. */
+    hasSavedKey: z.boolean(),
+    linkToProject: z.boolean(),
+  })
+  .superRefine((values, context) => {
+    const space = values.backend === "fold-spaces";
+    if (space ? !SPACE_ID_PATTERN.test(values.foldProjectId) : !UUID_PATTERN.test(values.foldProjectId)) {
+      context.addIssue({
+        code: "custom",
+        path: ["foldProjectId"],
+        message: space
+          ? "Enter the space id: lower-case letters, digits and hyphens, as Fold Spaces shows it."
+          : "Enter the Fold project UUID.",
+      });
+    }
+    if (space && values.controlUrl && !isEndpointUrl(values.controlUrl)) {
+      context.addIssue({ code: "custom", path: ["controlUrl"], message: ENDPOINT_RULE });
+    }
+    if (space && !values.hasSavedKey && !values.apiKey?.trim()) {
+      context.addIssue({
+        code: "custom",
+        path: ["apiKey"],
+        message: "A Fold Space needs a personal access token with the fold area.",
+      });
+    }
+  });
 
 type FoldSourceFormValues = z.infer<typeof foldSourceSchema>;
 
@@ -104,6 +135,10 @@ function updatedLabel(updatedAt: string): string | null {
 }
 
 function deleteDescription(source: FoldSource): string {
+  const target =
+    source.backend === "fold-spaces"
+      ? `the Fold Space ‘${source.foldProjectId}’`
+      : `the Fold project ‘${source.foldProjectId}’`;
   const projectScope =
     source.linkedProjectCount > 0
       ? ` from ${source.linkedProjectCount} ${
@@ -113,7 +148,7 @@ function deleteDescription(source: FoldSource): string {
   return (
     `Delete the Player One connection for ‘${source.displayName}’${projectScope}. ` +
     "Its vault item is kept, but this Fold connection loses permission to use it. " +
-    `This does not delete the Fold project ‘${source.foldProjectId}’.`
+    `This does not delete ${target}.`
   );
 }
 
@@ -136,6 +171,7 @@ function useDebouncedValue(value: string, delayMs = 250): string {
 
 export default function FoldSourcesPanel({ project }: { project: Project }) {
   const gateway = useGateway();
+  const headingId = useId();
   const vault = useMemo(
     () => createVaultApi(gateway, { projectId: project.id }),
     [gateway, project.id],
@@ -194,51 +230,30 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
     }
   };
 
+  const searched = debouncedSearchQuery.trim();
+
   return (
-    <div className="min-w-0">
-      <ProjectKnowledgeStickyHeader className="pr-6">
-        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-          <p className={PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS}>
-            Manually added standalone Fold sources only. Sources attached to a Memory Space or
-            Workspace follow that resource and do not appear here.
-          </p>
-          <span
-            className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
-            aria-live="polite"
-          >
-            {total} result{total === 1 ? "" : "s"}
-          </span>
-        </div>
-        <div className="mt-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
+    <section aria-labelledby={headingId} className="min-w-0 space-y-5" data-testid="fold-sources-section">
+      <SectionHeader
+        headingId={headingId}
+        testId="project-section-header"
+        title="Fold Sources you have added"
+        description="Standalone only: a source attached to a Memory Space or Workspace follows that resource."
+        // No count while the list is out or after it failed.
+        count={
+          query.isPending || query.error ? undefined : (
+            <SectionCount
+              value={total}
+              label={`${total === 1 ? "Fold Source" : "Fold Sources"}${searched ? ` matching "${searched}"` : ""}`}
             />
-            <Input
-              type="search"
-              value={searchQuery}
-              className="h-11 pl-10 pr-11 sm:h-8"
-              aria-label="Search Fold sources"
-              placeholder="Search Fold sources"
-              autoComplete="off"
-              onChange={(event) => setSearchQuery(event.target.value)}
-            />
-            {searchQuery ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute right-0 top-1/2 h-11 w-11 -translate-y-1/2 bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground sm:h-8 sm:w-8"
-                aria-label="Clear Fold source search"
-                onClick={() => setSearchQuery("")}
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted sm:h-6 sm:w-6">
-                  <X className="h-3.5 w-3.5" />
-                </span>
-              </Button>
-            ) : null}
-          </div>
+          )
+        }
+      />
+
+      <div className="space-y-4">
+        <ProjectListToolbar
+          search={{ value: searchQuery, onChange: setSearchQuery, label: "Search added Fold Sources" }}
+        >
           <Button
             type="button"
             size="sm"
@@ -248,84 +263,84 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
             <Plus className="h-3.5 w-3.5" />
             Add Fold Source
           </Button>
-        </div>
-      </ProjectKnowledgeStickyHeader>
+        </ProjectListToolbar>
 
-      {query.error ? (
-        <Alert variant="destructive">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle>Fold sources could not be loaded</AlertTitle>
-          <AlertDescription className="space-y-3">
-            <p>
-              {query.error instanceof Error ? query.error.message : "Try loading the list again."}
+        {query.error ? (
+          <Alert variant="destructive">
+            <AlertCircle aria-hidden="true" />
+            <AlertTitle>Fold sources could not be loaded</AlertTitle>
+            <AlertDescription className="space-y-3">
+              <p>
+                {query.error instanceof Error ? query.error.message : "Try loading the list again."}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : query.isPending ? (
+          <FoldSourcesSkeleton />
+        ) : sources.length === 0 && searched ? (
+          <div className={`${ENTITY_PROJECTS_CARD_CLASS} flex flex-col items-center px-4 py-10 text-center`}>
+            <Search className="h-5 w-5 text-muted-foreground" />
+            <h4 className="mt-4 text-base font-semibold">No matching Fold sources</h4>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              Try another name, endpoint or Fold project ID.
             </p>
             <Button
               type="button"
               variant="outline"
-              className="min-h-11"
-              onClick={() => void query.refetch()}
+              className="mt-4 min-h-11"
+              onClick={() => setSearchQuery("")}
             >
-              Try again
+              Clear search
             </Button>
-          </AlertDescription>
-        </Alert>
-      ) : query.isPending ? (
-        <FoldSourcesSkeleton />
-      ) : sources.length === 0 && debouncedSearchQuery.trim() ? (
-        <div className="flex flex-col items-center py-10 pl-6 pr-12 text-center">
-          <Search className="h-5 w-5 text-muted-foreground" />
-          <h4 className="mt-4 text-base font-semibold">No matching Fold sources</h4>
-          <p className="mt-1 max-w-md text-sm text-muted-foreground">
-            Try another name, endpoint or Fold project ID.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-4 min-h-11"
-            onClick={() => setSearchQuery("")}
+          </div>
+        ) : sources.length === 0 ? (
+          <div className={`${ENTITY_PROJECTS_CARD_CLASS} flex flex-col items-center px-4 py-10 text-center`}>
+            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <Database className="h-5 w-5" />
+            </span>
+            <h4 className="mt-4 text-base font-semibold">No standalone Fold sources</h4>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              Add a Fold endpoint and project ID when this project needs knowledge that is not
+              attached to a Memory Space or Workspace.
+            </p>
+          </div>
+        ) : (
+          <div
+            className={SECTION_LIST_CLASS}
+            role="list"
+            aria-label="Standalone Fold sources"
           >
-            Clear search
-          </Button>
-        </div>
-      ) : sources.length === 0 ? (
-        <div className="flex flex-col items-center py-10 pl-6 pr-12 text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Database className="h-5 w-5" />
-          </span>
-          <h4 className="mt-4 text-base font-semibold">No standalone Fold sources</h4>
-          <p className="mt-1 max-w-md text-sm text-muted-foreground">
-            Add a Fold endpoint and project ID when this project needs knowledge that is not
-            attached to a Memory Space or Workspace.
-          </p>
-        </div>
-      ) : (
-        <div
-          className="divide-y divide-border"
-          role="list"
-          aria-label="Standalone Fold sources"
-        >
-          {sources.map((source) => (
-            <FoldSourceRow
-              key={source.id}
-              source={source}
-              unindexed={unindexed.byProjectId.get(source.foldProjectId) ?? null}
-              onRetried={unindexed.refresh}
-              onEdit={() => setEditor({ mode: "edit", source })}
-              onDelete={() => setDeleteTarget(source)}
-            />
-          ))}
-          <div ref={sentinelRef} className="h-px" aria-hidden="true" />
-          {isFetchingNextPage ? (
-            <div
-              className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground"
-              role="status"
-            >
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Loading more…
-            </div>
-          ) : null}
-        </div>
-      )}
+            {sources.map((source) => (
+              <FoldSourceRow
+                key={source.id}
+                source={source}
+                unindexed={unindexed.byProjectId.get(source.foldProjectId) ?? null}
+                onRetried={unindexed.refresh}
+                onEdit={() => setEditor({ mode: "edit", source })}
+                onDelete={() => setDeleteTarget(source)}
+              />
+            ))}
+            <div ref={sentinelRef} className="h-px" aria-hidden="true" />
+            {isFetchingNextPage ? (
+              <div
+                className="flex min-h-11 items-center justify-center gap-2 text-xs text-muted-foreground"
+                role="status"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Loading more…
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
 
       <Sheet
         open={editor !== null}
@@ -335,7 +350,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
       >
         <SheetContent
           side="right"
-          className="flex w-full flex-col overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
+          className="flex w-full flex-col overflow-y-auto pb-6 sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
         >
           {editor ? (
             <FoldSourceEditor
@@ -352,7 +367,10 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                       {
                         kind: "api-key",
                         title: `${values.displayName} Fold credential`,
-                        description: `Credential for Fold project ${values.foldProjectId}.`,
+                        description:
+                          values.backend === "fold-spaces"
+                            ? `Personal access token for the Fold Space ${values.foldProjectId}.`
+                            : `Credential for Fold project ${values.foldProjectId}.`,
                         tags: ["fold", "context-source"],
                         aliases: [values.displayName, values.foldProjectId, endpointLabel(values.endpointUrl)],
                         provenance: {
@@ -372,6 +390,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                       displayName: values.displayName,
                       endpointUrl: values.endpointUrl,
                       foldProjectId: values.foldProjectId,
+                      ...(values.backend === "fold-spaces" ? { controlUrl: values.controlUrl ?? "" } : {}),
                       ...(capturedRef ? { credentialRef: capturedRef } : {}),
                       linkToProject: values.linkToProject,
                     });
@@ -380,8 +399,12 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                   } else {
                     await actions.create({
                       displayName: values.displayName,
+                      backend: values.backend,
                       endpointUrl: values.endpointUrl,
                       foldProjectId: values.foldProjectId,
+                      ...(values.backend === "fold-spaces" && values.controlUrl
+                        ? { controlUrl: values.controlUrl }
+                        : {}),
                       ...(capturedRef ? { credentialRef: capturedRef } : {}),
                       linkToProject: values.linkToProject,
                     });
@@ -432,7 +455,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </section>
   );
 }
 
@@ -453,7 +476,7 @@ function FoldSourceRow({
   const updated = updatedLabel(source.updatedAt);
 
   return (
-    <div className="py-3 pl-3 pr-6 sm:pl-4" role="listitem">
+    <div className="px-4 py-3 first:rounded-t-xl last:rounded-b-xl" role="listitem">
     <div
       className="flex flex-col gap-3 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between"
     >
@@ -463,6 +486,7 @@ function FoldSourceRow({
           <Badge variant={source.linkedToProject ? "default" : "secondary"}>
             {source.linkedToProject ? "In project" : "Not in project"}
           </Badge>
+          {source.backend === "fold-spaces" ? <Badge variant="outline">Fold Space</Badge> : null}
           <Badge variant="outline">
             <KeyRound className="mr-1 h-3 w-3" />
             {source.hasApiKey ? "API key saved" : "No API key"}
@@ -472,14 +496,18 @@ function FoldSourceRow({
           <p className="truncate" title={source.endpointUrl}>
             Endpoint: {endpointLabel(source.endpointUrl)}
           </p>
-          <p className="truncate">
-            <Link
-              to={`/admin/fold?project=${encodeURIComponent(source.foldProjectId)}`}
-              className="text-primary hover:underline"
-            >
-              View Fold project
-            </Link>
-          </p>
+          {source.backend === "fold-spaces" ? (
+            <p className="truncate">Space: {source.foldProjectId}</p>
+          ) : (
+            <p className="truncate">
+              <Link
+                to={`/admin/fold?project=${encodeURIComponent(source.foldProjectId)}`}
+                className="text-primary hover:underline"
+              >
+                View Fold project
+              </Link>
+            </p>
+          )}
           <p>
             Used in {source.linkedProjectCount} project
             {source.linkedProjectCount === 1 ? "" : "s"}
@@ -540,12 +568,16 @@ function FoldSourceEditor({
     resolver: zodResolver(foldSourceSchema),
     defaultValues: {
       displayName: source?.displayName ?? "",
+      backend: source?.backend ?? "fold",
       endpointUrl: source?.endpointUrl ?? "",
       foldProjectId: source?.foldProjectId ?? "",
+      controlUrl: source?.controlUrl ?? "",
       apiKey: "",
+      hasSavedKey: source?.hasApiKey ?? false,
       linkToProject: source?.linkedToProject ?? true,
     },
   });
+  const isSpace = form.watch("backend") === "fold-spaces";
 
   const submit = form.handleSubmit(async (values) => {
     setSubmitError(null);
@@ -554,6 +586,7 @@ function FoldSourceEditor({
       displayName: values.displayName.trim(),
       endpointUrl: values.endpointUrl.trim(),
       foldProjectId: values.foldProjectId.trim(),
+      controlUrl: values.controlUrl?.trim() || undefined,
       apiKey: values.apiKey?.trim() || undefined, // secret-scan-ok: transient operator input
     };
     try {
@@ -580,6 +613,39 @@ function FoldSourceEditor({
       <Form {...form}>
         <form className="flex flex-1 flex-col" onSubmit={submit}>
           <div className="mt-6 space-y-5">
+            {source ? null : (
+              <FormField
+                control={form.control}
+                name="backend"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Kind</FormLabel>
+                    <FormControl>
+                      <RadioGroup
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="grid gap-2 sm:grid-cols-2"
+                      >
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm">
+                          <RadioGroupItem value="fold" />
+                          Fold server
+                        </label>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm">
+                          <RadioGroupItem value="fold-spaces" />
+                          Fold Space
+                        </label>
+                      </RadioGroup>
+                    </FormControl>
+                    <FormDescription>
+                      {isSpace
+                        ? "A space hosted on Fold Spaces, reached with your personal access token."
+                        : "A project on a Fold server, such as this instance's own."}
+                    </FormDescription>
+                  </FormItem>
+                )}
+              />
+            )}
+
             <FormField
               control={form.control}
               name="displayName"
@@ -605,7 +671,7 @@ function FoldSourceEditor({
               name="endpointUrl"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Endpoint URL</FormLabel>
+                  <FormLabel>{isSpace ? "Query address" : "Endpoint URL"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -615,7 +681,7 @@ function FoldSourceEditor({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="https://fold.example.com"
+                      placeholder={isSpace ? "https://query.fold.example.com" : "https://fold.example.com"}
                     />
                   </FormControl>
                   <FormMessage />
@@ -628,7 +694,7 @@ function FoldSourceEditor({
               name="foldProjectId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Fold project ID</FormLabel>
+                  <FormLabel>{isSpace ? "Space id" : "Fold project ID"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -636,7 +702,7 @@ function FoldSourceEditor({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="Fold project UUID"
+                      placeholder={isSpace ? "docs-a1b2c3d4" : "Fold project UUID"}
                     />
                   </FormControl>
                   <FormMessage />
@@ -644,12 +710,38 @@ function FoldSourceEditor({
               )}
             />
 
+            {isSpace ? (
+              <FormField
+                control={form.control}
+                name="controlUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Control address (optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        className="min-h-11"
+                        type="url"
+                        inputMode="url"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="https://control.fold.example.com"
+                      />
+                    </FormControl>
+                    <FormDescription>Where changes to the space will go. Search and reads need only the query address.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
             <FormField
               control={form.control}
               name="apiKey"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>API key (optional)</FormLabel>
+                  <FormLabel>{isSpace ? "Personal access token" : "API key (optional)"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -731,7 +823,7 @@ function FoldSourceEditor({
 function FoldSourcesSkeleton() {
   return (
     <div
-      className="divide-y divide-border"
+      className={SECTION_LIST_CLASS}
       role="status"
       aria-label="Loading Fold sources"
     >

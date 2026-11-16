@@ -6,6 +6,7 @@ import { realCatalogue } from "../../../test/helpers/models.js";
 import { CURATED, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { kindPicksFromConfig } from "../../gateway/kind-lists-seed.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import type {
@@ -14,6 +15,7 @@ import type {
   MediaUnderstandingProvider,
 } from "../../plugin-sdk/media-understanding.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import { createHostSandboxFsBridge } from "../test-helpers/host-sandbox-fs-bridge.js";
 import { createUnsafeMountedSandbox } from "../test-helpers/unsafe-mounted-sandbox.js";
@@ -150,7 +152,32 @@ async function removeCanonicalAuthProfiles() {
   await fs.rm(canonicalAuthStorePath(), { force: true });
 }
 
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile per provider, beside
+// any other profiles a test needs. A key in the environment is no connection.
+async function connectWithApiKeys(agentDir: string, providers: string[], profiles: Record<string, unknown> = {}) {
+  const apiKeyProfiles = Object.fromEntries(
+    providers.map((provider) => [
+      `${provider}:default`,
+      { type: "api_key", provider, key: `fixture-${provider}-key` }, // secret-scan-ok: inert fixture
+    ]),
+  );
+  await writeAuthProfiles(agentDir, { version: 1, profiles: { ...profiles, ...apiKeyProfiles } });
+}
+
+/** The Images list as the upgrade seed fills it from `cfg`, and the providers it names connected. */
+async function placeImageModelsOf(cfg: PlayerOneConfig | undefined, agentDir: string | undefined) {
+  await placeKindRowsFromConfig(cfg ?? {});
+  const providers = kindPicksFromConfig(cfg ?? {})
+    .filter((pick) => pick.kind === "image-description")
+    .flatMap((pick) => pick.keys.map((key) => key.slice(0, key.indexOf("/"))));
+  if (providers.length > 0 && agentDir) {
+    await connectWithApiKeys(agentDir, [...new Set(providers)]);
+  }
+}
+
 async function createPlayerOneCodingToolsWithFreshModules(options?: CreatePlayerOneCodingToolsArgs) {
+  await placeImageModelsOf(options?.config, options?.agentDir);
   vi.resetModules();
   const { createPlayerOneCodingTools } = await import("../pi-tools.js");
   return createPlayerOneCodingTools(options);
@@ -326,13 +353,6 @@ function curatedImageChainFor(providers: string[]): string[] {
   });
 }
 
-function createDefaultImageFallbackExpectation(primary: string, authedProviders: string[]) {
-  return {
-    primary,
-    fallbacks: curatedImageChainFor(authedProviders).filter((ref) => ref !== primary),
-  };
-}
-
 // A stand-in image service for the tool tests: one request per image, so a
 // test can count what the tool sent. It is not MiniMax's API; MiniMax's own
 // image model goes through the generic completion like any other.
@@ -471,11 +491,16 @@ function requireImageTool<T>(tool: T | null | undefined): T {
   return tool;
 }
 
-function createRequiredImageTool(args: Parameters<typeof createImageTool>[0]) {
+/**
+ * The tool for a config whose old `imageModel` setting is read into the Images list, as the upgrade seed does,
+ * with the providers it names connected: a row whose provider is not connected is passed over.
+ */
+async function createRequiredImageTool(args: Parameters<typeof createImageTool>[0]) {
+  await placeImageModelsOf(args?.config, args?.agentDir);
   return requireImageTool(createImageTool(args));
 }
 
-type ImageToolInstance = ReturnType<typeof createRequiredImageTool>;
+type ImageToolInstance = Awaited<ReturnType<typeof createRequiredImageTool>>;
 
 async function withTempSandboxState(
   run: (ctx: { stateDir: string; agentDir: string; sandboxRoot: string }) => Promise<void>,
@@ -495,7 +520,7 @@ async function withTempSandboxState(
 async function withMinimaxImageToolFromTempAgentDir(run: (tool: ImageToolInstance) => Promise<void>) {
   await withTempAgentDir(async (agentDir) => {
     const cfg = createMinimaxImageConfig();
-    await run(createRequiredImageTool({ config: cfg, agentDir }));
+    await run(await createRequiredImageTool({ config: cfg, agentDir }));
   });
 }
 
@@ -545,7 +570,7 @@ describe("image tool implicit imageModel config", () => {
 
   it("leads a provider with its image-description model, the one Image Models marks as the default", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      await connectWithApiKeys(agentDir, ["openai"]);
       const marked = realCatalogue.where("openai's image-description default", (row) =>
         Boolean(row.provider === "openai" && row.defaultFor?.includes("image-description")),
       );
@@ -564,11 +589,22 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
+  it("stays disabled on provider env keys alone: a key in the environment is no connection", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("OPENAI_API_KEY", "openai-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("MINIMAX_API_KEY", "minimax-test"); // secret-scan-ok: inert fixture
+      const cfg: PlayerOneConfig = {
+        agents: { defaults: { model: { primary: minimaxTextOnlyRow("minimax").ref } } },
+      };
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toBeNull();
+      expect(createImageTool({ config: cfg, agentDir })).toBeNull();
+    });
+  });
+
   it("pairs a text-only minimax primary with MiniMax's own image row (and fallbacks) when auth exists", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      await connectWithApiKeys(agentDir, ["minimax", "openai", "anthropic"]);
       const text = minimaxTextOnlyRow("minimax");
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
@@ -581,15 +617,21 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation(minimaxImageRef("minimax"), ["anthropic", "openai", "minimax"]),
-      );
+      // One order, whatever the chat model: the catalogue's over the connected providers, MiniMax's own row among them.
+      const chain = curatedImageChainFor(["anthropic", "openai", "minimax"]);
+      expect(chain).toContain(minimaxImageRef("minimax"));
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
+        primary: chain[0],
+        fallbacks: chain.slice(1),
+      });
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
 
-  it("pairs a text-only minimax-portal primary with the plan's own image row (and fallbacks) when auth exists", async () => {
+  it("pairs a text-only minimax-portal primary with the plan's own image row, the API keys beside it kept out", async () => {
     await withTempAgentDir(async (agentDir) => {
+      // The keys were added beside the plan, so each was placed out of describing images when it was added.
+      const keptOut = { places: { "image-description": "not_routable" } };
       await writeAuthProfiles(agentDir, {
         version: 1,
         profiles: {
@@ -600,10 +642,11 @@ describe("image tool implicit imageModel config", () => {
             refresh: "refresh-test",
             expires: Date.now() + 60_000,
           },
+          "openai:default": { type: "api_key", provider: "openai", key: "fixture-openai-key" }, // secret-scan-ok: inert fixture
+          "anthropic:default": { type: "api_key", provider: "anthropic", key: "fixture-anthropic-key" }, // secret-scan-ok: inert fixture
         },
+        accountKindPlaces: { "openai:default": keptOut, "anthropic:default": keptOut },
       });
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const text = minimaxTextOnlyRow("minimax-portal");
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
@@ -616,22 +659,20 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation(minimaxImageRef("minimax-portal"), [
-          "anthropic",
-          "openai",
-          "minimax-portal",
-        ]),
-      );
+      // A key added beside a plan that describes images is placed out of the kind, so the OpenAI and Anthropic keys
+      // stay out of the list, and the plan's own row is all there is, with no fallbacks. The sibling test above has
+      // no sign-in, so there the keys pair as fallbacks.
+      expect(minimaxImageRef("minimax-portal")).toBeTruthy();
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
+        primary: minimaxImageRef("minimax-portal"),
+      });
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
 
   it("zai primary pairs with the curated zai vision row when one exists", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ZAI_API_KEY", "zai-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      await connectWithApiKeys(agentDir, ["zai", "openai", "anthropic"]);
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "zai/glm-4.7" } } },
         models: {
@@ -650,9 +691,13 @@ describe("image tool implicit imageModel config", () => {
       // the catalogue, never pinned, so the next zai vision row cannot break it.
       const zaiVision = CURATED.zai.find((model) => model.api && model.input.includes("image"));
       expect(zaiVision, "zai must still carry a curated vision row").toBeTruthy();
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation(`zai/${zaiVision!.id}`, ["anthropic", "openai"]),
-      );
+      // One order for describing an image, whatever the chat model: the catalogue's, over the connected providers.
+      const chain = curatedImageChainFor(["zai", "openai", "anthropic"]);
+      expect(chain).toContain(`zai/${zaiVision!.id}`);
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
+        primary: chain[0],
+        fallbacks: chain.slice(1),
+      });
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
@@ -683,7 +728,7 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("prefers explicit agents.defaults.imageModel", async () => {
+  it("prefers the model the operator placed first in the Images list, which agents.defaults.imageModel was read into", async () => {
     await withTempAgentDir(async (agentDir) => {
       const cfg: PlayerOneConfig = {
         agents: {
@@ -693,9 +738,8 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "openai/gpt-5-mini",
-      });
+      await createRequiredImageTool({ config: cfg, agentDir });
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })?.primary).toBe("openai/gpt-5-mini");
     });
   });
 
@@ -722,10 +766,8 @@ describe("image tool implicit imageModel config", () => {
         },
       };
       // Tool should still be available for explicit image analysis requests
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "openai/gpt-5-mini",
-      });
-      const tool = createImageTool({ config: cfg, agentDir, modelHasVision: true });
+      const tool = await createRequiredImageTool({ config: cfg, agentDir, modelHasVision: true });
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })?.primary).toBe("openai/gpt-5-mini");
       expect(tool).not.toBeNull();
       expect(tool?.description).toContain("Only use this tool when images were NOT already provided");
     });
@@ -753,7 +795,7 @@ describe("image tool implicit imageModel config", () => {
         },
       };
 
-      const tool = requireImageTool(createImageTool({ config: cfg, agentDir }));
+      const tool = await createRequiredImageTool({ config: cfg, agentDir });
       const result = await tool.execute("t1", {
         prompt: "Describe this image in one word.",
         image: `data:image/png;base64,${ONE_PIXEL_PNG_B64}`,
@@ -840,7 +882,7 @@ describe("image tool implicit imageModel config", () => {
   it("describes the resolved media roots instead of a hardcoded temp path", async () => {
     await withTempWorkspacePng(async ({ workspaceDir }) => {
       await withTempAgentDir(async (agentDir) => {
-        const tool = createRequiredImageTool({
+        const tool = await createRequiredImageTool({
           config: createMinimaxImageConfig(),
           agentDir,
           workspaceDir,
@@ -857,7 +899,7 @@ describe("image tool implicit imageModel config", () => {
   it("describes only the workspace root when the policy is workspace-only", async () => {
     await withTempWorkspacePng(async ({ workspaceDir }) => {
       await withTempAgentDir(async (agentDir) => {
-        const tool = createRequiredImageTool({
+        const tool = await createRequiredImageTool({
           config: createMinimaxImageConfig(),
           agentDir,
           workspaceDir,
@@ -876,7 +918,7 @@ describe("image tool implicit imageModel config", () => {
       await withTempAgentDir(async (agentDir) => {
         const cfg = createMinimaxImageConfig();
 
-        const withoutWorkspace = createRequiredImageTool({ config: cfg, agentDir });
+        const withoutWorkspace = await createRequiredImageTool({ config: cfg, agentDir });
         await expect(
           withoutWorkspace.execute("t0", {
             prompt: "Describe the image.",
@@ -894,7 +936,7 @@ describe("image tool implicit imageModel config", () => {
           },
         });
 
-        const withWorkspace = createRequiredImageTool({ config: cfg, agentDir, workspaceDir });
+        const withWorkspace = await createRequiredImageTool({ config: cfg, agentDir, workspaceDir });
 
         await expectImageToolExecOk(withWorkspace, imagePath);
 
@@ -909,7 +951,7 @@ describe("image tool implicit imageModel config", () => {
       await withTempAgentDir(async (agentDir) => {
         const cfg = createMinimaxImageConfig();
 
-        const tool = createRequiredImageTool({
+        const tool = await createRequiredImageTool({
           config: cfg,
           agentDir,
           workspaceDir,
@@ -963,11 +1005,11 @@ describe("image tool implicit imageModel config", () => {
       await fs.writeFile(path.join(sandboxRoot, "img.png"), "fake", "utf8");
       const sandbox = { root: sandboxRoot, bridge: createHostSandboxFsBridge(sandboxRoot) };
 
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      await connectWithApiKeys(agentDir, ["openai"]);
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "minimax/MiniMax-M2.7" } } },
       };
-      const tool = createRequiredImageTool({ config: cfg, agentDir, sandbox });
+      const tool = await createRequiredImageTool({ config: cfg, agentDir, sandbox });
 
       await expect(tool.execute("t1", { image: "https://example.com/a.png" })).rejects.toThrow(
         /Sandboxed image tool does not allow remote URLs/i,
@@ -1031,7 +1073,8 @@ describe("image tool implicit imageModel config", () => {
         },
       };
       const sandbox = { root: sandboxRoot, bridge: createHostSandboxFsBridge(sandboxRoot) };
-      const tool = createRequiredImageTool({ config: cfg, agentDir, sandbox });
+      await placeKindRowsFromConfig(cfg);
+      const tool = await createRequiredImageTool({ config: cfg, agentDir, sandbox });
 
       const res = await tool.execute("t1", {
         prompt: "Describe the image.",
@@ -1078,7 +1121,8 @@ describe("image tool multi-image requests", () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-multi-"));
     vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
     const cfg = createMinimaxImageConfig();
-    const tool = createRequiredImageTool({ config: cfg, agentDir });
+    await placeKindRowsFromConfig(cfg);
+    const tool = await createRequiredImageTool({ config: cfg, agentDir });
     return { fetch, tool };
   }
 

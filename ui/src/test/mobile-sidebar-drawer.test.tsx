@@ -6,8 +6,8 @@ import { useRef, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import BottomTabBar from "@/components/mobile/BottomTabBar";
-import MobileSidebarDrawer from "@/components/mobile/MobileSidebarDrawer";
+import BottomBar from "@/mobile/BottomBar";
+import PhoneMenu from "@/mobile/PhoneMenu";
 import { SidebarToggle } from "@/components/sidebar/SidebarToggle";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 
@@ -21,11 +21,12 @@ vi.mock("@/contexts/SessionContext", () => ({
 
 // The Chat tab reads the project scope so it does not drop the operator out of
 // All projects; this harness renders the bar without the provider.
+const projectScope = vi.hoisted(() => ({ allProjects: false }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: true,
     ready: true,
-    allProjects: false,
+    allProjects: projectScope.allProjects,
     scope: { kind: "project", projectId: "project-a" },
     scopeProjectId: "project-a",
     requireProjectId: () => "project-a",
@@ -69,6 +70,10 @@ vi.mock("@/components/sidebar/Sidebar", () => ({
       <button type="button" onClick={onNavigate}>
         Agents
       </button>
+      {/* The sidebar's chat search field (SidebarChatSearchField), by the mark the Menu reads. */}
+      <label data-sidebar-chat-search>
+        <input aria-label="Search chats" defaultValue="" />
+      </label>
     </nav>
   ),
 }));
@@ -90,9 +95,9 @@ function MobileNavigationHarness() {
     <MemoryRouter>
       <SidebarCollapseProvider>
         <SidebarToggle ref={menuButtonRef} drawer={{ open, onOpen: () => setOpen(true) }} />
-        <BottomTabBar />
+        <BottomBar />
         <LocationProbe />
-        <MobileSidebarDrawer
+        <PhoneMenu
           open={open}
           onOpenChange={setOpen}
           triggerRef={menuButtonRef}
@@ -105,7 +110,7 @@ function MobileNavigationHarness() {
 function UnmatchedBottomRouteHarness() {
   return (
     <MemoryRouter initialEntries={["/agents"]}>
-      <BottomTabBar />
+      <BottomBar />
     </MemoryRouter>
   );
 }
@@ -113,7 +118,7 @@ function UnmatchedBottomRouteHarness() {
 function BottomRouteHarness({ path }: { path: string }) {
   return (
     <MemoryRouter initialEntries={[path]}>
-      <BottomTabBar />
+      <BottomBar />
     </MemoryRouter>
   );
 }
@@ -144,9 +149,12 @@ describe("mobile sidebar drawer", () => {
     expect(menuButton).toHaveAttribute("aria-expanded", "true");
     expect(drawer).toHaveAttribute("data-mobile-navigation-drawer");
     expect(drawer).toHaveAttribute("id", "mobile-navigation-drawer");
+    // As tall as the frame's box it opens in, never 100dvh, which an iPhone app added under the old status-bar style
+    // reads short of the screen (mobile/frame-height.ts).
+    expect(drawer).not.toHaveClass("h-dvh");
     expect(drawer).toHaveClass(
       "border-r-0",
-      "h-dvh",
+      "h-full",
       "left-0",
       "overscroll-contain",
       "shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)]",
@@ -177,10 +185,8 @@ describe("mobile sidebar drawer", () => {
     expect(closeButton.className).not.toMatch(/\b(bg-white|slate-|ring-black)/);
     // A finger still gets about 44px around the 32px round.
     expect(closeButton.querySelector("[data-shell-touch-reach]")).not.toBeNull();
-    expect(closeButton.parentElement).toHaveClass("absolute", "right-3");
-    expect(closeButton.parentElement).toHaveStyle({
-      top: "calc(env(safe-area-inset-top, 0px) + 0.5rem)",
-    });
+    // Under the clock's room, 8px down the title row.
+    expect(closeButton.parentElement).toHaveClass("absolute", "right-3", "top-[calc(var(--safe-top)+0.5rem)]");
     await waitFor(() => {
       expect(closeButton).toHaveFocus();
     });
@@ -207,15 +213,10 @@ describe("mobile sidebar drawer", () => {
     const edge = document.querySelector("[data-mobile-navigation-swipe-edge]");
     expect(edge).not.toBeNull();
     expect(edge).toHaveAttribute("aria-hidden", "true");
-    expect(edge).toHaveStyle({
-      left: "calc(env(safe-area-inset-left, 0px) + 1.5rem)",
-    });
-    // There is no bar above it any more: the region starts at the top, under
-    // the status bar's inset only (jsdom drops var() and env() from the
-    // style object, so read what React is asked to render).
-    expect(readFileSync("src/components/mobile/MobileSidebarDrawer.tsx", "utf8")).toContain(
-      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
-    );
+    // Laid out in the phone's frame against the box of the top row and the
+    // page (PhoneFrame's column), so it runs from under the clock's room down
+    // to the bar with no offsets of its own, 24px in.
+    expect(edge).toHaveClass("absolute", "inset-y-0", "left-6", "w-6");
     // It takes no hits: taps and vertical scrolls reach the page under it.
     expect(edge).toHaveClass("pointer-events-none");
     vi.spyOn(edge as Element, "getBoundingClientRect").mockReturnValue({
@@ -311,7 +312,8 @@ describe("mobile sidebar drawer", () => {
     render(<MobileNavigationHarness />);
 
     const bar = screen.getByRole("navigation", { name: "Primary navigation" });
-    expect(bar).toHaveClass("bg-background", "border-t", "border-input");
+    // The hairline is an inset shadow in the hairline's tone, so the bar is exactly its row and the room under it.
+    expect(bar).toHaveClass("bg-background", "shadow-[inset_0_1px_0_hsl(var(--input))]");
     expect(bar.className).not.toMatch(/backdrop-blur|bg-background\/|border-border\//);
     const pill = bar.querySelector("span[aria-hidden]");
     expect(pill).toHaveClass("bg-accent");
@@ -329,7 +331,7 @@ describe("mobile sidebar drawer", () => {
     // its three buttons in the tab order and in the screen reader's list.
     const { rerender } = render(
       <MemoryRouter>
-        <BottomTabBar collapsed />
+        <BottomBar collapsed />
       </MemoryRouter>,
     );
     const bar = document.querySelector("nav[aria-label='Primary navigation']") as HTMLElement;
@@ -341,7 +343,7 @@ describe("mobile sidebar drawer", () => {
 
     rerender(
       <MemoryRouter>
-        <BottomTabBar />
+        <BottomBar />
       </MemoryRouter>,
     );
     expect(bar).not.toHaveAttribute("inert");
@@ -356,10 +358,41 @@ describe("mobile sidebar drawer", () => {
     expect(bar.className).toContain("[transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]");
     expect(bar).toHaveClass("motion-reduce:transition-none");
     expect(bar.querySelector("span[aria-hidden]")).toHaveClass("motion-reduce:transition-none");
-    // <main>'s padding follows the bar with the same curve: only where motion is welcome.
-    const layout = readFileSync("src/components/Layout.tsx", "utf8");
-    expect(layout).toContain("motion-safe:[transition:padding-bottom_300ms_cubic-bezier(0.34,1.56,0.64,1)]");
-    expect(layout).not.toMatch(/transition: "padding-bottom 300ms/);
+    // The bar's row in the frame closes with the same curve, and steps under reduced motion.
+    const frame = readFileSync("src/mobile/phone-shell.css", "utf8");
+    expect(frame).toMatch(/\.phone-frame__bar \{[^}]*transition: height 300ms cubic-bezier\(0\.34, 1\.56, 0\.64, 1\);/);
+    expect(frame).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.phone-frame__bar \{\s*transition: none;/);
+  });
+
+  // Frank, 2026-11-15: the bar's slots are places and never change, Admin included; the Menu opens from the top left.
+  it("keeps Chat, Home and Admin inside Admin, with Admin lit and no slot reading Menu", () => {
+    for (const path of ["/admin", "/admin/accounts", "/admin/ai-providers", "/admin/vault/items"]) {
+      const { unmount } = render(<BottomRouteHarness path={path} />);
+      const bar = screen.getByRole("navigation", { name: "Primary navigation" });
+      expect(within(bar).getAllByRole("button").map((tab) => tab.getAttribute("aria-label")), path)
+        .toEqual(["Chat", "Home", "Admin"]);
+      expect(within(bar).getByRole("button", { current: "page" }), path).toHaveAttribute("aria-label", "Admin");
+      unmount();
+    }
+  });
+
+  // The coordinator, 2026-11-16: under All projects a chat still needs a project, so the Chat tab opens the page that
+  // asks which, as the desktop's New chat does, rather than the Dashboard.
+  it("sends the Chat tab to the project chooser under All projects, and lights it there", () => {
+    projectScope.allProjects = true;
+    try {
+      render(
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <BottomBar />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+      expect(screen.getByTestId("location")).toHaveTextContent("/new-chat");
+      expect(screen.getByRole("button", { current: "page" })).toHaveAttribute("aria-label", "Chat");
+    } finally {
+      projectScope.allProjects = false;
+    }
   });
 
   it("does not mark Chat active on routes outside the three bottom tabs", () => {
@@ -404,6 +437,20 @@ describe("mobile sidebar drawer", () => {
       expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
       expect(menuButton).toHaveFocus();
     });
+  });
+
+  // The coordinator, 2026-11-16: Escape in the Menu's chat search took the Menu, and the search with it.
+  it("lets Escape in the chat search clear the search first, and closes on an Escape with the field empty", async () => {
+    render(<MobileNavigationHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("dialog", { name: "Navigation menu" });
+    const field = screen.getByLabelText("Search chats") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "pottery" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument());
   });
 
   it("closes when the backdrop is pressed", async () => {

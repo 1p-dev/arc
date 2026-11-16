@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +89,76 @@ describe("chat.reports.list", () => {
             compactionEntryId: "compaction-operation-1",
             report: "Report operation-1",
             coveredRange: expect.objectContaining({ firstTurnNo: 1, lastTurnNo: 2 }),
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("carries what started each compaction of one session and its sizes, from its status entries", () => {
+    // The chat settings modal reads one list (compaction-report-facts.ts).
+    const status = (state: string, data: Record<string, unknown>) => ({
+      type: "message",
+      id: `status-${state}`,
+      parentId: null,
+      timestamp: "2026-11-13T10:00:00.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "[system] Conversation compaction." }],
+        playerOneSystem: {
+          type: "compaction",
+          data: { source: "compaction", event: "status", state, operationId: "operation-1", ...data },
+        },
+      },
+    });
+    const lines = [
+      status("requested", { requestSource: "auto", autoCause: "trigger", requestedAt: "2026-11-13T10:00:00.000Z" }),
+      { type: "compaction", id: "compaction-operation-1", parentId: null, timestamp: "2026-11-13T10:00:01.000Z" },
+      status("completed", {
+        details: {
+          reductiveness: {
+            sourcePrefixTokens: 50_000,
+            replacementTokens: 6_000,
+            minimumSavingsTokens: 1_000,
+            savingsTokens: 44_000,
+          },
+        },
+      }),
+    ].map((line) => JSON.stringify(line));
+    const transcriptPath = join(directory, "session-1.jsonl");
+    writeFileSync(transcriptPath, `${lines.join("\n")}\n`);
+    const db = getPlayerOneDb();
+    db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
+       VALUES ('agent:main:main', 'session-1', 'main', ?, ?, ?)`,
+    ).run("2026-11-13T10:00:00.000Z", "2026-11-13T10:00:00.000Z", "2026-11-13T10:00:00.000Z");
+    db.prepare(
+      `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
+       VALUES ('session-1', ?, 7, 0, 0, ?)`,
+    ).run(transcriptPath, "2026-11-13T10:00:00.000Z");
+    let byteStart = 0;
+    lines.forEach((line, index) => {
+      db.prepare(
+        `INSERT INTO chat_history_offsets (sessionId, seq, byteStart, byteLen, kind, role)
+         VALUES ('session-1', ?, ?, ?, ?, ?)`,
+      ).run(index + 1, byteStart, Buffer.byteLength(line), index === 1 ? "compaction" : "message", "user");
+      byteStart += Buffer.byteLength(line) + 1;
+    });
+    seedReport({ sessionKey: "agent:main:main", operationId: "operation-1", createdAt: "2026-11-13T10:00:01.000Z" });
+
+    const respond = invoke({ sessionKey: "agent:main:main" });
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        reports: [
+          expect.objectContaining({
+            operationId: "operation-1",
+            report: "Report operation-1",
+            startedBy: "trigger",
+            requestSource: "auto",
+            requestedAt: "2026-11-13T10:00:00.000Z",
+            sizes: { sourcePrefixTokens: 50_000, replacementTokens: 6_000, savingsTokens: 44_000 },
           }),
         ],
       }),

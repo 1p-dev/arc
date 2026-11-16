@@ -30,9 +30,9 @@ export type UsageSummaryLoader = typeof loadProviderUsageSummary;
  */
 export function createUsageProvider(usageId: UsageProviderId, load: UsageSummaryLoader): UsageProvider {
   return {
-    async getUsageNow(now) {
+    async getUsageNow(now, options) {
       try {
-        const summary = await load({ providers: [usageId], now });
+        const summary = await load({ providers: [usageId], now, ...(options?.force ? { force: true } : {}) });
         return summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
@@ -48,6 +48,13 @@ const instances = new Map<UsageProviderId, UsageProvider>();
 /** Per-account projections, keyed `${usageId}:${profileId}`. */
 const accountInstances = new Map<string, UsageProvider>();
 const NON_METER_USAGE_PROVIDERS = new Set<UsageProviderId>(["moonshot"]);
+/**
+ * Providers whose meter reads a sign-in while an API key of the same provider
+ * id has none. xAI's SuperGrok sign-in and its API key are both `xai`, and only
+ * the sign-in's Grok CLI billing read exists, so a key account takes the
+ * generic burst path and its key is never resolved for a usage read.
+ */
+const SIGN_IN_ONLY_METERS = new Set<UsageProviderId>(["xai"]);
 
 function resolveCooldownMeterId(providerType: string): UsageProviderId | undefined {
   const usageId = resolveUsageProviderId(providerType);
@@ -155,6 +162,7 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
     return load({
       providers: [usageId],
       now: opts?.now,
+      ...(opts?.force ? { force: true } : {}),
       auth: [auth],
       config: params.cfg,
       agentDir: params.agentDir,
@@ -174,6 +182,9 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   }
   const usageId = resolveCooldownMeterId(params.provider);
   if (!usageId) {
+    return null;
+  }
+  if (SIGN_IN_ONLY_METERS.has(usageId) && params.store.profiles[params.profileId]?.type === "api_key") {
     return null;
   }
   const key = `${usageId}:${params.profileId}`;

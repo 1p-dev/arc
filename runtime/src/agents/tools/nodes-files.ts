@@ -33,6 +33,11 @@ import {
   SIDEKICK_VERBS_BY_TOOL,
   type SidekickFileAccess,
 } from "../../infra/sidekick-contract.js";
+import {
+  isSidekickLinuxPlatform,
+  SIDEKICK_LINUX_FOLDER_READ_WRITE,
+  SIDEKICK_LINUX_GRANT_FOLDER,
+} from "../../infra/sidekick-linux-wording.js";
 import { sidekickModeNeededFor } from "../../infra/sidekick-mode.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
 import {
@@ -433,6 +438,8 @@ export function sidekickFilesFailureText(params: {
   roots?: string;
   /** The root a read-only refusal names, from `details.root`. */
   root?: string;
+  /** The node's declared platform: a Linux node has no connection page to send anybody to. */
+  platform?: string;
 }): string | null {
   const code = sidekickRefusalCode(params.code);
   if (!code) {
@@ -440,15 +447,18 @@ export function sidekickFilesFailureText(params: {
   }
   const said = params.message?.trim();
   const detail = said ? ` (${said})` : "";
+  // The sentence is the only thing that differs on Linux; the code and the
+  // details it reads are the contract's.
+  const linux = isSidekickLinuxPlatform(params.platform);
   switch (code) {
     case "SIDEKICK_FS_OUTSIDE_ROOTS":
-      return `that path is outside the folders the user granted (${
-        params.roots || said || "none advertised"
-      }); ask the user to add it on the connection page`;
-    case "SIDEKICK_FS_READ_ONLY":
-      return params.root
-        ? `${params.root} is read-only; ask the user to change the grant`
-        : `that folder is read-only${detail}; ask the user to change the grant`;
+      return `that path is outside the folders the user granted (${params.roots || said || "none advertised"}); ${
+        linux ? SIDEKICK_LINUX_GRANT_FOLDER : "ask the user to add it on the connection page"
+      }`;
+    case "SIDEKICK_FS_READ_ONLY": {
+      const change = linux ? SIDEKICK_LINUX_FOLDER_READ_WRITE : "ask the user to change the grant";
+      return params.root ? `${params.root} is read-only; ${change}` : `that folder is read-only${detail}; ${change}`;
+    }
     case "SIDEKICK_FS_NOT_FOUND":
       return `there is nothing at that path${detail}; list the folder it should be in and read the name from what comes back`;
     case "SIDEKICK_FS_TOO_LARGE":
@@ -483,6 +493,7 @@ export function sidekickFilesPayloadFailure(
   mode?: string,
   needs?: string,
   roots?: string,
+  platform?: string,
 ): string | null {
   const obj = asRecord(payload);
   if (obj.ok === true) {
@@ -510,6 +521,7 @@ export function sidekickFilesPayloadFailure(
     ...(sidekickRefusalTool(error) === undefined ? {} : { tool: sidekickRefusalTool(error) }),
     ...(advertised || roots ? { roots: advertised || roots } : {}),
     ...(root ? { root } : {}),
+    ...(platform === undefined ? {} : { platform }),
   });
 }
 
@@ -518,6 +530,7 @@ export function sidekickFilesMessageFailure(
   mode?: string,
   needs?: string,
   roots?: string,
+  platform?: string,
 ): string | null {
   const match = sidekickCodeInMessage(message);
   if (!match) {
@@ -534,6 +547,7 @@ export function sidekickFilesMessageFailure(
     ...(mode === undefined ? {} : { mode }),
     ...(needs === undefined ? {} : { needs }),
     ...(roots === undefined ? {} : { roots }),
+    ...(platform === undefined ? {} : { platform }),
   });
 }
 

@@ -1,19 +1,45 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import { runCapability } from "./runner.js";
-import { withVideoFixture } from "./runner.test-utils.js";
+import { fakeConnectionKey } from "../test-utils/provider-access-fake.js";
+import { runCapability as runCapabilityRaw } from "./runner.js";
+import { withPlacedRows, withVideoFixture } from "./runner.test-utils.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
+
+// The provider access seam, as each case connects it: a video call takes its key
+// and endpoint from the provider's connection only (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+  baseUrls: new Map<string, string>(),
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
+beforeEach(() => {
+  access.state.clear();
+  access.calls.length = 0;
+  access.baseUrls.clear();
+});
 
 describe("runCapability video provider wiring", () => {
-  it("merges video baseUrl and headers with entry precedence", async () => {
+  it("calls with the connection's key and endpoint, never a configured key, endpoint or header", async () => {
     let seenBaseUrl: string | undefined;
     let seenHeaders: Record<string, string> | undefined;
+    let seenKey: string | undefined;
+    access.state.set("moonshot", "ok");
+    access.baseUrls.set("moonshot", "https://moonshot.connection.test/v1");
 
     await withVideoFixture("player-one-video-merge", async ({ ctx, media, cache }) => {
+      // As an older build stored it: an inline provider key, endpoint and headers,
+      // and media's own (retired) endpoint and headers, none of which is read.
       const cfg = {
         models: {
           providers: {
@@ -59,6 +85,7 @@ describe("runCapability video provider wiring", () => {
               describeVideo: async (req) => {
                 seenBaseUrl = req.baseUrl;
                 seenHeaders = req.headers;
+                seenKey = req.apiKey;
                 return { text: "video ok", model: req.model };
               },
             },
@@ -68,12 +95,9 @@ describe("runCapability video provider wiring", () => {
 
       expect(result.outputs[0]?.text).toBe("video ok");
       expect(result.outputs[0]?.provider).toBe("moonshot");
-      expect(seenBaseUrl).toBe("https://entry.example/v1");
-      expect(seenHeaders).toMatchObject({
-        "X-Provider": "1",
-        "X-Config": "2",
-        "X-Entry": "3",
-      });
+      expect(seenBaseUrl).toBe("https://moonshot.connection.test/v1");
+      expect(seenKey).toBe(fakeConnectionKey("moonshot"));
+      expect(seenHeaders).toBeUndefined();
     });
   });
 
@@ -84,10 +108,10 @@ describe("runCapability video provider wiring", () => {
     const superseded = realCatalogue.superseded("google");
     const successor = realCatalogue.successorOf(superseded.ref);
     let seenModel: string | undefined;
+    access.state.set("google", "ok");
 
     await withVideoFixture("player-one-video-successor", async ({ ctx, media, cache }) => {
       const cfg = {
-        models: { providers: { google: { apiKey: "provider-key", models: [] } } }, // pragma: allowlist secret
         tools: { media: { video: { enabled: true, models: [{ provider: "google", model: superseded.id }] } } },
       } as unknown as PlayerOneConfig;
       const result = await runCapability({
@@ -115,66 +139,71 @@ describe("runCapability video provider wiring", () => {
     expect(seenModel).toBe(successor?.id);
   });
 
-  it("auto-selects moonshot for video when google is unavailable", async () => {
+  it("auto-selects the catalogue's connected video provider, and never the chat model's own provider outside the list", async () => {
     const isolatedAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-video-agent-"));
+    const registry = () =>
+      new Map([
+        ["google", { id: "google", capabilities: ["video" as const], describeVideo: async () => ({ text: "google" }) }],
+        [
+          "moonshot",
+          {
+            id: "moonshot",
+            capabilities: ["video" as const],
+            describeVideo: async () => ({ text: "moonshot", model: "kimi-k2.5" }),
+          },
+        ],
+      ]);
+    const cfg = { tools: { media: { video: { enabled: true } } } } as unknown as PlayerOneConfig;
     try {
       await withEnvAsync(
         {
-          GEMINI_API_KEY: undefined,
+          // A key in the environment is never a connection (phase 5).
+          GEMINI_API_KEY: "gemini-env-key", // secret-scan-ok: inert fixture
           GOOGLE_API_KEY: undefined,
-          MOONSHOT_API_KEY: undefined,
+          MOONSHOT_API_KEY: "moonshot-env-key", // secret-scan-ok: inert fixture
           PLAYER_ONE_AGENT_DIR: isolatedAgentDir,
           PI_CODING_AGENT_DIR: isolatedAgentDir,
         },
         async () => {
-          await withVideoFixture("player-one-video-auto-moonshot", async ({ ctx, media, cache }) => {
-            const cfg = {
-              models: {
-                providers: {
-                  moonshot: {
-                    apiKey: "moonshot-key", // pragma: allowlist secret
-                    models: [],
-                  },
-                },
-              },
-              tools: {
-                media: {
-                  video: {
-                    enabled: true,
-                  },
-                },
-              },
-            } as unknown as PlayerOneConfig;
-
-            const result = await runCapability({
+          await withVideoFixture("player-one-video-auto", async ({ ctx, media, cache }) => {
+            // Nothing connected: nothing describes the video, whatever the environment holds.
+            const none = await runCapability({
               capability: "video",
               cfg,
               ctx,
               attachments: cache,
               media,
-              providerRegistry: new Map([
-                [
-                  "google",
-                  {
-                    id: "google",
-                    capabilities: ["video"],
-                    describeVideo: async () => ({ text: "google" }),
-                  },
-                ],
-                [
-                  "moonshot",
-                  {
-                    id: "moonshot",
-                    capabilities: ["video"],
-                    describeVideo: async () => ({ text: "moonshot", model: "kimi-k2.5" }),
-                  },
-                ],
-              ]),
+              providerRegistry: registry(),
             });
+            expect(none.outputs).toEqual([]);
 
-            expect(result.decision.outcome).toBe("success");
-            expect(result.outputs[0]?.provider).toBe("moonshot");
-            expect(result.outputs[0]?.text).toBe("moonshot");
+            // Google connected: the catalogue's video provider describes it.
+            access.state.set("google", "ok");
+            const google = await runCapability({
+              capability: "video",
+              cfg,
+              ctx,
+              attachments: cache,
+              media,
+              providerRegistry: registry(),
+            });
+            expect(google.outputs[0]?.provider).toBe("google");
+
+            // Google not connected, the chat model on a connected Moonshot, which has no row in the Video list: the
+            // list alone decides, so nothing joins it from outside and the video is not described.
+            access.state.set("google", "not-connected");
+            access.state.set("moonshot", "ok");
+            const moonshot = await runCapability({
+              capability: "video",
+              cfg,
+              ctx,
+              attachments: cache,
+              media,
+              providerRegistry: registry(),
+              activeModel: { provider: "moonshot", model: "kimi-k2.5" },
+            });
+            expect(moonshot.decision.outcome).toBe("skipped");
+            expect(moonshot.outputs).toEqual([]);
           });
         },
       );

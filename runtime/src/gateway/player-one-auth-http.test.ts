@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
+import { approveDevicePairing, requestDevicePairing } from "../infra/device-pairing.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
@@ -1011,6 +1012,7 @@ describe("device sign-in endpoints", () => {
       redirectUri: approval.redirectUri,
       deviceName: "Frank's PC",
       platform: "windows",
+      grant: ["node", "operator", "renewal-key"],
       attempts: 0,
     });
 
@@ -1116,6 +1118,137 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  /**
+   * A computer with no browser of its own, a server signing in from a
+   * terminal, asks to come back to this page too. The page shows the person
+   * the code to paste back, and a code a person can read is meant for less, so the grant recorded when it was issued buys a node pairing and
+   * nothing else (Sidekick plan, decided 2026-11-12). Nothing the exchange
+   * sends can widen it: the record decides.
+   */
+  it("grants a computer that comes back to its own page a node pairing and nothing else", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" };
+
+    for (const platform of ["linux", "windows", "macos"]) {
+      const issued = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, deviceName: "web-01", platform, redirectUri: "https://instance.example/connect-device" },
+      });
+      expect(issued.status, platform).toBe(200);
+      const { code } = parseJson(issued) as { code: string };
+      expect(Object.values(storedCodes())[0], platform).toMatchObject({ platform, grant: ["node"] });
+
+      const exchanged = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        // A device id, and fields that try to re-describe the request: none
+        // of it buys an operator bootstrap or a renewal key.
+        body: {
+          code,
+          codeVerifier: VERIFIER,
+          deviceId: "sidekick-server-1",
+          platform: "browser",
+          redirectUri: "http://127.0.0.1:53125/callback",
+          grant: ["node", "operator", "renewal-key"],
+        },
+      });
+      expect(exchanged.status, platform).toBe(200);
+      expect(parseJson(exchanged), platform).toEqual({
+        gatewayUrl: "wss://gateway.example.test",
+        user: { id: "seed-user", username: "admin" },
+        bootstrapToken: "node-bootstrap",
+        bootstrapRole: "node",
+      });
+      expect(storedCodes(), platform).toEqual({});
+    }
+  });
+
+  /**
+   * An instance reached at `http://localhost:PORT` has its own `/connect-device`
+   * on loopback, so a loopback address is no proof that a program is listening
+   * there. A computer that asks to come back to the instance itself, by either
+   * loopback name, is a person carrying the code by hand and gets the node alone
+   * (security review 2026-11-12, finding 2a). A companion on another port is
+   * still the program that asked.
+   */
+  it("grants a computer that comes back to a loopback instance's own page the node alone", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "http://localhost:18789" };
+
+    for (const redirectUri of [
+      "http://localhost:18789/connect-device",
+      "http://127.0.0.1:18789/connect-device",
+      "http://localhost:18789/callback",
+    ]) {
+      const issued = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, deviceName: "web-01", platform: "linux", redirectUri },
+      });
+      expect(issued.status, redirectUri).toBe(200);
+      const { code } = parseJson(issued) as { code: string };
+      expect(Object.values(storedCodes())[0], redirectUri).toMatchObject({ grant: ["node"] });
+
+      const exchanged = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-server-1" },
+      });
+      expect(exchanged.status, redirectUri).toBe(200);
+      expect(Object.keys(parseJson(exchanged) as object).toSorted(), redirectUri).toEqual([
+        "bootstrapRole",
+        "bootstrapToken",
+        "gatewayUrl",
+        "user",
+      ]);
+    }
+
+    // The desktop apps on that same computer listen on a port of their own.
+    const companion = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers,
+      body: { ...approval, redirectUri: "http://127.0.0.1:53125/callback" },
+    });
+    expect(companion.status).toBe(200);
+    expect(Object.values(storedCodes())[0]).toMatchObject({ grant: ["node", "operator", "renewal-key"] });
+  });
+
+  it("keeps the browser extension's sign-in on its own page exactly as it was", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" },
+      body: { ...extensionApproval, redirectUri: "https://instance.example/connect-device" },
+    });
+    const { code } = parseJson(issued) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toEqual({
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+      companionKey: expect.stringMatching(/^crk_[A-Za-z0-9_-]{43}$/),
+    });
+  });
+
   it("will not take its own page as a return address when nothing says which host it is", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
@@ -1148,7 +1281,7 @@ describe("device sign-in endpoints", () => {
     expect(storedCodes()).toEqual({});
   });
 
-  it("issues a code for the browser extension's own address and exchanges it the same way", async () => {
+  it("issues a code for the browser extension's reserved address, which buys a node pairing alone", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
     const sessionToken = await signIn(handler);
@@ -1165,19 +1298,22 @@ describe("device sign-in endpoints", () => {
       redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
       deviceName: "Sidekick in Brave on Windows",
       platform: "browser",
+      grant: ["node"],
     });
 
+    // Nothing has signed in this way since the extension moved to this
+    // instance's own page on 2026-09-20, so the address keeps the node half.
     const exchanged = await dispatch(handler, {
       method: "POST",
       path: "/api/auth/device-exchange",
       body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
     });
     expect(exchanged.status).toBe(200);
-    expect(parseJson(exchanged)).toMatchObject({
+    expect(parseJson(exchanged)).toEqual({
       gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
       bootstrapToken: "node-bootstrap",
       bootstrapRole: "node",
-      operatorBootstrapToken: "operator-bootstrap",
     });
     expect(storedCodes()).toEqual({});
   });
@@ -1310,13 +1446,32 @@ describe("device sign-in endpoints", () => {
    * The companion renewal key: the standing authority a signed-in companion
    * keeps once both single-use bootstrap tokens from the exchange are gone.
    */
-  async function signInCompanion(handler: PlayerOneAuthHttpHandler, deviceId = "sidekick-device-1"): Promise<string> {
+  async function pairDevice(deviceId: string): Promise<void> {
+    const pending = await requestDevicePairing(
+      { deviceId, publicKey: `${deviceId}-public-key`, role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(pending.request.requestId, baseDir);
+  }
+
+  /**
+   * Signs a companion in. It pairs under the id it named, as every real one
+   * does on its first connect; a test about a key nobody paired says so.
+   */
+  async function signInCompanion(
+    handler: PlayerOneAuthHttpHandler,
+    deviceId = "sidekick-device-1",
+    options: { pair?: boolean } = {},
+  ): Promise<string> {
     const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
     const exchanged = await dispatch(handler, {
       method: "POST",
       path: "/api/auth/device-exchange",
       body: { code, codeVerifier: VERIFIER, deviceId },
     });
+    if (options.pair ?? true) {
+      await pairDevice(deviceId);
+    }
     return (parseJson(exchanged) as { companionKey: string }).companionKey;
   }
 
@@ -1355,6 +1510,53 @@ describe("device sign-in endpoints", () => {
     expect(parseJson(node)).toMatchObject({ bootstrapToken: "node-bootstrap", bootstrapRole: "node" });
 
     // The key is not spent by use: that is the whole point of it.
+    expect((await companionBootstrap(handler, key)).status).toBe(200);
+  });
+
+  /**
+   * The exchange mints a key for any device id the caller names, before that
+   * device has connected. A key for an id nobody pairs must not mint operator
+   * bootstraps for ever, invisibly: it renews for a day after it was made, for
+   * someone who signed in and came back later that day, and after that the
+   * pairing has to exist.
+   */
+  it("renews a key for a device that has not paired yet, for a day after the key was made", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler, "sidekick-device-1", { pair: false });
+
+    // Past the ten minutes a bootstrap token lives, which is the case of a
+    // connection that signed in and has not paired: it mints a node bootstrap
+    // from its key (the browser extension does) or an operator one.
+    clock += 60 * 60 * 1000;
+    expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(200);
+    clock += 22 * 60 * 60 * 1000 + 59 * 60 * 1000 + 59 * 1000;
+    expect((await companionBootstrap(handler, key)).status).toBe(200);
+  });
+
+  it("refuses a key for a device nobody ever paired from a day on", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler, "an-id-nobody-pairs", { pair: false });
+
+    clock += 24 * 60 * 60 * 1000 - 1;
+    expect((await companionBootstrap(handler, key)).status).toBe(200);
+    clock += 1;
+    const refused = await companionBootstrap(handler, key);
+    expect(refused.status).toBe(401);
+    expect(refused.body).toBe("");
+    // Not for either role, and not a week later.
+    expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(401);
+    clock += 7 * 24 * 60 * 60 * 1000;
+    expect((await companionBootstrap(handler, key)).status).toBe(401);
+  });
+
+  it("keeps renewing a key for a device that is paired, however old the key", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    clock += 90 * 24 * 60 * 60 * 1000;
     expect((await companionBootstrap(handler, key)).status).toBe(200);
   });
 

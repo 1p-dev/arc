@@ -1,66 +1,91 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import {
+  installWireFetch,
+  restoreWireFetch,
+  wireBody,
+  wireHeaders,
+} from "../../../test/helpers/extensions/web-search-wire.js";
 import { __testing, createPerplexityWebSearchProvider } from "./perplexity-web-search-provider.js";
 
-// The model a chat-completions search runs on is the catalogue's: OpenRouter's
-// row marked for web search (Perplexity's Sonar), by role, never by id.
-function sonar() {
-  return realCatalogue.where("OpenRouter's web-search row", (row) =>
-    Boolean(row.provider === "openrouter" && row.defaultFor?.includes("web-search")),
-  );
+// The fetch guard resolves a host before it fetches: every host is public here.
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  return { ...actual, lookup: async () => [{ address: "93.184.216.34", family: 4 }] };
+});
+
+// Inert fixture values, never real keys.
+const CONNECTION_KEY = "fixture-perplexity-connection-key"; // secret-scan-ok: inert fixture
+/** The Perplexity connection as the seam hands it: the registry's endpoint, the chat API's /v1. */
+const CONNECTION = { apiKey: CONNECTION_KEY, baseUrl: "https://api.perplexity.ai/v1" }; // secret-scan-ok: inert fixture or the connection's key passed on
+
+function perplexityTool() {
+  const tool = createPerplexityWebSearchProvider().createTool({
+    config: {},
+    // Retired settings a stale config may still carry: never read.
+    searchConfig: {
+      perplexity: {
+        apiKey: "fixture-pplx-config-key", // secret-scan-ok: inert fixture or the connection's key passed on
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "perplexity/sonar",
+      }, // secret-scan-ok: inert fixture
+    },
+  });
+  if (!tool) {
+    throw new Error("the Perplexity provider made no tool");
+  }
+  return tool;
 }
 
-describe("perplexity web search provider", () => {
+describe("perplexity web search runs on the Perplexity connection's Search API only", () => {
   afterEach(() => {
+    restoreWireFetch();
     vi.unstubAllEnvs();
   });
 
-  it("infers provider routing from api key prefixes", () => {
-    expect(__testing.inferPerplexityBaseUrlFromApiKey("pplx-abc")).toBe("direct");
-    expect(__testing.inferPerplexityBaseUrlFromApiKey("sk-or-v1-abc")).toBe("openrouter");
-    expect(__testing.inferPerplexityBaseUrlFromApiKey("unknown")).toBeUndefined();
+  it("declares the Perplexity connection", () => {
+    expect(createPerplexityWebSearchProvider().connection).toBe("perplexity");
   });
 
-  it("resolves base url from auth source and request model by transport", () => {
-    const model = sonar().id;
-    const bare = model.slice(model.indexOf("/") + 1);
-    expect(__testing.resolvePerplexityBaseUrl(undefined, "perplexity_env")).toBe("https://api.perplexity.ai");
-    expect(__testing.resolvePerplexityBaseUrl(undefined, "openrouter_env")).toBe("https://openrouter.ai/api/v1");
-    expect(__testing.resolvePerplexityRequestModel("https://api.perplexity.ai", model)).toBe(bare);
-    expect(__testing.resolvePerplexityRequestModel("https://openrouter.ai/api/v1", model)).toBe(model);
+  it("POSTs the connection host's /search with the connection's key, never PERPLEXITY_API_KEY, OPENROUTER_API_KEY or a config key", async () => {
+    vi.stubEnv("PERPLEXITY_API_KEY", "fixture-pplx-environment-key"); // secret-scan-ok: inert fixture
+    vi.stubEnv("OPENROUTER_API_KEY", "fixture-openrouter-environment-key"); // secret-scan-ok: inert fixture
+    const calls = installWireFetch({ results: [{ title: "T", url: "https://example.com", snippet: "S" }] });
+    const payload = await perplexityTool().execute({ query: "perplexity connection key", country: "DE" }, CONNECTION);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.perplexity.ai/search");
+    expect(wireHeaders(calls[0]).authorization).toBe(`Bearer ${CONNECTION_KEY}`);
+    expect(wireBody(calls[0])).toMatchObject({ query: "perplexity connection key", country: "DE" });
+    expect(wireBody(calls[0])).not.toHaveProperty("model");
+    expect(payload).toMatchObject({ provider: "perplexity", count: 1 });
   });
 
-  it("chooses direct search_api transport only for direct base urls without legacy overrides", () => {
-    expect(
-      __testing.resolvePerplexityTransport({
-        baseUrl: "https://api.perplexity.ai",
-      }).transport,
-    ).toBe("chat_completions");
-
-    expect(
-      __testing.resolvePerplexityTransport({
-        apiKey: "pplx-secret",
-      }).transport,
-    ).toBe("search_api");
+  it("honours the connection's store-row endpoint, trailing slashes and /v1 taken off", async () => {
+    const calls = installWireFetch({ results: [] });
+    await perplexityTool().execute(
+      { query: "perplexity store row" },
+      { apiKey: CONNECTION_KEY, baseUrl: "https://pplx-proxy.example.test/v1//" }, // secret-scan-ok: inert fixture or the connection's key passed on
+    );
+    expect(calls[0]?.url).toBe("https://pplx-proxy.example.test/search");
   });
 
-  it("searches through chat completions on the catalogue's web-search row, and on a configured model when set", () => {
-    expect(__testing.resolvePerplexityModel(undefined)).toBe(sonar().id);
-    expect(__testing.resolvePerplexityModel({ model: "operator-own-sonar" })).toBe("operator-own-sonar");
+  it("never routes by the key's prefix: an OpenRouter-shaped key on the connection still goes to Perplexity", async () => {
+    const calls = installWireFetch({ results: [] });
+    await perplexityTool().execute({ query: "perplexity sk-or key" }, { ...CONNECTION, apiKey: "sk-or-v1-fixture" }); // secret-scan-ok: inert fixture
+    expect(calls[0]?.url).toBe("https://api.perplexity.ai/search");
   });
 
-  it("refuses a chat-completions search, naming the setting, when the catalogue names no model", async () => {
-    const restore = installFixtureCatalogue();
-    try {
-      expect(__testing.resolvePerplexityModel(undefined)).toBeUndefined();
-      vi.stubEnv("PERPLEXITY_API_KEY", "");
-      vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
-      const tool = createPerplexityWebSearchProvider().createTool({ config: {}, searchConfig: {} } as never);
-      const result = await tool?.execute({ query: "anything" });
-      expect(result).toMatchObject({ error: "missing_perplexity_model" });
-      expect(String((result as { message?: string }).message)).toContain("tools.web.search.perplexity.model");
-    } finally {
-      restore();
-    }
+  it("validates filters before any call", async () => {
+    const calls = installWireFetch({ results: [] });
+    const result = await perplexityTool().execute(
+      { query: "x", freshness: "day", date_after: "2026-01-01" },
+      CONNECTION,
+    );
+    expect(result).toMatchObject({ error: "conflicting_time_filters" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("builds the Search API endpoint from the connection alone", () => {
+    expect(__testing.perplexitySearchEndpoint({ apiKey: CONNECTION_KEY })).toBe("https://api.perplexity.ai/search"); // secret-scan-ok: inert fixture or the connection's key passed on
   });
 });

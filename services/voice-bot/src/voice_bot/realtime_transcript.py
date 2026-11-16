@@ -147,12 +147,20 @@ class RealtimeTranscriptRecorder:
         self._kick()
 
     def reply_line(self, text: str) -> None:
-        """The voice model's finished (or interrupted) reply, for its oldest open item."""
+        """The voice model's finished (or interrupted) reply, for its oldest open item.
+
+        A reply that said nothing fills its own item's place, so the lines behind
+        it go on; with no place of its own, as a response that only called a
+        tool has none, it records nothing.
+        """
+        text = (text or "").strip()
         slot = next((line for line in self._lines if line.role == "assistant" and not line.filled), None)
         if slot is None:
+            if not text:
+                return
             slot = _Line(role="assistant", at=self._now_ms(), opened=self._clock())
             self._lines.append(slot)
-        slot.text = (text or "").strip()
+        slot.text = text
         self._kick()
 
     # -- sending ---------------------------------------------------------------
@@ -237,6 +245,9 @@ def follow_realtime_conversation(realtime_service: Any, recorder: RealtimeTransc
 
     @realtime_service.event_handler("on_conversation_item_created")
     def _on_conversation_item_created(_service: Any, item_id: str, item: Any) -> None:
+        # The chat's own earlier messages, replayed at the start of the call, are already in the chat.
+        if item_id in getattr(realtime_service, "context_item_ids", ()):
+            return
         recorder.conversation_item(item_id, item)
 
 
@@ -262,6 +273,9 @@ class RealtimeReplyTranscriptTap(FrameProcessor):
 
     Only text between a response's start and end is a reply; the call's own
     cues ("connecting", "go ahead") pass outside any response and are skipped.
+    A response Pipecat asks for itself, as after a tool's result, starts twice:
+    when it is asked for and when its reply item arrives; the second start
+    continues the same reply.
     """
 
     def __init__(self, recorder: RealtimeTranscriptRecorder) -> None:
@@ -280,7 +294,8 @@ class RealtimeReplyTranscriptTap(FrameProcessor):
         await super().process_frame(frame, direction)
         if direction == FrameDirection.DOWNSTREAM:
             if isinstance(frame, LLMFullResponseStartFrame):
-                self._finish()
+                if self._parts:
+                    self._finish()
                 self._in_response = True
             elif isinstance(frame, TTSTextFrame) and self._in_response:
                 self._parts.append(frame.text)

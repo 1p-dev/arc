@@ -1,14 +1,14 @@
 // Whether a provider's models are plan-billed here, answered from an auth
 // profile store already in hand.
 //
-// `isSubscriptionServed` in tools/model-billing.ts asks the same question by
+// `isSubscriptionServed` in model-billing.ts asks the same question by
 // reading the auth store file, which a tool body may do. A caller on the turn
 // path may not (scripts/check-turn-path-whole-reads.mjs): the Model Router's
 // need tier (agents/model-picks.ts) resolves a model for every Fold summary.
 // So this module answers from the store the runtime already holds in memory
 // (`ensureAuthProfileStore`), and reads no file. The rule is the account-kind
 // canon (canon/account-kind.ts), which both ask: plan-billed exactly when the
-// provider's kind is "subscription". `tools/model-billing.test.ts` holds the
+// provider's kind is "subscription". `model-billing.test.ts` holds the
 // two to the same answer.
 
 import { providerAccountKind } from "../canon/account-kind.js";

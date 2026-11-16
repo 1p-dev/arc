@@ -12,34 +12,46 @@ from voice_bot.models import SessionDescriptor
 class PlayerOneControlError(Exception):
     message: str
     status_code: int | None = None
+    # True when the request never left the voice-bot, so the runtime did
+    # nothing with it. A timeout or a dropped tunnel comes after the send.
+    not_sent: bool = False
 
     def __str__(self) -> str:
         return self.message
+
+
+# How long the runtime may take over a Fast voice tool call. ask_agent runs a
+# whole agent turn, which the runtime gives up waiting on after four minutes,
+# so it answers every tool well inside this.
+TOOL_TIMEOUT_SECONDS = 300.0
 
 
 async def _tunnel_request(
     session: SessionDescriptor,
     action: str,
     payload: dict[str, Any],
+    *,
+    timeout: float = 15.0,
 ) -> dict[str, Any]:
     """Send a control request through the tunnel to the gateway."""
     from voice_bot.tunnel.registry import get_registry
 
     if not session.gateway_id:
-        raise PlayerOneControlError("gateway_id is required for Player One control operations")
+        raise PlayerOneControlError("gateway_id is required for Player One control operations", not_sent=True)
 
     tunnel = get_registry().get(session.gateway_id)
     if tunnel is None:
         raise PlayerOneControlError(
             f"No tunnel connection for gateway {session.gateway_id}. "
-            "The gateway may have disconnected."
+            "The gateway may have disconnected.",
+            not_sent=True,
         )
 
     try:
         result = await tunnel.request(
             f"control.{action}",
             body=payload,
-            timeout=15.0,
+            timeout=timeout,
         )
     except TimeoutError as exc:
         raise PlayerOneControlError(f"Control request {action} timed out") from exc
@@ -88,6 +100,8 @@ def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
         payload["ttsVoiceId"] = session.tts_voice_id
     if session.tts_instructions:
         payload["ttsInstructions"] = session.tts_instructions
+    if session.tts_socket:
+        payload["ttsSocket"] = session.tts_socket
     return payload
 
 
@@ -140,6 +154,35 @@ async def record_voice_transcript(
     if session.instance_id:
         payload["instanceId"] = session.instance_id
     return await _tunnel_request(session, "transcript", payload)
+
+
+async def run_voice_tool(
+    session: SessionDescriptor, *, tool_call_id: str, name: str, arguments: dict[str, Any],
+) -> str:
+    """Run one of a Fast voice call's tools on the runtime (`control.tool`): what the model is told.
+
+    Raises PlayerOneControlError: status 409 when the call is no longer live,
+    400 when the runtime refused the call before running anything, `not_sent`
+    when the request never left, and otherwise (a timeout, a dropped tunnel,
+    another status, an answer with no output) one whose outcome is unknown.
+    The runtime refuses a tool call that does not name both the call and its
+    attempt, so none is sent.
+    """
+    if not session.call_id or not session.instance_id:
+        raise PlayerOneControlError("a tool call names its call and attempt", 400, not_sent=True)
+    payload: dict[str, Any] = {
+        "sessionKey": session.session_key,
+        "callId": session.call_id,
+        "instanceId": session.instance_id,
+        "toolCallId": tool_call_id,
+        "name": name,
+        "arguments": arguments,
+    }
+    body = await _tunnel_request(session, "tool", payload, timeout=TOOL_TIMEOUT_SECONDS)
+    output = body.get("output")
+    if body.get("ok") is not True or not isinstance(output, str):
+        raise PlayerOneControlError("the runtime answered a tool call with no output")
+    return output
 
 
 async def update_voice_config(

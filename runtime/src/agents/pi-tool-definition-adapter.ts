@@ -10,6 +10,7 @@ import {
   runBeforeToolCallHook,
 } from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
+import { maskToolResultForChat, type ToolResultMaskScope } from "./tool-result-mask/apply.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { prepareCheckedToolArguments } from "./tools/tool-arguments.js";
 import { isToolAbortError, toolErrorResultFromThrown } from "./tools/tool-error-result.js";
@@ -144,7 +145,18 @@ function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
   };
 }
 
-export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
+/**
+ * `maskScope` is the chat a run's results belong to. With it, every result is
+ * passed through the tool-result mask before the model reads it
+ * (`tool-result-mask/`), errors included, since a failing command prints too.
+ * Without it (no chat to hold an unmasked copy for, or no `tool_result_unmask`
+ * the agent could call) nothing is masked: masking must never trap an agent.
+ */
+export function toToolDefinitions(
+  tools: AnyAgentTool[],
+  options: { maskScope?: ToolResultMaskScope } = {},
+): ToolDefinition[] {
+  const { maskScope } = options;
   return tools.map((tool) => {
     const name = tool.name || "tool";
     const normalizedName = normalizeToolName(name);
@@ -156,15 +168,20 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
       parameters: tool.parameters,
       constrainedSampling: tool.constrainedSampling,
       // Every model call is checked here before it runs: the tool's own
-      // preparation, then unknown parameters and the schema, answered as a
-      // coded `invalid_argument` refusal (`tools/tool-arguments.ts`). A tool
-      // with no schema keeps its own preparation and nothing else.
+      // preparation, values sent as text read as their fields' types, then
+      // unknown parameters and the schema, answered as a coded
+      // `invalid_argument` refusal (`tools/tool-arguments.ts`). A tool with no
+      // schema keeps its own preparation and nothing else.
       prepareArguments: tool.parameters
         ? (args: unknown) => prepareCheckedToolArguments(tool, args)
         : tool.prepareArguments,
       executionMode: tool.executionMode,
       execute: async (...args: ToolExecuteArgs): Promise<AgentToolResult<unknown>> => {
         const { toolCallId, params, onUpdate, signal } = splitToolExecuteArgs(args);
+        const masked = async (result: AgentToolResult<unknown>): Promise<AgentToolResult<unknown>> =>
+          maskScope
+            ? await maskToolResultForChat({ result, toolName: normalizedName, toolCallId, scope: maskScope })
+            : result;
         let executeParams = params;
         try {
           if (!beforeHookWrapped) {
@@ -183,12 +200,12 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
             toolName: normalizedName,
             result: rawResult,
           });
-          return result;
+          return await masked(result);
         } catch (err) {
           if (signal?.aborted || isToolAbortError(err)) {
             throw err;
           }
-          return toolErrorResultFromThrown({ toolName: normalizedName, error: err });
+          return await masked(toolErrorResultFromThrown({ toolName: normalizedName, error: err }));
         }
       },
     } satisfies ToolDefinition;

@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { CONTACT_HANDLE_PATTERN } from "../flowdown/runtime/contact-handle.js";
 import {
@@ -43,19 +44,26 @@ export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
 export const TEAM_CHAT_MAX_CAUSAL_HOPS = 100;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
 
+/**
+ * The tool the receiver of a team message replies with: `teammate`, or
+ * `teammate_send` for an agent that holds it in teammate's place
+ * (agents/tools/policy/teammate-tools.ts). Which one a receiver holds is read
+ * by `teamChatReplyTool` (agents/team-chat/reply-tool.ts); this module only
+ * writes the route for the one it is given.
+ */
+export type TeamChatReplyTool = typeof TEAMMATE_TOOL_NAME | typeof TEAMMATE_SEND_TOOL_NAME;
+
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
 export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
 
+/**
+ * A chain of waking sends, counted to bound loops. Where its messages came
+ * from rides each message's provenance (`origin`, `sessions/message-origin.ts`),
+ * not the chain; a mark an older build put here is dropped when it is read.
+ */
 export type TeamChatCausalChain = {
   id: string;
   hop: number;
-  /**
-   * Set when the chain began in, or passed through, a turn that may not reach
-   * the operator's paired devices (`agents/tools/policy/operator-devices.ts`
-   * names the reasons). Every later hop keeps it, so a local agent a message
-   * reaches is not used to reach them on that turn's behalf.
-   */
-  deviceDenial?: string;
 };
 
 export type TeamChatRecord = {
@@ -113,7 +121,17 @@ export type TeamChatRecord = {
    * opening conversation's.
    */
   toConversation?: string;
+  /**
+   * The team the delivery that starts a chat puts it in, and its role there:
+   * on `teammate` start's first message only, so the new chat is told once,
+   * in the guidance that comes with it (`buildTeamChatInboundSystemContext`).
+   * The team's id is the teams store's (`SessionEntry.team`).
+   */
+  team?: TeamChatTeamPlace;
 };
+
+/** A team a chat works in, by id and name, and the chat's role in it. */
+export type TeamChatTeamPlace = { id: string; name: string; role?: string };
 
 export type TeamChatReplyRoute = {
   deliver: boolean;
@@ -173,6 +191,20 @@ function isDirection(value: unknown): value is TeamChatDirection {
   return typeof value === "string" && (TEAM_CHAT_DIRECTIONS as readonly string[]).includes(value);
 }
 
+function normalizeTeamChatTeamPlace(value: unknown): TeamChatTeamPlace | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const id = readRequiredString(raw.id);
+  const name = readRequiredString(raw.name);
+  if (!id || !name) {
+    return undefined;
+  }
+  const role = readOptionalString(raw.role);
+  return role ? { id, name, role } : { id, name };
+}
+
 export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -183,8 +215,20 @@ export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChai
   if (!id || typeof hop !== "number" || !Number.isSafeInteger(hop) || hop < 1) {
     return undefined;
   }
-  const deviceDenial = readOptionalString(raw.deviceDenial);
-  return deviceDenial ? { id, hop, deviceDenial } : { id, hop };
+  return { id, hop };
+}
+
+/** The chain a waking send carries: the same chain, one hop further, or a new one. */
+export function nextTeamChatWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
+  return {
+    id: current?.id ?? globalThis.crypto.randomUUID(),
+    hop: (current?.hop ?? 0) + 1,
+  };
+}
+
+/** True when a waking send on this chain would pass the loop limit. */
+export function teamChatHopLimitReached(chain: TeamChatCausalChain | undefined): boolean {
+  return chain !== undefined && chain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS;
 }
 
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
@@ -220,6 +264,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
     toConversation: readOptionalString(record.toConversation),
+    team: normalizeTeamChatTeamPlace(record.team),
   };
 }
 
@@ -358,7 +403,21 @@ export function buildTeamChatTranscriptMessage(
   } as unknown as AgentMessage;
 }
 
-export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord): string {
+/**
+ * The model's copy of a delivered team-chat message: who sent it, its thread
+ * metadata, then the words.
+ *
+ * `fromManager` is the name of the session that started this one, given only
+ * by a caller that proved the sender is it (`acp/harness-manager.ts`, for a
+ * coding harness). The harness then reads the message as its manager's
+ * instead of a stranger's (roll 50 on mai, 2026-11-15: Claude Code refused its
+ * manager's "run `sleep 150`" as coming from "an unverified source").
+ */
+export function buildTeamChatModelText(
+  message: string,
+  teamChat: TeamChatRecord,
+  options: { fromManager?: string } = {},
+): string {
   if (teamChat.direction !== "incoming") {
     return message;
   }
@@ -370,8 +429,22 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   ]
     .filter(Boolean)
     .join(" ");
-  const prefix = buildTeamChatModelMarker(teamChat);
+  // A sender on another instance is never this session's manager.
+  const prefix =
+    options.fromManager && !teamChat.remoteAuthor
+      ? buildHarnessManagerModelMarker(options.fromManager)
+      : buildTeamChatModelMarker(teamChat);
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
+}
+
+/**
+ * The tag on a message from the session that started this one, for a coding
+ * harness: `[From your manager "Roll 50 test arc", who started you and directs
+ * this work. Not the operator.]`. It claims the manager's standing, never the
+ * operator's.
+ */
+export function buildHarnessManagerModelMarker(managerName: string): string {
+  return `[From your manager ${JSON.stringify(managerName)}, who started you and directs this work. Not the operator.]`;
 }
 
 export function buildTeamChatModelMarker(
@@ -440,6 +513,11 @@ export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
   `^\\[you → (?:sent(?: to agent "[^"\\r\\n]+")?|${CONTACT_HANDLE_PATTERN.source.slice(1, -1)})\\]$`,
 );
 
+/** Whether a delivery is a job task's: its route is the task tools, and names no messaging tool. */
+export function isTeamChatJobTask(teamChat: Pick<TeamChatRecord, "jobId" | "taskId">): boolean {
+  return Boolean(teamChat.jobId && teamChat.taskId);
+}
+
 /**
  * Route and etiquette are different things and only one of them may be rationed.
  *
@@ -464,28 +542,52 @@ export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
  * draws, and the agent apologised and invented workarounds instead. The cards
  * are drawn by the operator's display setting (`infra/team-chat-display.ts`),
  * which the agent can change with `team_chat_display`; the sentence says so,
- * in the same bytes, and the base prompt (`nano-team`) carries the rest.
+ * in the same bytes, and the web chat's channel skill (`channel-webchat`) carries the rest.
  */
-export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): string | undefined {
+export function buildTeamChatInboundSystemContext(
+  teamChat?: TeamChatRecord,
+  replyTool: TeamChatReplyTool = TEAMMATE_TOOL_NAME,
+): string | undefined {
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
-  const correlation = [
-    teamChat.replyId ? `replyId=${JSON.stringify(teamChat.replyId)}` : undefined,
-    teamChat.replyTo?.length ? `replyTo=${JSON.stringify(teamChat.replyTo)}` : undefined,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const correlationNote = correlation ? ` Optional correlation: ${correlation}.` : "";
-  if (teamChat.jobId && teamChat.taskId) {
+  // The team a start put this chat in, said once: only the start's message
+  // carries it, and the chat's standing prompt says nothing of teams (Frank,
+  // 2026-11-11: a member learns its role at "chat start").
+  const place = teamChat.team
+    ? `You work in team ${JSON.stringify(teamChat.team.name)}${teamChat.team.role ? ` as ${teamChat.team.role}` : ""}; team_list shows its members. `
+    : "";
+  if (isTeamChatJobTask(teamChat)) {
+    // No correlation here: task_complete, task_fail and task_drop take neither
+    // replyId nor replyTo, and an agent copies a `name=` it is offered into
+    // its call, which the argument check then refuses.
     return (
+      place +
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
-      "Do not send a separate teammate completion because normal final text stays local. " +
-      correlationNote.trimStart()
+      "Do not send a separate teammate completion because normal final text stays local."
     );
   }
+  // Every `name=` here is a parameter of `teammate`, because the agent copies
+  // the line into its call. It used to offer this message's own id as
+  // `replyId=`, which `teammate` does not take, so a helper's first reply was
+  // refused and only its retry went through (arc live test, 2026-11-10). The
+  // reply links back through `replyTo`, the one correlation the tool reads.
+  //
+  // The same holds for the tool's own name: a receiver that holds
+  // `teammate_send` in place of `teammate` (a coding agent) cannot call or
+  // load the line as it used to be written, so the route names the tool the
+  // receiver holds, with that tool's parameters: `teammate_send` has no
+  // `action`.
+  const correlationNote = teamChat.replyId
+    ? ` To link your reply to this message, add replyTo=${JSON.stringify([teamChat.replyId])}.`
+    : "";
+  const call =
+    replyTool === TEAMMATE_SEND_TOOL_NAME
+      ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `
+      : `teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `;
   const route =
-    `Use teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, ` +
+    place +
+    `Use ${call}` +
     'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
     `new information.${correlationNote}`;
   if (teamChat.replyGuidance === false) {
@@ -508,10 +610,12 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
 
 export function buildTeamChatGuidanceSystemEntry(params: {
   teamChat?: TeamChatRecord;
+  /** The tool the receiver holds to reply with; `teammate` when not said. */
+  replyTool?: TeamChatReplyTool;
   idempotencyKey: string;
   now?: number;
 }): SystemEntryAgentMessage | undefined {
-  const text = buildTeamChatInboundSystemContext(params.teamChat);
+  const text = buildTeamChatInboundSystemContext(params.teamChat, params.replyTool);
   if (!text || !params.teamChat) {
     return undefined;
   }
@@ -566,7 +670,7 @@ export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
 }
 
 const RESERVED_TEAM_CHAT_HEADER_RE =
-  /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\]|This message is from your teammate "[^"\r\n]+", not the operator\.)(?:[ \t].*)?$/;
+  /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\]|\[From your manager "(?:\\.|[^"\\\r\n])*", who started you and directs this work\. Not the operator\.\]|This message is from your teammate "[^"\r\n]+", not the operator\.)(?:[ \t].*)?$/;
 const RESERVED_TEAM_CHAT_METADATA_RE =
   /^(?:\[thread=[^\]\r\n]+(?: [^\]\r\n]+)*\]|Team-chat metadata: thread=[^\r\n]+\.)$/;
 const RESERVED_TEAM_CHAT_REPLY_ROUTE_RE = /^\[Team chat reply route: [^\r\n]*\]$/;

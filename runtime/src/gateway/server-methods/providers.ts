@@ -43,7 +43,6 @@ import {
   getProvider,
   readProviders,
   setProviderEnabled,
-  setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
@@ -56,12 +55,15 @@ import {
   curatedProviderPageLinks,
   type ProviderPageLinks,
 } from "../../catalog/curated-models.js";
+import { newAccountPreview } from "../../catalog/new-account-preview.js";
+import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
+import type { ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
 import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
@@ -80,7 +82,6 @@ import {
   validateProvidersGetParams,
   validateProvidersListParams,
   validateProvidersSetEnabledParams,
-  validateProvidersSetOrderParams,
   validateProvidersSetAccountOrderParams,
   validateProvidersClearAccountDisabledParams,
   validateProvidersSetAccountDisabledParams,
@@ -89,6 +90,7 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -115,7 +117,7 @@ export function providerConnectErrorShape(error: unknown): ErrorShape {
 // into `cfg.models.providers` at config resolution, so a store edit is picked up
 // within the cache TTL. `providers.set` validates through the strict Zod
 // write-boundary and rejects any credential field; `providers.test` is a pure,
-// side-effect-free connectivity probe. The Settings -> Providers UI drives these.
+// side-effect-free connectivity probe. The Admin → Accounts UI drives these.
 //
 // SECRET MATERIAL NEVER ENTERS THE PROVIDERS STORE OR THESE RPC PARAMS.
 // Validation rejects raw strings and legacy vault tokens. The browser captures
@@ -166,7 +168,15 @@ const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
   "token",
   "value",
 ]);
-const PROVIDER_CONNECT_FIELDS = new Set(["accountPlan", "credentialRef", "profileLabel", "projectId", "provider"]);
+const PROVIDER_CONNECT_FIELDS = new Set([
+  "accountPlan",
+  "credentialRef",
+  "holdBillingUses",
+  "profileLabel",
+  "projectId",
+  "provider",
+  "requestedBy",
+]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
   return Object.keys(params).some((key) => RAW_PROVIDER_CREDENTIAL_FIELDS.has(key));
@@ -184,11 +194,11 @@ function parseProjectId(value: unknown): { ok: true; value?: string } | { ok: fa
 
 function parseDiscoverParams(
   params: Record<string, unknown>,
-): { ok: true; credentialRef?: VaultRef; projectId?: string } | { ok: false; message: string } {
+): { ok: true; credentialRef?: VaultRef; projectId?: string; requestedBy?: string } | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }
-  const { credentialRef, projectId, ...base } = params;
+  const { credentialRef, projectId, requestedBy: requestedByRaw, ...base } = params;
   if (!validateProvidersDiscoverParams(base)) {
     return {
       ok: false,
@@ -199,6 +209,10 @@ function parseDiscoverParams(
   if (!parsedProject.ok) {
     return parsedProject;
   }
+  const requestedBy = parseRequestedBy(requestedByRaw);
+  if (!requestedBy.ok) {
+    return requestedBy;
+  }
   if (credentialRef === undefined) {
     return { ok: true, projectId: parsedProject.value };
   }
@@ -207,6 +221,7 @@ function parseDiscoverParams(
       ok: true,
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
+      ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -227,10 +242,13 @@ export function connectCardFields(providerId: string): {
   card?: KnownProviderCard;
   account?: ProviderAccount;
   links?: ProviderPageLinks;
+  kinds?: ProviderOfferKind[];
 } {
   const card = getKnownProvider(providerId)?.card;
   const account = curatedProviderAccount(providerId);
   const links = curatedProviderPageLinks(providerId);
+  // What the provider offers, from its catalogue file: the card lists it.
+  const kinds = curatedProviderOffers(providerId);
   return {
     ...(card
       ? {
@@ -243,12 +261,20 @@ export function connectCardFields(providerId: string): {
       : {}),
     ...(account ? { account } : {}),
     ...(links ? { links } : {}),
+    ...(kinds.length > 0 ? { kinds } : {}),
   };
 }
 
-function parseConnectParams(
-  params: Record<string, unknown>,
-): { ok: true; credentialRef: VaultRef; projectId?: string; accountPlan?: boolean } | { ok: false; message: string } {
+function parseConnectParams(params: Record<string, unknown>):
+  | {
+      ok: true;
+      credentialRef: VaultRef;
+      projectId?: string;
+      accountPlan?: boolean;
+      holdBillingUses?: boolean;
+      requestedBy?: string;
+    }
+  | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }
@@ -275,9 +301,17 @@ function parseConnectParams(
   if (accountPlan !== undefined && typeof accountPlan !== "boolean") {
     return { ok: false, message: "accountPlan must be true or false" };
   }
+  const holdBillingUses = params.holdBillingUses;
+  if (holdBillingUses !== undefined && typeof holdBillingUses !== "boolean") {
+    return { ok: false, message: "holdBillingUses must be true or false" };
+  }
   const parsedProject = parseProjectId(projectId);
   if (!parsedProject.ok) {
     return parsedProject;
+  }
+  const requestedBy = parseRequestedBy(params.requestedBy);
+  if (!requestedBy.ok) {
+    return requestedBy;
   }
   try {
     return {
@@ -285,6 +319,8 @@ function parseConnectParams(
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
       ...(accountPlan !== undefined ? { accountPlan } : {}),
+      ...(holdBillingUses === true ? { holdBillingUses } : {}),
+      ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -318,16 +354,57 @@ function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; targe
   if (!resolved.target.baseUrl?.trim()) {
     return false;
   }
-  const known = getKnownProvider(resolved.providerId);
-  const allowed = [
-    getProvider(resolved.providerId)?.baseUrl,
+  const allowed = [getProvider(resolved.providerId)?.baseUrl, ...officialProviderEndpoints(resolved.providerId)]
+    .filter((url): url is string => typeof url === "string" && url.length > 0)
+    .map(trimSlash);
+  return allowed.includes(trimSlash(resolved.target.baseUrl));
+}
+
+/** The endpoints a provider's known entry offers: its default, its per-API bases and its card regions. */
+function officialProviderEndpoints(providerId: string): string[] {
+  const known = getKnownProvider(providerId);
+  return [
     known?.baseUrl,
     ...Object.values(known?.baseUrlByApi ?? {}),
     ...(known?.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
   ]
     .filter((url): url is string => typeof url === "string" && url.length > 0)
     .map(trimSlash);
-  return allowed.includes(trimSlash(resolved.target.baseUrl));
+}
+
+/**
+ * Where a connection will send a Vault item linked by reference, for the check
+ * that keeps an existing key from going to a host the caller chose
+ * (vault/provider-credential-destination.ts).
+ */
+function providerCredentialDestination(
+  providerId: string,
+  params: { baseUrl?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
+): ProviderCredentialDestination {
+  const knownProvider = getKnownProvider(providerId) !== undefined;
+  const baseUrl = params.baseUrl?.trim() ? params.baseUrl : undefined;
+  const storedBaseUrl = getProvider(providerId)?.baseUrl;
+  return {
+    ...(baseUrl ? { baseUrl } : {}),
+    // With no endpoint named, a known provider connects at its own default;
+    // anything else falls back to a default of its type or the config's.
+    ownEndpoint: !baseUrl && knownProvider && params.defaultsToOwnEndpoint,
+    official: officialProviderEndpoints(providerId),
+    knownProvider,
+    ...(storedBaseUrl ? { storedBaseUrl } : {}),
+    ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
+  };
+}
+
+/** The agent whose `providers` tool sent the request (agents/tools/providers.ts), when one did. */
+function parseRequestedBy(value: unknown): { ok: true; value?: string } | { ok: false; message: string } {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== "string" || !value.trim() || value.length > 200) {
+    return { ok: false, message: "requestedBy must be a non-empty string" };
+  }
+  return { ok: true, value: value.trim() };
 }
 
 function resolveProviderTarget(p: {
@@ -454,7 +531,6 @@ export const providersHandlers: GatewayRequestHandlers = {
           }),
           discovery,
           meta: parsed.value.meta,
-          position: parsed.value.position,
         },
         "operator",
       );
@@ -568,34 +644,12 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "providers.setOrder": async ({ params, respond }) => {
-    if (!validateProvidersSetOrderParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.setOrder params: ${formatValidationErrors(validateProvidersSetOrderParams.errors)}`,
-        ),
-      );
-      return;
-    }
-    const { ids } = params as { ids: string[] };
-    try {
-      setProviderOrder(ids);
-      emitCatalogChanged("providers.setOrder");
-      respond(true, { ok: true }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-    }
-  },
-
   // Per-provider ACCOUNT (auth-profile) failover order. `order` is the ordered
   // list of profile ids for ONE provider (e.g. anthropic:default before
   // anthropic:work). This is what resolveAuthProfileOrder reads, so the
   // model-fallback engine tries the operator's preferred account first, then
   // falls over (cooldown-aware) to the next. An empty `order` clears the explicit
-  // order (back to round-robin). Distinct from providers.setOrder (provider-level).
+  // order (back to round-robin). The provider-level order is the routing store's `providerOrder`.
   "providers.setAccountOrder": async ({ params, respond }) => {
     if (!validateProvidersSetAccountOrderParams(params)) {
       respond(
@@ -801,6 +855,13 @@ export const providersHandlers: GatewayRequestHandlers = {
               label: "default",
               ref: credentialInput.credentialRef,
               projectId: credentialInput.projectId,
+              // A stored connection's own endpoint, or the payload's: an inline
+              // payload naming none is probed at its type's default.
+              destination: providerCredentialDestination(resolved.providerId, {
+                baseUrl: resolved.target.baseUrl,
+                defaultsToOwnEndpoint: false,
+                requestedBy: credentialInput.requestedBy,
+              }),
             },
             async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
           )
@@ -834,7 +895,7 @@ export const providersHandlers: GatewayRequestHandlers = {
   // /models scan would override the curated set); an aggregator / unknown
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
-  "providers.connect": async ({ params, respond }) => {
+  "providers.connect": async ({ params, respond, client }) => {
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
@@ -897,6 +958,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         label,
         ref: credentialInput.credentialRef,
         projectId: credentialInput.projectId,
+        destination: providerCredentialDestination(providerId, {
+          baseUrl: parsed.value.baseUrl,
+          defaultsToOwnEndpoint: true,
+          requestedBy: credentialInput.requestedBy,
+        }),
       };
       const storedCredential =
         providerId === "kimi" || providerId === "moonshot"
@@ -932,12 +998,15 @@ export const providersHandlers: GatewayRequestHandlers = {
           ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
         }),
         agentDir: resolvePlayerOneCodingAgentDir(),
+        // A new key's uses that can bill start off until the last step of adding confirms them.
+        // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
+        ...(credentialInput.holdBillingUses || !isOperatorCaller(client) ? { holdBillingUses: true } : {}),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);
       }
       // 3) Connection -> providers store. EVERY connected provider gets a store
-      //    entry so it appears in the Settings -> Providers list (the overlay
+      //    entry so it appears in the Admin → Accounts list (the overlay
       //    surfaces it as a config models.providers entry the UI lists). A KNOWN
       //    curated built-in connects discovery:FALSE -- its models come from the
       //    curated catalogue, not a live /models scan -- while still showing in
@@ -960,7 +1029,6 @@ export const providersHandlers: GatewayRequestHandlers = {
           }),
           discovery,
           meta: parsed.value.meta,
-          position: parsed.value.position,
         },
         "connect",
       );
@@ -1003,7 +1071,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     try {
       // From the manifests, not a load of every provider plugin: the first
-      // Providers page open used to pay for that (#824).
+      // Accounts page open used to pay for that (#824).
       const plugins = resolveAvailableProviders({ config: loadConfig() });
       const seen = new Set<string>();
       const available: Array<Record<string, unknown>> = [];
@@ -1042,7 +1110,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         }
       }
       for (const row of available) {
-        Object.assign(row, connectCardFields(String(row.id)));
+        // What a new key or sign-in would serve and how it would bill: the Add an account dialog groups and labels
+        // its cards by these, rather than working out a sign-in's kinds itself.
+        Object.assign(row, connectCardFields(String(row.id)), { newAccount: newAccountPreview(String(row.id)) });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
@@ -1052,6 +1122,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         authKinds: ["api_key"],
         connectableByAgent: true,
         custom: true,
+        newAccount: newAccountPreview("custom"),
       });
       respond(true, { providers: available }, undefined);
     } catch (err) {

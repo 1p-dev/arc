@@ -185,8 +185,8 @@ describe("providers.* handlers", () => {
     await call("providers.setEnabled", { id: "a", enabled: false }).run();
     expect(getProvider("a")?.enabled).toBe(false);
 
-    await call("providers.setOrder", { ids: ["b", "a"] }).run();
-    expect(readProviders().map((p) => p.id)).toEqual(["b", "a"]);
+    // There is one provider order, the routing store's, so the RPC that wrote a second one is gone.
+    expect(providersHandlers["providers.setOrder"]).toBeUndefined();
 
     const del = call("providers.delete", { id: "a" });
     await del.run();
@@ -324,6 +324,24 @@ describe("providers.* handlers", () => {
     expect(ok(respond)?.[0]).toBe(false);
     expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
     expect(readProviders()).toHaveLength(0); // nothing persisted
+  });
+
+  it("connect and discover take requestedBy only as a non-empty string, before anything is linked", async () => {
+    for (const [method, requestedBy] of [
+      ["providers.connect", 7],
+      ["providers.connect", " "],
+      ["providers.discover", ["main"]],
+    ] as const) {
+      const { respond, run } = call(method, {
+        provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1" },
+        credentialRef: { source: "vault", provider: "player-one", id: "captured-item" },
+        requestedBy,
+      });
+      await run();
+      expect(ok(respond)?.[0]).toBe(false);
+      expect(ok(respond)?.[2]?.message).toMatch(/requestedBy/);
+    }
+    expect(readProviders()).toHaveLength(0);
   });
 
   it("connect rejects raw strings and legacy vault tokens", async () => {

@@ -30,32 +30,14 @@ describe("config schema regressions", () => {
     expect(res.ok).toBe(true);
   });
 
-  it('accepts memorySearch fallback "voyage"', () => {
+  it("reads a stored memorySearch and memory backend as absent, never refusing the config, and the boot's migration removes them", () => {
     const res = validateConfigObject({
-      agents: {
-        defaults: {
-          memorySearch: {
-            fallback: "voyage",
-          },
-        },
-      },
+      memory: { backend: "qmd", citations: "off" },
+      agents: { defaults: { memorySearch: { provider: "mistral", fallback: "voyage" } } },
     });
-
     expect(res.ok).toBe(true);
-  });
-
-  it('accepts memorySearch provider "mistral"', () => {
-    const res = validateConfigObject({
-      agents: {
-        defaults: {
-          memorySearch: {
-            provider: "mistral",
-          },
-        },
-      },
-    });
-
-    expect(res.ok).toBe(true);
+    expect(res.ok ? JSON.stringify(res.config) : "").not.toContain("memorySearch");
+    expect(res.ok ? res.config.memory : undefined).toEqual({ citations: "off" });
   });
 
   it("accepts safe iMessage remoteHost", () => {
@@ -123,14 +105,10 @@ describe("config schema regressions", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("accepts pdf default model and limits", () => {
+  it("accepts the pdf limits", () => {
     const res = validateConfigObject({
       agents: {
         defaults: {
-          pdfModel: {
-            primary: "anthropic/claude-opus-4-6",
-            fallbacks: ["openai/gpt-5-mini"],
-          },
           pdfMaxBytesMb: 12,
           pdfMaxPages: 25,
         },
@@ -144,7 +122,6 @@ describe("config schema regressions", () => {
     const res = validateConfigObject({
       agents: {
         defaults: {
-          pdfModel: { primary: "openai/gpt-5-mini" },
           pdfMaxBytesMb: 0,
           pdfMaxPages: 0,
         },

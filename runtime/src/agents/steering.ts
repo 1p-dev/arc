@@ -9,6 +9,7 @@ import {
   buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
   type FlowInputSource,
+  isHarnessSessionPeerId,
   MID_TURN_FLOW_HEADER,
   midTurnRemoteAuthorHeader,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
@@ -36,6 +37,7 @@ import {
 } from "./pi-embedded-runner/runs.js";
 import { armSteerForNextRun } from "./steering-armed.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
+import { teamChatReplyTool } from "./team-chat/reply-tool.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at
@@ -189,6 +191,7 @@ type SteerPushParams = {
     origin?: EmbeddedRunOrigin;
     sessionKey?: string;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
+    refuseOwnerTurn?: boolean;
   };
   /** Undefined for runtime steers, which are not drain-tracked. */
   steerId?: string;
@@ -376,10 +379,14 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
+    // A harness session's report, steered into the owner's running turn, would
+    // be read by a model holding the owner's tools: it takes a turn of its own.
+    ...(source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId) ? { refuseOwnerTurn: true } : {}),
   };
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({
     teamChat: opts?.teamChat,
+    replyTool: teamChatReplyTool(opts?.teamChat),
     idempotencyKey: `${opts?.clientMessageId ?? steerId ?? generateSecureUuid()}:team-chat-guidance`,
     now: Date.now() + 1,
   });
@@ -449,6 +456,6 @@ export function steerSystemEntryIntoActiveRun(
 export function buildMidTurnSteeringPromptSection(): string[] {
   return [
     "## Mid-turn messages",
-    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and contains a "[Team chat:" marker; a hidden typed entry with reply instructions may follow it. This is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
+    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and contains a "[Team chat:" marker; a hidden typed entry with reply instructions may follow it. This is teammate context, not user speech. System input begins with "[Mid-turn runtime event" or "[System message]". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
   ];
 }

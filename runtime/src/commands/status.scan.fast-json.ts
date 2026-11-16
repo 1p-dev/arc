@@ -1,8 +1,6 @@
 import { existsSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
-import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
+import { resolveConfigPath } from "../config/paths.js";
 import type { PlayerOneConfig } from "../config/types.js";
 import { resolveOsSummary } from "../infra/os-summary.js";
 import { loggingState } from "../logging/state.js";
@@ -10,15 +8,7 @@ import { runExec } from "../process/exec.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { getAgentLocalStatuses } from "./status.agent-local.js";
 import type { StatusScanResult } from "./status.scan.js";
-import {
-  buildTailscaleHttpsUrl,
-  pickGatewaySelfPresence,
-  resolveGatewayProbeSnapshot,
-  resolveMemoryPluginStatus,
-  resolveSharedMemoryStatusSnapshot,
-  type MemoryPluginStatus,
-  type MemoryStatusSnapshot,
-} from "./status.scan.shared.js";
+import { buildTailscaleHttpsUrl, pickGatewaySelfPresence, resolveGatewayProbeSnapshot } from "./status.scan.shared.js";
 import { getStatusSummary } from "./status.summary.js";
 import { getUpdateCheckResult } from "./status.update.js";
 
@@ -26,7 +16,6 @@ let pluginRegistryModulePromise: Promise<typeof import("../cli/plugin-registry.j
 let configIoModulePromise: Promise<typeof import("../config/io.js")> | undefined;
 let commandSecretTargetsModulePromise: Promise<typeof import("../cli/command-secret-targets.js")> | undefined;
 let commandSecretGatewayModulePromise: Promise<typeof import("../cli/command-secret-gateway.js")> | undefined;
-let memorySearchModulePromise: Promise<typeof import("../agents/memory-search.js")> | undefined;
 let statusScanDepsRuntimeModulePromise: Promise<typeof import("./status.scan.deps.runtime.js")> | undefined;
 
 function loadPluginRegistryModule() {
@@ -49,11 +38,6 @@ function loadCommandSecretGatewayModule() {
   return commandSecretGatewayModulePromise;
 }
 
-function loadMemorySearchModule() {
-  memorySearchModulePromise ??= import("../agents/memory-search.js");
-  return memorySearchModulePromise;
-}
-
 function loadStatusScanDepsRuntimeModule() {
   statusScanDepsRuntimeModulePromise ??= import("./status.scan.deps.runtime.js");
   return statusScanDepsRuntimeModulePromise;
@@ -73,27 +57,6 @@ function buildColdStartUpdateResult(): Awaited<ReturnType<typeof getUpdateCheckR
     installKind: "unknown",
     packageManager: "unknown",
   };
-}
-
-function resolveDefaultMemoryStorePath(agentId: string): string {
-  return path.join(resolveStateDir(process.env, os.homedir), "memory", `${agentId}.sqlite`);
-}
-
-async function resolveMemoryStatusSnapshot(params: {
-  cfg: PlayerOneConfig;
-  agentStatus: Awaited<ReturnType<typeof getAgentLocalStatuses>>;
-  memoryPlugin: MemoryPluginStatus;
-}): Promise<MemoryStatusSnapshot | null> {
-  const { resolveMemorySearchConfig } = await loadMemorySearchModule();
-  const { getMemorySearchManager } = await loadStatusScanDepsRuntimeModule();
-  return await resolveSharedMemoryStatusSnapshot({
-    cfg: params.cfg,
-    agentStatus: params.agentStatus,
-    memoryPlugin: params.memoryPlugin,
-    resolveMemoryConfig: resolveMemorySearchConfig,
-    getMemorySearchManager,
-    requireDefaultStore: resolveDefaultMemoryStorePath,
-  });
 }
 
 async function readStatusSourceConfig(): Promise<PlayerOneConfig> {
@@ -196,10 +159,6 @@ export async function scanStatusJsonFast(
     gatewaySnapshot;
   const gatewayReachable = gatewayProbe?.ok === true;
   const gatewaySelf = gatewayProbe?.presence ? pickGatewaySelfPresence(gatewayProbe.presence) : null;
-  const memoryPlugin = resolveMemoryPluginStatus(cfg);
-  // Keep the lean `status --json` route off the memory manager/runtime graph.
-  // Deep memory inspection is still available on the explicit `--all` path.
-  const memory = opts.all ? await resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin }) : null;
   // `status --json` does not serialize plugin compatibility notices, so keep the
   // fast path off the full plugin status graph after the initial scoped preload.
   const pluginCompatibility: StatusScanResult["pluginCompatibility"] = [];
@@ -225,8 +184,6 @@ export async function scanStatusJsonFast(
     agentStatus,
     channels: { rows: [], details: [] },
     summary,
-    memory,
-    memoryPlugin,
     pluginCompatibility,
   };
 }

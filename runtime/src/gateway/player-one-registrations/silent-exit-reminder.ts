@@ -22,14 +22,20 @@
 // broken. See engram/concepts/problems/player-one-plugin-double-evaluation.md.
 
 import { randomUUID } from "node:crypto";
+import { isStopAbortReason } from "../../agents/abort-reason.js";
 import {
   clearAutoBumpPending,
   markAutoBumpPending,
   peekAutoBumpPending,
 } from "../../agents/announce-suppression/auto-bump.js";
+import { peekRecentSessionAbort } from "../../agents/session-abort-record.js";
+import { reportOriginFor } from "../../agents/turn-origin.js";
+import { standingWorkerStop } from "../../jobs/lifecycle/worker-stop-state.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
+import { workerStatusFromHookOutcome } from "../../jobs/store/worker-ledger.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
+import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
 
 /**
@@ -68,8 +74,40 @@ interface ReminderDeps {
     deliver: boolean;
     idempotencyKey?: string;
     channel?: string;
+    inputProvenance?: InputProvenance;
   }) => Promise<{ runId?: string }>;
   logger: { info: (msg: string) => void; warn: (msg: string) => void };
+}
+
+/**
+ * Is this run end a stop's doing, or the end of a turn of a worker a stop
+ * still stands on? Then it is no silent exit, and the reminder would
+ * contradict the stop. Three witnesses, since no one of them sees every stop:
+ *
+ * - a standing stop (`worker-stop-state.ts`): the ledger row is cancelled, or
+ *   the session row is halted. This also covers a later turn of a stopped
+ *   worker, one a timer or a callback started, until a job resume or its
+ *   manager lifts the stop.
+ * - the hook's own verdict: a killed, reset or deleted session, which the
+ *   ledger hook records as cancelled a moment after this one runs.
+ * - the stop the gateway queued for this very run (`session-abort-record.ts`):
+ *   the operator's Stop, which halts nothing, and a manager's stop whose halt
+ *   has not reached the session row yet. Matched by run, so a stop does not
+ *   speak for a later turn of the same session. The ids are the same one: a
+ *   spawned run is registered under the run id the gateway answers with, and
+ *   a later turn re-registers the session's run under its own
+ *   (`gateway/session-subagent-reactivation.ts`).
+ */
+function stopBehindRunEnd(sessionKey: string, event: { runId?: string; outcome?: string }): string | undefined {
+  const standing = standingWorkerStop(sessionKey);
+  if (standing) {
+    return standing;
+  }
+  if (event.outcome !== undefined && workerStatusFromHookOutcome(event.outcome) === "cancelled") {
+    return event.outcome;
+  }
+  const abort = peekRecentSessionAbort(sessionKey);
+  return abort && abort.runId === event.runId && isStopAbortReason(abort.reason) ? abort.reason : undefined;
 }
 
 async function handleSubagentEnded(
@@ -102,8 +140,10 @@ async function handleSubagentEnded(
   }
 
   let claimed;
+  let stop: string | undefined;
   try {
     claimed = findClaimedTasksForSession(sessionKey);
+    stop = claimed.length > 0 ? stopBehindRunEnd(sessionKey, event) : undefined;
   } catch (err) {
     deps.logger.warn(`silent-exit-reminder: claim lookup failed for ${sessionKey}: ${(err as Error)?.message ?? err}`);
     return;
@@ -113,6 +153,17 @@ async function handleSubagentEnded(
     // Worker closed its task properly. Clear any stale reminder mark so
     // a future silent exit on a reused sessionKey can be reminded again.
     REMINDED.delete(sessionKey);
+    return;
+  }
+
+  // Skip a worker that was told to stop: the reminder says "continue, then
+  // close the task", the opposite of every stop. `worker_cancel` marks the
+  // ledger row cancelled and leaves the task claimed, and task_complete and
+  // task_fail both refuse a cancelled worker, so the reminder would also ask
+  // for a call that cannot succeed. The stop used to count as the operator's
+  // own message, and the engagement skip above hid this case by accident.
+  if (stop) {
+    deps.logger.info(`silent-exit-reminder: skipping ${sessionKey} -- worker is stopped (${stop})`);
     return;
   }
 
@@ -162,6 +213,15 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
         deliver: !!channel,
         idempotencyKey: randomUUID(),
         ...(channel ? { channel } : {}),
+        // The runtime's reminder, never a person's message: undeclared, it
+        // marked the worker's chat as one a person had written in.
+        // It carries the more outside of the origin of the run that exited
+        // and the worker's own, the work it continues.
+        inputProvenance: runtimeNoticeInputProvenance(
+          "silent_exit_reminder",
+          undefined,
+          reportOriginFor({ runId: event.runId, sessionKey }),
+        ),
       })
       .catch((err) => {
         deps.logger.warn(

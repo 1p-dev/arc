@@ -49,7 +49,7 @@ import {
   verifyCapturedChatTrashGenerationsAbsent,
 } from "../../runtime/src/gateway/chat-trash-proof.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { requireNodeSqlite } from "../../runtime/src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../runtime/src/infra/node-sqlite.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../../runtime/src/sessions/transcript-records.js";
 import {
   upsertCompactionReport,

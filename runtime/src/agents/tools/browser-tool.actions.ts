@@ -5,6 +5,7 @@ import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { describeOpenTabs } from "../../browser/errors.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
+import { MASKED_VALUE, maskSecretValues, type SecretFieldProbe, VALUE_ROLES } from "../../browser/secret-fields.js";
 import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { wrapExternalContent } from "../../security/external-content.js";
@@ -46,6 +47,8 @@ type BrowserProxyRequest = (opts: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
+  /** Do not escalate an unserved route to the whole protocol: the caller falls back itself. */
+  holdToProxy?: boolean;
 }) => Promise<unknown>;
 
 function wrapBrowserExternalJson(params: {
@@ -178,6 +181,8 @@ export async function executeSnapshotAction(params: {
   baseUrl?: string;
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
+  /** Masks the value of every secret field in the snapshot handed back (see browser-tool.secrets.ts). */
+  secretProbe?: SecretFieldProbe;
 }): Promise<AgentToolResult<unknown>> {
   const { input, baseUrl, profile, proxyRequest } = params;
   const snapshotDefaults = browserToolActionDeps.loadConfig().browser?.snapshotDefaults;
@@ -243,7 +248,9 @@ export async function executeSnapshotAction(params: {
         profile,
       });
   if (snapshot.format === "ai") {
-    const extractedText = snapshot.snapshot ?? "";
+    const extractedText = params.secretProbe
+      ? (await maskSecretValues(snapshot.snapshot ?? "", params.secretProbe, snapshot.targetId || targetId)).snapshot
+      : (snapshot.snapshot ?? "");
     const wrappedSnapshot = wrapExternalContent(extractedText, {
       source: "browser",
       includeWarning: true,
@@ -289,7 +296,17 @@ export async function executeSnapshotAction(params: {
     );
   }
   {
-    const { browserRelaunched, ...payload } = snapshot;
+    const { browserRelaunched, ...rest } = snapshot;
+    // The raw accessibility nodes carry a field's value and have no actionable ref to ask the page about, so
+    // where the browser does not mask its own snapshot every value-role node's value is masked.
+    const payload = params.secretProbe
+      ? {
+          ...rest,
+          nodes: rest.nodes.map((node) =>
+            node.value && VALUE_ROLES.has((node.role ?? "").toLowerCase()) ? { ...node, value: MASKED_VALUE } : node,
+          ),
+        }
+      : rest;
     const wrapped = wrapBrowserExternalJson({
       kind: "snapshot",
       payload,
@@ -351,6 +368,8 @@ export async function executeActAction(params: {
   baseUrl?: string;
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
+  /** Toward a person's browser: hold the relay off for this act, as `relay: false` does for a call. */
+  holdToProxy?: boolean;
 }): Promise<AgentToolResult<unknown>> {
   const { request, baseUrl, profile, proxyRequest } = params;
   try {
@@ -361,6 +380,7 @@ export async function executeActAction(params: {
           profile,
           body: request,
           timeoutMs: resolveBrowserActionTransportTimeoutMs(request),
+          ...(params.holdToProxy ? { holdToProxy: true } : {}),
         })
       : await browserToolActionDeps.browserAct(baseUrl, request, {
           profile,

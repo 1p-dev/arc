@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw, Eraser } from "lucide-react";
+import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw, Eraser, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Select,
@@ -9,7 +9,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { SectionCount, SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
+import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
+import { ShellSearchField } from "@/components/shell/ShellSearchField";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { fuzzyMatch } from "@/lib/fuzzy-match";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,17 +70,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // Pending drafts: we edit local state, then save.
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
   const [pendingAllow, setPendingAllow] = useState<string[] | null>(null);
-  /** Legend-driven chip filter. Empty set = show all sources. Click a
-   *  legend item to include only that source; click again to remove. */
+  /** The sources chosen in the segmented control. Empty = show every source;
+   *  each segment adds its source to the set or takes it out. */
   const [chipFilter, setChipFilter] = useState<Set<string>>(new Set());
-  const toggleChipFilter = (source: string) => {
-    setChipFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(source)) next.delete(source);
-      else next.add(source);
-      return next;
-    });
-  };
+  const [toolQuery, setToolQuery] = useState("");
   const [pendingDeny, setPendingDeny] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
@@ -123,9 +121,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
    *
    * A group template names many core tools (`exec`, `read`, `write` and the
    * rest of TOOLS_CODING reach a worker through TOOLS_ANY_ACTIVE) but not all
-   * of them: thirteen a coding agent can call -- memory_search, memory_get,
-   * the sessions_* family, agent_chat, subagents, cron, webhook, image --
-   * appear in no template, and a `full` agent has sixteen. Reading the
+   * of them: those a coding agent can call -- the sessions_* family,
+   * agent_chat, subagents, cron, webhook, image -- appear in no template,
+   * and a `full` agent has more. Reading the
    * template alone told the tab those tools did not exist, so the deny picker
    * refused to offer them and the chip preview under-reported the agent.
    *
@@ -195,7 +193,6 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // Unified-chip classification. Must stay above early returns so the hook
   // count is stable across renders (else React throws "more hooks than
   // previous render" when the loading-branch first resolves to data).
-  type ToolSource = "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable";
   type EffectiveChip = { name: string; source: ToolSource; description?: string };
 
   const effectiveChips = useMemo<EffectiveChip[]>(() => {
@@ -319,13 +316,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
 
   if (loadError) {
     return (
-      <div
-        role="status"
-        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
-      >
-        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-        {loadError}
-      </div>
+      <Notice role="status" tone="danger" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>{loadError}</NoticeText>
+      </Notice>
     );
   }
 
@@ -343,322 +337,288 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
 
   if (!state || !catalogue) {
     return (
-      <div
-        role="status"
-        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
-      >
-        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-        Tool configuration is unavailable.
-      </div>
+      <Notice role="status" tone="danger" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>Tool configuration is unavailable.</NoticeText>
+      </Notice>
     );
   }
 
   const profileLabel = effectiveProfile;
   const canEditOverrides = !hasAgentPolicy || pendingGroup !== null;
 
+  const total =
+    counts["agent-config"] + counts.group + counts.profile + counts.override + counts.discoverable;
+  const available = total - counts.discoverable;
+  const sourceFilters = TOOL_SOURCE_FILTERS.filter((entry) => entry.always || counts[entry.source] > 0);
+  const query = toolQuery.trim();
+  const visibleChips = effectiveChips
+    .filter((c) => chipFilter.size === 0 || chipFilter.has(c.source))
+    .filter((c) => !query || fuzzyMatch(query, [c.name, c.description ?? ""]));
+
+  // One section on the page frame: the header with the count, the group and
+  // its overrides, then the tools themselves under their own heading. No card
+  // holds any of it; the tools' recessed track is the one surface.
   return (
-    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
-      {/* Header strip: group + stats ---------------------------------- */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Select
-          value={effectiveGroup}
-          onValueChange={(v) => {
-            if (hasAgentPolicy && pendingGroup === null) {
-              setPendingAllow([]);
-              setPendingDeny([]);
-            }
-            setPendingGroup(v);
-          }}
-          disabled={saving}
-        >
-          <SelectTrigger aria-label="Tool group" className="h-8 w-40">
-            <SelectValue placeholder={hasAgentPolicy ? "Custom tools" : "Pick a group"} />
-          </SelectTrigger>
-          <SelectContent>
-            {catalogue.groups.map((g) => (
-              <SelectItem key={g.id} value={g.id}>
-                <span className="flex items-center gap-2">
-                  <span>{g.label}</span>
-                  {g.deprecated ? (
-                    <Badge variant="outline" className="text-[10px]">
-                      deprecated
-                    </Badge>
-                  ) : null}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+    <div data-testid="agent-tools" className="flex flex-col gap-8">
+      <section aria-labelledby="agent-tools-heading" className="space-y-4">
+        <SectionHeader
+          headingId="agent-tools-heading"
+          title="Tools"
+          count={<SectionCount value={available} total={total} label="loaded" />}
+          description={
+            groupInfo
+              ? groupInfo.description
+              : hasAgentPolicy
+                ? "This agent has its own restricted tool setup."
+                : "The tools this agent may call: its group's, plus what is allowed below, less what is denied."
+          }
+          actions={
+            !captureDisabled ? (
+              <div className="flex items-baseline gap-2 whitespace-nowrap text-xs text-muted-foreground">
+                {liveCapture ? (
+                  <>
+                    <span className="text-sm font-semibold text-foreground tabular-nums">
+                      {liveCapture.count}
+                    </span>
+                    <span>in its last prompt · {formatAge(liveCapture.capturedAt)}</span>
+                  </>
+                ) : (
+                  <span>No prompt captured yet: send it a message</span>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 self-center px-0"
+                  onClick={() => void fetchLiveCount()}
+                  disabled={liveLoading}
+                  title="Refresh live count"
+                  aria-label="Refresh live count"
+                >
+                  <RefreshCw
+                    aria-hidden="true"
+                    className={cn("h-3.5 w-3.5", liveLoading && "animate-spin")}
+                  />
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {profileLabel ? (
-            <span>
-              profile{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">
-                {profileLabel}
-              </code>
-            </span>
-          ) : null}
-          {hasAgentPolicy ? (
-            <span className="whitespace-nowrap italic text-amber-700 dark:text-amber-300">
-              custom tools
-            </span>
-          ) : !state.stored ? (
-            <span className="whitespace-nowrap italic">role default</span>
-          ) : (
-            <span className="whitespace-nowrap italic text-foreground/70">operator override</span>
-          )}
-        </div>
-
-        {!captureDisabled && (
-        <div className="ml-auto flex items-baseline gap-2 whitespace-nowrap text-xs text-muted-foreground">
-          {liveCapture ? (
-            <>
-              <span className="text-base font-semibold text-foreground tabular-nums">
-                {liveCapture.count}
-              </span>
-              <span>loaded · {formatAge(liveCapture.capturedAt)}</span>
-            </>
-          ) : (
-            <span className="italic">no live capture — send a message to populate</span>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 px-1.5"
-            onClick={() => void fetchLiveCount()}
-            disabled={liveLoading}
-            title="Refresh live count"
-            aria-label="Refresh live count"
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Select
+            value={effectiveGroup}
+            onValueChange={(v) => {
+              if (hasAgentPolicy && pendingGroup === null) {
+                setPendingAllow([]);
+                setPendingDeny([]);
+              }
+              setPendingGroup(v);
+            }}
+            disabled={saving}
           >
-            <RefreshCw
-              aria-hidden="true"
-              className={cn("h-3.5 w-3.5", liveLoading && "animate-spin")}
-            />
-          </Button>
+            <SelectTrigger aria-label="Tool group" className="h-8 w-40">
+              <SelectValue placeholder={hasAgentPolicy ? "Custom tools" : "Pick a group"} />
+            </SelectTrigger>
+            <SelectContent>
+              {catalogue.groups.map((g) => (
+                <SelectItem key={g.id} value={g.id}>
+                  {g.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {profileLabel ? (
+              <span>
+                profile{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">
+                  {profileLabel}
+                </code>
+              </span>
+            ) : null}
+            {hasAgentPolicy ? (
+              <span className="whitespace-nowrap italic text-amber-700 dark:text-amber-300">
+                custom tools
+              </span>
+            ) : !state.stored ? (
+              <span className="whitespace-nowrap italic">role default</span>
+            ) : (
+              <span className="whitespace-nowrap italic text-foreground/70">operator override</span>
+            )}
+          </div>
         </div>
-        )}
-      </div>
 
-      {/* Group description + notes on separate lines so the relationship
-          reads as "here's what this group is" then "and here's when to
-          use it". Cramming both onto one line with "Use for ..." running
-          in made the role-default pill look like part of the sentence. */}
-      {groupInfo ? (
-        <div className="-mt-2 space-y-0.5">
-          <p className="text-xs text-muted-foreground">{groupInfo.description}</p>
-          {groupInfo.notes ? (
-            <p className="text-xs italic text-muted-foreground/70">{groupInfo.notes}</p>
-          ) : null}
-        </div>
-      ) : hasAgentPolicy ? (
-        <div className="-mt-2 space-y-0.5">
-          <p className="text-xs text-muted-foreground">
-            This agent has its own restricted tool setup.
-          </p>
-          <p className="text-xs italic text-amber-700 dark:text-amber-300">
+        {groupInfo?.notes ? (
+          <p className="-mt-2 text-xs italic text-muted-foreground/70">{groupInfo.notes}</p>
+        ) : !groupInfo && hasAgentPolicy ? (
+          <p className="-mt-2 text-xs italic text-amber-700 dark:text-amber-300">
             Choose a named group only when you intend to replace it.
           </p>
-        </div>
-      ) : null}
+        ) : null}
 
-      {/* Overrides: tight two-row block ------------------------------- */}
-      <section className="space-y-2 rounded-xl border bg-muted/20 p-3">
-        <div className="flex items-center gap-2">
-          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">
-            Also allow
-          </span>
-          <div className="flex flex-1 flex-wrap items-center gap-1.5">
-            {effectiveAllow.length === 0 ? (
-              <span className="text-xs text-muted-foreground/70">no additions</span>
-            ) : (
-              effectiveAllow.map((name) => (
-                <OverrideChip
-                  key={name}
-                  name={name}
-                  info={toolsByName.get(name)}
-                  accent="allow"
-                  onRemove={
-                    canEditOverrides
-                      ? () =>
-                          setPendingAllow((prev) =>
-                            (prev ?? effectiveAllow).filter((t) => t !== name),
-                          )
-                      : undefined
-                  }
-                />
-              ))
-            )}
+        {/* Overrides: two rows on the page, hairlines above, between and
+            below, never a tinted box of their own ------------------------ */}
+        <section className="divide-y divide-border border-y border-border">
+          <div className="flex items-center gap-2 py-2.5">
+            <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">
+              Also allow
+            </span>
+            <div className="flex flex-1 flex-wrap items-center gap-1.5">
+              {effectiveAllow.length === 0 ? (
+                <span className="text-xs text-muted-foreground/70">no additions</span>
+              ) : (
+                effectiveAllow.map((name) => (
+                  <OverrideChip
+                    key={name}
+                    name={name}
+                    info={toolsByName.get(name)}
+                    accent="allow"
+                    onRemove={
+                      canEditOverrides
+                        ? () =>
+                            setPendingAllow((prev) =>
+                              (prev ?? effectiveAllow).filter((t) => t !== name),
+                            )
+                        : undefined
+                    }
+                  />
+                ))
+              )}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0 text-xs"
+              onClick={() => setDrawerMode("allow")}
+              disabled={saving || !canEditOverrides}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" /> Add
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 shrink-0"
-            onClick={() => setDrawerMode("allow")}
-            disabled={saving || !canEditOverrides}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" /> Add
-          </Button>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Deny</span>
-          <div className="flex flex-1 flex-wrap items-center gap-1.5">
-            {effectiveDeny.length === 0 ? (
-              <span className="text-xs text-muted-foreground/70">no removals</span>
-            ) : (
-              effectiveDeny.map((name) => (
-                <OverrideChip
-                  key={name}
-                  name={name}
-                  info={toolsByName.get(name)}
-                  accent="deny"
-                  onRemove={
-                    canEditOverrides
-                      ? () =>
-                          setPendingDeny((prev) =>
-                            (prev ?? effectiveDeny).filter((t) => t !== name),
-                          )
-                      : undefined
-                  }
-                />
-              ))
-            )}
+          <div className="flex items-center gap-2 py-2.5">
+            <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Deny</span>
+            <div className="flex flex-1 flex-wrap items-center gap-1.5">
+              {effectiveDeny.length === 0 ? (
+                <span className="text-xs text-muted-foreground/70">no removals</span>
+              ) : (
+                effectiveDeny.map((name) => (
+                  <OverrideChip
+                    key={name}
+                    name={name}
+                    info={toolsByName.get(name)}
+                    accent="deny"
+                    onRemove={
+                      canEditOverrides
+                        ? () =>
+                            setPendingDeny((prev) =>
+                              (prev ?? effectiveDeny).filter((t) => t !== name),
+                            )
+                        : undefined
+                    }
+                  />
+                ))
+              )}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0 text-xs"
+              onClick={() => setDrawerMode("deny")}
+              disabled={saving || !canEditOverrides}
+            >
+              <Minus className="mr-1 h-3.5 w-3.5" /> Remove
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 shrink-0"
-            onClick={() => setDrawerMode("deny")}
-            disabled={saving || !canEditOverrides}
-          >
-            <Minus className="mr-1 h-3.5 w-3.5" /> Remove
-          </Button>
-        </div>
+        </section>
       </section>
 
-      {/* Effective unified list --------------------------------------- */}
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="text-sm font-semibold">Available Tools</h3>
-          <span className="text-xs text-muted-foreground">
-            ({counts["agent-config"] + counts.group + counts.profile + counts.override}/
-            {counts["agent-config"] +
-              counts.group +
-              counts.profile +
-              counts.override +
-              counts.discoverable}
-            )
-          </span>
-          <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-            <LegendItem
-              source="group"
-              colour="bg-background border"
-              label={`group (${counts.group})`}
-              active={chipFilter.has("group")}
-              onClick={() => toggleChipFilter("group")}
-            />
-            {counts["agent-config"] > 0 ? (
-              <LegendItem
-                source="agent-config"
-                colour="bg-amber-100 dark:bg-amber-950/40 border-amber-300"
-                label={`custom (${counts["agent-config"]})`}
-                active={chipFilter.has("agent-config")}
-                onClick={() => toggleChipFilter("agent-config")}
-              />
-            ) : null}
-            {counts.override > 0 ? (
-              <LegendItem
-                source="override"
-                colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300"
-                label={`override (${counts.override})`}
-                active={chipFilter.has("override")}
-                onClick={() => toggleChipFilter("override")}
-              />
-            ) : null}
-            {counts.profile > 0 ? (
-              <LegendItem
-                source="profile"
-                colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300"
-                label={`profile (${counts.profile})`}
-                active={chipFilter.has("profile")}
-                onClick={() => toggleChipFilter("profile")}
-              />
-            ) : null}
-            {counts.discoverable > 0 ? (
-              <LegendItem
-                source="discoverable"
-                colour="bg-muted dark:bg-muted/40 border-border"
-                label={`discoverable (${counts.discoverable})`}
-                active={chipFilter.has("discoverable")}
-                onClick={() => toggleChipFilter("discoverable")}
-              />
-            ) : null}
-            {counts.deny > 0 ? (
-              <LegendItem
-                source="deny"
-                colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300"
-                label={`deny (${counts.deny})`}
-                active={chipFilter.has("deny")}
-                onClick={() => toggleChipFilter("deny")}
-              />
-            ) : null}
-            {chipFilter.size > 0 ? (
-              <button
-                type="button"
-                onClick={() => setChipFilter(new Set())}
-                className="text-[10px] underline-offset-2 hover:underline"
-              >
-                clear
-              </button>
-            ) : null}
-          </div>
+      {/* Every tool the agent can call ------------------------------- */}
+      <section aria-labelledby="agent-tools-available-heading" className="space-y-3">
+        <SubsectionHeader
+          headingId="agent-tools-available-heading"
+          title="Available tools"
+          description="Every tool the agent can call, coloured by where it comes from. Choose sources to show only those."
+        />
+        <div data-testid="agent-tools-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <ShellSearchField
+            type="search"
+            value={toolQuery}
+            onChange={setToolQuery}
+            placeholder="Search tools"
+            aria-label="Search tools"
+            className="w-full sm:w-72"
+          />
+          <ToggleGroup
+            type="multiple"
+            value={[...chipFilter]}
+            onValueChange={(value) => setChipFilter(new Set(value))}
+            aria-label="Show tools from"
+            className={cn(SEGMENTED_TRACK_CLASS, "h-auto flex-wrap")}
+          >
+            {sourceFilters.map((entry) => (
+              <ToggleGroupItem key={entry.source} value={entry.source} className={cn(SEGMENTED_ITEM_CLASS, "gap-1.5")}>
+                <span aria-hidden="true" className={cn("inline-block h-2 w-3 rounded-[2px] border", entry.swatch)} />
+                {entry.label}{" "}
+                <span className="tabular-nums text-muted-foreground">{counts[entry.source]}</span>
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          {chipFilter.size > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setChipFilter(new Set())}
+              className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Clear
+            </Button>
+          ) : null}
+          {query ? (
+            <span aria-live="polite" className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+              {visibleChips.length} {visibleChips.length === 1 ? "result" : "results"}
+            </span>
+          ) : null}
         </div>
+        {/* A recessed track in the sidebar tone, the chips flat on it. */}
         <div
           data-testid="effective-tool-chips"
-          className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3"
+          className="flex flex-wrap gap-1 rounded-lg bg-sidebar p-3"
         >
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
+          ) : visibleChips.length === 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {query ? `No tools match "${query}".` : "No tools match the active filter."}
+            </span>
           ) : (
-            (() => {
-              const visible =
-                chipFilter.size === 0
-                  ? effectiveChips
-                  : effectiveChips.filter((c) => chipFilter.has(c.source));
-              if (visible.length === 0) {
-                return (
-                  <span className="text-xs text-muted-foreground">
-                    No tools match the active filter.
-                  </span>
-                );
-              }
-              return visible.map((c) => (
-                <code
-                  key={c.name}
-                  title={
-                    [sourceTitle(c.source, profileLabel), c.description]
-                      .filter(Boolean)
-                      .join(" — ") || undefined
-                  }
-                  className={cn(
-                    "rounded border px-1.5 py-0.5 font-mono text-[11px]",
-                    chipClass(c.source),
-                  )}
-                >
-                  {c.name}
-                </code>
-              ));
-            })()
+            visibleChips.map((c) => (
+              <code
+                key={c.name}
+                title={
+                  [sourceTitle(c.source, profileLabel), c.description]
+                    .filter(Boolean)
+                    .join(" — ") || undefined
+                }
+                className={cn(
+                  "rounded border px-1.5 py-0.5 font-mono text-[11px]",
+                  chipClass(c.source),
+                )}
+              >
+                {c.name}
+              </code>
+            ))
           )}
         </div>
       </section>
 
       {/* Actions ------------------------------------------------------ */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <div className="flex flex-wrap items-center gap-1">
           <Button
             variant="ghost"
             size="sm"
+            className="h-8 text-xs"
             onClick={onResetToRoleDefault}
             disabled={saving || !state.stored}
             title={
@@ -678,6 +638,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button
             variant="ghost"
             size="sm"
+            className="h-8 text-xs"
             onClick={() => setStaleNameOpen(true)}
             disabled={saving}
             title="Remove one tool name from every agent's tool policy"
@@ -687,10 +648,12 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           </Button>
         </div>
         <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={onReset} disabled={!dirty || saving}>
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={onReset} disabled={!dirty || saving}>
             Discard
           </Button>
           <Button
+            size="sm"
+            className="h-8 text-xs"
             onClick={() => {
               if (hasAgentPolicy) setConfirmPolicyReplacement(true);
               else void onSave();
@@ -752,6 +715,21 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   );
 }
 
+type ToolSource = "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable";
+
+/**
+ * The sources the tools can be shown by, in the segmented control's order:
+ * the group always, the rest only when some tool comes from them.
+ */
+const TOOL_SOURCE_FILTERS: ReadonlyArray<{ source: ToolSource; label: string; swatch: string; always?: boolean }> = [
+  { source: "group", label: "Group", swatch: "bg-background border", always: true },
+  { source: "agent-config", label: "Custom", swatch: "bg-amber-100 dark:bg-amber-950/40 border-amber-300" },
+  { source: "override", label: "Added", swatch: "bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300" },
+  { source: "profile", label: "Profile", swatch: "bg-sky-100 dark:bg-sky-950/40 border-sky-300" },
+  { source: "discoverable", label: "On demand", swatch: "bg-transparent border-input" },
+  { source: "deny", label: "Denied", swatch: "bg-rose-100 dark:bg-rose-950/40 border-rose-300" },
+];
+
 function chipClass(
   source: "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable",
 ): string {
@@ -763,7 +741,8 @@ function chipClass(
     case "profile":
       return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
     case "discoverable":
-      return "bg-transparent text-muted-foreground/60 border-border/40 opacity-70 dark:text-muted-foreground/50";
+      // Quieter than a loaded tool by its muted words and bare fill, never by opacity.
+      return "bg-transparent text-muted-foreground border-input";
     case "deny":
       return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
     default:
@@ -791,37 +770,6 @@ function sourceTitle(
   }
 }
 
-function LegendItem({
-  source,
-  colour,
-  label,
-  active,
-  onClick,
-}: {
-  source: string;
-  colour: string;
-  label: string;
-  active?: boolean;
-  onClick?: () => void;
-}) {
-  void source;
-  const Wrap: React.ElementType = onClick ? "button" : "span";
-  return (
-    <Wrap
-      type={onClick ? "button" : undefined}
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center gap-1 rounded px-1 py-0.5",
-        onClick && "cursor-pointer hover:bg-muted/40 transition-colors",
-        active && "bg-muted/60 text-foreground font-medium",
-      )}
-    >
-      <span className={cn("inline-block h-2 w-3 rounded-[2px] border", colour)} />
-      <span>{label}</span>
-    </Wrap>
-  );
-}
-
 function OverrideChip({
   name,
   info,
@@ -845,14 +793,15 @@ function OverrideChip({
     >
       <code className="font-mono">{name}</code>
       {onRemove ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={onRemove}
-          className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
+          className="ml-0.5 h-4 w-4 text-muted-foreground hover:bg-background hover:text-foreground [&_svg]:size-3"
           aria-label={`Remove ${name}`}
         >
-          <span className="px-1">×</span>
-        </button>
+          <X aria-hidden="true" />
+        </Button>
       ) : null}
     </span>
   );

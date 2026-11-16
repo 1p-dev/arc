@@ -1,33 +1,37 @@
 import type { LucideIcon } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import type { ReactNode } from "react";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/contexts/ProjectContext";
-import {
-  PROJECT_AGENTS_ROUTE,
-  projectEntityManageRoute,
-  projectKnowledgeRoute,
-} from "@/lib/project-routes";
-import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 
-export function ProjectScopedEmptyState({ noun, icon }: { noun: string; icon: LucideIcon }) {
-  const navigate = useNavigate();
-  const {
-    enabled,
-    allProjects,
-    lastProjectId,
-    setAllProjects,
-    setSelectedProjectId,
-  } = useProject();
+/**
+ * The size of every button in the empty state's row, the page's own included:
+ * the Button's 44px size, so the row is one height, one padding and one
+ * radius, and a finger's target on a phone.
+ */
+export const EMPTY_STATE_BUTTON_SIZE = "lg" as const;
+
+/**
+ * A list's empty state in a project that has none of its items. The page
+ * passes the row: its New button where it has one (`makes`), then Add
+ * existing (`useAddExisting`), each in `EMPTY_STATE_BUTTON_SIZE`. Switch to
+ * Default Project and the Add... that left for the Project page are gone
+ * (operator, 2026-11-12). In All projects it asks for a project instead.
+ */
+export function ProjectScopedEmptyState({
+  noun,
+  icon,
+  actions,
+  makes = false,
+}: {
+  noun: string;
+  icon: LucideIcon;
+  actions: ReactNode;
+  /** The row leads with the page's New button. */
+  makes?: boolean;
+}) {
+  const { enabled, allProjects, setAllProjects } = useProject();
   const allProjectsActive = enabled && allProjects;
-  const addRoute =
-    noun === "agents"
-      ? PROJECT_AGENTS_ROUTE
-      : noun === "workspaces"
-        ? projectKnowledgeRoute("workspaces")
-        : noun === "memories"
-          ? projectKnowledgeRoute("memory-spaces")
-          : projectEntityManageRoute("job");
   return (
     <div>
       <EmptyState
@@ -35,21 +39,16 @@ export function ProjectScopedEmptyState({ noun, icon }: { noun: string; icon: Lu
         title={allProjectsActive ? `No ${noun} across projects` : `No ${noun} in this project`}
         description={allProjectsActive
           ? `Choose a project to add or manage ${noun}.`
-          : "Add existing items to this project or switch projects."}
+          : makes
+            ? `Make one, or add existing ${noun} to this project.`
+            : `Add existing ${noun} to this project.`}
       />
-      <div className="-mt-8 flex justify-center gap-2 pb-10">
+      <div className="-mt-8 flex flex-wrap items-center justify-center gap-2 pb-10">
         {allProjectsActive ? (
-          <Button className="min-h-11" onClick={() => setAllProjects(false)}>
+          <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={() => setAllProjects(false)}>
             Choose a project
           </Button>
-        ) : (
-          <Button className="min-h-11" onClick={() => navigate(addRoute)}>
-            Add…
-          </Button>
-        )}
-        {!allProjectsActive && lastProjectId !== DEFAULT_PROJECT_ID ? (
-          <Button size="sm" variant="outline" onClick={() => setSelectedProjectId(DEFAULT_PROJECT_ID)}>Switch to {DEFAULT_PROJECT_NAME}</Button>
-        ) : null}
+        ) : actions}
       </div>
     </div>
   );

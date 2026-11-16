@@ -84,6 +84,7 @@ describe("usageProviderFor (the meter gate)", () => {
     expect(usageProviderFor("openai-codex")).not.toBeNull();
     expect(usageProviderFor("kimi")).not.toBeNull();
     expect(usageProviderFor("kimi-code")).not.toBeNull();
+    expect(usageProviderFor("xai")).not.toBeNull();
     expect(usageProviderFor("moonshot")).toBeNull();
     expect(usageProviderFor("openrouter")).toBeNull();
     expect(usageProviderFor("google")).toBeNull();
@@ -116,6 +117,8 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
         "kimi:default": { type: "api_key", provider: "kimi", key: "kimi-key" },
         "moonshot:default": { type: "api_key", provider: "moonshot", key: "moonshot-key" },
         "openrouter:default": { type: "api_key", provider: "openrouter", key: "or" },
+        "xai:default": { type: "oauth", provider: "xai", access: "oauth-access", refresh: "r", expires: NOW * 2 },
+        "xai:api-key": { type: "api_key", provider: "xai", key: "xai-inference-key" },
       },
       usageStats: {},
     };
@@ -143,6 +146,12 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
         store: makeStore(),
       }),
     ).not.toBeNull();
+  });
+
+  it("meters an xAI sign-in but sends an xAI API key down the generic path, never to the billing read", () => {
+    const store = makeStore();
+    expect(resolveAccountUsageProvider({ provider: "xai", profileId: "xai:default", store })).not.toBeNull();
+    expect(resolveAccountUsageProvider({ provider: "xai", profileId: "xai:api-key", store })).toBeNull();
   });
 
   it("reads ONLY the failing account, supplying that account's own token as auth", async () => {

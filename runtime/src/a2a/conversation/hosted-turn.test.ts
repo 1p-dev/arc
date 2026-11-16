@@ -231,13 +231,16 @@ describe("what the model is given in a hosted chat", () => {
     expect(line).toBe(buildA2aSharedChatReminder(chat));
     // ONE id reaches the model for a remote party, the handle in their tag
     // (operator, 2026-09-23): the call names `to`, and no key of this chat.
-    expect(line).toContain(`teammate(action="send", to="<handle>", message="...")`);
+    // The send is teammate_send's, which this agent holds (an agent with no
+    // policy holds both): every worker's messaging tool by default since
+    // 2026-11-11, and it takes `to` as teammate does.
+    expect(line).toContain(`teammate_send(to="<handle>", message="...")`);
     expect(line).not.toContain(chat);
     expect(line).not.toContain("sessionKey");
     // ONE short sentence (operator, 2026-09-23): what the tags mean, and that
     // the ordinary reply stays here, is the skill's key.
     expect(line).toBe(
-      `[Shared chat: only what you send with teammate(action="send", to="<handle>", message="...") reaches the other side; your plain reply is for your owner only]`,
+      `[Shared chat: only what you send with teammate_send(to="<handle>", message="...") reaches the other side; your plain reply is for your owner only]`,
     );
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
@@ -268,10 +271,10 @@ describe("what the model is given in a hosted chat", () => {
       `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...") reaches the other side; your plain reply is for your owner only]`,
     );
 
-    // THE CONTROLS. The ordinary agent's connection chat names `teammate` and
-    // offers no `remote_send`; the jailed agent's own chat offers none either.
+    // THE CONTROLS. The ordinary agent's connection chat names its teammate
+    // send and offers no `remote_send`; the jailed agent's own chat offers none either.
     const ordinary = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
-    expect(buildA2aHostedTurnContext(ordinary)).toContain('teammate(action="send"');
+    expect(buildA2aHostedTurnContext(ordinary)).toContain('teammate_send(to="<handle>"');
     expect(buildA2aHostedTurnContext(ordinary)).not.toContain(A2A_REMOTE_SEND_TOOL);
     expect(a2aHostedChatOffersRemoteSend(ordinary)).toBe(false);
     expect(a2aHostedChatOffersRemoteSend(`agent:${harness.agentId}:main`)).toBe(false);

@@ -1,7 +1,7 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
+import { readToolsLoadCall } from "../../canon/tools-load-call.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readToolsLoadCall } from "../tools/policy/tools-load-call.js";
 import { resolveOcToolAlias } from "../tools/registry/tool-name-alias.js";
 import { prepareCheckedToolArguments } from "../tools/tool-arguments.js";
 import { isToolAbortError, toolErrorResultFromThrown } from "../tools/tool-error-result.js";
@@ -36,6 +36,13 @@ const log = createSubsystemLogger("agent/live-tool-attach");
 // `tools_changed` to Anthropic and re-caches system and messages behind it --
 // the exact cost the declared universe exists to remove. Without a plan, or
 // with the catalogue flag off, everything below behaves as it always has.
+//
+// Without the declared universe the new definitions join the array where the
+// next turn's rendering puts them (`nextTurnToolOrder`, run/next-turn-tool-order.ts):
+// the session's loads sit sorted inside the allow list, before the resident
+// MCP and LSP tools. Appended at the end instead, the attach changed the
+// array once and the next turn's rendering changed it back, so the next turn,
+// and a compaction after the turn, missed the provider's cache a second time.
 
 // Structural: the run wires pi-coding-agent ToolDefinitions, unit tests wire
 // plain objects. Anything with a name and an execute works.
@@ -64,10 +71,11 @@ export interface LiveToolAttach<T extends ToolLike> {
 const SEARCH_ATTACH_TOOL = "context_search";
 /**
  * Every tool whose result may carry `tools_load`'s marker without being a
- * load: the hydrated search, and `skills_load`, which attaches the tools its
- * skills declare (`agents/skills/tools/load.ts`).
+ * load: the hydrated search, `skills_load`, which attaches the tools its
+ * skills declare (`agents/skills/tools/load.ts`), and `pins`, when it pins a
+ * tool to the caller's own session (`agents/tools/pins-tool.ts`).
  */
-const RESULT_ATTACH_TOOLS: ReadonlySet<string> = new Set([SEARCH_ATTACH_TOOL, "skills_load"]);
+const RESULT_ATTACH_TOOLS: ReadonlySet<string> = new Set([SEARCH_ATTACH_TOOL, "skills_load", "pins"]);
 
 function readNameList(source: unknown, field: string): string[] {
   if (!source || typeof source !== "object") {
@@ -263,6 +271,31 @@ function autoloadedCallFailure(toolName: string, error: unknown, addedToolNames:
   };
 }
 
+/**
+ * Pure. The live tools in the order the next turn renders them: the tools
+ * before the first one it renders stay where they are (pi puts an extension's
+ * registered tools first), the rendered ones follow in `rendered` order, and
+ * the rest (client tools, a deferred block, a name the next turn will not
+ * render) follow in their own order. Nothing is added or dropped.
+ */
+export function orderLikeNextTurn<T extends { name: string }>(tools: readonly T[], rendered: readonly string[]): T[] {
+  const rank = new Map<string, number>();
+  rendered.forEach((name, index) => {
+    if (!rank.has(name)) {
+      rank.set(name, index);
+    }
+  });
+  const firstRendered = tools.findIndex((tool) => rank.has(tool.name));
+  if (firstRendered < 0) {
+    return [...tools];
+  }
+  const rest = tools.slice(firstRendered);
+  const inRenderOrder = rest
+    .filter((tool) => rank.has(tool.name))
+    .toSorted((a, b) => (rank.get(a.name) ?? 0) - (rank.get(b.name) ?? 0));
+  return [...tools.slice(0, firstRendered), ...inRenderOrder, ...rest.filter((tool) => !rank.has(tool.name))];
+}
+
 export function createLiveToolAttach<T extends ToolLike>(params: {
   /**
    * Resolve loadable tool names to session-ready definitions (the same
@@ -282,10 +315,43 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
    * catalogue flag off, a non-Anthropic provider) means today's path.
    */
   toolPlan?: RunToolPlan;
+  /**
+   * The names the next turn renders, in its order, once the session has also
+   * loaded `attached` (every name this run appended). An attach that appends
+   * puts the live array in that order (`orderLikeNextTurn`), so the next
+   * turn's request, and a compaction made from this turn's, starts with the
+   * tools this turn ends with and is read from the provider's cache. Absent,
+   * or answering undefined, the new definitions stay at the end, as before.
+   */
+  nextTurnToolOrder?: (attached: readonly string[]) => readonly string[] | undefined;
   runId?: string;
   sessionKey?: string;
 }): LiveToolAttach<T> {
   let agent: LiveAgent<T> | undefined;
+  /** Every name this run appended to the live array, for the next turn's order. */
+  const appended = new Set<string>();
+
+  /** The live array with `defs` added, in the next turn's order when the run knows it. */
+  const withAttached = (tools: T[], defs: T[]): T[] => {
+    const next = [...tools, ...defs];
+    if (!params.nextTurnToolOrder) {
+      return next;
+    }
+    for (const def of defs) {
+      appended.add(def.name);
+    }
+    try {
+      const rendered = params.nextTurnToolOrder([...appended]);
+      return rendered ? orderLikeNextTurn(next, rendered) : next;
+    } catch (error) {
+      // The attach still happens: at the end, as before, at the cost of the cache.
+      log.warn(
+        `live tool attach could not read the next turn's tool order, so the new tools go last: ${String(error)} ` +
+          `runId=${params.runId ?? "?"}`,
+      );
+      return next;
+    }
+  };
 
   /** Returns the names that could NOT attach to this run (empty on success). */
   const attach = (names: string[]): string[] => {
@@ -330,7 +396,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
       );
     }
     if (defs.length > 0) {
-      agent.state.tools = [...agent.state.tools, ...defs];
+      agent.state.tools = withAttached(agent.state.tools, defs);
     }
     for (const name of names) {
       if (present.has(name) || resolved.has(name)) {

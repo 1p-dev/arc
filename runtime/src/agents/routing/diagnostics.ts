@@ -5,6 +5,7 @@ import type {
   RoutingPredicate,
   RoutingRule,
 } from "../../config/types.model-routing.js";
+import { notRoutableChainDiagnostics } from "./diagnostics-not-routable.js";
 import { compilePredicate, matchesPredicate, ROUTING_PREDICATE_PROVIDERS } from "./providers.js";
 import type { RoutingContext } from "./providers.js";
 import { isKnownRole, MODEL_ROLES } from "./roles.js";
@@ -73,6 +74,11 @@ function validateListRef(params: {
       rule: params.rule,
       ruleIndex: params.ruleIndex,
     });
+  }
+  // An Auto pick routes with no models listed: the routing below it serves
+  // until the decision model picks (agents/auto-model).
+  if ("auto" in params.use) {
+    return [];
   }
   if ("models" in params.use && params.use.models.length === 0) {
     return [
@@ -285,6 +291,10 @@ function predicatesSubsume(earlier: RoutingPredicate[], later: RoutingPredicate[
 }
 
 function hasConfiguredRoute(table: ModelRoutingConfig, use: RoutingListRef): boolean {
+  // An Auto pick always routes, with or without listed models.
+  if ("auto" in use) {
+    return true;
+  }
   if ("models" in use) {
     return use.models.length > 0;
   }
@@ -329,8 +339,12 @@ function firstMatchingRule(params: {
 }
 
 /** Pure semantic validation and ordered first-match diagnostics for a routing table. */
-export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnostic[] {
-  const diagnostics: RoutingDiagnostic[] = [];
+export function diagnoseRoutingTable(
+  table: ModelRoutingConfig,
+  /** The operator's Not routable models (canon/model-routability.ts); absent: none. */
+  notRoutableModels: ReadonlySet<string> = new Set(),
+): RoutingDiagnostic[] {
+  const diagnostics: RoutingDiagnostic[] = notRoutableChainDiagnostics(table, notRoutableModels);
   const rules = table.rules ?? [];
   const seenRuleIds = new Map<string, number>();
 

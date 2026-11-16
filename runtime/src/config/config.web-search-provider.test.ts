@@ -1,132 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
+import { RETIRED_PLUGIN_WEB_SEARCH_KEYS } from "./retired-web-search-keys.js";
 import { buildWebSearchProviderConfig } from "./test-helpers.js";
 
 vi.mock("../runtime.js", () => ({
   defaultRuntime: { log: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("../plugins/web-search-providers.js", () => {
-  const getScoped = (key: string) => (search?: Record<string, unknown>) =>
-    (search?.[key] as { apiKey?: unknown } | undefined)?.apiKey;
-  const getConfigured = (pluginId: string) => (config?: Record<string, unknown>) =>
-    (config?.plugins as { entries?: Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> } | undefined)
-      ?.entries?.[pluginId]?.config?.webSearch?.apiKey;
-  return {
-    resolveBundledPluginWebSearchProviders: () => [
-      {
-        id: "brave",
-        envVars: ["BRAVE_API_KEY"],
-        credentialPath: "plugins.entries.brave.config.webSearch.apiKey",
-        getCredentialValue: (search?: Record<string, unknown>) => search?.apiKey,
-        getConfiguredCredentialValue: getConfigured("brave"),
-      },
-      {
-        id: "firecrawl",
-        envVars: ["FIRECRAWL_API_KEY"],
-        credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-        getCredentialValue: getScoped("firecrawl"),
-        getConfiguredCredentialValue: getConfigured("firecrawl"),
-      },
-      {
-        id: "gemini",
-        envVars: ["GEMINI_API_KEY"],
-        credentialPath: "plugins.entries.google.config.webSearch.apiKey",
-        getCredentialValue: getScoped("gemini"),
-        getConfiguredCredentialValue: getConfigured("google"),
-      },
-      {
-        id: "grok",
-        envVars: ["XAI_API_KEY"],
-        credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
-        getCredentialValue: getScoped("grok"),
-        getConfiguredCredentialValue: getConfigured("xai"),
-      },
-      {
-        id: "kimi",
-        envVars: ["MOONSHOT_API_KEY"],
-        credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
-        getCredentialValue: getScoped("kimi"),
-        getConfiguredCredentialValue: getConfigured("moonshot"),
-      },
-      {
-        id: "perplexity",
-        envVars: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
-        credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
-        getCredentialValue: getScoped("perplexity"),
-        getConfiguredCredentialValue: getConfigured("perplexity"),
-      },
-      {
-        id: "tavily",
-        envVars: ["TAVILY_API_KEY"],
-        credentialPath: "plugins.entries.tavily.config.webSearch.apiKey",
-        getCredentialValue: getScoped("tavily"),
-        getConfiguredCredentialValue: getConfigured("tavily"),
-      },
-    ],
-    resolvePluginWebSearchProviders: () => [
-      {
-        id: "brave",
-        envVars: ["BRAVE_API_KEY"],
-        credentialPath: "plugins.entries.brave.config.webSearch.apiKey",
-        getCredentialValue: (search?: Record<string, unknown>) => search?.apiKey,
-        getConfiguredCredentialValue: getConfigured("brave"),
-      },
-      {
-        id: "firecrawl",
-        envVars: ["FIRECRAWL_API_KEY"],
-        credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-        getCredentialValue: getScoped("firecrawl"),
-        getConfiguredCredentialValue: getConfigured("firecrawl"),
-      },
-      {
-        id: "gemini",
-        envVars: ["GEMINI_API_KEY"],
-        credentialPath: "plugins.entries.google.config.webSearch.apiKey",
-        getCredentialValue: getScoped("gemini"),
-        getConfiguredCredentialValue: getConfigured("google"),
-      },
-      {
-        id: "grok",
-        envVars: ["XAI_API_KEY"],
-        credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
-        getCredentialValue: getScoped("grok"),
-        getConfiguredCredentialValue: getConfigured("xai"),
-      },
-      {
-        id: "kimi",
-        envVars: ["MOONSHOT_API_KEY"],
-        credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
-        getCredentialValue: getScoped("kimi"),
-        getConfiguredCredentialValue: getConfigured("moonshot"),
-      },
-      {
-        id: "perplexity",
-        envVars: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
-        credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
-        getCredentialValue: getScoped("perplexity"),
-        getConfiguredCredentialValue: getConfigured("perplexity"),
-      },
-      {
-        id: "tavily",
-        envVars: ["TAVILY_API_KEY"],
-        credentialPath: "plugins.entries.tavily.config.webSearch.apiKey",
-        getCredentialValue: getScoped("tavily"),
-        getConfiguredCredentialValue: getConfigured("tavily"),
-      },
-    ],
-  };
-});
-
 let validateConfigObjectWithPlugins: typeof import("./config.js").validateConfigObjectWithPlugins;
-let resolveSearchProvider: typeof import("../agents/tools/web-search.js").__testing.resolveSearchProvider;
 
 beforeEach(async () => {
   vi.resetModules();
   ({ validateConfigObjectWithPlugins } = await import("./config.js"));
-  ({
-    __testing: { resolveSearchProvider },
-  } = await import("../agents/tools/web-search.js"));
 });
+
+// Inert fixture values, never real keys.
+const INERT_KEY = "fixture-inert-search-key"; // secret-scan-ok: inert fixture
+const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-search-item" } as const;
 
 function pluginWebSearchApiKey(config: Record<string, unknown> | undefined, pluginId: string): unknown {
   return (
@@ -144,7 +34,7 @@ describe("web search provider config", () => {
         web: {
           search: {
             enabled: true,
-            apiKey: "test-brave-key", // pragma: allowlist secret
+            brave: { mode: "llm-context" },
           },
         },
       },
@@ -162,69 +52,94 @@ describe("web search provider config", () => {
     );
   });
 
-  it("accepts perplexity provider and config", () => {
-    const res = validateConfigObjectWithPlugins(
-      buildWebSearchProviderConfig({
-        enabled: true,
-        provider: "perplexity",
-        providerConfig: {
-          apiKey: "test-key", // pragma: allowlist secret
-          baseUrl: "https://openrouter.ai/api/v1",
-          model: "perplexity/sonar-pro",
-        },
-      }),
-    );
-
-    expect(res.ok).toBe(true);
+  it("accepts each search provider with no key or endpoint of its own", () => {
+    for (const provider of ["perplexity", "firecrawl", "tavily", "exa"] as const) {
+      expect(validateConfigObjectWithPlugins(buildWebSearchProviderConfig({ enabled: true, provider })).ok).toBe(true);
+    }
   });
 
-  it("accepts gemini provider and config", () => {
+  it("accepts gemini provider and its model", () => {
     const res = validateConfigObjectWithPlugins(
       buildWebSearchProviderConfig({
         enabled: true,
         provider: "gemini",
-        providerConfig: {
-          apiKey: "test-key", // pragma: allowlist secret
-          model: "gemini-2.5-flash",
-        },
+        providerConfig: { model: "gemini-2.5-flash" },
       }),
     );
 
     expect(res.ok).toBe(true);
   });
 
-  it("accepts firecrawl provider and config", () => {
-    const res = validateConfigObjectWithPlugins(
-      buildWebSearchProviderConfig({
-        enabled: true,
-        provider: "firecrawl",
-        providerConfig: {
-          apiKey: "fc-test-key", // pragma: allowlist secret
-          baseUrl: "https://api.firecrawl.dev",
-        },
-      }),
-    );
-
-    expect(res.ok).toBe(true);
+  it("refuses a search plugin's retired key, endpoint or model, plain or a Vault reference, naming the path", () => {
+    for (const [pluginId, keys] of Object.entries(RETIRED_PLUGIN_WEB_SEARCH_KEYS) as [string, readonly string[]][]) {
+      for (const key of keys) {
+        for (const value of [key === "apiKey" ? INERT_KEY : "https://search.example", VAULT_REF]) {
+          const res = validateConfigObjectWithPlugins({
+            plugins: { entries: { [pluginId]: { config: { webSearch: { [key]: value } } } } },
+          });
+          expect(res.ok).toBe(false);
+          if (res.ok) {
+            continue;
+          }
+          expect(res.issues.map((issue) => issue.path)).toContain(
+            `plugins.entries.${pluginId}.config.webSearch.${key}`,
+          );
+          expect(JSON.stringify(res.issues)).not.toContain(INERT_KEY);
+        }
+      }
+    }
   });
 
-  it("accepts tavily provider config on the plugin-owned path", () => {
-    const res = validateConfigObjectWithPlugins(
-      buildWebSearchProviderConfig({
-        enabled: true,
-        provider: "tavily",
-        providerConfig: {
-          apiKey: {
-            source: "env",
-            provider: "default",
-            id: "TAVILY_API_KEY",
+  it("never carries a legacy block's retired key or endpoint into the plugin, and still moves its model", () => {
+    const normalized = normalizeLegacyWebSearchConfig<unknown>({
+      tools: {
+        web: {
+          search: {
+            provider: "gemini",
+            gemini: { apiKey: VAULT_REF, baseUrl: "https://search.example", model: "gemini-2.5-flash" },
           },
-          baseUrl: "https://api.tavily.com",
         },
-      }),
-    );
+      },
+    }) as {
+      tools: { web: { search: Record<string, unknown> } };
+      plugins: { entries: Record<string, { config: { webSearch: unknown } }> };
+    };
 
-    expect(res.ok).toBe(true);
+    expect(normalized.plugins.entries.google?.config.webSearch).toEqual({ model: "gemini-2.5-flash" });
+    // Left where it was written, for the legacy rule to name and the boot to remove.
+    expect(normalized.tools.web.search.gemini).toEqual({ apiKey: VAULT_REF, baseUrl: "https://search.example" });
+
+    const res = validateConfigObjectWithPlugins({
+      tools: { web: { search: { gemini: { apiKey: INERT_KEY, model: "gemini-2.5-flash" } } } },
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.issues.map((issue) => issue.path)).toEqual(["tools.web.search.gemini.apiKey"]);
+    }
+  });
+
+  it("never moves the retired shared Brave slot to the Brave plugin, a Vault reference included", () => {
+    const normalized = normalizeLegacyWebSearchConfig<unknown>({
+      tools: { web: { search: { enabled: true, apiKey: VAULT_REF } } },
+    }) as { tools: { web: { search: Record<string, unknown> } }; plugins?: unknown };
+
+    expect(normalized.tools.web.search.apiKey).toEqual(VAULT_REF);
+    expect(normalized.plugins).toBeUndefined();
+    const res = validateConfigObjectWithPlugins({ tools: { web: { search: { apiKey: INERT_KEY } } } });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.issues.map((issue) => issue.path)).toEqual(["tools.web.search.apiKey"]);
+    }
+  });
+
+  it("refuses web fetch Firecrawl's retired key and endpoint, naming the path", () => {
+    for (const key of ["apiKey", "baseUrl"]) {
+      const res = validateConfigObjectWithPlugins({ tools: { web: { fetch: { firecrawl: { [key]: VAULT_REF } } } } });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.issues.map((issue) => issue.path)).toEqual([`tools.web.fetch.firecrawl.${key}`]);
+      }
+    }
   });
 
   it("does not migrate the nonexistent legacy Tavily scoped config", () => {
@@ -316,106 +231,5 @@ describe("web search provider config", () => {
     expect(
       validateConfigObjectWithPlugins({ tools: { web: { search: { provider: "kimi", kimi: { model } } } } }).ok,
     ).toBe(true);
-  });
-});
-
-describe("web search provider auto-detection", () => {
-  const savedEnv = { ...process.env };
-
-  beforeEach(() => {
-    delete process.env.BRAVE_API_KEY;
-    delete process.env.FIRECRAWL_API_KEY;
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.KIMI_API_KEY;
-    delete process.env.MOONSHOT_API_KEY;
-    delete process.env.PERPLEXITY_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-    delete process.env.TAVILY_API_KEY;
-    delete process.env.XAI_API_KEY;
-    delete process.env.KIMI_API_KEY;
-    delete process.env.MOONSHOT_API_KEY;
-  });
-
-  afterEach(() => {
-    process.env = { ...savedEnv };
-    vi.restoreAllMocks();
-  });
-
-  it("falls back to brave when no keys available", () => {
-    expect(resolveSearchProvider({})).toBe("brave");
-  });
-
-  it("auto-detects brave when only BRAVE_API_KEY is set", () => {
-    process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("brave");
-  });
-
-  it("auto-detects gemini when only GEMINI_API_KEY is set", () => {
-    process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("gemini");
-  });
-
-  it("auto-detects tavily when only TAVILY_API_KEY is set", () => {
-    process.env.TAVILY_API_KEY = "tvly-test-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("tavily");
-  });
-
-  it("auto-detects firecrawl when only FIRECRAWL_API_KEY is set", () => {
-    process.env.FIRECRAWL_API_KEY = "fc-test-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("firecrawl");
-  });
-
-  it("does not mistake a Kimi Code key for a Kimi API web-search key", () => {
-    process.env.KIMI_API_KEY = "test-kimi-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("brave");
-  });
-
-  it("auto-detects perplexity when only PERPLEXITY_API_KEY is set", () => {
-    process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("perplexity");
-  });
-
-  it("auto-detects perplexity when only OPENROUTER_API_KEY is set", () => {
-    process.env.OPENROUTER_API_KEY = "sk-or-v1-test"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("perplexity");
-  });
-
-  it("auto-detects grok when only XAI_API_KEY is set", () => {
-    process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("grok");
-  });
-
-  it("auto-detects kimi when only MOONSHOT_API_KEY is set", () => {
-    process.env.MOONSHOT_API_KEY = "test-moonshot-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("kimi");
-  });
-
-  it("follows alphabetical order — brave wins when multiple keys available", () => {
-    process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
-    process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
-    process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
-    process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("brave");
-  });
-
-  it("gemini wins over grok, kimi, and perplexity when brave unavailable", () => {
-    process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
-    process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
-    process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("gemini");
-  });
-
-  it("grok wins over kimi and perplexity when brave and gemini unavailable", () => {
-    process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
-    process.env.MOONSHOT_API_KEY = "test-moonshot-key"; // pragma: allowlist secret
-    process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("grok");
-  });
-
-  it("explicit provider always wins regardless of keys", () => {
-    process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
-    expect(
-      resolveSearchProvider({ provider: "gemini" } as unknown as Parameters<typeof resolveSearchProvider>[0]),
-    ).toBe("gemini");
   });
 });

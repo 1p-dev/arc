@@ -33,6 +33,23 @@ export type ResolvePrefixHeldSkills = (agentId: string, workspaceDir?: string) =
 const NOTHING_HELD: ReadonlySet<string> = new Set();
 
 /**
+ * The prompt config the agent's prompt is built from: the workspace's stored
+ * one through the builder's own cache, or the role's defaults when there is
+ * none or it cannot be read, as the hint resolver reads it.
+ */
+export async function readPromptConfigFor(agentId: string, workspaceDir?: string): Promise<PromptConfig> {
+  const role = resolveRoleHint(agentId);
+  if (workspaceDir) {
+    try {
+      return await getPromptConfigCached(workspaceDir, role);
+    } catch {
+      // An unreadable config is the role's defaults.
+    }
+  }
+  return getDefaultConfig(role);
+}
+
+/**
  * The agent's effective force-loaded skill names. An unknown caller (no agent
  * id) holds nothing, so nothing is left out for it.
  */
@@ -43,17 +60,9 @@ export async function resolvePrefixHeldSkills(
   if (!agentId) {
     return NOTHING_HELD;
   }
-  const role = resolveRoleHint(agentId);
   // The prompt builder's own question, asked the same way: a jailed agent's
   // prefix is the sandbox kernel, not the nano stack.
   const isSandbox = isAgentJailed(agentId);
-  let config: PromptConfig = getDefaultConfig(role);
-  if (workspaceDir) {
-    try {
-      config = await getPromptConfigCached(workspaceDir, role);
-    } catch {
-      // An unreadable config is the role's defaults, as the hint resolver reads it.
-    }
-  }
+  const config = await readPromptConfigFor(agentId, workspaceDir);
   return new Set(getEffectiveSkillsConfig(config, agentId, isSandbox).forceLoaded);
 }

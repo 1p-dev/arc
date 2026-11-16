@@ -123,12 +123,5 @@ export function usePagedList<T>({
   };
 }
 
-/** A search box's value, settled for `delayMs` before it reaches the server. */
-export function useDebouncedValue<T>(value: T, delayMs = 250): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-  return settled;
-}
+// The one debounce hook lives in hooks/; its users here import it from this module as before.
+export { useDebouncedValue } from "@/hooks/useDebouncedValue";

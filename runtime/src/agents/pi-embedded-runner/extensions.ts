@@ -2,61 +2,13 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { EffectiveCompactionSettings } from "../compaction-settings.js";
+import { resolveCompactionSummarySize } from "../compaction-summary-size.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { setCompactionSafeguardRuntime } from "../pi-extensions/compaction-safeguard-runtime.js";
 import compactionSafeguardExtension from "../pi-extensions/compaction-safeguard.js";
-import contextPruningExtension from "../pi-extensions/context-pruning.js";
-import { setContextPruningRuntime } from "../pi-extensions/context-pruning/runtime.js";
-import { computeEffectiveSettings } from "../pi-extensions/context-pruning/settings.js";
-import { makeToolPrunablePredicate } from "../pi-extensions/context-pruning/tools.js";
 import { ensurePiCompactionReserveTokens, isPlayerOneManagedCompactionMode } from "../pi-settings.js";
-import { isCacheTtlEligibleProvider, readLastCacheTtlTimestamp } from "./cache-ttl.js";
-
-function resolveContextWindowTokens(params: {
-  cfg: PlayerOneConfig | undefined;
-  provider: string;
-  modelId: string;
-  model: Model<Api> | undefined;
-}): number {
-  return resolveContextWindowInfo({
-    cfg: params.cfg,
-    provider: params.provider,
-    modelId: params.modelId,
-    modelContextWindow: params.model?.contextWindow,
-    defaultTokens: DEFAULT_CONTEXT_TOKENS,
-  }).tokens;
-}
-
-function buildContextPruningFactory(params: {
-  cfg: PlayerOneConfig | undefined;
-  sessionManager: SessionManager;
-  provider: string;
-  modelId: string;
-  model: Model<Api> | undefined;
-}): ExtensionFactory | undefined {
-  const raw = params.cfg?.agents?.defaults?.contextPruning;
-  if (raw?.mode !== "cache-ttl") {
-    return undefined;
-  }
-  if (!isCacheTtlEligibleProvider(params.provider, params.modelId)) {
-    return undefined;
-  }
-
-  const settings = computeEffectiveSettings(raw);
-  if (!settings) {
-    return undefined;
-  }
-
-  setContextPruningRuntime(params.sessionManager, {
-    settings,
-    contextWindowTokens: resolveContextWindowTokens(params),
-    isToolPrunable: makeToolPrunablePredicate(settings.tools),
-    lastCacheTouchAt: readLastCacheTtlTimestamp(params.sessionManager),
-  });
-
-  return contextPruningExtension;
-}
 
 function resolveCompactionMode(cfg?: PlayerOneConfig): "default" | "safeguard" {
   return cfg?.agents?.defaults?.compaction?.mode === "safeguard" ? "safeguard" : "default";
@@ -77,6 +29,8 @@ export function buildEmbeddedExtensionFactories(params: {
   /** Compactor correlation identity; see CompactionSafeguardRuntimeValue. */
   sessionKey?: string;
   runId?: string;
+  /** The session's compaction settings, from the one resolver (compaction-settings.ts). */
+  compactionSettings: EffectiveCompactionSettings;
 }): ExtensionFactory[] {
   const factories: ExtensionFactory[] = [];
   const compactionMode = resolveCompactionMode(params.cfg);
@@ -108,15 +62,16 @@ export function buildEmbeddedExtensionFactories(params: {
       sessionKey: params.sessionKey,
       runId: params.runId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,
-      checkpointOutputAllowanceTokens: compactionCfg?.checkpointOutputAllowanceTokens,
+      // The session's summary size on this window, capped by what the model can write.
+      checkpointOutputAllowanceTokens: /* secret-scan-ok -- token count */ resolveCompactionSummarySize({
+        summary: params.compactionSettings.summary,
+        contextWindowTokens: contextWindowInfo.tokens, // secret-scan-ok -- token count
+        maxOutputTokens: params.model?.maxTokens, // secret-scan-ok -- token count
+      }).targetTokens,
       reportOutputAllowanceTokens: compactionCfg?.reportOutputAllowanceTokens,
       reportInstructions: compactionCfg?.reportInstructions,
     });
     factories.push(compactionSafeguardExtension);
-  }
-  const pruningFactory = buildContextPruningFactory(params);
-  if (pruningFactory) {
-    factories.push(pruningFactory);
   }
   return factories;
 }

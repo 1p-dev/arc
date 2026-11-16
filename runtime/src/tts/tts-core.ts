@@ -357,21 +357,14 @@ export function openaiTtsModels(): string[] {
 }
 
 /**
- * Custom OpenAI-compatible TTS endpoint.
- * When set, model/voice validation is relaxed to allow non-OpenAI models.
- * Example: OPENAI_TTS_BASE_URL=http://localhost:8880/v1
- *
- * Note: Read at runtime (not module load) to support config.env loading.
+ * Whether OpenAI's connection names an OpenAI-compatible endpoint of its own
+ * (Kokoro, LocalAI): model and voice validation is then relaxed to allow
+ * models OpenAI does not list. The endpoint is the connection's, never one
+ * from the environment or the speech settings (plan one-provider-connection,
+ * phase 6).
  */
-function getOpenAITtsBaseUrl(): string {
-  return normalizeOpenAITtsBaseUrl(process.env.OPENAI_TTS_BASE_URL);
-}
-
 function isCustomOpenAIEndpoint(baseUrl?: string): boolean {
-  if (baseUrl != null) {
-    return normalizeOpenAITtsBaseUrl(baseUrl) !== DEFAULT_OPENAI_BASE_URL;
-  }
-  return getOpenAITtsBaseUrl() !== DEFAULT_OPENAI_BASE_URL;
+  return baseUrl != null && normalizeOpenAITtsBaseUrl(baseUrl) !== DEFAULT_OPENAI_BASE_URL;
 }
 /**
  * The voices an OpenAI speech model takes, from its catalogue row; with no
@@ -525,10 +518,12 @@ export async function summarizeText(params: {
     cfg,
     ...(selection.thinking ? { thinking: selection.thinking } : {}),
   });
+  // The summary runs on a chat model: the chat's own account when it has one, else an account chosen as chat chooses
+  // one by itself, so a key kept out of chat never summarises a spoken reply.
   const auth = await getApiKeyForModel({
     model: completionModel,
     cfg,
-    ...(selection.profileId ? { profileId: selection.profileId } : {}),
+    ...(selection.profileId ? { profileId: selection.profileId } : { routableFor: "chat" as const }),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential

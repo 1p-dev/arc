@@ -11,7 +11,6 @@ describe("applyModelDefaults", () => {
         providers: {
           myproxy: {
             baseUrl: "https://proxy.example/v1",
-            apiKey: "sk-test",
             api: "openai-completions",
             models: [
               {
@@ -36,7 +35,6 @@ describe("applyModelDefaults", () => {
         providers: {
           mistral: {
             baseUrl: "https://api.mistral.ai/v1",
-            apiKey: "sk-mistral", // pragma: allowlist secret
             api: "openai-completions",
             models: [
               {
@@ -178,7 +176,6 @@ describe("applyModelDefaults", () => {
         providers: {
           anthropic: {
             baseUrl: "https://relay.example.com/api",
-            apiKey: "cr_xxxx", // pragma: allowlist secret
             models: [
               {
                 id: "claude-opus-4-6",

@@ -83,6 +83,24 @@ vi.mock("../../agents/model-catalog.js", () => ({
   ]),
 }));
 
+// The session's place, as its live row and the configuration give it: the one
+// the /compact test's recorded turn ran in (run/session-turn-place.ts).
+vi.mock("../../agents/pi-embedded-runner/run/session-turn-place.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/pi-embedded-runner/run/session-turn-place.js")>();
+  return {
+    ...actual,
+    readSessionTurnPlace: () => ({
+      sessionKeys: ["agent:main:main"],
+      sessionId: "session-1",
+      agentId: "main",
+      sessionFile: "/tmp/player-one-compact-session-1.jsonl",
+      workspaceDir: "/tmp/player-one-compact-workspace",
+      workspaceDirs: ["/tmp/player-one-compact-workspace"],
+      agentDir: "/tmp/player-one-compact-agent",
+    }),
+  };
+});
+
 vi.mock("../../agents/pi-embedded.js", () => {
   const resolveEmbeddedSessionLane = (key: string) => {
     const cleaned = key.trim() || "main";
@@ -142,7 +160,11 @@ const { addSubagentRunForTests, listSubagentRunsForRequester, resetSubagentRegis
 const { setDefaultChannelPluginRegistryForTests } = await import("../../commands/channel-test-helpers.js");
 const internalHooks = await import("../../hooks/internal-hooks.js");
 const { clearPluginCommands, registerPluginCommand } = await import("../../plugins/commands.js");
-const { abortEmbeddedPiRun, compactEmbeddedPiSession } = await import("../../agents/pi-embedded.js");
+const { abortEmbeddedPiRun, compactEmbeddedPiSession, runEmbeddedPiAgent } =
+  await import("../../agents/pi-embedded.js");
+const { registerRunAgentCompaction } = await import("../../agents/pi-embedded-runner/run/agent-compaction-seam.js");
+const { recordSessionLastTurn, resetSessionLastTurnsForTests } =
+  await import("../../agents/pi-embedded-runner/run/session-last-turn.js");
 const { enqueueSystemEvent } = await import("../../infra/system-events.js");
 const { resetBashChatCommandForTests } = await import("./bash-command.js");
 const { handleCompactCommand } = await import("./commands-compact.js");
@@ -797,6 +819,19 @@ describe("/compact command", () => {
     expect(vi.mocked(incrementCompactionCount)).not.toHaveBeenCalled();
   });
 
+  it("answers nothing visible when the compactor declines, since its own entry words the refusal", async () => {
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: true,
+      compacted: false,
+      reason: "base_prompt_exceeds_model_window",
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result).toEqual({ shouldContinue: false });
+    expect(vi.mocked(incrementCompactionCount)).not.toHaveBeenCalled();
+  });
+
   it("answers one plain sentence on a real failure, with no context figure", async () => {
     vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
       ok: false,
@@ -814,6 +849,66 @@ describe("/compact command", () => {
     expect(text).not.toContain("Context");
     expect(text).not.toContain("200k");
     expect(vi.mocked(enqueueSystemEvent)).not.toHaveBeenCalled();
+  });
+
+  // `/compact` asks the compaction service (agents/compaction-request.ts): a
+  // running turn is no longer stopped, and with none the cache-reusing call
+  // makes the compaction (session-compaction-strategies task 3.2).
+  it("joins a running turn at its next seam instead of stopping it", async () => {
+    const offered: string[] = [];
+    const unregister = registerRunAgentCompaction(["agent:main:main"], (cause) => {
+      offered.push(cause);
+      return { accepted: true };
+    });
+    try {
+      const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+      expect(result).toEqual({ shouldContinue: false });
+      expect(offered).toEqual(["user_requested"]);
+      expect(vi.mocked(abortEmbeddedPiRun)).not.toHaveBeenCalled();
+      expect(vi.mocked(compactEmbeddedPiSession)).not.toHaveBeenCalled();
+      expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("with no turn running, starts a run that only compacts from the session's last turn", async () => {
+    recordSessionLastTurn({
+      sessionId: "session-1",
+      sessionKey: "agent:main:main",
+      sessionFile: "/tmp/player-one-compact-session-1.jsonl",
+      workspaceDir: "/tmp/player-one-compact-workspace",
+      provider: "anthropic",
+      model: "claude-test",
+      prompt: "the last message",
+      timeoutMs: 60_000,
+      runId: "last-turn",
+    });
+    vi.mocked(runEmbeddedPiAgent).mockResolvedValueOnce({
+      meta: { durationMs: 1 },
+      compactOnly: { compacted: true, tokensAfter: 4_200 },
+    });
+    try {
+      const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+      expect(result).toEqual({ shouldContinue: false });
+      expect(vi.mocked(runEmbeddedPiAgent)).toHaveBeenCalledOnce();
+      const run = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
+      expect(run).toMatchObject({
+        sessionId: "session-1",
+        sessionKey: "agent:main:main",
+        provider: "anthropic",
+        model: "claude-test",
+        prompt: "",
+        compactOnly: { requestSource: "user" },
+      });
+      expect(run?.compactOnly?.operationId).toMatch(/^cmp-/u);
+      expect(vi.mocked(compactEmbeddedPiSession)).not.toHaveBeenCalled();
+      expect(vi.mocked(incrementCompactionCount)).toHaveBeenCalledWith(expect.objectContaining({ tokensAfter: 4_200 }));
+    } finally {
+      resetSessionLastTurnsForTests();
+    }
   });
 });
 

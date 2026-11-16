@@ -31,17 +31,16 @@ describe("chutes implicit provider auth mode", () => {
     process.env.NODE_ENV = ORIGINAL_NODE_ENV;
   });
 
-  it("auto-loads bundled chutes discovery for env api keys", async () => {
+  it("does not include chutes on CHUTES_API_KEY alone: a key in the environment is no connection", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const providers = await resolveImplicitProviders({
       agentDir,
       env: {
-        CHUTES_API_KEY: "env-chutes-api-key",
+        CHUTES_API_KEY: "env-chutes-api-key", // secret-scan-ok: inert fixture
       } as NodeJS.ProcessEnv,
     });
 
-    expect(providers?.chutes?.baseUrl).toBe(CHUTES_BASE_URL);
-    expect(providers?.chutes?.apiKey).toBe("CHUTES_API_KEY");
+    expect(providers?.chutes).toBeUndefined();
   });
 
   it("keeps api_key-backed chutes profiles on the api-key loader path", async () => {

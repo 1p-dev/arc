@@ -6,6 +6,7 @@ import {
   hasBinary,
   isBundledSkillAllowed,
   isConfigPathTruthy,
+  isSkillProviderConnected,
   loadWorkspaceSkillEntries,
   resolveBundledAllowlist,
   resolveSkillConfig,
@@ -194,6 +195,7 @@ function buildSkillStatus(
       remote: eligibility?.remote,
       isEnvSatisfied,
       isConfigSatisfied,
+      isProviderConnected: (provider) => isSkillProviderConnected(config, provider),
     });
   const eligible = !disabled && !blockedByAllowlist && requirementsSatisfied;
 

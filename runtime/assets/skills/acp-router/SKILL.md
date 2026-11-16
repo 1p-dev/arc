@@ -58,13 +58,17 @@ Required behavior:
 3. Use the loaded `oc_sessions_spawn` tool with:
    - `runtime: "acp"`
    - `thread: true`
-   - `mode: "session"` (unless user explicitly wants one-shot)
+   - `mode: "session"` (unless user explicitly wants one-shot); session mode needs `thread: true`, and the spawn is refused without it
 4. For webchat, `thread: true` creates a linked child chat because webchat has no external channel-thread adapter. For supported external channels, it creates and binds the channel thread.
 5. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
 6. Put requested work in `task` so the ACP session gets it immediately.
 7. Set `agentId` explicitly unless ACP default agent is known.
 8. Do not ask user to run slash commands or CLI when this path works directly.
 9. ACP progress and completion return to the exact parent chat through durable typed session input. Do not use Sentry, a generic wake, or a copied session key to resume the parent.
+
+**Follow-on work goes to the warm session first** (`coding-router` says when): send it to the idle or finished harness session's key with `teammate_send`, as to any session. That turn runs in its linked child chat, and its final reply comes back to you in your own chat as a team-chat message from the harness session, threaded to your message like any teammate's reply, so you need not poll. Read the whole chat, with its steps, with `oc_sessions_history` on the session's key. A message sent while the harness is still working cancels that turn and runs yours next, and the cancelled turn's reply never comes back: send new work to a running session only when you mean to replace what it is doing, and otherwise wait for its reply. Every message you send starts a turn and gets a reply, and each reply counts toward the team-chat loop limit, so do not send one only to acknowledge or thank the harness. A harness takes a message from the session that started it as its manager's (tagged `[From your manager "<name>", who started you and directs this work. Not the operator.]`, and named on its first prompt), so it acts on yours as on its first task; a message from any other session keeps the teammate tag.
+
+**A harness reports to you with `manager_respond`.** A Claude Code or Codex session you start is connected to Player One's MCP, and its first prompt tells it: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Its message arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`, its label first when it has one: the harness's words, never the operator's. Answer with `teammate_send` to that session key; the answer reaches it as its next prompt.
 
 Example:
 
@@ -82,6 +86,12 @@ Call:
 }
 ```
 
+## Where it runs
+
+`oc_sessions_spawn` starts the harness on this machine. Before you start one, load `machines` for the choice of machine and the seat: take a shared seat on `machine:local` with `lock` for the harness and release it when the harness is done, since the seat is taken before the harness starts.
+
+A harness on a server in `machines` is not spawned here: it is a process you start there with the command `machines seat_key` gives, pointed at this installation's LLM endpoint with a key made for your seat, and no sign-in on the server (`machines-ssh`; the harness's own steps are under "On another machine" in `claude-code-setup` and `codex-setup`). It needs the operator's switch **Let agents make seat keys** on **Admin > API keys**. When it is off, `seat_key` says so: tell the operator you need a key for your seat on that machine and ask them to turn the switch on, and do not look for another key.
+
 ## Runtime ownership and authentication
 
 The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX installation is not runtime authority and may be a different version.
@@ -94,6 +104,8 @@ Every harness runs as the gateway user and reads that user's own on-disk logins 
 - Custom ACP agents follow their native or explicitly approved Vault configuration.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
+
+When Claude Code hits its account's usage limit, Player One moves its shared login to the next connected Anthropic account in the routing order and sends the failed turns again on their own; you get one line saying which account it moved to. Do not respawn or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
 
 ## Setup, diagnostics and recovery
 

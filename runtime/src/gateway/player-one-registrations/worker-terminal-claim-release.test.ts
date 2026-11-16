@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { __testing as abortRecordTesting } from "../../agents/session-abort-record.js";
+import { resolveLifecycleOutcomeFromRunOutcome } from "../../agents/subagent-registry-completion.js";
 import { createTaskCompleteTool } from "../../agents/tools/jobs/task-complete.js";
 import { createTaskFailTool } from "../../agents/tools/jobs/task-fail.js";
 import { __testing as wakeTesting } from "../../jobs/orchestrator/coordinator-wake.js";
@@ -555,6 +556,31 @@ describe("A3 an operator stop is not a worker fault", () => {
     expect(task.result).toBe(OPERATOR_STOP_RESULT);
     expect(task.result ?? "").not.toContain("ended without reporting");
   });
+
+  // The review of the operator's Stop, must-fix 2: the registry now records an
+  // operator's Stop as `stopped`, and the hook outcome it maps to is the one
+  // Jobs reads. As `killed` it read as the coordinator's own kill and the task
+  // stayed claimed. Driven through the real mapping, not a hard-coded outcome.
+  it.each(["user_stop", "stop_command"] as const)(
+    "releases the claim as an operator stop from the outcome the registry gives a %s",
+    async (reason) => {
+      arrangeWithCoordinator();
+      operatorStops(reason);
+
+      await endWorker({
+        targetSessionKey: WORKER_SESSION,
+        runId: "run-502",
+        outcome: resolveLifecycleOutcomeFromRunOutcome({ status: "stopped" }),
+      });
+
+      const task = getDb().prepare(`SELECT status, result FROM tasks WHERE id = ?`).get(TASK) as {
+        status: string;
+        result: string | null;
+      };
+      expect(findClaimedTasksForSession(WORKER_SESSION)).toHaveLength(0);
+      expect(task).toEqual({ status: "failed", result: OPERATOR_STOP_RESULT });
+    },
+  );
 
   it("reads a /stop command the same way as the Stop button", async () => {
     arrangeWithCoordinator();

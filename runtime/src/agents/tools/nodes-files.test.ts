@@ -36,6 +36,7 @@ import {
   sidekickFilesPayloadFailure,
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
+import { classifyToolError } from "./tool-error-context.js";
 
 const TMP = mkdtempSync(path.join(tmpdir(), "sidekick-files-"));
 
@@ -333,6 +334,60 @@ describe("sidekickFilesFailureText", () => {
     expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_READ_ONLY", message: "Projects" })).toBe(
       "that folder is read-only (Projects); ask the user to change the grant",
     );
+  });
+
+  it("says the config file and the sudo command on a Linux node, and keeps the desktop words elsewhere", () => {
+    const outside = { code: "SIDEKICK_FS_OUTSIDE_ROOTS", roots: "Documents rw" };
+    expect(sidekickFilesFailureText({ ...outside, platform: "linux" })).toBe(
+      'that path is outside the folders the user granted (Documents rw); ask whoever administers this computer to grant a folder with a [[folder]] entry in /etc/sidekick/access.toml (a path and an access of "r" or "rw"), or to set Full access with "sudo sidekick access full"',
+    );
+    expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_READ_ONLY", root: "Projects", platform: "linux" })).toBe(
+      'Projects is read-only; ask whoever administers this computer to set access = "rw" on its [[folder]] entry in /etc/sidekick/access.toml',
+    );
+    // Windows and macOS are exactly what they were.
+    for (const platform of ["win32", "darwin", undefined]) {
+      expect(sidekickFilesFailureText({ ...outside, platform })).toBe(
+        "that path is outside the folders the user granted (Documents rw); ask the user to add it on the connection page",
+      );
+      expect(sidekickFilesFailureText({ code: "SIDEKICK_FS_READ_ONLY", root: "Projects", platform })).toBe(
+        "Projects is read-only; ask the user to change the grant",
+      );
+    }
+  });
+
+  it("gives the Linux words on both the payload and the thrown-error path, with the same code", () => {
+    const fromPayload = sidekickFilesPayloadFailure(
+      { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS", message: "nope", details: { roots: ["Documents"] } } },
+      undefined,
+      undefined,
+      undefined,
+      "linux",
+    );
+    const fromMessage = sidekickFilesMessageFailure(
+      "node.invoke failed: SIDEKICK_FS_OUTSIDE_ROOTS",
+      undefined,
+      undefined,
+      "Documents rw",
+      "linux",
+    );
+    expect(fromPayload).toContain("/etc/sidekick/access.toml");
+    expect(fromMessage).toContain("/etc/sidekick/access.toml");
+    expect(fromPayload).not.toContain("connection page");
+    expect(fromMessage).not.toContain("connection page");
+  });
+
+  it("keeps the Linux file sentences clear of every word an older runtime retries on", () => {
+    const codes = ["SIDEKICK_FS_OUTSIDE_ROOTS", "SIDEKICK_FS_READ_ONLY"];
+    for (const code of codes) {
+      for (const input of [{ roots: "Documents rw" }, { root: "Projects" }, { message: "Projects" }, {}]) {
+        const sentence = sidekickFilesFailureText({ code, platform: "linux", ...input }) ?? "";
+        expect(sentence).not.toBe("");
+        expect(classifyToolError(sentence)?.kind, sentence).not.toBe("transient");
+        expect(sentence.toLowerCase()).not.toMatch(
+          /rate ?limit|overloaded|timed out|timeout|temporarily|try again|econnreset|socket hang up|connection (reset|closed|refused|aborted)/,
+        );
+      }
+    }
   });
 
   it("sends a missing path to a listing and an oversized read to a smaller range", () => {

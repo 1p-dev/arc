@@ -131,6 +131,17 @@ describe("workspaceErrorMessage", () => {
     expect(workspaceErrorMessage(new Error("NOEACCESS something"))).toBe("NOEACCESS something");
   });
 
+  it("never carries a host path: an errno becomes a sentence and any other absolute path is removed", () => {
+    const enoent = Object.assign(new Error("ENOENT: no such file or directory, open '/home/u/.1p/workspaces/w/a/b'"), {
+      code: "ENOENT",
+    });
+    expect(workspaceErrorMessage(enoent)).toBe("the path you gave: that path does not exist (ENOENT).");
+    const uncoded = new Error("copy failed at /home/u/.1p/workspaces/w/a/b: disk gone");
+    expect(workspaceErrorMessage(uncoded)).toMatch(/^copy failed at the path you gave/);
+    expect(workspaceErrorMessage(uncoded)).not.toContain("/home");
+    expect(workspaceErrorMessage(new Error("docs/notes.md is odd"))).toBe("docs/notes.md is odd");
+  });
+
   it("passes an unrecognised message through, and names the generic failure otherwise", () => {
     expect(workspaceErrorMessage(new Error("something else went wrong"))).toBe("something else went wrong");
     expect(workspaceErrorMessage(new Error(""))).toBe("workspace_operation_failed");

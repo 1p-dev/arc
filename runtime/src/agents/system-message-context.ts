@@ -9,7 +9,8 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
 
 /**
  * Wire-only stamp set on messages this adapter converted from typed system
- * entries. Provider seams that support an operator-authority role for
+ * entries, all but `pinned-files` and `manager-stop`, which speak for a manager and never with
+ * the operator's authority. Provider seams that support an operator-authority role for
  * mid-conversation messages (Anthropic system-role messages) key on it, so
  * promotion tracks the typed-entry conversion exactly — identically for live
  * in-memory entries and transcript replays — instead of `provenance`, which
@@ -29,6 +30,28 @@ export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "playerOneTeamChatGuidance";
  * written) would hold on the call that sent it and not on the replay (#888).
  */
 export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
+/**
+ * Wire-only marker naming a converted `pinned-files` entry
+ * (`pi-embedded-runner/run/attach-pinned-files.ts`), for the same reason as
+ * the trailing context's: the rules that keep it apart and out of the
+ * summariser must hold on a replayed history, where conversion has already
+ * deleted `playerOneSystem`.
+ */
+export const PINNED_FILES_WIRE_STAMP = "playerOnePinnedFiles";
+/**
+ * Wire-only marker naming a converted `context-notice` entry
+ * (`context-notices.ts`). A notice recorded after a turn's last reply sits
+ * right before the next run's message, so it is kept apart from it on the same
+ * terms as the pinned files, live and on a replay: merged, the notice would
+ * read as part of that person's message.
+ */
+export const CONTEXT_NOTICE_WIRE_STAMP = "playerOneContextNotice";
+/**
+ * Wire-only marker naming a converted `gateway-restart` entry, so the transcript
+ * repair can tell, on a replayed history where conversion has already deleted
+ * `playerOneSystem`, that a restart cut the turn before it short.
+ */
+export const GATEWAY_RESTART_WIRE_STAMP = "playerOneGatewayRestart";
 
 /**
  * Marks the text block a converted typed entry carries, so the per-call
@@ -147,18 +170,85 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
       : {};
   next.role = "user";
   next.provenance = { ...provenance, kind: "internal_system" };
+  // A pinned file is written by whoever can edit the workspace, so it reaches
+  // the model as what it is, its manager's directive, framed by its own entry
+  // text: no "[System message]" label, and no stamp, so no provider seam
+  // promotes it to the operator-authority system role (arc lane B review,
+  // finding 1).
+  // A manager's stop notice is the same: its manager's words (arc lane F).
+  const fromManager = meta.type === "pinned-files" || meta.type === "manager-stop";
   next.content =
-    meta.type === "team-chat-guidance"
+    meta.type === "team-chat-guidance" || fromManager
       ? markPlainSystemMessageContent(raw.content)
       : markSystemMessageContent(raw.content);
-  next[SYSTEM_ENTRY_WIRE_STAMP] = true;
+  if (!fromManager) {
+    next[SYSTEM_ENTRY_WIRE_STAMP] = true;
+  }
   if (meta.type === "team-chat-guidance") {
     next[TEAM_CHAT_GUIDANCE_WIRE_STAMP] = true;
   }
   if (meta.type === "agent-turn-context") {
     next[AGENT_TURN_CONTEXT_WIRE_STAMP] = true;
   }
+  if (meta.type === "pinned-files") {
+    next[PINNED_FILES_WIRE_STAMP] = true;
+  }
+  if (meta.type === "context-notice") {
+    next[CONTEXT_NOTICE_WIRE_STAMP] = true;
+  }
+  if (meta.type === "gateway-restart") {
+    next[GATEWAY_RESTART_WIRE_STAMP] = true;
+  }
   return next as unknown as AgentMessage;
+}
+
+/** Is this message a typed entry of `type`, live (its metadata) or converted (its wire stamp)? */
+function isTypedEntryMessage(message: unknown, type: string, wireStamp: string): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const raw = message as Record<string, unknown>;
+  if (raw[wireStamp] === true) {
+    return true;
+  }
+  const system = raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system];
+  return (
+    !!system && typeof system === "object" && !Array.isArray(system) && (system as { type?: unknown }).type === type
+  );
+}
+
+/**
+ * Is this message a copy of a session's pinned files (`pinned-files`), in any
+ * shape: live, converted on the call that sent it, or replayed?
+ */
+export function isPinnedFilesMessage(message: unknown): boolean {
+  return isTypedEntryMessage(message, "pinned-files", PINNED_FILES_WIRE_STAMP);
+}
+
+/**
+ * An entry the runtime writes again after a compaction instead of having it
+ * summarised: the trailing context and the pinned files; and a context notice,
+ * which a compaction makes stale rather than worth summarising. Each is the
+ * runtime's own context rather than anything said, may sit right after the
+ * operator's message, and must keep its exact bytes on replay, so every such
+ * copy is never merged with a neighbour, never counted as a turn, and never
+ * handed to the summariser (where it would read as `[User]: ...`).
+ */
+export function isRedeliveredContextMessage(message: unknown): boolean {
+  return isAgentTurnContextMessage(message) || isPinnedFilesMessage(message) || isContextNoticeMessage(message);
+}
+
+/**
+ * Is this message the entry that records a gateway restart (or a stop) cutting a
+ * turn short (`gateway-restart`), live, converted or replayed?
+ */
+export function isGatewayRestartMessage(message: unknown): boolean {
+  return isTypedEntryMessage(message, "gateway-restart", GATEWAY_RESTART_WIRE_STAMP);
+}
+
+/** Is this message a context notice (`context-notice`), live, converted or replayed? */
+export function isContextNoticeMessage(message: unknown): boolean {
+  return isTypedEntryMessage(message, "context-notice", CONTEXT_NOTICE_WIRE_STAMP);
 }
 
 /**
@@ -168,20 +258,7 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
  * after a reload from the transcript.
  */
 export function isAgentTurnContextMessage(message: unknown): boolean {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return false;
-  }
-  const raw = message as Record<string, unknown>;
-  if (raw[AGENT_TURN_CONTEXT_WIRE_STAMP] === true) {
-    return true;
-  }
-  const system = raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system];
-  return (
-    !!system &&
-    typeof system === "object" &&
-    !Array.isArray(system) &&
-    (system as { type?: unknown }).type === "agent-turn-context"
-  );
+  return isTypedEntryMessage(message, "agent-turn-context", AGENT_TURN_CONTEXT_WIRE_STAMP);
 }
 
 /**

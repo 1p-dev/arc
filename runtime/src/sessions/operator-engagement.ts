@@ -24,6 +24,7 @@
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { isOperatorStopAbortReason } from "../agents/abort-reason.js";
 import { playerOneStatePath as statePath, resolvePlayerOneStateDir as getStateDir } from "../canon/paths.js";
 import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
@@ -146,7 +147,7 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
     // retroactively.
     const abortReason = fields.abortReason;
     if (typeof abortReason === "string") {
-      return abortReason === "user_stop" || abortReason === "stop_command";
+      return isOperatorStopAbortReason(abortReason);
     }
     return true;
   }

@@ -30,6 +30,20 @@ export type PermissionRequestChange =
     }
   | {
       /**
+       * An agent asks to pin itself, or what it starts, to a model kept out of
+       * automatic use (runtime canon/permission-requests.ts). Instance-wide, like
+       * a model default: no target agent. Approving lets it pin the model once,
+       * in the next 30 minutes.
+       */
+      kind: "model-pin";
+      provider: string;
+      model: string;
+      label: string;
+      /** The kind of account the pin would run on, so an API key is never approved unseen. */
+      accountKind?: AccountKind;
+    }
+  | {
+      /**
        * A share the agent asks to widen (private-repo/1p/plans/shared-documents/ D7; the canon's
        * `ShareRequestChange`, files-and-wake's). The card reads it through
        * `components/sharing/share-permission-change.tsx`, never this type.
@@ -46,6 +60,8 @@ export type PermissionRequestChange =
 export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "image-generation": "Image generation",
   "image-description": "Image understanding",
+  "video-description": "Video understanding",
+  transcription: "Transcription",
   "web-search": "Web search",
   embedding: "Embeddings",
   speech: "Speech",
@@ -55,6 +71,10 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   judgement: "Decision models",
   cheap: "Cheap model for background jobs",
   fast: "Fast model for background jobs",
+  // Not a model default: a chat route that puts a model billing per use ahead of the plan (the routing tool's).
+  "chat-route": "Chat route",
+  // Not a model default: a provider order that puts a provider billing per use ahead of the plan's (the routing tool's).
+  "provider-order": "Provider order",
 };
 
 export type PermissionRequestSummary = {

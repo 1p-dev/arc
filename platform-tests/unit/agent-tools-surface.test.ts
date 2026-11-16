@@ -1,7 +1,7 @@
 /**
  * Plugin-migration chunk 22 series 3: the surface of the 18 tools before they
- * move, and `operator_notes`, `team_chat_display` and `agent_suggestions`
- * since they shipped. A
+ * move, and `operator_notes`, `team_chat_display`, `agent_suggestions`,
+ * `team_list` and `team_admin` since they shipped. A
  * tool's name, label, parameter
  * schema and description are its whole contract with the model -- the
  * description is prompt-visible byte for byte -- so each is pinned here
@@ -32,6 +32,8 @@ import { createSubagentRunsTool } from "../../runtime/src/agents/tools/subagent-
 import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
 import { createAgentSuggestionsTool } from "../../runtime/src/agents/sandbox/tools/agent-suggestions.js";
 import { createTeamChatDisplayTool } from "../../runtime/src/agents/tools/team-chat-display.js";
+import { createTeamAdminTool } from "../../runtime/src/agents/tools/teams/team-admin.js";
+import { createTeamListTool } from "../../runtime/src/agents/tools/teams/team-list.js";
 import { createTodoTool } from "../../runtime/src/agents/tools/todo.js";
 
 const KEY = "agent:main:aa:k";
@@ -57,6 +59,8 @@ const FACTORIES: Record<string, () => any> = {
   suggestion_record: () => createSuggestionRecordTool("main", KEY),
   agent_suggestions: () => createAgentSuggestionsTool("main"),
   team_chat_display: () => createTeamChatDisplayTool(),
+  team_admin: () => createTeamAdminTool({ agentId: "main", sessionKey: KEY }),
+  team_list: () => createTeamListTool({ agentId: "main", sessionKey: KEY }),
   todo: () => createTodoTool({ sessionKey: KEY, agentId: "main" }),
 };
 
@@ -103,7 +107,9 @@ describe("the pinned tools' surface", () => {
       "project_skills",
       "project_skills_admin",
       "suggestion_record",
+      "team_admin",
       "team_chat_display",
+      "team_list",
       "todo",
     ]);
   });

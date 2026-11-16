@@ -91,8 +91,20 @@ const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send", "wait"]);
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The arguments that address a session on THIS instance, which a remote agent never has. */
+/**
+ * The arguments that address a session on THIS instance, which a remote agent
+ * never has. `label` also names the session a local `start` creates.
+ */
 const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
+
+/**
+ * What only a session on THIS instance can be handed (arc): files and texts
+ * pinned to it, skills it keeps and tools loaded for it, read and loaded here,
+ * and the compaction settings written on its row. Sent to another instance
+ * they would be dropped in silence, and the starter would believe its directive
+ * went with the message.
+ */
+const LOCAL_HAND_OVER_ARGS = ["pinnedFiles", "pinnedText", "skills", "tools", "compaction"] as const;
 
 /**
  * Why an action that needs a thread cannot have one here.
@@ -243,10 +255,25 @@ export async function answerRemoteTeammateAction(params: {
     const value = params.args[name];
     return typeof value === "string" && value.trim();
   });
+  if (localAddress === "label" && params.action === "start") {
+    // On start, label names the session start creates (its position); there
+    // is no session here to name, and the other instance keeps its own names.
+    return {
+      kind: "refused",
+      error: `"${agentId}" runs on another instance, and label names a session started on this one; there is no session here to give it. Start again with agentId="${agentId}" and no label.`,
+    };
+  }
   if (localAddress) {
     return {
       kind: "refused",
       error: `"${agentId}" runs on another instance and is named by agentId alone; ${localAddress} addresses a session on this instance. Send again with agentId="${agentId}" and no ${localAddress}, or drop agentId to message the local session.`,
+    };
+  }
+  const localHandOver = LOCAL_HAND_OVER_ARGS.find((name) => params.args[name] !== undefined);
+  if (localHandOver) {
+    return {
+      kind: "refused",
+      error: `"${agentId}" runs on another instance; ${localHandOver} can be handed only to a session on this instance. Start it without ${localHandOver}, and put what it needs in the message.`,
     };
   }
   if (params.action === "wait") {

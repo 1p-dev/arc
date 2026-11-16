@@ -10,10 +10,25 @@ import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { BootJobs } from "./boot-jobs.js";
+import {
+  boundedCloseStep,
+  CLOSE_BROWSER_STEP_BUDGET_MS,
+  CLOSE_HTTP_GRACE_MS,
+  CLOSE_STEP_BUDGET_MS,
+  CLOSE_WS_GRACE_MS,
+  type CloseTiming,
+} from "./close-steps.js";
 import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 
 const logClose = createSubsystemLogger("gateway");
+
+const DEFAULT_CLOSE_TIMING: CloseTiming = {
+  stepBudgetMs: CLOSE_STEP_BUDGET_MS,
+  browserStepBudgetMs: CLOSE_BROWSER_STEP_BUDGET_MS,
+  wsGraceMs: CLOSE_WS_GRACE_MS,
+  httpGraceMs: CLOSE_HTTP_GRACE_MS,
+};
 
 export function createGatewayCloseHandler(params: {
   /** The background jobs this boot started and did not await (`gateway/boot-jobs.ts`). */
@@ -63,7 +78,10 @@ export function createGatewayCloseHandler(params: {
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
+  /** The waits above; tests shorten them. */
+  timing?: Partial<CloseTiming>;
 }) {
+  const timing: CloseTiming = { ...DEFAULT_CLOSE_TIMING, ...params.timing };
   // Every step is individually guarded and the listener teardown lives in the
   // finally: one throwing subsystem stop must never abort the rest of close.
   // An aborted close that leaves the socket bound wedges every later
@@ -330,33 +348,76 @@ export function createGatewayCloseHandler(params: {
         }
       }
       params.clients.clear();
-      await params.configReloader.stop().catch(() => {});
-      await stopAllBrowserLoginSessions().catch(() => {});
-      if (params.browserControl) {
-        await params.browserControl.stop().catch(() => {});
+      await boundedCloseStep("config watcher stop", timing.stepBudgetMs, () => params.configReloader.stop());
+      // The browser stops keep module state that the next boot of an
+      // in-process restart reads, and a stop left behind would clear it under
+      // the new server. A restart has its own long budget, so only a stop
+      // gives up on them.
+      const browserBudgetMs = restartExpectedMs === null ? timing.browserStepBudgetMs : Number.POSITIVE_INFINITY;
+      await boundedCloseStep("browser login stop", browserBudgetMs, () => stopAllBrowserLoginSessions());
+      const browserControl = params.browserControl;
+      if (browserControl) {
+        await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket
       // staying bound is what turns one bad subsystem stop into a permanently
       // wedged process (#393/#394).
-      try {
-        await new Promise<void>((resolve) => params.wss.close(() => resolve()));
-      } catch (err) {
-        warnStep("websocket server close", err);
-      }
+      // `wss.close` resolves only when every client has closed, and a client
+      // that never answers the close frame holds it for ws's own 30 s timeout,
+      // past the run loop's force-exit. Give the peers a moment, then end the
+      // sockets that did not answer.
+      await boundedCloseStep("websocket server close", timing.wsGraceMs + timing.stepBudgetMs, async () => {
+        const wsClients = (params.wss as { clients?: Set<{ terminate: () => void }> }).clients;
+        const graceTimer = setTimeout(() => {
+          const stragglers = wsClients ? [...wsClients] : [];
+          if (stragglers.length > 0) {
+            logClose.warn(
+              `close: ${stragglers.length} websocket client(s) did not answer the close frame within ${timing.wsGraceMs} ms; ending their sockets`,
+            );
+          }
+          for (const client of stragglers) {
+            try {
+              client.terminate();
+            } catch {
+              /* ignore */
+            }
+          }
+        }, timing.wsGraceMs);
+        graceTimer.unref?.();
+        try {
+          await new Promise<void>((resolve) => params.wss.close(() => resolve()));
+        } finally {
+          clearTimeout(graceTimer);
+        }
+      });
       const servers = params.httpServers && params.httpServers.length > 0 ? params.httpServers : [params.httpServer];
       for (const server of servers) {
         const httpServer = server as HttpServer & {
           closeIdleConnections?: () => void;
+          closeAllConnections?: () => void;
         };
-        try {
+        // `server.close` waits for every connection, and one request that is
+        // still streaming (or a socket whose peer went quiet) holds it open.
+        await boundedCloseStep("http server close", timing.httpGraceMs + timing.stepBudgetMs, async () => {
           if (typeof httpServer.closeIdleConnections === "function") {
             httpServer.closeIdleConnections();
           }
-          await new Promise<void>((resolve, reject) => httpServer.close((err) => (err ? reject(err) : resolve())));
-        } catch (err) {
-          warnStep("http server close", err);
-        }
+          const graceTimer = setTimeout(() => {
+            logClose.warn(`close: connections still open after ${timing.httpGraceMs} ms; ending them`);
+            try {
+              httpServer.closeAllConnections?.();
+            } catch {
+              /* ignore */
+            }
+          }, timing.httpGraceMs);
+          graceTimer.unref?.();
+          try {
+            await new Promise<void>((resolve, reject) => httpServer.close((err) => (err ? reject(err) : resolve())));
+          } finally {
+            clearTimeout(graceTimer);
+          }
+        });
       }
       try {
         params.releasePluginRouteRegistry?.();

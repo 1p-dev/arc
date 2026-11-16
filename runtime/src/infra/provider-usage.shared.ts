@@ -1,9 +1,5 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerConsumerLabel } from "../canon/provider-account-subject.js";
-import { resolveRequiredHomeDir } from "./home-dir.js";
 import type { UsageProviderId } from "./provider-usage.types.js";
 
 export const DEFAULT_TIMEOUT_MS = 5000;
@@ -16,6 +12,7 @@ export const usageProviders: UsageProviderId[] = [
   "minimax",
   "moonshot",
   "openai-codex",
+  "xai",
   "xiaomi",
   "zai",
 ];
@@ -31,10 +28,10 @@ export const usageProviders: UsageProviderId[] = [
  * `openai-codex` spelling -- this table is the human-facing half.
  *
  * DERIVED, not declared: `canon/provider-account-subject.ts` owns the consumer
- * label for every provider, including the ones with no usage reader (xAI has
- * none, which is how a dead xAI sign-in reached the operator's dashboard as
- * "default" on 2026-09-15). This view exists only because the usage surfaces
- * index by `UsageProviderId`.
+ * label for every provider, including the ones with no usage reader (xAI had
+ * none until 2026-11-15, which is how a dead xAI sign-in reached the
+ * operator's dashboard as "default" on 2026-09-15). This view exists only
+ * because the usage surfaces index by `UsageProviderId`.
  */
 export const PROVIDER_LABELS: Record<UsageProviderId, string> = Object.fromEntries(
   usageProviders.map((provider) => [provider, providerConsumerLabel(provider)]),
@@ -51,22 +48,3 @@ export function resolveUsageProviderId(provider?: string | null): UsageProviderI
 export const ignoredErrors = new Set(["No credentials", "No token", "No API key", "Not logged in", "No auth"]);
 
 export const clampPercent = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
-
-export function resolveLegacyPiAgentAccessToken(env: NodeJS.ProcessEnv, providerIds: string[]): string | undefined {
-  try {
-    const authPath = path.join(resolveRequiredHomeDir(env, os.homedir), ".pi", "agent", "auth.json");
-    if (!fs.existsSync(authPath)) {
-      return undefined;
-    }
-    const parsed = JSON.parse(fs.readFileSync(authPath, "utf8")) as Record<string, { access?: string }>;
-    for (const providerId of providerIds) {
-      const token = parsed[providerId]?.access;
-      if (typeof token === "string" && token.trim()) {
-        return token;
-      }
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}

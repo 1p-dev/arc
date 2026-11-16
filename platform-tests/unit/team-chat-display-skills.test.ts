@@ -4,9 +4,11 @@
  * An operator told their main agent again and again to stop showing the
  * agents' messages. The agent apologised, promised and invented workarounds,
  * because nothing told it that how those messages show is the operator's
- * setting and that it can change it. The rule lives once, in the base prompt
- * (`nano-team`); the skills that describe team cards say the cards are drawn
- * by that setting rather than promising the operator sees them.
+ * setting and that it can change it. The rule lives once, in the web chat's
+ * channel skill (`channel-webchat`), which loads on every web chat turn, where
+ * the cards are drawn; it left `nano-team` when that became three lines on
+ * teams (2026-11-11). The skills that describe team cards say the cards are
+ * drawn by that setting rather than promising the operator sees them.
  */
 
 import { readFileSync } from "node:fs";
@@ -18,21 +20,26 @@ const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const read = (relative: string) => readFileSync(join(root, relative), "utf8");
 const body = (text: string) => text.slice(text.indexOf("\n---", 3) + 4);
 
-describe("the base prompt", () => {
-  const team = read("runtime/assets/skill-data/nano-team/SKILL.md");
+describe("the prompt of a web chat", () => {
+  const webchat = read("runtime/assets/skills/channel-webchat/SKILL.md");
 
-  it("nano-team says the display is a setting the agent changes, and that it keeps answering teammates", () => {
-    const line = team.slice(team.indexOf("see less (or more) of the agents' messages"));
+  it("channel-webchat says the display is a setting the agent changes, and that it keeps answering teammates", () => {
+    const at = webchat.indexOf("see less (or more) of the agents' messages");
+    expect(at).toBeGreaterThan(-1);
+    const line = webchat.slice(at, webchat.indexOf("\n", at));
     expect(line).toContain("That is a display setting, not your behaviour");
     expect(line).toContain("`team_chat_display` (show, compact or hide)");
     expect(line).toContain("Keep answering teammates with `teammate` send in every mode");
     expect(line).toContain("never apologise, stop replying or reroute work to hide them");
-    // Every non-sandboxed agent pays for this body on every turn.
-    expect(Buffer.byteLength(body(team))).toBeLessThan(1500);
+    expect(line).toContain("a chat the operator gave its own (Chat settings › This chat › Messages) keeps that");
   });
 
-  it("nano-narration and nano-delegate no longer promise the operator sees every card", () => {
-    const narration = read("runtime/assets/skill-data/nano-narration/SKILL.md");
+  it("nano-team no longer carries it, so the rule has one home", () => {
+    expect(body(read("runtime/assets/skill-data/nano-team/SKILL.md"))).not.toContain("team_chat_display");
+  });
+
+  it("the narration rules and nano-delegate no longer promise the operator sees every card", () => {
+    const narration = read("runtime/assets/skills/channel-webchat/SKILL.md");
     expect(narration).not.toContain("the tool call and team-chat card already show it");
     expect(narration).toContain("Do not narrate a `teammate` reply, whatever the operator's display setting.");
     const delegate = read("runtime/assets/skill-data/nano-delegate/SKILL.md");
@@ -50,12 +57,16 @@ describe("the loaded skills", () => {
     expect(delegate).toContain("When the data is already in the chat, show it yourself; do not hand it to a helper.");
   });
 
-  it("player-one-ui describes the three modes and where the operator sets them", () => {
+  it("player-one-ui describes the three modes and where the operator sets them, for every chat and for one", () => {
     const ui = read("runtime/assets/skill-data/player-one-ui/SKILL.md");
-    expect(ui).toContain("**Team messages, all chats** (**Show**, **Compact**, **Hide**)");
+    expect(ui).toContain("**Team messages, this chat** (**Use All chats setting**, **Show**, **Compact**, **Hide**)");
     expect(ui).toContain("**Messages between agents**");
     expect(ui).toContain("main ↔ researcher · 6 messages");
-    expect(ui).toContain("A helper's own chat, and a chat another installation started, always show every card.");
+    // The agent's tool sets every chat's value; a chat's own is the operator's, and the agent says where it is.
+    expect(ui).toContain("Only the operator sets a chat's own: `team_chat_display` leaves it as it is");
+    expect(ui).toContain(
+      "A helper's own chat, a chat another installation started, and a coding harness's own chat (one it started through MCP, or its MCP chat with an agent) always show every card",
+    );
   });
 
   it("operator-notes says the card holds the display and which tool sets it", () => {

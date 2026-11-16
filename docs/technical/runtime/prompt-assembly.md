@@ -11,12 +11,12 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 ## The order the code runs
 
 1. Phase `tools`. `buildToolsPhaseResult` gathers the visibility inputs the decider needs and returns them as `toolVisibilityInputs`. It decides nothing; `resolveTurnAllowList` intersects at the attempt site.
-2. Phase `context`. Session facts resolve: agent id, session key, the channel this session is bound to, the prompt source (webchat, voice, channel or subagent) and whether this is the first turn.
+2. Phase `context`. Session facts resolve: agent id, session key, the turn's surface (its prompt source, webchat, voice, channel or subagent, and the channel it arrived on; [The surface a turn is read on](#the-surface-a-turn-is-read-on) below) and whether this is the first turn.
 3. The agent's workspace resolves, `prompt-config.json` is read through a five-second cache, and host system paths are built, split into a host-wide block and an agent-workspace block.
 4. Mode `none` returns a single full stop and stops. That is how the passthrough agent is configured.
 5. For the configured default agent only, the update-gate directive and, when the safeguard is active, the low-disk directive with its skill body, which rides the model tail rather than the cached prefix.
 6. The registered primary Memory Space's `READ.md` is loaded.
-7. `basePrompt.customText`, if set, short-circuits the rest: the update directive and that text as the prompt, the operator's time zone line and the memory section as the terminal block, and the open operator questions and the low-disk safeguard on the model tail.
+7. `basePrompt.customText`, if set, short-circuits the rest: the update directive and that text as the prompt, the operator's time zone line and the memory section as the terminal block, and the open todo count, the open operator questions and the low-disk safeguard on the model tail.
 8. Skills resolve into force-loaded, hinted and discoverable tiers, then split into shared, role and agent scopes. Forge, flow-editor, channel and large-attachment injections are added here.
 9. Tool visibility resolves and the hint tables render, empty for a sandboxed agent, which cannot load what they advertise.
 10. Bootstrap files are read through a stat-validated cache; the three instruction scopes are read fresh, in one concurrent batch.
@@ -36,6 +36,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | `prependText` | terminal | prompt config |
 | Forge and flow-editor directives | terminal | the kind of session |
 | `## Available Tools`, `## Available Toolsets` | terminal | the hinted tier and the toolset registry |
+| `## Cards` | terminal | the cards guidance, for an agent that holds `ui_show`, on a turn a card can be seen on (`agents/prompt/ui-cards-section.ts`) |
 | Instruction hierarchy | terminal | the three instruction files |
 | Bootstrap files under `## <filename>`, with `## About the operator` after ROLE.md | terminal | workspace files enabled in prompt config; the operator card's notes for a non-sandboxed agent in the operator's own chats, the name alone for a sandboxed agent or in a chat another instance started (`agents/prompt/operator-section.ts`) |
 | `## Agent workspace` | terminal | this agent's workspace path |
@@ -46,11 +47,26 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Sandbox knowledge | terminal | `KNOWLEDGE/*.md`, sandboxed agents only |
 | Component versions, `[Active surfaces: ...]`, conversation mode, a hosted chat's one-line reminder that the reply leaves this instance | model tail (never a system block, since 2026-09-11; the component versions since v0.3.257, #867) | background version refresh and the voice tunnel, surface presence, the node registry, voice modes, and whether somebody on another instance started the chat (`a2a/conversation/hosted-turn.ts`, which also force-loads `remote-agent-writing` for that chat) |
 | Job context | model tail | the active job, orchestration agents |
+| `Todo: N open (M in progress).`, one line while any item of the chat's todo list is pending or in progress, and nothing once none is; never the list, which the `todo` tool's view action gives | model tail (since v4.0.33) | the session row's `todos` (`agents/prompt/todo-count-section.ts`). The list survives a compaction on the row, and this line, written afresh after one with the rest of the tail, is what tells the model it is still there |
 | Interrupts, in this order: open flow asks, open operator questions, recent large uploads, the low-disk safeguard directive and skill body, then the loop-break warning last | model tail (the asks, uploads and safeguard since v0.3.257, #867) | Flowdown pending asks, the operator channel's unanswered questions, the large-upload tracker, the cached safeguard state (default agent only), the failure-loop tracker |
 
 The per-computer Sidekick lines are not in the prompt at all. A chat reads them in its transcript, as typed `sidekick-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/sidekick-lines.ts`, `runtime/src/infra/sidekick-session-lines.ts`, #810).
 
+Five blocks are also gated by the agent's [profile](../subsystems/agents.md#agent-profiles) (`resolveAgentPromptBlocks` in `runtime/src/agents/agent-profiles/resolve.ts`): the Cards guidance, the toolsets table, the operator card after ROLE.md, the chat-surface skills (`channel-<name>`, `ui-assistant`) and the site and project instruction files. Each gate sits on top of the rules that already decide its block, the jail's above all, and is never a way round them. Every profile allows all five except `coding`, which keeps only the instruction files.
+
 Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. And nothing on the model tail enters the system prompt at all: each part moves within a chat (job context whenever a task transitions, the surfaces on every attach and detach, the component versions with the voice tunnel, the safeguard with disk state), and anything moving inside the cached prefix invalidates everything behind it.
+
+## The surface a turn is read on
+
+The channel skill (`channel-<name>`), the Cards section and the `## Runtime` footer all follow the turn's surface, and all three sit in the cached terminal block, so the surface must move only when the chat really does. `resolveTurnSurface` (`runtime/src/routing/turn-surface.ts`) is the one place the build decides it, after the tools phase returns. It returns the turn's prompt source and gateway channel, and the chat's own surface, `chatSource`, which is what a turn naming no channel (a timer, a notice, a relayed result) reads as:
+
+- A web chat, and the main chat (the `main` agent's and the configured default agent's), are the web chat. A turn arriving on a real channel there, a pinned Telegram chat or a phone call, reads as that channel.
+- A helper's chat, any `:subagent:` key (a `teammate` start, a job task, a spawned helper), reads as `subagent` until a person sends it a message and as the web chat from then on (`session_index.lastExternalUserAt`), whatever channel the relay carries. The relay hands the target run the sender's channel, so before this every helper started from a web chat read as one and loaded `channel-webchat` and the Cards section on turns nobody read. The build keeps a yes for the life of the process (`personHasWritten` in `agents/prompt/builder-hook.ts`), so a failed read never flips such a chat back for one turn.
+- Any other chat is the one its key names.
+
+That rule depends on the runtime never recording its own messages as a person's. The `agent` method classes a call that declares no provenance as `external_user` when its client is an operator with the write scope, and the runtime's in-process client is one, so every notice the runtime sends a helper declares itself: `runtimeNoticeInputProvenance` (`runtime/src/sessions/input-provenance.ts`) gives `inter_session` with a `sourceTool` (the silent-exit reminder, a job's resume, the resume after a reload, the stop a cancelled job sends its workers, a spawned helper's first task and the nudge after a gateway restart). A new runtime message into a session must declare its provenance the same way, or it marks that chat as a person's.
+
+The Cards section renders only where a card can be seen (`turnShowsCards`): a turn read in the web chat, any turn of a chat whose own surface is the web chat, a turn from a channel cards are projected to (Telegram today), and a chat another instance opened. A known channel with no skill of its own loads the one-rule `channel-other` (`agents/prompt/skill-injections.ts`).
 
 ## The model tail
 
@@ -84,17 +100,17 @@ One file per agent workspace holds the per-agent controls (`runtime/src/agents/p
 
 | Field | Effect |
 |---|---|
-| `basePrompt.mode` | `custom` gives the builder the whole prompt; `none` suppresses it. `full` and `minimal` are legacy. |
+| `basePrompt.mode` | `custom` gives the builder the whole prompt; `none` suppresses it. A file that still says `full` or `minimal`, the two modes an older build had, is read as `custom`. |
 | `basePrompt.customText` | Replaces every section except the safeguard, the update directive and primary memory. |
 | `bootstrap.standard` | Per-file toggles. `BOOTSTRAP.md` and `ONBOARDING.md` cannot be disabled; `SOUL.md`, `IDENTITY.md` and `TOOLS.md` are stripped whatever the file says. |
 | `bootstrap.custom` | Extra workspace paths to inject. |
 | `plugin.jobContext` | Job and task context for orchestration agents. |
 | `plugin.skillPreload` | The whole tiered skills block. |
 | `plugin.prependText`, `appendText` | Free text at either end of the terminal block. |
-| `skills.forceLoaded`, `skills.hinted` | Per-agent overrides of the role defaults. |
+| `skills.forceLoaded`, `skills.hinted` | Per-agent overrides of the role defaults. For an agent of an exact profile (`coding`), additions to the profile's lists, with no shared baseline merged back. |
 | `tools.forceLoaded`, `tools.hinted` | Which allowed tools get a schema or a hint row. |
 
-`readPromptConfig` coerces any stored mode other than `none` to `custom`, and boot rewrites drifted files, so the legacy `appendSystemContext` return is a safety net rather than a live route. The read cache is five seconds, held on a process-wide slot because the plugin loader evaluates the module in a second graph, and invalidated on write. `prompt-config.get`, `.set`, `.defaults`, `.preview`, `.copy`, `.inspect` and `.system-prompt` back the UI.
+`readPromptConfig` coerces any stored mode other than `none` to `custom` (`coerceToCustomMode`), and the boot's pass rewrites drifted files. The coercion is a reading of stored data, not a mode: the builder has no fallback for any other value, and `none` returns a single full stop before anything else runs. The read cache is five seconds, held on a process-wide slot because the plugin loader evaluates the module in a second graph, and invalidated on write. `prompt-config.get`, `.set`, `.defaults`, `.preview`, `.copy`, `.inspect` and `.system-prompt` back the UI.
 
 `tools_manage` is the agent-facing writer for the last row only. Its `force`, `hint`, `remove` and `reset` actions rewrite `tools.forceLoaded` and `tools.hinted` and survive restarts. It decides which of the agent's already-permitted tools get a schema attached, never which tools the agent may call: the agent-wide allow list is the outer gate, and forcing a denied tool has no effect.
 
@@ -112,7 +128,9 @@ A temporary experiment switch, `PLAYER_ONE_HIDE_PROMPT_CATALOGUES`, renders ever
 
 Prompt capture is a debug switch, `diagnostics.promptCapture`, and it is off by default. Turn it on, send the agent a turn, and Admin > Observe (`/admin/observe`) shows what was actually sent: a read-only trace viewer behind the Development toggle on Admin > Runtime (`/admin/gateway`), with the system prompt, the last user turn, the full tool list and token counts per turn. With the switch off the runtime captures nothing, the page is not in the menu or the route table, and `observe.*` and `prompt-config.system-prompt` answer `prompt_capture_disabled`. The switch is read live, so turning it on costs no restart.
 
-Its data comes from the `llm_input` and `llm_output` hooks (`runtime/src/sessions/llm-capture-hooks.ts`), which write one file per session plus a `latest.json` under `<stateDir>/agents/<agentId>/prompt-capture/`, served by `observe.sessions.list` and `observe.session.get`. That is the agent's state directory, beside `model-copy/`: no workspace, so no Fold indexing and no cloud sync. The newest twenty per agent survive, and anything older than thirty days does not. The Prompt sub-tab on an agent's Advanced tab (`/agents/<name>/advanced`) shows the same capture with per-section estimates, and hides those panels while the switch is off. The capture is written twice per turn, so token counts are null on the first write and filled in when the response lands.
+Its data comes from the `llm_input` and `llm_output` hooks (`runtime/src/sessions/llm-capture-hooks.ts`), which write one file per session plus a `latest.json` under `<stateDir>/agents/<agentId>/prompt-capture/`, served by `observe.sessions.list` and `observe.session.get`. That is the agent's state directory, beside `model-copy/`: no workspace, so no Fold indexing and no cloud sync. The newest twenty per agent survive, and anything older than thirty days does not. The capture is written twice per turn, so token counts are null on the first write and filled in when the response lands.
+
+The Prompt sub-tab on an agent's Advanced tab (`/agents/<name>/advanced/prompt`) does not read the capture and works with the switch off: it asks `prompt-config.assemble` (`runtime/src/agents/prompt-config/assemble.ts`) for a dry run of a first turn in a new web chat, which builds the request through the real run pipeline on the model that chat would use and stops before the provider call, so nothing is sent and nothing is kept. Its headline is an estimate of what the model holds in context on each call, the system prompt plus the tools sent in full, and leaves out deferred tools: on a model with deferred loading their definitions go out with every request but stay out of the context until the agent loads one, so the tab names them apart with their own size.
 
 ## When a prompt is wrong
 

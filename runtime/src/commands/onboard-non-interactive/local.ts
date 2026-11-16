@@ -252,7 +252,7 @@ export async function runNonInteractiveLocalSetup(params: {
 
   if (!opts.json) {
     runtime.log(
-      `Tip: run \`${formatCliCommand("1p configure --section web")}\` to store your Brave API key for web_search.`,
+      `Tip: web_search runs on a connected search provider (Brave, Exa, Tavily, Firecrawl, or Google, Kimi, Perplexity or OpenRouter); connect one on the Accounts page, or run \`${formatCliCommand("1p configure --section web")}\` to choose one.`,
     );
   }
 }

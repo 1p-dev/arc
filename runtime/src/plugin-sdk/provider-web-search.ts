@@ -1,7 +1,7 @@
 // Public web-search registration helpers for provider plugins.
 
 import type {
-  WebSearchCredentialResolutionSource,
+  WebSearchConnection,
   WebSearchProviderPlugin,
   WebSearchProviderToolDefinition,
 } from "../plugins/types.js";
@@ -17,8 +17,6 @@ export {
   normalizeFreshness,
   normalizeToIsoDate,
   readCachedSearchPayload,
-  readConfiguredSecretString,
-  readProviderEnvValue,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
@@ -29,16 +27,17 @@ export {
   writeCachedSearchPayload,
 } from "../agents/tools/web-search-provider-common.js";
 export {
-  getScopedCredentialValue,
-  getTopLevelCredentialValue,
   mergeScopedSearchConfig,
   resolveProviderWebSearchPluginConfig,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
-  setTopLevelCredentialValue,
 } from "../agents/tools/web-search-provider-config.js";
 export type { SearchConfigRecord } from "../agents/tools/web-search-provider-common.js";
-export { resolveWebSearchProviderCredential } from "../agents/tools/web-search-provider-credentials.js";
+export {
+  connectionEndpoint,
+  connectionUnavailableResult,
+  resolveWebToolConnection,
+  type WebToolConnection,
+} from "../web-search/connection.js";
+export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { withTrustedWebToolsEndpoint } from "../agents/tools/web-guarded-fetch.js";
 export {
   DEFAULT_CACHE_TTL_MINUTES,
@@ -53,7 +52,7 @@ export {
 export { enablePluginInConfig } from "../plugins/enable.js";
 export { formatCliCommand } from "../cli/command-format.js";
 export { wrapWebContent } from "../security/external-content.js";
-export type { WebSearchCredentialResolutionSource, WebSearchProviderPlugin, WebSearchProviderToolDefinition };
+export type { WebSearchConnection, WebSearchProviderPlugin, WebSearchProviderToolDefinition };
 
 /**
  * @deprecated Implement provider-owned `createTool(...)` directly on the

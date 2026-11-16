@@ -1,0 +1,229 @@
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { AddProviderButton } from "@/components/add-account/AddProviderButton";
+import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { NeedsOkAllow } from "@/components/routing-list/NeedsOkAllow";
+import { purposeInSentence } from "@/components/routing-list/copy";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
+import { Button } from "@/components/ui/button";
+import { useGateway } from "@/gateway/hooks";
+import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
+import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
+import { writeForMove } from "./kind-moves";
+import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
+import { listRowProviderTitle, saveErrorText } from "./purposes";
+import { KindRowOptions } from "./KindRowOptions";
+import { RightNow } from "./RightNow";
+import { TurnedOffRows } from "./TurnedOffRows";
+
+/**
+ * A kind's page body (the routing experience, section 05, "A kind's page"):
+ * "Right now", then the one routing list every routing page draws, Agent
+ * Models' list, with the line between what is used automatically and what is
+ * used only when picked. The rows and their places are the runtime's answer
+ * (`models.purposes`); a row whose provider was never connected is not drawn,
+ * and the kind's "Add a ... provider" sits under the list instead, opening the
+ * Add an account dialog on the kind's group (`AddProviderButton`).
+ *
+ * A move writes the kind's ORDER or one model's SWITCH, never both lists whole
+ * (`kind-moves.ts`). Anything that can add to a bill asks once first. A row's
+ * move across the line is in its options (`KindRowOptions`), with the way to
+ * its account and Turn off for this kind, in place of the button Agent Models'
+ * rows keep. The rows turned off sit at the foot, collapsed (`TurnedOffRows`),
+ * each with Turn back on.
+ */
+
+type Props = {
+  kind: ListedKind;
+  lists: PurposeLists | undefined;
+  /** True until the runtime has answered: the list holds its space, then a skeleton after 300 ms. */
+  loading?: boolean;
+  /** Ask `models.purposes` again, as after a write. */
+  refresh: () => Promise<void>;
+  /** What the rows are, for the toast on a failed save: "the decision models". */
+  what: string;
+  /** What the kind is used for, in the dialog that asks before a row can bill: "Making images". */
+  use: string;
+  /** Names the lists for assistive technology: "Image generation models". */
+  label: string;
+  automaticHint?: ReactNode;
+  pickedHint?: ReactNode;
+  automaticEmpty?: ReactNode;
+  /** Draws "Right now" above the list. Default true. */
+  rightNow?: boolean;
+  /** What "Right now" says when no row used automatically can serve. */
+  rightNowEmpty?: ReactNode;
+  /** What a page adds in a row, before its billing chip (a voice model, a Test button). */
+  renderControls?: (row: PurposeListRow) => ReactNode;
+  /** What a page adds on a row's status line, under its name (a test's result). */
+  renderStatus?: (row: PurposeListRow) => ReactNode;
+};
+
+type Asking = { row: PurposeListRow; resolve: (yes: boolean) => void };
+
+export function KindLists(props: Props) {
+  const { kind, lists, refresh, what } = props;
+  const gateway = useGateway();
+  // The rows as the operator left them, held until the runtime's answer has caught up.
+  const [pending, setPending] = useState<RoutingRow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<Asking | null>(null);
+
+  const shown = useMemo(() => shownListRows(lists), [lists]);
+  const byKey = useMemo(() => new Map(shown.map((entry) => [entry.row.key, entry.row] as const)), [shown]);
+  // A row held for the operator's OK offers Allow, which asks once and writes its account's place for the kind.
+  const rows = useMemo(
+    () =>
+      pending ??
+      shown.map((entry) =>
+        toRoutingRow(entry.row, entry.place, {
+          kind,
+          allow: (row) => (
+            <NeedsOkAllow
+              kind={kind}
+              profileId={row.needsOkAccount}
+              biller={listRowProviderTitle(row)}
+              name={row.name}
+              phrase={rowBilling(row)}
+              onAllowed={refresh}
+            />
+          ),
+        }),
+      ),
+    [pending, shown, kind, refresh],
+  );
+  const anyHidden = useMemo(
+    () => [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].some((row) => !hasAccount(row)),
+    [lists],
+  );
+
+  const write = useCallback(
+    async (run: () => Promise<void>) => {
+      setBusy(true);
+      try {
+        await run();
+        await refresh();
+      } catch (err) {
+        toast.error(saveErrorText(what, err));
+      } finally {
+        setPending(null);
+        setBusy(false);
+      }
+    },
+    [refresh, what],
+  );
+
+  const askBilling = useCallback((row: PurposeListRow) => new Promise<boolean>((resolve) => setAsking({ row, resolve })), []);
+  const answer = (yes: boolean) => {
+    asking?.resolve(yes);
+    setAsking(null);
+  };
+
+  const onChange = async (next: RoutingRow[], move: RoutingMove) => {
+    const row = byKey.get(move.id);
+    if (!row) return;
+    const planned = writeForMove(move, next, row);
+    if (planned.write === "none") return;
+    if (planned.write === "switch" && planned.asks && !(await askBilling(row))) return;
+    setPending(next);
+    await write(async () => {
+      if (planned.write === "switch") {
+        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch);
+      }
+      if (planned.order) await setKindOrder(gateway, kind, planned.order);
+    });
+  };
+
+  // Turning a row off asks nothing (it can only stop a use, never start a bill) and says so, with an Undo that puts
+  // back the row's own switch, as the runtime sent it (none: it follows its account again). Turning one back on puts
+  // back the switch it had when it was turned off (`offFrom`; none: it follows its account), so it returns to the
+  // place it had, its place in the order too while the order still holds it.
+  const turnOff = (row: PurposeListRow) =>
+    void write(async () => {
+      await setModelSwitch(gateway, kind, row.key, "off");
+      toast(`${row.name} is turned off for ${purposeInSentence(props.use)}`, {
+        action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, row.switch ?? null)) },
+      });
+    });
+  const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, row.offFrom ?? null));
+
+  const resetAction = lists?.customised ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="[@media(pointer:coarse)]:min-h-11"
+      disabled={busy}
+      onClick={() => void write(() => resetKindLists(gateway, kind))}
+    >
+      Reset the order
+    </Button>
+  ) : undefined;
+
+  const footer =
+    anyHidden || shown.length === 0 ? (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
+        <p>More models come with providers you have not connected.</p>
+        <AddProviderButton kind={kind} onChanged={() => void refresh()} />
+      </div>
+    ) : undefined;
+
+  // A page draws its additions from the runtime's row, not the list's.
+  const withSource = (render: ((row: PurposeListRow) => ReactNode) | undefined) =>
+    render
+      ? (row: RoutingRow) => {
+          const source = byKey.get(row.id);
+          return source ? render(source) : null;
+        }
+      : undefined;
+
+  const asked = asking?.row;
+  const askedPhrase = asked ? rowBilling(asked) : undefined;
+  return (
+    <div className="space-y-6" data-kind-lists={kind}>
+      {props.rightNow === false || props.loading ? null : <RightNow serving={servingRows(lists)} empty={props.rightNowEmpty} />}
+      <RoutingList
+        rows={rows}
+        onChange={(next, move) => void onChange(next, move)}
+        loading={props.loading}
+        disabled={busy}
+        label={props.label}
+        automaticHint={props.automaticHint}
+        pickedHint={props.pickedHint}
+        automaticEmpty={props.automaticEmpty}
+        automaticAction={resetAction}
+        renderControls={withSource(props.renderControls)}
+        renderStatus={withSource(props.renderStatus)}
+        renderOptions={(row, _context, moves) => {
+          const source = byKey.get(row.id);
+          return source ? (
+            <KindRowOptions
+              row={source}
+              place={row.place}
+              use={props.use}
+              onAcross={moves.across}
+              onTurnOff={() => turnOff(source)}
+              disabled={busy}
+            />
+          ) : null;
+        }}
+        footer={footer}
+      />
+      {props.loading ? null : (
+        // Every row turned off is drawn, its provider connected or not, so none is out of reach of Turn back on.
+        <TurnedOffRows rows={lists?.off ?? []} use={props.use} onTurnBackOn={turnBackOn} disabled={busy} />
+      )}
+      {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
+        <BillingConfirmDialog
+          open
+          onOpenChange={(open) => (open ? undefined : answer(false))}
+          biller={listRowProviderTitle(asked)}
+          phrase={askedPhrase}
+          uses={[{ label: `${asked.name}, for ${props.use.toLowerCase()}` }]}
+          onConfirm={() => answer(true)}
+        />
+      ) : null}
+    </div>
+  );
+}

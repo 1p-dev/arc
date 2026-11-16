@@ -125,7 +125,7 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(both).not.toContain("No skills matched");
   });
 
-  it("skips a skill context_search already inlined in this chat, but still previews or pins it", async () => {
+  it("skips a skill context_search already inlined in this chat, but still previews it", async () => {
     place(join(workspace, "skills", "image-generation"), "image-generation");
     place(join(workspace, "skills", "thing-helper"), "thing-helper");
     const inlined = createSkillsLoadTool(

@@ -29,6 +29,7 @@ import { normalizeLegacyAgentEntryPaths } from "../canon/legacy-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { PlayerOneConfig } from "./config.js";
+import { retiredMemorySearchSettingsInAgentEntry, withoutRetiredAgentEntryKeys } from "./retired-memory-search-keys.js";
 import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
@@ -74,6 +75,16 @@ export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFiles
   return env.VITEST ? "off" : "only";
 }
 
+/**
+ * An agent file's entry as the strict schema reads it: this build's path
+ * spellings (ruling 45), and without the retired `memorySearch`, so an agent
+ * whose file still carries it loads with the setting gone instead of being
+ * skipped as invalid (config/retired-memory-search-keys.ts).
+ */
+function readableAgentEntry(entry: unknown): unknown {
+  return withoutRetiredAgentEntryKeys(normalizeLegacyAgentEntryPaths(entry, resolveConfigHome()));
+}
+
 export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return agentFilesMode(env) !== "off";
 }
@@ -109,12 +120,15 @@ export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
  * keeps serving the old roster until something else happens to touch the config
  * -- which is how a newly created agent stays invisible to a running runtime.
  *
- * Creating or removing an agent adds or removes `<state>/agents/<id>/`, which
- * moves the AGENTS DIRECTORY's own mtime. Statting that one directory therefore
- * catches every add and remove for a single extra syscall per config read. In-
- * place edits of an existing agent.json do not move it, and do not need to:
- * those go through writeAgentEntryFileIfChanged, which is in-process and
- * already invalidates the config caches on the write path.
+ * The AGENTS DIRECTORY's own mtime moves when `<state>/agents/<id>/` is first
+ * created, so statting that one directory catches a new agent for a single
+ * extra syscall per config read. A delete leaves `<id>/` behind with a
+ * `.deleted` tombstone, and re-creating that id reuses it, so neither moves
+ * it; in this process the write generation in config-source-key.ts catches
+ * them, and from another process nothing does until 1p.json or that
+ * generation moves. In-place edits of an existing agent.json do not move it
+ * either: those go through writeAgentEntryFileIfChanged, which is in-process
+ * and already invalidates the config caches on the write path.
  */
 export function agentsDirFingerprint(
   env: NodeJS.ProcessEnv = process.env,
@@ -351,6 +365,13 @@ export function hasAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEn
 export type AgentEntryFileReadResult = {
   entries: AgentEntry[];
   issues: string[];
+  /**
+   * The retired settings the reader dropped from the files before validating
+   * them, as config paths (`agents.list[<id>].memorySearch.remote.apiKey`),
+   * never a value. A file keeps them until its agent is next written, so the
+   * re-add check reads them here (gateway/provider-readd-notice.ts).
+   */
+  retired: string[];
 };
 
 /**
@@ -362,7 +383,7 @@ export function listAgentEntryFiles(
   env: NodeJS.ProcessEnv = process.env,
   fsModule: typeof fs = fs,
 ): AgentEntryFileReadResult {
-  const result: AgentEntryFileReadResult = { entries: [], issues: [] };
+  const result: AgentEntryFileReadResult = { entries: [], issues: [], retired: [] };
   const agentsDir = resolveAgentsDir(env);
   let dirs: fs.Dirent[];
   try {
@@ -393,7 +414,7 @@ export function listAgentEntryFiles(
       result.issues.push(`${filePath}: missing "agent" field`);
       continue;
     }
-    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(wrapper.agent, resolveConfigHome()));
+    const validated = AgentEntrySchema.safeParse(readableAgentEntry(wrapper.agent));
     if (!validated.success) {
       const detail = validated.error.issues
         .map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`)
@@ -413,6 +434,7 @@ export function listAgentEntryFiles(
       continue;
     }
     result.entries.push(entry);
+    result.retired.push(...retiredMemorySearchSettingsInAgentEntry(entry.id, wrapper.agent));
   }
   return result;
 }
@@ -432,7 +454,7 @@ export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = pro
   try {
     const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
     const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
-    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(agent, resolveConfigHome()));
+    const validated = AgentEntrySchema.safeParse(readableAgentEntry(agent));
     if (!validated.success) {
       return undefined;
     }

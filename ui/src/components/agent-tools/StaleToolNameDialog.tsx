@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { GatewayContext } from "@/gateway/store";
 import {
   previewStaleToolName,
@@ -128,10 +129,10 @@ export function StaleToolNameDialog({ open, onOpenChange, onRemoved }: Props) {
         </form>
 
         {error ? (
-          <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-            <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {error}
-          </p>
+          <Notice role="alert" tone="danger" accent>
+            <AlertTriangle aria-hidden="true" />
+            <NoticeText>{error}</NoticeText>
+          </Notice>
         ) : null}
 
         {preview ? <PreviewBody preview={preview} /> : null}
@@ -195,7 +196,8 @@ function PreviewBody({ preview }: { preview: StaleToolNamePreview }) {
         {preview.agentCount} agent{preview.agentCount === 1 ? "" : "s"}, {preview.occurrenceCount}{" "}
         list{preview.occurrenceCount === 1 ? "" : "s"}.
       </p>
-      <ul className="max-h-56 space-y-1 overflow-y-auto rounded-lg border bg-muted/20 p-2 text-xs">
+      {/* Bounded by its own scroll, so the rounding never clips an unbounded body. */}
+      <ul className="max-h-56 space-y-1 overflow-y-auto rounded-lg bg-sidebar p-2 text-xs">
         {preview.agents.map((agent) => (
           <li key={agent.agentId} className="flex flex-wrap items-baseline gap-x-2">
             <code className="font-mono text-foreground">{agent.agentId}</code>

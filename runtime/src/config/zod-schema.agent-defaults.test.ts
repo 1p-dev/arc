@@ -12,12 +12,10 @@ describe("agent defaults schema", () => {
     ).not.toThrow();
   });
 
-  it("takes the installation's judgement model as provider/model, and refuses anything else", () => {
-    expect(
-      AgentDefaultsSchema.parse({ judgementModel: " player-one-fixture-media/media-judge " })?.judgementModel,
-    ).toBe("player-one-fixture-media/media-judge");
-    for (const judgementModel of ["media-judge", "/media-judge", "player-one-fixture-media/", "a b/c"]) {
-      expect(AgentDefaultsSchema.safeParse({ judgementModel }).success).toBe(false);
-    }
+  it("refuses the retired one-pick model settings: each kind's list holds that choice now", () => {
+    expect(AgentDefaultsSchema.safeParse({ judgementModel: "player-one-fixture-media/media-judge" }).success).toBe(
+      false,
+    );
+    expect(AgentDefaultsSchema.safeParse({ pdfModel: { primary: "openai/gpt-5-mini" } }).success).toBe(false);
   });
 });

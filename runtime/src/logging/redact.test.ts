@@ -4,6 +4,18 @@ import { getDefaultRedactPatterns, redactSensitiveText } from "./redact.js";
 const defaults = getDefaultRedactPatterns();
 
 describe("redactSensitiveText", () => {
+  it("masks a secret in full, keeping none of it, when asked to", () => {
+    const input =
+      "OPENAI_API_KEY=sk-1234567890abcdef and a PEM:\n-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----"; // secret-scan-ok: test fixture
+    const output = redactSensitiveText(input, { mode: "tools", patterns: defaults, fullMask: true });
+    expect(output).toContain("OPENAI_API_KEY=***");
+    expect(output).not.toContain("sk-123");
+    expect(output).not.toContain("cdef");
+    expect(output).not.toContain("BEGIN PRIVATE KEY");
+    // Idempotent: a second pass leaves the masks alone.
+    expect(redactSensitiveText(output, { mode: "tools", patterns: defaults, fullMask: true })).toBe(output);
+  });
+
   it("masks env assignments while keeping the key", () => {
     const input = "OPENAI_API_KEY=sk-1234567890abcdef";
     const output = redactSensitiveText(input, {

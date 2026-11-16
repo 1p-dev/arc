@@ -6,7 +6,12 @@ import {
   type ElevenLabsFailure,
   readElevenLabsFailure,
 } from "../voice/elevenlabs-api.js";
-import { normalizeBaseUrl, postTranscriptionRequest, requireTranscriptionText } from "./shared.js";
+import {
+  allowsPrivateNetwork,
+  normalizeBaseUrl,
+  postTranscriptionRequest,
+  requireTranscriptionText,
+} from "./shared.js";
 import type { AudioTranscriptionRequest, AudioTranscriptionResult, MediaUnderstandingProvider } from "./types.js";
 
 /**
@@ -18,10 +23,11 @@ import type { AudioTranscriptionRequest, AudioTranscriptionResult, MediaUndersta
  * `{ language_code, language_probability, text, words }`.
  *
  * Runtime-owned rather than in extensions/elevenlabs, like the rest of
- * ElevenLabs' voice stack: its key is a voice key (voice/transcription-key.ts)
- * and its failures are read by the one ElevenLabs failure reader
- * (voice/elevenlabs-api.ts). The base URL is a host root, as a voice key's is,
- * so a key on one of ElevenLabs' regional hosts goes to that host.
+ * ElevenLabs' voice stack, whose failures are read by the one ElevenLabs
+ * failure reader (voice/elevenlabs-api.ts). The key and the endpoint are
+ * ElevenLabs' connection's (provider-connection.ts; plan
+ * one-provider-connection, phase 6); the endpoint is a host root, as
+ * KNOWN_PROVIDERS gives it.
  */
 
 /** The configured model, else the model catalogue's ElevenLabs transcription default, read when a request runs. */
@@ -62,7 +68,8 @@ type ElevenLabsTranscriptResponse = { text?: string };
 export async function transcribeElevenLabsAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, ELEVENLABS_DEFAULT_BASE_URL);
-  const allowPrivate = Boolean(params.baseUrl?.trim());
+  // A private network only on an endpoint of the connection's own, never ElevenLabs' public host.
+  const allowPrivate = allowsPrivateNetwork(params.baseUrl ?? "", ELEVENLABS_DEFAULT_BASE_URL);
   const model = resolveModel(params.model);
 
   const form = new FormData();
@@ -109,5 +116,4 @@ export const elevenLabsMediaUnderstandingProvider: MediaUnderstandingProvider = 
   id: "elevenlabs",
   capabilities: ["audio"],
   transcribeAudio: transcribeElevenLabsAudio,
-  transcribesOnVoiceKey: true,
 };

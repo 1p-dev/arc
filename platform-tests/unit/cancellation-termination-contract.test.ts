@@ -13,6 +13,13 @@
  *   - it is "requested" when at least one stop signal was delivered;
  *   - it is "failed" when every delivery threw, so the target never heard it;
  *   - `killConfirmed` is gone rather than left beside the new field.
+ *
+ * That is `job_cancel`, which asks. `worker_cancel` stops (operator ruling,
+ * 2026-11-11): the runtime cuts the worker's turn itself, so its `termination`
+ * says what the stop found, "aborted", "not_running" or "failed", and its
+ * `controlMode` is "hard_abort". The stop and the notice are stand-ins here,
+ * to pin how each outcome is reported; the real ones run in
+ * `runtime/src/agents/tools/jobs/worker-cancel.hard-stop.harness.test.ts`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,6 +136,15 @@ async function cancelJob(deliver: unknown) {
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
+/** One `worker_cancel` of the seeded worker, as the payload the caller reads. */
+async function workerCancelPayload(tool: ReturnType<typeof createWorkerCancelTool>) {
+  const result = (await tool.execute("t", {
+    workerSessionKey: WORKER,
+    reason: "operator stopped it",
+  })) as { content: Array<{ text: string }> };
+  return JSON.parse(result.content[0].text) as Record<string, unknown>;
+}
+
 describe("cancellation reports termination honestly", () => {
   it("reports the job's stop as requested, never confirmed, with active workers", async () => {
     await seedJobWithLiveWorker();
@@ -179,37 +195,85 @@ describe("cancellation reports termination honestly", () => {
     expect(payload.termination).toBe("requested");
   });
 
-  it("reports the worker tool's stop as requested when the message was sent", async () => {
+  it.each([
+    // A coding harness's turn is cut by this path too, so it reports as any worker does.
+    ["aborted", { abortedRun: true, cascadeKilled: 0 }],
+    ["not_running", { abortedRun: false, cascadeKilled: 0 }],
+  ] as const)("reports the worker tool's hard stop as %s", async (termination, stopped) => {
     await seedJobWithLiveWorker();
-    const subagentRun = vi.fn(async () => ({ runId: "run-stop-1" }));
-    const tool = createWorkerCancelTool("agent:main:test", subagentRun as never);
+    const told: Array<{ termination: string; cancelledBy: string; reason: string; taskId: string }> = [];
+    const tool = createWorkerCancelTool("agent:main:test", {
+      stopWorker: async () => stopped,
+      tellWorker: async (notice) => {
+        told.push(notice);
+        return "recorded";
+      },
+    });
 
-    const result = (await tool.execute("t", {
-      workerSessionKey: WORKER,
-      reason: "operator stopped it",
-    })) as { content: Array<{ text: string }> };
-    const payload = JSON.parse(result.content[0].text) as Record<string, unknown>;
+    const payload = await workerCancelPayload(tool);
 
-    expect(payload.termination).toBe("requested");
-    expect(payload.controlMode).toBe("cooperative_stop_message");
+    expect(payload.cancelled).toBe(true);
+    expect(payload.termination).toBe(termination);
+    expect(payload.controlMode).toBe("hard_abort");
+    expect(payload.workerNotice).toBe("recorded");
+    // A stop that returned carries no stopError; the stop that throws is the case below.
+    expect(Object.hasOwn(payload, "stopError")).toBe(false);
+    // The worker is told either way, and told the same outcome the caller is.
+    expect(told).toEqual([
+      expect.objectContaining({
+        termination,
+        cancelledBy: "agent:main:test",
+        reason: "operator stopped it",
+        taskId: "t1",
+      }),
+    ]);
   });
 
-  it("reports failed when the worker's stop message could not be sent", async () => {
+  it("reports failed, and still records and tells, when the stop itself throws", async () => {
     await seedJobWithLiveWorker();
-    const subagentRun = vi.fn(async () => {
-      throw new Error("session gone");
+    const tellWorker = vi.fn(async () => "joined_running_turn" as const);
+    const tool = createWorkerCancelTool("agent:main:test", {
+      stopWorker: async () => {
+        throw new Error("session store locked");
+      },
+      tellWorker,
     });
-    const tool = createWorkerCancelTool("agent:main:test", subagentRun as never);
 
-    const result = (await tool.execute("t", {
-      workerSessionKey: WORKER,
-      reason: "operator stopped it",
-    })) as { content: Array<{ text: string }> };
-    const payload = JSON.parse(result.content[0].text) as Record<string, unknown>;
+    const payload = await workerCancelPayload(tool);
 
-    // The ledger row is terminal, but the worker itself never heard about it.
+    // The ledger row is terminal, but the worker may still be running.
     expect(payload.cancelled).toBe(true);
     expect(payload.termination).toBe("failed");
+    expect(payload.stopError).toBe("session store locked");
+    expect((payload.worker as { status?: string }).status).toBe("cancelled");
+    expect(payload.workerNotice).toBe("joined_running_turn");
+    expect(tellWorker).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what else the stop ended, and when the worker could not be told", async () => {
+    await seedJobWithLiveWorker();
+    const tool = createWorkerCancelTool("agent:main:test", {
+      stopWorker: async () => ({
+        abortedRun: true,
+        cascadeKilled: 2,
+        wakesRemoved: 1,
+        commandsEnded: 3,
+      }),
+      tellWorker: async () => {
+        throw new Error("transcript unreadable");
+      },
+    });
+
+    const payload = await workerCancelPayload(tool);
+
+    expect(payload).toMatchObject({
+      termination: "aborted",
+      stoppedBelow: 2,
+      wakesRemoved: 1,
+      commandsEnded: 3,
+      workerNotice: "not_recorded",
+      workerNoticeError: "transcript unreadable",
+    });
   });
 
   it("no longer reports killConfirmed from either tool", async () => {
@@ -219,15 +283,15 @@ describe("cancellation reports termination honestly", () => {
     const jobPayload = await cancelJob(deliver);
     expect(jobPayload).not.toHaveProperty("killConfirmed");
 
-    const workerTool = createWorkerCancelTool(
-      "agent:main:test",
-      vi.fn(async () => ({ runId: "run-stop-1" })) as never,
+    const workerPayload = await workerCancelPayload(
+      createWorkerCancelTool("agent:main:test", {
+        stopWorker: async () => ({ abortedRun: true, cascadeKilled: 0 }),
+        tellWorker: async () => "recorded",
+      }),
     );
-    const workerResult = (await workerTool.execute("t", {
-      workerSessionKey: WORKER,
-      reason: "operator stopped it",
-    })) as { content: Array<{ text: string }> };
-    expect(JSON.parse(workerResult.content[0].text)).not.toHaveProperty("killConfirmed");
+    expect(workerPayload).not.toHaveProperty("killConfirmed");
+    // The cooperative receipt went with the message that was its subject.
+    expect(workerPayload).not.toHaveProperty("stopMessageRunId");
   });
 });
 

@@ -14,6 +14,7 @@ import { isRegisteredAgentId } from "../agent-scope.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
 import {
   createAgentToAgentPolicy,
@@ -338,6 +339,24 @@ export type AgentChatRuntimeOptions = {
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
+  /**
+   * The run and whether its sender is the owner: with `sandboxed`, how far the
+   * turn reaches below its session (`agents/subagent-reach.ts`), for pin and a
+   * start that takes over an ended session's label (arc lane D). Absent, the
+   * turn keeps the narrow reach.
+   */
+  runId?: string;
+  senderIsOwner?: boolean;
+  /** Which arm made the turn the owner's: with the above, whether a start may set compaction settings. */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /**
+   * The calling agent's directory and the model its turn runs on: the account
+   * the model that places work is chosen on, as search ranking's is
+   * (`teams/placement/`). Absent, the agent's own route is read unattended.
+   */
+  agentDir?: string;
+  modelProvider?: string;
+  modelId?: string;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;

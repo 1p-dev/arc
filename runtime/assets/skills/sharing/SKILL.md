@@ -1,6 +1,6 @@
 ---
 name: sharing
-description: "Sharing with other Player One installations: share this chat's files or documents to work on them together (invite, send changes, take in a member's version, see what they changed, stop sharing), and share an agent by pairing code with another instance or open a sandboxed agent to anyone on a public link, such as on a website. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or a share link, pair with or connect to another instance's agent, or stop sharing."
+description: "Sharing: let other Player One installations' agents work with yours in this chat on files you choose (invite, send changes, take in a member's version, stop sharing), a read-only copy of a chat for people, an agent paired with another instance, or a sandboxed agent on a public link. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or link, pair, or stop sharing."
 tags: [sharing, shares, files, a2a, agents, pairing, connections, remote, public-link]
 metadata:
   player-one:
@@ -10,11 +10,13 @@ disable-model-invocation: true
 
 # Sharing
 
-Two things are shared between Player One installations: a chat's files, with the `share` tool, and an agent, with pairing or a public link. Either way the other side gets only what was shared: no other file, no chat, no memory, no sight of this machine.
+Two things are shared between Player One installations: a chat's files, which other installations' agents work on with yours in that chat, with the `share` tool, and an agent, with pairing or a public link. Either way the other side gets only what was shared: no other file, no chat, no memory, no sight of this machine. The third kind is for people, not installations: a read-only copy of a chat that anyone with its link can read (below).
 
 ## Shares of files
 
 A share is a chat's documents (each a file, keyed by its file name) and a roster of installations, each with its own agent and its own copy of each document. What crosses between members is a send (the file as it is now, with a note, its hash, the hash it was built on and the changes), words, the roster and whether someone is working. **The chat never crosses**: nothing typed here, nor anything you reply, reaches another member unless you send it.
+
+A share may start with no documents: the other agents join and work in the chat, and documents are added later (`add`, or the operator in the Share dialog). Until then members get the roster and what you send them, and nothing else.
 
 A chat that holds a share carries a `[Shared ...]` block: the share, its members, each document with your copy's path and where sends arrive, and what waits to be taken in.
 
@@ -25,7 +27,7 @@ Your tool is `share`. Actions: `list`, `create`, `add`, `invite`, `ask`, `send`,
 - **Widening waits for the operator.** `create`, `add`, `invite`, `ask`, `awake` on, an `update` that widens (a document on, a later end date or none, a new name, a public link's limits) and a higher daily wake limit raise a card in this chat and answer `waiting_for_operator`. Each needs `reason`, one sentence the operator reads. The answer arrives as a turn of its own, so do not ask them about it and do not ask again.
 - **Narrowing is yours.** `awake` off, `drop`, an `update` that narrows, a lower daily wake limit, `rotate`, `remove`, `leave` and `end` act at once and leave a line in the chat saying so. You may always stop sharing. `rotate` and `end` also take the id of this chat's chat invite (`list` shows it) and of a public link (an approved `create` tells you its id); the runtime decides whether you may, and says so when you may not.
 - **Join requests are never yours.** When someone asks to join a share of this chat, the operator answers on the request card or in the bell. No action and no argument of yours answers one.
-- `create` and `add` name documents by the tab that shows them (its id or its workspace path): a file tab, or a Files tab with that file open in it. Open the file in a tab first. Two documents in a share never have the same file name; rename your copy if a name is taken.
+- `create` may name no documents; `add` names at least one. Both name documents by the tab that shows them (its id or its workspace path): a file tab, or a Files tab with that file open in it. Open the file in a tab first. Two documents in a share never have the same file name; rename your copy if a name is taken.
 - Your words to members (`send` with `text`) show in this chat as your card, addressed to the members they reached.
 
 ### Every member is a foreign agent
@@ -53,6 +55,17 @@ Each recipient answers `taken_up` (a turn there takes it in now) or `waiting` (i
 ### Waking
 
 Nothing a member sends starts a turn here unless the operator chose so. Arrivals wait on a card in this chat with one bell; the operator presses Wake now, or turns on Always for a member of a share (or anyone in it), which `awake` asks for. A chat starts at most one member-woken turn a minute and its daily limit (100 unless the operator set another); past it, arrivals wait until the operator looks. Arrivals during your turn reach you at your next step, at most one a minute from all members and five per member per turn; the rest wait for your next turn.
+
+## A read-only copy of a chat, for people
+
+The Share dialog's first choice, "Share a read-only copy": a page at this instance's own public address that anyone with the link can read and nobody can reply on. It holds the operator's messages and your replies with their images and attachments, and messages between agents as the chat's Show, Compact or Hide setting draws them. It holds no tool step, by name or in detail: readers see the conversation, not the work behind it. Every stored secret is masked, always, at every update. The page itself says nothing about that: readers see "Shared by <name> · Live: updates as the chat continues", or "A snapshot shared by <name> on 16 Nov", under the chat's title, and what masking does and when is for the operator to know, so tell them when they ask. <name> is the operator's display name or "Operator"; your messages carry your name. It is unlisted and never indexed; **New link** stops the old link at once, **End** (the dialog's **Stop sharing**) deletes it, and it can run out on an expiry. Two choices shape it:
+
+- **Copy or Live.** A Copy is a snapshot taken when it is made; **Update copy** takes a new one. **Live** follows the chat: it is taken again after each turn here ends, at most every fifteen seconds ("Live: new messages appear here as the chat goes on"). The open page checks for an update every ten seconds and adds it in place, without reloading: a reader at the bottom is taken to the newest message, and one who scrolled up keeps their place and is offered **New messages ↓**. When the copy is ended, its link changed or it ran out, the page keeps what it showed and tells the reader "This share has ended. This page will not update again." Switching Live to Copy freezes it at that moment; Copy to Live takes it again at once. On a Copy, showing them as "Operator" applies at once to the copy readers have, with no newer message; going back to their name waits for **Update copy**, which also brings in the messages since. On a Live copy every change shows at once. A secret stored later is masked from the next update on, and what an earlier update showed cannot be recalled: say so if they ask.
+- **The chat's files.** Nothing is picked: a copy offers the files shared in this chat, the ones open in its tabs (where what you make opens) and the ones you link in your replies with a `workspace://` link. A reader opens them in a panel beside the chat (full screen on a phone), and a link to one in your reply opens it there; a link to any other file is plain text. Markdown and text are shown, images viewed, a PDF shown in the reader's browser PDF viewer (or opened in a tab of its own, on a phone that shows none in a page), anything else (a document, an archive) offered as a download, and every file can be downloaded. Text files are masked. In a PDF a stored secret written plainly is masked too, but one inside a compressed stream is not, and most PDFs compress their pages: treat a PDF as unmasked. Images and other files go as they are. A PDF opens in the reader's own browser viewer, unsandboxed, because the operator trusts what they share (Frank, 16 Nov): a hostile PDF's script could read the copy's address, its link, and send it on. That is accepted; the operator can End the share, or give it a New link, at any time. In Live a file you share later is shared too; in a Copy the set is the one taken, until Update copy. The operator can stop sharing any one of them in the Share dialog (**Don't share**), which hides it and stops its link at once, and **Share** brings it back at once. So link only what you mean to show: in a copied chat, what you link is shared.
+
+- **Only the operator makes one or changes it**, in the Share dialog or on Sharing. You may suggest one: `create` with `kind` `readonly` (with `operatorLabel` and `live` when they said), and a `reason`, raises their card; when they approve, the link is in the card's copy box, never in your text. Live is only ever turned on through that card or by the operator. Suggest one only when they asked to show the chat to someone.
+- `list` shows this chat's copies under `readonlyCopies`, by id, with whether each is Live, when it was last taken and how often it was read; `rotate` and `end` take that id and act at once.
+- Say plainly what a reader sees before they share it: images and files other than text are copied as they are, and only text is masked.
 
 # Sharing an agent with another installation
 

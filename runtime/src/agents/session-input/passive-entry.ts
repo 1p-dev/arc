@@ -84,3 +84,36 @@ export async function deliverPassiveSystemEntry(
   const result = await append(params);
   return result.ok ? "appended" : "skipped";
 }
+
+/**
+ * `deliverPassiveSystemEntry` for a caller that reports whether the entry is
+ * in the transcript: it answers "recorded" only once the write has succeeded,
+ * and throws with the write's own error when it has not.
+ *
+ * The plain helper answers "appended" for a write it only started when the
+ * steer is refused at once, which is every idle session, so a session with no
+ * transcript on disk read as told. `worker_cancel` and the job resume say in
+ * their results whether the worker was told, and both come through here.
+ */
+export async function recordPassiveSystemEntry(
+  params: AppendSystemEntryParams & { idempotencyKey: string },
+  deps: PassiveEntryDeps = {},
+): Promise<"steered" | "recorded"> {
+  const append = deps.append ?? appendSystemEntryInSessionLane;
+  let written: ReturnType<typeof appendSystemEntryInSessionLane> | undefined;
+  const outcome = await deliverPassiveSystemEntry(params, {
+    ...deps,
+    append: (entry) => (written = append(entry)),
+  });
+  if (outcome === "steered") {
+    return "steered";
+  }
+  if (!written) {
+    throw new Error("the session was not found");
+  }
+  const result = await written;
+  if (!result.ok) {
+    throw new Error(result.error ?? "the entry could not be written");
+  }
+  return "recorded";
+}

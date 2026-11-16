@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ViewportFactsCard } from "@/components/settings/ViewportFactsCard";
 
 const PERCENT_FORMATTER = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 2,
@@ -54,7 +55,7 @@ function pressureBadgeVariant(state: PressureState | undefined) {
 
 function StatusMetric({ label, value, hint }: { label: string; value: ReactNode; hint: string }) {
   return (
-    <div className="rounded-lg border border-border bg-background p-4">
+    <div className="rounded-lg bg-card shadow-surface p-4">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="mt-1 text-base font-semibold text-foreground">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
@@ -168,6 +169,8 @@ export function DevelopmentTestingSection() {
 
   return (
     <div className="space-y-6">
+      {/* First, so it is the first thing on a phone (the mobile shell's phase 1). */}
+      <ViewportFactsCard />
       <Card>
         <CardHeader className="gap-2 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
           <div>

@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   MAX_FOLDER_NAME_LENGTH,
@@ -150,7 +150,7 @@ export function FolderPickerPanel({
   };
 
   return (
-    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover">
+    <div className={isMobile ? "w-full overflow-hidden bg-popover" : "w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover"}>
       <div
         className={cn(
           "relative z-10 bg-popover transition-shadow",
@@ -310,15 +310,14 @@ export function FolderPicker({
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="bottom"
-        arrow
-        collisionPadding={8}
-        className="w-72 p-0"
-      >
+    <ResponsivePopover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger ?? defaultTrigger}
+      title="Move to folder"
+      titleHidden
+      popover={{ align: "start", side: "bottom", arrow: true, collisionPadding: 8, className: "w-72 p-0" }}
+    >
         <FolderPickerPanel
           folders={folders}
           value={value}
@@ -326,7 +325,6 @@ export function FolderPicker({
           onCreate={onCreate}
           onRequestClose={() => setOpen(false)}
         />
-      </PopoverContent>
-    </Popover>
+    </ResponsivePopover>
   );
 }

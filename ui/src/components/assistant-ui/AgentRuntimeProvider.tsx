@@ -532,6 +532,7 @@ export function AgentRuntimeProvider({
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
     restoreModel,
+    restorePinActor,
     isModelPickPending,
     restoreSettings,
     restoreFallback,
@@ -579,12 +580,14 @@ export function AgentRuntimeProvider({
     queuedCount,
     isRunning,
     isCompacting,
+    liveCompaction,
     replyStuck,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
     isQueuePaused,
     modelOverride,
+    modelInitiatedBy,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,
@@ -840,6 +843,11 @@ export function AgentRuntimeProvider({
     restoreModel,
     isPickPending: isModelPickPending,
   });
+  // Who pinned the server's pin, for the chip: it describes that pin only, and
+  // the chip shows it only while the picker shows that same pin.
+  useEffect(() => {
+    restorePinActor(modelOverride, modelInitiatedBy);
+  }, [modelOverride, modelInitiatedBy, restorePinActor]);
 
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;
@@ -971,17 +979,20 @@ export function AgentRuntimeProvider({
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
     () => {
-      if (!chatDebug.enabled) return convertToThreadMessages(windowedMessages);
+      // The compaction the tab shows from live signals while its entries are late
+      // (hooks/useLiveCompaction.ts) joins the conversion as one more status row.
+      const options = { liveCompaction };
+      if (!chatDebug.enabled) return convertToThreadMessages(windowedMessages, options);
       // Phase 0 instrumentation: time the windowed conversion. Only the
       // windowed slice (INITIAL_WINDOW) is converted, so this isolates
       // client-side convert cost from the server round-trip.
       const t0 = Date.now();
-      const out = convertToThreadMessages(windowedMessages);
+      const out = convertToThreadMessages(windowedMessages, options);
       chatDebug.log("perf", "convert", { data: { windowed: windowedMessages.length, total: totalMessages, ms: Date.now() - t0 } },
         `${Date.now() - t0}ms · ${windowedMessages.length}/${totalMessages} msgs`);
       return out;
     },
-    [windowedMessages, totalMessages],
+    [windowedMessages, totalMessages, liveCompaction],
   );
   const navigationTarget = useMemo(
     () => navigationFocusEntryId

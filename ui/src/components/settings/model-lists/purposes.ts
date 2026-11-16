@@ -1,11 +1,11 @@
 import type { GatewayClient } from "@/gateway/client";
-import type { PurposeAnswer, PurposeProvider, PurposeRow, PurposeUnusableReason } from "@/gateway/modelPurposesApi";
-import type { ModelChoiceGroup, ModelChoiceRow } from "./ModelChoiceList";
+import { resolveProviderFamily } from "@/components/modelProviders";
+import type { PurposeListRow, PurposeProvider, PurposeUnusableReason } from "@/gateway/modelPurposesApi";
 
 /**
- * Turning a `models.purposes` answer into the list's groups, and the one way
- * the admin model pages write a pick: a merge patch through `config.patch`,
- * against the config's current hash.
+ * The words of the admin model pages' rows, and the one way they write a pick
+ * that is a setting (a voice provider's model): a merge patch through
+ * `config.patch`, against the config's current hash.
  */
 
 /** The key a pick is saved and shown by: a `provider/model` ref. */
@@ -13,64 +13,23 @@ export function choiceKey(provider: string, id: string): string {
   return `${provider}/${id}`;
 }
 
-/** What each reason tells the operator. `no-key` depends on the job, so the page says what key. */
-export function unusableText(reason: PurposeUnusableReason | undefined, noKeyText: string): string {
+/** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Accounts page. */
+export function unusableText(reason: PurposeUnusableReason | undefined): string {
   switch (reason) {
-    case "no-key":
-      return noKeyText;
     case "switched-off":
       return "Switched off.";
     case "unavailable":
       return "Its accounts can't be used right now.";
+    case "needs-api-key":
+      return "Connected by a sign-in. Add an API key to it on the Accounts page.";
     default:
       return "Not connected.";
   }
 }
 
-export function purposeGroups(
-  answer: PurposeAnswer | undefined,
-  opts: {
-    noKeyText?: string;
-    /** Where a provider with no key of its own for the job gets one (null: no link). */
-    noKeyFix?: { to: string; label: string } | null;
-    facts?: (row: PurposeRow) => string[];
-  } = {},
-): ModelChoiceGroup[] {
-  return (answer?.providers ?? [])
-    .filter((provider) => provider.rows.length > 0)
-    .map((provider) => ({
-      provider: provider.provider,
-      ...(provider.label ? { label: provider.label } : {}),
-      rows: provider.rows.map(
-        (row): ModelChoiceRow => ({
-          id: row.id,
-          name: row.name,
-          ...(row.tagline ? { tagline: row.tagline } : {}),
-          ...(row.description ? { description: row.description } : {}),
-          ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
-          ...(opts.facts ? { facts: opts.facts(row) } : {}),
-        }),
-      ),
-      ...(provider.default ? { defaultId: provider.default } : {}),
-      usable: provider.usable,
-      ...(provider.usable
-        ? {}
-        : { unusableText: unusableText(provider.reason, opts.noKeyText ?? "Connected, but this needs its own key.") }),
-      ...(!provider.usable && provider.reason === "no-key" && opts.noKeyFix !== undefined ? { fix: opts.noKeyFix } : {}),
-      ...(provider.accountKind ? { accountKind: provider.accountKind } : {}),
-    }));
-}
-
-/** The provider holding the saved choice, if any. */
-export function savedProvider(answer: PurposeAnswer | undefined): PurposeProvider | undefined {
-  return answer?.providers.find((provider) => provider.current !== undefined);
-}
-
-/** The card the saved choice lands on (the row the runtime uses for it), or null. */
-export function selectedChoice(answer: PurposeAnswer | undefined): { provider: string; id: string } | null {
-  const provider = savedProvider(answer);
-  const row = provider?.current?.row;
-  return provider && row ? { provider: provider.provider, id: row } : null;
+/** The provider's name beside a row of a kind's list: the catalogue's label for it. */
+export function listRowProviderTitle(row: PurposeListRow): string {
+  return row.label ?? resolveProviderFamily(row.provider).label;
 }
 
 /** The provider's name for a setting: its setting id when it has one. */

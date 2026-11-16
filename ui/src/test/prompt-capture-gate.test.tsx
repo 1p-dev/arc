@@ -89,8 +89,8 @@ describe("the Observe page's navigation gate", () => {
   });
 
   it("keeps it out of admin search too, so the page cannot be reached by typing", () => {
-    expect(searchAdminPages("observe", gates(false))).toHaveLength(0);
-    expect(searchAdminPages("observe", gates(true)).map((r) => r.to)).toContain(
+    expect(searchAdminPages("observe", filterNavTree(ADMIN_NAV, gates(false))).map((r) => r.to)).not.toContain("/admin/observe");
+    expect(searchAdminPages("observe", filterNavTree(ADMIN_NAV, gates(true))).map((r) => r.to)).toContain(
       "/admin/observe",
     );
   });

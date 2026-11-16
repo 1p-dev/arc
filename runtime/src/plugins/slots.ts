@@ -14,8 +14,10 @@ const SLOT_BY_KIND: Record<PluginKind, PluginSlotKey> = {
   "context-engine": "contextEngine",
 };
 
+// The memory slot holds no plugin by default: the built-in memory-core plugin was removed with the per-agent memory
+// index (2026-11-15), and Player One keeps its memory in Engram and Memory Spaces.
 const DEFAULT_SLOT_BY_KEY: Record<PluginSlotKey, string> = {
-  memory: "memory-core",
+  memory: "none",
   contextEngine: "legacy",
 };
 

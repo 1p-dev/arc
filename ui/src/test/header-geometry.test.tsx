@@ -9,7 +9,7 @@ import * as headerPopover from "@/lib/header-popover";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { SHELL_PILL_CLASS } from "@/components/shell/ShellSearch";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
-import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
+import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_INSET_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { MOBILE_NAVIGATION_DRAWER_ID, SidebarToggle } from "@/components/sidebar/SidebarToggle";
 import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
@@ -41,16 +41,15 @@ describe("there is no top bar", () => {
   it("starts everything that hung under the bar at the top", () => {
     for (const file of [
       "components/Layout.tsx",
-      "components/mobile/MobileSidebarDrawer.tsx",
+      "mobile/PhoneMenu.tsx",
+      "mobile/PhoneFrame.tsx",
       "site-assist/SiteAssistPanel.tsx",
-      "site-assist/SiteAssistMobileTabs.tsx",
       "site-assist/DeferredSiteAssistPanel.tsx",
     ]) {
       expect(read(file), file).not.toContain("--topbar-height");
     }
-    expect(read("components/mobile/MobileSidebarDrawer.tsx")).toContain(
-      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
-    );
+    // On a phone the frame's rows start under the clock's room (mobile/phone-shell.css).
+    expect(read("mobile/phone-shell.css")).toMatch(/\.phone-frame__strip \{[^}]*height: var\(--safe-top\);/);
     expect(read("site-assist/DeferredSiteAssistPanel.tsx")).toContain('top: "var(--debug-panel-h, 0px)"');
   });
 
@@ -77,21 +76,23 @@ describe("there is no top bar", () => {
     expect(css).toMatch(/--brand-icon:\s*40 4% 14%;/);
   });
 
-  it("mounts the status strip on every page of the shell, always in the page background (B66)", () => {
-    expect(layout).toContain('const statusBarColour = "hsl(var(--background))";');
-    expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
+  it("paints the phone's status strip as a row of the frame, on every phone page, in the page background (B66)", () => {
+    expect(layout).not.toContain("StatusBarFill");
     expect(layout).not.toContain("topbarColor");
-    // Not gated on a phone or on Admin: there is no bar for it to continue.
-    const at = layout.indexOf("<StatusBarFill");
-    expect(layout.lastIndexOf("isMobile && !isAdminSurface", at)).toBe(-1);
+    // Not gated on Admin: the frame draws it on every phone page, as its first row.
+    const frame = read("mobile/PhoneFrame.tsx");
+    expect(frame).toContain('<div aria-hidden="true" data-phone-top-strip className="phone-frame__strip" />');
+    expect(frame.indexOf("data-phone-top-strip")).toBeLessThan(frame.indexOf("{topRow}"));
   });
 
   it("mounts the pill and the corner in the page column, the corner at every width", () => {
     const column = layout.indexOf("data-shell-page-column");
     const search = layout.indexOf("data-shell-search-layer");
     const corner = layout.indexOf("data-shell-corner-layer");
-    // The element, not a comment that names it.
-    const main = layout.search(/<main\s+data-sidebar-page-surface/);
+    // <main> itself is the page both shells share, defined once above them; the desktop's column places it after the
+    // corner's layer.
+    expect(layout.search(/<main\s+data-sidebar-page-surface/)).toBeGreaterThan(-1);
+    const main = layout.indexOf("{main}", corner);
     expect(column).toBeGreaterThan(-1);
     expect(search).toBeGreaterThan(column);
     expect(corner).toBeGreaterThan(search);
@@ -114,7 +115,7 @@ describe("there is no top bar", () => {
     expect(cornerLayer).toContain('? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
     expect(cornerLayer).toContain(': "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"');
     // The column is the box it is positioned against.
-    expect(layout).toMatch(/data-shell-page-column\s+className=\{`flex-1 flex flex-col min-w-0 relative/);
+    expect(layout).toContain('data-shell-page-column className="flex-1 flex flex-col min-w-0 relative"');
     // The pill is the new-chat page's launcher on wide screens only (B6).
     expect(layout.slice(search, corner)).toContain("hidden h-0 shrink-0 lg:block");
     expect(layout).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
@@ -132,20 +133,26 @@ describe("there is no top bar", () => {
     expect(read("components/shell/ShellSearch.tsx")).toContain("data-shell-search");
   });
 
-  it("puts the phone's icon at the same spot, as the drawer's trigger, and starts the phone's page below the row", () => {
-    expect(layout).toMatch(
-      /\{phoneShellRow \? \(\s*<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*<SidebarToggle\s+ref=\{mobileMenuButtonRef\}\s+drawer=\{\{ open: mobileSidebarOpen, onOpen: openMobileSidebar \}\}/,
-    );
-    // The drawer returns focus to it, and its tap is the Menu button's.
-    expect(layout).toContain("triggerRef={mobileMenuButtonRef}");
-    expect(layout).toMatch(/const openMobileSidebar = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMobileSidebarOpen\(true\);/);
-    // The lane: the row's 10px inset, 32px controls and 10px under them.
-    expect(SHELL_PHONE_ROW_PX).toBe(10 + 32 + 10);
+  it("puts the phone's icon at the same spot in the frame's top row, as the Menu's trigger, with the page below the row", () => {
+    const shell = read("mobile/PhoneShell.tsx");
+    const row = read("mobile/TopRow.tsx");
+    expect(row).toMatch(/<div data-sidebar-toggle-holder className="absolute left-3 z-50" style=\{\{ top: SHELL_PHONE_ROW_INSET_PX \}\}>\s*\{toggle\}/);
+    expect(shell).toContain("toggle={<SidebarToggle ref={menuButtonRef} drawer={{ open: menuOpen, onOpen: openMenu }} />}");
+    // The Menu returns focus to it, and its tap is the Menu button's.
+    expect(shell).toContain("triggerRef={menuButtonRef}");
+    expect(shell).toMatch(/const openMenu = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMenuOpen\(true\);/);
+    // The row: its 6px inset, 32px controls and 6px under them, a row of its own in the frame.
+    // 44px since Frank's answer of 2026-11-15: the 32px controls with 6px over and under them.
+    expect(SHELL_PHONE_ROW_PX).toBe(6 + 32 + 6);
+    expect(SHELL_PHONE_ROW_INSET_PX).toBe(6);
     expect(SHELL_PHONE_ROW_CLEAR_PX).toBe(12 + 32 + 6);
-    expect(layout).toContain("style={phoneShellRow ? { paddingTop: `${SHELL_PHONE_ROW_PX}px` } : undefined}");
+    expect(row).toContain('<div data-phone-top-row className="relative shrink-0" style={{ height: SHELL_PHONE_ROW_PX }}>');
     // The lane is no bar: it wears the pages' own wash from the top, so no
     // seam shows where the page begins under it.
-    expect(layout).toContain('phoneShellRow ? " page-backdrop" : ""');
+    expect(read("mobile/PhoneFrame.tsx")).toContain('className={`phone-frame${topRow ? " page-backdrop" : ""}`}');
+    // Layout leaves the phone to its shell.
+    expect(layout).toContain("<PhoneShell");
+    expect(layout).not.toContain("phoneShellRow");
   });
 });
 
@@ -287,7 +294,7 @@ describe("the workspace page's menu", () => {
 describe("back buttons", () => {
   it("give each detail page its own back control at every width, with the bar's icon and label", () => {
     expect(read("pages/Jobs.tsx")).toContain('<PageBackButton to="/jobs" label="Back to Jobs"');
-    expect(read("pages/AgentDetail.tsx")).toContain('<PageBackButton to="/agents" label="Back to Agents" />');
+    expect(read("pages/AgentDetail.tsx")).toContain('leading={<PageBackButton to="/agents" label="Back to Agents" className="mr-2" />}');
     expect(read("pages/WorkspaceFiles.tsx")).toContain('<PageBackButton to="/workspaces" label="Back to Workspaces" />');
     // The bar's copies are gone with the bar.
     for (const label of ["Back to Jobs", "Back to Agents", "Back to Workspaces"]) {
@@ -342,14 +349,11 @@ describe("the floating row's popups", () => {
       "components/shell/provider-status/ProviderStatusIndicator.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
       "components/notes/NotesPopover.tsx",
-      "components/ProjectSelector.tsx",
+      // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
     ]) {
       const source = read(file);
-      // The corner's own popups take its placement and nub (B45); the
-      // sidebar's project row keeps its plain 8px.
-      expect(source, file).toContain(
-        file === "components/ProjectSelector.tsx" ? "sideOffset={CORNER_POPOVER_SIDE_OFFSET}" : "{...CORNER_POPUP_PLACEMENT}",
-      );
+      // The corner's own popups take its placement and nub (B45).
+      expect(source, file).toContain("{...CORNER_POPUP_PLACEMENT}");
       expect(source, file).toContain('data-shell-corner=""');
       expect(source, file).not.toContain("rounded-t-none");
       expect(source, file).not.toContain("HeaderSelectedCaret");
@@ -421,22 +425,29 @@ describe("the floating row's one surface (B34)", () => {
     expect(css).toMatch(/\.shell-float::before \{[^}]*inset: 10px;[^}]*background-color: inherit;/);
   });
 
-  it("is worn by the search pill, the corner's pill and the chat controls' container, and by nothing else's copy", () => {
+  it("is worn by the search pill, the corner's pill, the chat controls' pill and their strip, and by nothing else's copy", () => {
     for (const [name, classes] of [["search pill", SHELL_PILL_CLASS], ["corner pill", CORNER_PILL_CLASS]] as const) {
       expect(tokens(classes), name).toContain("shell-float");
       for (const cls of OWNED) expect(tokens(classes), `${name}: ${cls}`).not.toContain(cls);
     }
-    expect(read("components/assistant-ui/thread/ChatHeaderControls.tsx")).toContain(
-      '"shell-float pointer-events-auto flex items-center gap-1 px-1"',
-    );
+    // The chat's top-left pill (the Live call badge, information, the ⋮), and the strip of Share and the gear beside
+    // the input: the surface as a column one 32px button wide (Frank, 2026-11-13). The new chat page's gear wears the
+    // same two (Frank, 2026-11-15), from the one module that holds them.
+    const look = read("components/assistant-ui/thread/chat-controls-look.ts");
+    expect(look).toContain('CHAT_CONTROLS_PILL = "shell-float pointer-events-auto flex items-center gap-1 px-1"');
+    expect(look).toContain('CHAT_CONTROLS_STRIP = "shell-float pointer-events-auto flex h-auto w-8 flex-col"');
+    for (const file of ["components/assistant-ui/thread/ChatHeaderControls.tsx", "components/assistant-ui/thread/NewChatControls.tsx"]) {
+      const host = read(file);
+      expect(host, file).toContain("CHAT_CONTROLS_PILL");
+      expect(host, file).toContain("CHAT_CONTROLS_STRIP");
+      expect(host, file).not.toContain('"shell-float pointer-events-auto');
+    }
     // The search pill's round fallback and the corner's round items: the same surface as 32px circles.
     expect(read("components/shell/ShellSearch.tsx")).toContain('"shell-float pointer-events-auto flex w-8 shrink-0');
     for (const file of [
       "components/OperatorInbox.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
       "components/shell/provider-status/ProviderStatusIndicator.tsx",
-      // The jobs widget's round form (B68).
-      "components/shell/corner-segments.tsx",
     ]) {
       expect(read(file), file).toContain('"shell-float w-8",');
     }

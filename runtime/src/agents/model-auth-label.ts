@@ -1,7 +1,6 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { ensureAuthProfileStore, resolveAuthProfileDisplayLabel, resolveAuthProfileOrder } from "./auth-profiles.js";
-import { resolveEnvApiKey, resolveUsableCustomProviderApiKey } from "./model-auth.js";
 import { normalizeProviderId } from "./model-selection.js";
 
 export function resolveModelAuthLabel(params: {
@@ -47,21 +46,7 @@ export function resolveModelAuthLabel(params: {
     return `api-key${label ? ` (${label})` : ""}`;
   }
 
-  const envKey = resolveEnvApiKey(providerKey);
-  if (envKey?.apiKey) {
-    if (envKey.source.includes("OAUTH_TOKEN")) {
-      return `oauth (${envKey.source})`;
-    }
-    return `api-key (${envKey.source})`;
-  }
-
-  const customKey = resolveUsableCustomProviderApiKey({
-    cfg: params.cfg,
-    provider: providerKey,
-  });
-  if (customKey) {
-    return `api-key (models.json)`;
-  }
-
+  // Only a connection serves chat: an environment or inline config key is never
+  // used to call a provider (plan one-provider-connection, phase 7).
   return "unknown";
 }

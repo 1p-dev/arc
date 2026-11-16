@@ -1,5 +1,6 @@
 import { Type, type TSchema } from "@sinclair/typebox";
 import { CRON_TIME_OF_DAY_PATTERN, CRON_TIMES_MAX, CRON_TIMES_RULES_MAX, CRON_WEEKDAYS } from "../../../cron/times.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { NonEmptyString } from "./primitives.js";
 
 function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: boolean }) {
@@ -28,6 +29,10 @@ function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: bool
       channel: Type.Optional(Type.String()),
       to: Type.Optional(Type.String()),
       bestEffortDeliver: Type.Optional(Type.Boolean()),
+      // On a create only: the origin of the turn that set the job, which its
+      // runs carry; only the runtime's own connection may state it
+      // (`server-methods/cron.ts`). An update never changes it.
+      ...(params.clearable ? {} : { origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })) }),
     },
     { additionalProperties: false },
   );
@@ -197,6 +202,9 @@ export const CronPayloadSchema = Type.Union([
     {
       kind: Type.Literal("systemEvent"),
       text: NonEmptyString,
+      // The origin of the turn that set the job; only the runtime's own
+      // connection may state it (`server-methods/cron.ts`).
+      origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     },
     { additionalProperties: false },
   ),
@@ -208,6 +216,9 @@ export const CronPayloadSchema = Type.Union([
       uiMessage: NonEmptyString,
       maxRuns: Type.Integer({ minimum: 1, maximum: 10 }),
       route: Type.Optional(CronSessionInputRouteSchema),
+      // The origin of the turn that set the callback; only the runtime's own
+      // connection may state it (`server-methods/cron.ts`).
+      origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     },
     { additionalProperties: false },
   ),
@@ -291,17 +302,36 @@ const CronDeliveryWebhookSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Each run's answer posted into the chat that created the task. `sessionKey`
+ * may be left out: the gateway records the task's own chat
+ * (`cron/delivery-preflight.ts`), and refuses any other.
+ */
+const CronDeliveryChatSchema = Type.Object(
+  {
+    mode: Type.Literal("chat"),
+    ...CronDeliverySharedProperties,
+    to: Type.Optional(Type.String()),
+    sessionKey: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const CronDeliverySchema = Type.Union([
   CronDeliveryNoopSchema,
   CronDeliveryAnnounceSchema,
   CronDeliveryWebhookSchema,
+  CronDeliveryChatSchema,
 ]);
 
 export const CronDeliveryPatchSchema = Type.Object(
   {
-    mode: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("announce"), Type.Literal("webhook")])),
+    mode: Type.Optional(
+      Type.Union([Type.Literal("none"), Type.Literal("announce"), Type.Literal("webhook"), Type.Literal("chat")]),
+    ),
     ...CronDeliverySharedProperties,
     to: Type.Optional(Type.String()),
+    sessionKey: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
@@ -336,6 +366,9 @@ export const CronJobSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
     createdBy: Type.Optional(CronJobCreatedBySchema),
+    // The operator wrote the job's words. Answered, never taken: the gateway sets it from the caller
+    // (`cron/written-by.ts`), so the add and patch params have no such field.
+    writtenBy: Type.Optional(Type.Literal("operator")),
     name: NonEmptyString,
     description: Type.Optional(Type.String()),
     enabled: Type.Boolean(),

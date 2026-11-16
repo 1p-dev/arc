@@ -19,13 +19,11 @@ import {
   createTestHarnessContextWrapperMock,
   ensureRuntimePluginsLoaded,
   estimateTokensMock,
-  getMemorySearchManagerMock,
   hookRunner,
   loadWorkspaceSkillEntriesMock,
   loadCompactHooksHarness,
   resolveBootstrapContextForRunMock,
   resolveContextEngineMock,
-  resolveMemorySearchConfigMock,
   resolveModelMock,
   resolveSkillsPromptForRunMock,
   resolveSessionAgentIdMock,
@@ -57,11 +55,6 @@ type SessionHookEvent = {
   sessionKey?: string;
   context?: Record<string, unknown>;
 };
-type PostCompactionSyncParams = {
-  reason: string;
-  sessionFiles: string[];
-};
-type PostCompactionSync = (params?: unknown) => Promise<void>;
 type Deferred<T> = {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -83,18 +76,6 @@ function mockResolvedModel() {
     authStorage: { setRuntimeApiKey: vi.fn() },
     modelRegistry: {},
   });
-}
-
-function compactionConfig(mode: "await" | "off" | "async") {
-  return {
-    agents: {
-      defaults: {
-        compaction: {
-          postIndexSync: mode,
-        },
-      },
-    },
-  } as never;
 }
 
 function wrappedCompactionArgs(overrides: Record<string, unknown> = {}) {
@@ -148,21 +129,6 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     sanitizeSessionHistoryMock.mockReset();
     sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
       return params.messages;
-    });
-    getMemorySearchManagerMock.mockReset();
-    getMemorySearchManagerMock.mockResolvedValue({
-      manager: {
-        sync: vi.fn(async () => {}),
-      },
-    });
-    resolveMemorySearchConfigMock.mockReset();
-    resolveMemorySearchConfigMock.mockReturnValue({
-      sources: ["sessions"],
-      sync: {
-        sessions: {
-          postCompactionForce: true,
-        },
-      },
     });
     resolveSessionAgentIdMock.mockReset();
     resolveSessionAgentIdMock.mockReturnValue("main");
@@ -552,111 +518,6 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(tokensAfter).toBe(30);
   });
 
-  it("skips sync in await mode when postCompactionForce is false", async () => {
-    const sync = vi.fn(async () => {});
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
-    resolveMemorySearchConfigMock.mockReturnValue({
-      sources: ["sessions"],
-      sync: {
-        sessions: {
-          postCompactionForce: false,
-        },
-      },
-    });
-
-    await compactTesting.runPostCompactionSideEffects({
-      config: compactionConfig("await"),
-      sessionKey: TEST_SESSION_KEY,
-      sessionFile: TEST_SESSION_FILE,
-    });
-
-    expect(resolveSessionAgentIdMock).toHaveBeenCalledWith({
-      sessionKey: TEST_SESSION_KEY,
-      config: expect.any(Object),
-    });
-    expect(getMemorySearchManagerMock).not.toHaveBeenCalled();
-    expect(sync).not.toHaveBeenCalled();
-  });
-
-  it("awaits post-compaction memory sync in await mode when postCompactionForce is true", async () => {
-    const syncStarted = createDeferred<PostCompactionSyncParams>();
-    const syncRelease = createDeferred<void>();
-    const sync = vi.fn<PostCompactionSync>(async (params) => {
-      syncStarted.resolve(params as PostCompactionSyncParams);
-      await syncRelease.promise;
-    });
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
-    let settled = false;
-
-    const resultPromise = compactTesting.runPostCompactionSideEffects({
-      config: compactionConfig("await"),
-      sessionKey: TEST_SESSION_KEY,
-      sessionFile: TEST_SESSION_FILE,
-    });
-
-    void resultPromise.then(() => {
-      settled = true;
-    });
-    await expect(syncStarted.promise).resolves.toEqual({
-      reason: "post-compaction",
-      sessionFiles: [TEST_SESSION_FILE],
-    });
-    expect(settled).toBe(false);
-    syncRelease.resolve(undefined);
-    await resultPromise;
-    expect(settled).toBe(true);
-  });
-
-  it("skips post-compaction memory sync when the mode is off", async () => {
-    const sync = vi.fn(async () => {});
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
-
-    await compactTesting.runPostCompactionSideEffects({
-      config: compactionConfig("off"),
-      sessionKey: TEST_SESSION_KEY,
-      sessionFile: TEST_SESSION_FILE,
-    });
-
-    expect(resolveSessionAgentIdMock).not.toHaveBeenCalled();
-    expect(getMemorySearchManagerMock).not.toHaveBeenCalled();
-    expect(sync).not.toHaveBeenCalled();
-  });
-
-  it("fires post-compaction memory sync without awaiting it in async mode", async () => {
-    const sync = vi.fn<PostCompactionSync>(async () => {});
-    const managerRequested = createDeferred<void>();
-    const managerGate = createDeferred<{ manager: { sync: PostCompactionSync } }>();
-    const syncStarted = createDeferred<PostCompactionSyncParams>();
-    sync.mockImplementation(async (params) => {
-      syncStarted.resolve(params as PostCompactionSyncParams);
-    });
-    getMemorySearchManagerMock.mockImplementation(async () => {
-      managerRequested.resolve(undefined);
-      return await managerGate.promise;
-    });
-    let settled = false;
-
-    const resultPromise = compactTesting.runPostCompactionSideEffects({
-      config: compactionConfig("async"),
-      sessionKey: TEST_SESSION_KEY,
-      sessionFile: TEST_SESSION_FILE,
-    });
-
-    await managerRequested.promise;
-    void resultPromise.then(() => {
-      settled = true;
-    });
-    await resultPromise;
-    expect(getMemorySearchManagerMock).toHaveBeenCalledTimes(1);
-    expect(settled).toBe(true);
-    expect(sync).not.toHaveBeenCalled();
-    managerGate.resolve({ manager: { sync } });
-    await expect(syncStarted.promise).resolves.toEqual({
-      reason: "post-compaction",
-      sessionFiles: [TEST_SESSION_FILE],
-    });
-  });
-
   it("skips compaction when the transcript only contains boilerplate replies and tool output", async () => {
     const messages = [
       { role: "user", content: "<b>HEARTBEAT_OK</b>", timestamp: 1 },
@@ -767,6 +628,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1", {
         forcedFirstKeptEntryId: undefined,
         compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 20_000, // secret-scan-ok -- token count
       });
       expect(clearOperationId).not.toHaveBeenCalled();
       return {
@@ -923,6 +785,148 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(result.ok, JSON.stringify(result)).toBe(true);
     // The FULL key, prefix intact -- not the "aa:<chatId>" request form.
     expect(getAgentRunContext("session-canonical")?.sessionKey).toBe("agent:main:aa:canonical-chat-id");
+  });
+
+  it.each([
+    ["the agent's own request is recorded as the agent's", "agent" as const, "agent", undefined, undefined, undefined],
+    ["the runtime's own decision stays the runtime's", undefined, "auto", undefined, undefined, undefined],
+    // The compaction service only latches; the executor writes who asked (compaction-request.ts).
+    [
+      "the operator's request is recorded as the operator's, with who asked",
+      "user" as const,
+      "user",
+      "operator-1",
+      undefined,
+      undefined,
+    ],
+    // What started it, for the session's list of compactions (gateway/compaction-report-facts.ts).
+    ["the runtime's own decision carries why it asked", undefined, "auto", undefined, "trigger" as const, "trigger"],
+    [
+      "no cause is recorded for a request someone made",
+      "agent" as const,
+      "agent",
+      undefined,
+      "trigger" as const,
+      undefined,
+    ],
+  ])(
+    "on the in-run path, %s on the episode's requested entry",
+    async (_rule, requestSource, recorded, requestedBy, autoCause, recordedCause) => {
+      // oc_subagents action compact reaches this executor through run.ts with
+      // the same trigger as every in-run compaction; only who asked differs.
+      const status = await import("../compaction-status.js");
+      const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
+      writeLive.mockClear();
+      const turn = (n: number, parentId: string | null) => [
+        {
+          type: "message",
+          id: `turn-${n}-user`,
+          parentId,
+          timestamp: n * 2 - 1,
+          message: { role: "user", content: `request ${n}`, timestamp: n * 2 - 1 },
+        },
+        {
+          type: "message",
+          id: `turn-${n}-assistant`,
+          parentId: `turn-${n}-user`,
+          timestamp: n * 2,
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: `answer ${n}` }],
+            stopReason: "stop",
+            timestamp: n * 2,
+          },
+        },
+      ];
+      const branch = [...turn(1, null), ...turn(2, "turn-1-assistant")];
+      sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+        Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+        return params.messages;
+      });
+      sessionCompactImpl.mockResolvedValue({
+        summary: "summary",
+        firstKeptEntryId: "turn-2-user",
+        tokensBefore: 120,
+        details: { ok: true },
+      });
+
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-agent-request",
+        runId: "run-agent-request",
+        diagId: "agent-request",
+        sessionKey: "agent:main:aa:agent-request",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: "local_player_one",
+        ...(requestSource ? { requestSource } : {}),
+        ...(requestedBy ? { requestedBy } : {}),
+        ...(autoCause ? { autoCause } : {}),
+        force: true,
+        tokenBudget: 32_000,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
+      expect(requested).toMatchObject({
+        trigger: "local_player_one",
+        request: { requestSource: recorded, ...(requestedBy ? { requestedBy } : {}) },
+      });
+      expect(requested?.request?.autoCause).toBe(recordedCause);
+    },
+  );
+
+  it("records an overflow's compaction as a request that did not fit when the caller names no cause", async () => {
+    const status = await import("../compaction-status.js");
+    const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
+    writeLive.mockClear();
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "request 1", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: { role: "assistant", content: [{ type: "text", text: "answer 1" }], stopReason: "stop", timestamp: 2 },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "request 2", timestamp: 3 },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+
+    await compactEmbeddedPiSessionDirect({
+      sessionId: "session-overflow",
+      runId: "run-overflow",
+      diagId: "overflow",
+      sessionKey: "agent:main:aa:overflow",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      trigger: "overflow",
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
+    expect(requested?.request).toMatchObject({ requestSource: "auto", autoCause: "overflow" });
   });
 
   it("emits the live compaction activity from the manual direct path", async () => {
@@ -1437,11 +1441,122 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:manual-policy", {
         forcedFirstKeptEntryId: "turn-2-user",
         compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
       });
       expect(clearOperationId).toHaveBeenCalledOnce();
     } finally {
       compactTesting.setActiveCompactionOperationIdForTest();
     }
+  });
+
+  /**
+   * A live attempt can make the summary itself, from the turn's own request
+   * (private-repo/1p/plans/compaction-cache-reuse). Its checkpoint names the
+   * entry the kept part starts at, which may be one of the model's replies.
+   */
+  describe("with a checkpoint the live attempt already made", () => {
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+
+    async function compactWithCheckpoint(firstKeptEntryId: string) {
+      sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+        Object.assign(sessionManagerRef.current ?? {}, {
+          getBranch: vi.fn(() => branch),
+        });
+        return params.messages;
+      });
+      sessionCompactImpl.mockResolvedValue({
+        summary: "## Goal\n- from the attempt",
+        firstKeptEntryId,
+        tokensBefore: 120, // secret-scan-ok -- token count
+        details: { ok: true },
+      });
+      const bindOperationId = vi.fn(() => vi.fn());
+      compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
+      try {
+        const result = await compactEmbeddedPiSessionDirect({
+          sessionId: "session-1",
+          runId: "run-1",
+          diagId: "cache-call",
+          sessionKey: "agent:main:session-1",
+          sessionFile: "/tmp/session.jsonl",
+          workspaceDir: "/tmp",
+          trigger: "local_player_one",
+          force: true,
+          tokenBudget: 32_000, // secret-scan-ok -- token count
+          cacheCallCheckpoint: { summary: "## Goal\n- from the attempt", firstKeptEntryId },
+        });
+        return { result, bindOperationId };
+      } finally {
+        compactTesting.setActiveCompactionOperationIdForTest();
+      }
+    }
+
+    it("forces the checkpoint's cut, in the middle of a turn, and hands its summary to the safeguard", async () => {
+      const { result, bindOperationId } = await compactWithCheckpoint("turn-2-assistant");
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:cache-call", {
+        forcedFirstKeptEntryId: "turn-2-assistant",
+        compactorSourceUntrusted: false,
+        precomputedSummary: "## Goal\n- from the attempt",
+        // The minimum, for the safeguard to move a cut that keeps less.
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
+      });
+      // Pi prepares its own cut first: it is given the same kept part, and the turn policy is not consulted.
+      expect(applyCompactionSettingsOverridesMock).toHaveBeenCalledWith({
+        compaction: { keepRecentTokens: expect.any(Number) }, // secret-scan-ok -- token count assertion
+      });
+    });
+
+    it("ignores a checkpoint whose entry is not on the branch, and cuts by the turn policy as before", async () => {
+      const { result, bindOperationId } = await compactWithCheckpoint("not-on-the-branch");
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:cache-call", {
+        forcedFirstKeptEntryId: "turn-2-user",
+        compactorSourceUntrusted: false,
+        keptPartMinimumTokens: 7_700, // secret-scan-ok -- token count: a quarter of the room in this small window, below the configured 20,000
+      });
+    });
   });
 
   it("builds the coding tools for the session's own agent, named, not derived from the key", async () => {
@@ -1555,17 +1670,14 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
     );
   });
 
-  it("emits a transcript update and post-compaction memory sync on the engine-owned path", async () => {
+  it("emits a transcript update on the engine-owned path", async () => {
     const listener = vi.fn();
     const cleanup = onSessionTranscriptUpdate(listener);
-    const sync = vi.fn(async () => {});
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
 
     try {
       const result = await compactEmbeddedPiSession(
         wrappedCompactionArgs({
           sessionFile: `  ${TEST_SESSION_FILE}  `,
-          config: compactionConfig("await"),
         }),
       );
 
@@ -1573,10 +1685,6 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
       expect(listener).toHaveBeenCalledTimes(1);
       // Same contract on the engine-owned path.
       expect(listener).toHaveBeenCalledWith({ sessionFile: TEST_SESSION_FILE, sessionKey: TEST_SESSION_KEY });
-      expect(sync).toHaveBeenCalledWith({
-        reason: "post-compaction",
-        sessionFiles: [TEST_SESSION_FILE],
-      });
     } finally {
       cleanup();
     }
@@ -1613,8 +1721,6 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
 
   it("does not fire after_compaction when compaction fails", async () => {
     hookRunner.hasHooks.mockReturnValue(true);
-    const sync = vi.fn(async () => {});
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
     contextEngineCompactMock.mockResolvedValue({
       ok: false,
       compacted: false,
@@ -1627,29 +1733,21 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
     expect(result.ok).toBe(false);
     expect(hookRunner.runBeforeCompaction).toHaveBeenCalled();
     expect(hookRunner.runAfterCompaction).not.toHaveBeenCalled();
-    expect(sync).not.toHaveBeenCalled();
   });
 
-  it("does not duplicate transcript updates or sync in the wrapper when the engine delegates compaction", async () => {
+  it("does not duplicate transcript updates in the wrapper when the engine delegates compaction", async () => {
     const listener = vi.fn();
     const cleanup = onSessionTranscriptUpdate(listener);
-    const sync = vi.fn(async () => {});
-    getMemorySearchManagerMock.mockResolvedValue({ manager: { sync } });
     resolveContextEngineMock.mockResolvedValue({
       info: { ownsCompaction: false },
       compact: contextEngineCompactMock,
     });
 
     try {
-      const result = await compactEmbeddedPiSession(
-        wrappedCompactionArgs({
-          config: compactionConfig("await"),
-        }),
-      );
+      const result = await compactEmbeddedPiSession(wrappedCompactionArgs());
 
       expect(result.ok).toBe(true);
       expect(listener).not.toHaveBeenCalled();
-      expect(sync).not.toHaveBeenCalled();
     } finally {
       cleanup();
     }

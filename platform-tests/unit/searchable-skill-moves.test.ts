@@ -10,7 +10,9 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 // so they moved from skill-data to the searchable library the way work-router
 // did. Each needs a judge summary, and neither the index builder nor the boot
 // sync may list it as retired, or the prune deletes the copy it just installed.
-const moved = ["flow-test", "panels", "vault-use", "pdf-read", "team-management"];
+// team-management moved too, and was retired with team pages on 2026-11-11
+// (team-skills.test.ts).
+const moved = ["flow-test", "panels", "vault-use", "pdf-read"];
 
 describe("former hidden children in the searchable library", () => {
   /** The array literal that follows `const <name> = [`, up to its closing `];`. */

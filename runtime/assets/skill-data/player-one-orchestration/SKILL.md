@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Jobs and orchestration
 
-> **"Orchestrate this" is not a request for a job.** When the operator asks you to orchestrate, coordinate or lead work while they are in the conversation, you are the orchestrator: load `orchestrating-parallel-agents` and run helpers from this chat. A job hands the orchestrating to a background coordinator, a different agent, and is for work that runs without the operator. If you think a job is the better shape, say so and ask first. `work-router` has the test (ORCHESTRATE against JOB).
+> **"Orchestrate this" is not a request for a job.** When the operator asks you to orchestrate, coordinate or lead work while they are in the conversation, you are the orchestrator: load `orchestrating-parallel-agents` and run helpers from this chat. A job hands the orchestrating to a background coordinator, a different agent, and is for work that runs without the operator. If you think a job is the better shape, say so and ask first, before working, or keep leading it here if they have told you to get on with it; if they say they are leaving or going offline, move it to a job without asking (the job rule in `work-router`). `work-router` has the test (ORCHESTRATE against JOB).
 
 When work is too big for a single turn — spans multiple agents, takes minutes or hours, needs planning, or wants operator approval along the way — run it as a **job**. A job is the platform's way of coordinating multi-agent work with a plan, a team, a timeline, and an audit trail.
 
@@ -32,7 +32,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## How a job runs
 
-1. **Create.** The originating agent follows `work-router` and calls `job_create` with a `title`, the outcome brief in `description`, and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. `description` is what the coordinator is handed as its instruction; `shortDescription` is only a list label, and there is no `instruction` parameter. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job is created in the current chat's project and there is no parameter to place it elsewhere; to run one in another project, move the chat with `project_current` first.
+1. **Create.** The originating agent follows `work-router`, then `job-create`, and calls `job_create` with a `title`, the outcome brief in `description`, and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. `description` is what the coordinator is handed as its instruction; `shortDescription` is only a list label, and there is no `instruction` parameter. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job is created in the current chat's project and there is no parameter to place it elsewhere; to run one in another project, move the chat with `project_current` first.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
@@ -58,11 +58,23 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 
 | You want… | Use |
 |-----------|-----|
-| A simple recurring task: one agent runs one prompt on a schedule, at low frequency | **Cron** (the `oc_cron` tool; see `cron-scheduling`) |
-| A written, repeatable, auditable process that runs on a schedule or event, especially if it is used a lot, loops, or needs ordering / approvals / multi-party steps | **Flow** (Flowdown) |
+| A simple recurring task: one agent runs one prompt on a timer (`work-router` draws the line with flows) | **Cron** (the `oc_cron` tool; see `cron-scheduling`) |
+| A written, repeatable, auditable process that runs on a schedule or event, with steps, waits, approvals or several parties, or that runs too often for a scheduled task | **Flow** (Flowdown) |
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
 | A short linear sequence you can do once in chat | Inline work in the current session |
 | A small hand-off from one agent to another | `teammate(action: "start", title)` — no job overhead |
+
+How the two differ:
+
+| | Job | Flow |
+|---|---|---|
+| **Structure** | Flexible plan, coordinator adapts on the fly | Readable source compiled into an accepted executable artifact |
+| **Repeatability** | One-off or infrequent | Designed to run many times |
+| **Control** | Coordinator owns the plan and adapts | Runtime starts the accepted artifact; the artifact follows the compiled process and calls agents only where needed |
+| **Audit** | Activity log per task | Run log, runtime events, saved result, and build/source traceability |
+| **Error handling** | Coordinator retries or escalates | Source-defined error, timeout, healing, and approval policy compiled into the artifact |
+| **Human interaction** | Messages to operator inbox | `ASK OPERATOR`, operator notifications, and provider activation approval |
+| **Cost model** | Coordinator session + worker sessions | Compile cost once per build, then artifact runtime work plus any explicit agent calls |
 
 Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.
 
@@ -101,7 +113,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 | `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
 | `teammate` | Any active agent | Starts a new agent chat or sends to an exact existing session. |
 | `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
-| `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
+| `worker_cancel` | Main / coordinator | Stops one worker at once, cutting its running turn, without deleting its session |
 | `session_digest` | Any active agent | Reads a session transcript as clean markdown |
 | `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the runtime RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
 
@@ -118,4 +130,4 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 - `player-one-agents` — who is on the team and how to forge a new agent
 - `player-one-workspaces` — workspaces the job team works inside
 - `player-one-flows` — Flowdown; how flows and jobs interoperate
-- `work-router` — the detailed classifier an originating agent uses before creating a job
+- `work-router` — the classifier an originating agent uses before creating a job, and its child `job-create` — how it creates one

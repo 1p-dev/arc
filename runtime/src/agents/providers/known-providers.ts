@@ -55,13 +55,13 @@ export interface KnownProvider {
    * to say so. `providers.available` is built from plugin registrations, and the
    * agent `providers` tool refuses any id missing from it, so a runtime-native
    * provider (no extension, no chat models) would be connectable from the
-   * Providers page yet "unknown" to an agent. Declaring the auth kind here is
+   * Accounts page yet "unknown" to an agent. Declaring the auth kind here is
    * what lists it. A provider that has a plugin leaves this unset: the plugin's
    * own auth methods are the truth.
    */
   agentConnectableAuth?: "api_key";
   /**
-   * The generic connect card's copy. Set it and the Providers page offers this
+   * The generic connect card's copy. Set it and the Accounts page offers this
    * provider under "Add a provider" with an API-key form, built from these
    * fields and `displayName`; leave it out and no generic card is shown. A
    * provider with a hand-written card in the UI never sets it. Caveats about
@@ -90,7 +90,8 @@ export interface KnownProviderCard {
    */
   logo?: string;
   /**
-   * Regional endpoints, for a provider whose keys are bound to a region. The
+   * Regional endpoints, for a provider whose keys are bound to a region or
+   * whose data stays in the region it is sent to. The
    * card then asks which one, and the chosen `baseUrl` is what connects. One of
    * them is the entry's own `baseUrl`, which the card chooses by default.
    * Left out, the card asks nothing and the entry's `baseUrl` connects.
@@ -644,13 +645,13 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   },
   // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
   // via the centralised store path purely to (a) store a `fal:default`
-  // auth-profile -- which is what lights fal up in the Settings -> Images
+  // auth-profile -- which is what lights fal up in the Admin → Image Models
   // selector (hasAuthForProvider("fal")) -- and (b) appear in the Providers
   // list. curated:true forces discovery:FALSE so connect never runs a /models
   // scan (fal is not OpenAI-compatible). baseUrl MUST equal the image adapter's
-  // default host: resolveFalBaseUrl() reads cfg.models.providers.fal.baseUrl,
-  // which the connect path fills from here, so a wrong host would silently
-  // redirect image generation. `type`/`api` are inert -- dispatch is via the
+  // default host: image generation calls the connection's endpoint (the store
+  // row the connect path fills from here, else this entry; provider access
+  // seam), so a wrong host would silently redirect it. `type`/`api` are inert -- dispatch is via the
   // bundled image-generation adapter, and fal's one catalogue row is
   // chat:"unsupported", so nothing dispatches chat through this connection.
   fal: {
@@ -669,7 +670,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // convention for a non-chat provider: they are the store's connection tags,
   // and nothing chat-dispatches a row that carries no `api` of its own. The
   // judge service's TypeSafe adapter owns the real wire format. No `envVars`:
-  // the key arrives through the vault (Providers page or the `providers` tool),
+  // the key arrives through the vault (Accounts page or the `providers` tool),
   // and naming an env var the runtime does not resolve would be a false hint.
   typesafe: {
     id: "typesafe",
@@ -679,6 +680,225 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     baseUrl: "https://api.typesafe.ai/v1",
     curated: true,
     agentConnectableAuth: "api_key",
+  },
+  // Voyage AI -- EMBEDDING models only (catalog/models/voyage.jsonc, its
+  // `embedding` block). Like TypeSafe it has no chat models and no plugin, so
+  // `agentConnectableAuth` lists it for an agent's `providers` tool, and the
+  // card lists it on the Accounts page. curated:true keeps discovery off (its
+  // GET /v1/models answers 404). `type`/`api` are the store's connection tags
+  // only: memory search's Voyage adapter owns the wire format and reaches the
+  // key through the provider access seam (provider-access.ts).
+  voyage: {
+    id: "voyage",
+    displayName: "Voyage AI",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.voyageai.com/v1",
+    curated: true,
+    envVars: ["VOYAGE_API_KEY"],
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Embedding models that turn text into vectors for searching by meaning, billed per token",
+      keyPlaceholder: "pa-...",
+      keyHelp: {
+        url: "https://dashboard.voyageai.com/organization/api-keys",
+        linkText: "Create a Voyage API key",
+      },
+      docsUrl: "https://docs.voyageai.com/docs/embeddings",
+      logo: "voyage.svg",
+    },
+  },
+  // The search providers: each a web search API that runs no chat model, with
+  // no chat rows (their catalogue files hold a `search` block only), so no
+  // plugin connects them and `agentConnectableAuth` lists them for an agent's
+  // `providers` tool, as for Voyage. Web search (and Tavily's and Firecrawl's
+  // own tools, and web fetch's Firecrawl step) runs on the connection's key and
+  // endpoint through the provider access seam (plan one-provider-connection,
+  // phase 4). No `envVars`: a key in the environment is never used to call a
+  // provider. Each card names its logo (PROVIDER_LOGOS in the UI).
+  brave: {
+    id: "brave",
+    displayName: "Brave Search",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.search.brave.com/res/v1",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search from Brave's own index, billed per request",
+      keyPlaceholder: "BSA...",
+      keyHelp: {
+        url: "https://api-dashboard.search.brave.com/app/keys",
+        linkText: "Create a Brave Search API key",
+      },
+      docsUrl: "https://brave.com/search/api/",
+      logo: "brave.svg",
+    },
+  },
+  exa: {
+    id: "exa",
+    displayName: "Exa",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.exa.ai",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Neural web search with page contents, billed per request",
+      keyPlaceholder: "Exa API key",
+      keyHelp: {
+        url: "https://dashboard.exa.ai/api-keys",
+        linkText: "Create an Exa API key",
+      },
+      docsUrl: "https://exa.ai/pricing",
+      logo: "exa.svg",
+    },
+  },
+  tavily: {
+    id: "tavily",
+    displayName: "Tavily",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.tavily.com",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search and page extraction for agents, billed in credits",
+      keyPlaceholder: "tvly-...",
+      keyHelp: {
+        url: "https://app.tavily.com/home",
+        linkText: "Create a Tavily API key",
+      },
+      docsUrl: "https://docs.tavily.com/documentation/api-credits",
+      logo: "tavily.svg",
+    },
+  },
+  firecrawl: {
+    id: "firecrawl",
+    displayName: "Firecrawl",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.firecrawl.dev",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search, scraping and page fetching, billed in credits",
+      keyPlaceholder: "fc-...",
+      keyHelp: {
+        url: "https://www.firecrawl.dev/app/api-keys",
+        linkText: "Create a Firecrawl API key",
+      },
+      docsUrl: "https://www.firecrawl.dev/pricing",
+      logo: "firecrawl.svg",
+    },
+  },
+  // The transcription providers: speech to text for voice notes and audio
+  // files, with no chat rows (their catalogue files hold a `transcription`
+  // block only), so `agentConnectableAuth` lists them for an agent's
+  // `providers` tool, as for Voyage. Media understanding transcribes on the
+  // connection's key and endpoint through the provider access seam (plan
+  // one-provider-connection, phase 5). Deepgram is curated:true (discovery
+  // off), since it serves no chat model. Groq is curated:false: its chat models
+  // are not curated and come from its live /models, as they did when Groq was
+  // connected as an OpenAI-compatible endpoint, so connecting it once serves
+  // chat and transcription alike. No `envVars`: a key in the
+  // environment is never used to call a provider, and GROQ_API_KEY is the
+  // platform's own key for Player One Provider (vault/platform-credential-env.ts),
+  // never an operator's Groq account. The key links are the catalogue files'
+  // `links.keys`.
+  //
+  // Deepgram's card asks for the region its audio is processed in: the global
+  // endpoint (the default) or one of its regional ones, which keep the audio in
+  // that region and take the same keys from the same console
+  // (https://developers.deepgram.com/reference/regional-endpoints, read
+  // 2026-11-13: "replace api.deepgram.com with the regional hostname. No new
+  // credentials are needed"; each host answered `/v1/models` that day). The
+  // chosen endpoint is the connection's, so voice-note transcription goes there
+  // (media-understanding/provider-connection.ts). The transcriber treats these
+  // hosts as Deepgram's own (extensions/deepgram/audio.ts
+  // `DEEPGRAM_AUDIO_BASE_URLS`, pinned to this list by known-providers.test.ts).
+  deepgram: {
+    id: "deepgram",
+    displayName: "Deepgram",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.deepgram.com/v1",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Speech to text for voice notes and audio files, billed per minute of audio",
+      keyPlaceholder: "Deepgram API key",
+      keyHelp: {
+        url: "https://console.deepgram.com/signup?jump=keys",
+        linkText: "Create a Deepgram API key",
+      },
+      docsUrl: "https://developers.deepgram.com/docs/models-languages-overview",
+      logo: "deepgram.svg",
+      endpoints: [
+        { label: "Global", baseUrl: "https://api.deepgram.com/v1" },
+        { label: "EU", baseUrl: "https://api.eu.deepgram.com/v1" },
+        { label: "Australia", baseUrl: "https://api.au.deepgram.com/v1" },
+        { label: "India", baseUrl: "https://api.in.deepgram.com/v1" },
+      ],
+    },
+  },
+  groq: {
+    id: "groq",
+    displayName: "Groq",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.groq.com/openai/v1",
+    curated: false,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Fast open models for chat, and Whisper speech to text for voice notes, billed per use",
+      keyPlaceholder: "gsk_...",
+      keyHelp: {
+        url: "https://console.groq.com/keys",
+        linkText: "Create a Groq API key",
+      },
+      docsUrl: "https://console.groq.com/docs/models",
+      logo: "groq.svg",
+    },
+  },
+  // ElevenLabs: speech, live-call listening and transcription, with no chat
+  // rows (its catalogue file holds `speech`, `transcription` and their
+  // live-call rows only). Its plugin registers a speech provider and no auth
+  // method, so `agentConnectableAuth` lists it for an agent's `providers` tool,
+  // as for Voyage. Live calls, audio_say, spoken replies and voice-note
+  // transcription run on the connection's key and endpoint through the
+  // provider access seam (plan one-provider-connection, phase 6), which
+  // replaced the voice key store. The endpoint is a host root: every
+  // ElevenLabs path names its own version (`/v1/...`). No `envVars`: a key in
+  // the environment is never used to call a provider. The key link is the
+  // catalogue file's `links.keys`.
+  elevenlabs: {
+    id: "elevenlabs",
+    displayName: "ElevenLabs",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.elevenlabs.io",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description:
+        "Voices for live calls and spoken replies, and speech to text, billed per character and per hour of audio",
+      keyPlaceholder: "sk_...",
+      keyHelp: {
+        url: "https://elevenlabs.io/app/developers/api-keys",
+        linkText: "Create an ElevenLabs API key",
+      },
+      docsUrl: "https://elevenlabs.io/docs/overview/models",
+      logo: "elevenlabs.svg",
+    },
   },
   // Venice: an OpenAI-compatible aggregator. Its models are the curated
   // catalogue's venice rows (curated:true keeps the live /models scan off).
@@ -778,6 +998,34 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       },
       docsUrl: "https://synthetic.new/pricing",
       logo: "synthetic.svg",
+    },
+  },
+  // Perplexity: its Agent API, which speaks OpenAI's Responses format at
+  // /v1/responses. Its models are the curated catalogue's perplexity rows
+  // (curated:true keeps the live /models scan off), billed per token. Its web
+  // search, the Search API at /search on the same host, runs on this connection
+  // and no other: an OpenRouter connection searches as OpenRouter's own search
+  // provider and never serves Perplexity. The Orchestrator API (Chat
+  // Completions) is in private preview and not used.
+  perplexity: {
+    id: "perplexity",
+    displayName: "Perplexity",
+    type: "openai_compat",
+    api: "openai-responses",
+    baseUrl: "https://api.perplexity.ai/v1",
+    curated: true,
+    envVars: ["PERPLEXITY_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Kimi K3, GLM 5.3, DeepSeek V4 Pro and Sonar, billed per token",
+      keyPlaceholder: "pplx-...",
+      keyHelp: {
+        url: "https://console.perplexity.ai/project/keys",
+        linkText: "Create a Perplexity API key",
+        hint: "copy the key at once: Perplexity shows it only once.",
+      },
+      docsUrl: "https://docs.perplexity.ai/docs/agent-api/models",
+      logo: "perplexity.svg",
     },
   },
   // Amazon Bedrock with a long-term Bedrock API key, kept in the vault and sent

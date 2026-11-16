@@ -31,6 +31,7 @@ import {
 import { useLocation } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isAdminPath } from "@/lib/admin-routes";
+import { isWideViewport } from "@/hooks/use-viewport";
 
 export type AssistSurface = "page" | "tab" | "modal";
 export type ResolvedPresentation = "push" | "squeeze" | "overlay";
@@ -297,10 +298,12 @@ function resolveActive(entries: RegistryEntry[]): SiteAssistDefinition {
 
 export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<RegistryEntry[]>([]);
+  // On its own it opens beside an Admin page only where the page keeps a
+  // readable column (isWideViewport); below that it waits for the Help button.
   const [isOpen, setIsOpen] = useState(() => (
     typeof window !== "undefined"
     && isAdminPath(window.location.pathname)
-    && window.matchMedia("(min-width: 768px)").matches
+    && isWideViewport()
   ));
   // The current route, reported by <SiteAssistRouteSync> from inside the
   // router. This provider is mounted ABOVE <BrowserRouter> (plenty of things
@@ -414,6 +417,12 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     if (isMobile) return;
     if (nowAdmin) {
       autoOpenSuppressedRef.current = false;
+      // Too narrow for the page and the panel side by side: it waits for the
+      // Help button, and the Admin pages' own auto-open stays off below too.
+      if (!isWideViewport()) {
+        autoOpenSuppressedRef.current = true;
+        return;
+      }
       autoOpenedRef.current = true;
       setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
       // Open once the panel can actually paint. Opening first resized the
@@ -458,6 +467,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (isOpenRef.current || autoOpenSuppressedRef.current) return;
+    if (!isWideViewport()) return;
     // If the operator already has a site-assist conversation, resume it
     // straight away rather than showing the greeter -- the session exists,
     // so there is no work to defer. The greeter is only for a first visit

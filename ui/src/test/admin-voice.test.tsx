@@ -1,18 +1,22 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/modelPurposesApi";
-import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
+import type { ModelPurpose, ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/modelPurposesApi";
+import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
+import { hasRow, keysIn, lowerList, moveDown, moveEarlier, moveUp, rightNow, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
- * Admin > Voice Models, in the admin model pages' layout. The Models tab lists the
- * voice models `models.purposes` offers, one pick per voice provider (files:
- * one for the installation), and a pick writes the setting the runtime reads.
- * The Health and agents tab shows each agent's own voice. Rows, providers and
- * voices are the fixture's; a second voice provider is the fixture's own
- * provider copied under a fixture id.
+ * Admin > Voice Models: a tab for each kind of voice use, each its own route and
+ * its own routing list (the routing experience, section 05, frame 5): Speech
+ * (`/admin/voice`, spoken replies, with the model each provider speaks with on
+ * its row and narration under the list), Transcription
+ * (`/admin/voice/transcription`) and Live calls (`/admin/voice/calls`, with the
+ * models each provider listens and speaks with on its row and Fast voice under
+ * the list), then Health and agents. Rows, providers and voices are the
+ * fixture's.
  */
 
 const state = vi.hoisted(() => ({
@@ -27,8 +31,11 @@ const state = vi.hoisted(() => ({
   agents: [] as Array<{ id: string; name?: string }>,
   voiceConfigs: {} as Record<string, Record<string, unknown>>,
   voicePlans: {} as Record<string, Record<string, unknown>>,
+  // Each agent's voice route (voice.config.get with route), the runtime's answer.
+  voiceRoutes: {} as Record<string, Record<string, unknown>>,
   voiceConfigParams: [] as Array<Record<string, unknown>>,
-  credentials: [] as Array<{ credentialId: string; provider: string }>,
+  // The voice providers whose connection serves voice (voice.connections).
+  connected: [] as string[],
   providerVoices: {} as Record<string, Array<Record<string, unknown>>>,
 }));
 
@@ -39,24 +46,25 @@ vi.mock("@/gateway/store", async () => {
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 
-import { VoiceModelsSection } from "@/components/settings/VoiceModelsSection";
+import AdminVoice from "@/pages/admin/AdminVoice";
 import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
-import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
-
-const SECOND = "player-one-fixture-voice-b";
+import { voiceUseLabels } from "@/components/settings/model-lists/voice-uses";
+import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
+import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 function purposes(): ModelPurposes {
   return state.purposes as ModelPurposes;
 }
 
-function answer(purpose: keyof ModelPurposes["purposes"]): PurposeAnswer {
+function answer(purpose: ModelPurpose): PurposeAnswer {
   return purposes().purposes[purpose];
 }
 
 /** The fixture's one voice provider for a purpose. */
-function voiceProvider(purpose: keyof ModelPurposes["purposes"]): PurposeProvider {
+function voiceProvider(purpose: ModelPurpose): PurposeProvider {
   return answer(purpose).providers[0];
 }
 
@@ -70,8 +78,8 @@ function patches(): Array<Record<string, unknown>> {
     .map(([, params]) => JSON.parse((params as { raw: string }).raw) as Record<string, unknown>);
 }
 
-function cardFor(list: HTMLElement, provider: string, id: string): HTMLButtonElement {
-  return list.querySelector(`[data-choice="${provider}/${id}"]`) as HTMLButtonElement;
+function calls(method: string): Array<Record<string, unknown>> {
+  return state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
 }
 
 beforeEach(() => {
@@ -79,18 +87,40 @@ beforeEach(() => {
   state.agents = [];
   state.voiceConfigs = {};
   state.voicePlans = {};
+  state.voiceRoutes = {};
   state.voiceConfigParams = [];
-  state.credentials = [];
+  state.connected = [];
   state.providerVoices = {};
   state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
     switch (method) {
       case "models.purposes":
         return { ok: true, payload: state.purposes };
+      case "providers.testAccount":
+        return {
+          ok: true,
+          payload: {
+            result: {
+              ok: true,
+              provider: (params as { provider: string }).provider,
+              via: "own",
+              method: "Checked the account's billing, no image made",
+              detail: "balance available",
+              latencyMs: 215,
+            },
+          },
+        };
       case "config.get":
         return { ok: true, payload: { hash: "hash-1", config: {} } };
       case "config.patch":
+      case "routing.kind.order.set":
+      case "routing.model.setSwitch":
+      case "routing.kind.reset":
         return { ok: true, payload: { ok: true } };
       case "voice.config.get": {
+        if (params.route === true) {
+          const route = state.voiceRoutes[params.agentId as string];
+          return { ok: true, payload: { config: {}, ...(route ? { route } : {}) } };
+        }
         state.voiceConfigParams.push(params);
         const voicePlan = params.checkPlan === true ? state.voicePlans[params.agentId as string] : undefined;
         return {
@@ -98,8 +128,8 @@ beforeEach(() => {
           payload: { config: state.voiceConfigs[params.agentId as string] ?? {}, ...(voicePlan ? { voicePlan } : {}) },
         };
       }
-      case "voice.credential.list":
-        return { ok: true, payload: { credentials: state.credentials } };
+      case "voice.connections":
+        return { ok: true, payload: { providers: state.connected.map((provider) => ({ provider, connected: true })) } };
       case "voice.provider.listVoices":
         return { ok: true, payload: { voices: state.providerVoices[params.provider as string] ?? [] } };
       default:
@@ -112,250 +142,338 @@ afterEach(() => {
   cleanup();
 });
 
-function renderModels() {
+function Where() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="path">{location.pathname}</output>
+      <button type="button" onClick={() => navigate(-1)}>
+        Go back
+      </button>
+    </>
+  );
+}
+
+/** The page at an address, routed as App.tsx routes it. */
+function renderAt(path: string) {
   return render(
-    <MemoryRouter>
-      <VoiceModelsSection />
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        {VOICE_SUB_TABS.map((tab) => (
+          <Route key={tab.key} path={tab.path} element={<AdminVoice />} />
+        ))}
+      </Routes>
+      <Where />
     </MemoryRouter>,
   );
 }
 
-describe("Admin > Voice Models tabs", () => {
-  it("gives Models and Health and agents a route each", () => {
-    expect(VOICE_SUB_TABS.map(({ key, path }) => ({ key, path }))).toEqual([
-      { key: "models", path: "/admin/voice" },
-      { key: "health", path: "/admin/voice/health" },
+const SPEECH_ROW = listRow({ key: "fixture-voice", provider: "player-one-fixture-l6", settingId: "fixture-voice", name: "Fixture Voice", label: "Fixture Voice", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
+const FREE = listRow({ key: "microsoft", provider: "microsoft", name: "Microsoft", label: "Microsoft", billing: "free", decidedBy: "nothing" });
+
+describe("Admin > Voice Models: a tab for each kind, each its own address", () => {
+  it("gives Speech, Transcription, Live calls and Health and agents a route each, Speech at the bare path", () => {
+    expect(VOICE_SUB_TABS.map(({ key, label, path }) => ({ key, label, path }))).toEqual([
+      { key: "speech", label: "Speech", path: "/admin/voice" },
+      { key: "transcription", label: "Transcription", path: "/admin/voice/transcription" },
+      { key: "calls", label: "Live calls", path: "/admin/voice/calls" },
+      { key: "health", label: "Health and agents", path: "/admin/voice/health" },
     ]);
-    expect(voiceSubTabFromPath("/admin/voice")).toBe("models");
+    expect(voiceSubTabFromPath("/admin/voice")).toBe("speech");
+    expect(voiceSubTabFromPath("/admin/voice/transcription")).toBe("transcription");
+    expect(voiceSubTabFromPath("/admin/voice/calls")).toBe("calls");
     expect(voiceSubTabFromPath("/admin/voice/health")).toBe("health");
-    expect(voiceSubTabFromPath("/admin/voice/unknown")).toBe("models");
+    expect(voiceSubTabFromPath("/admin/voice/unknown")).toBe("speech");
+  });
+
+  it("is routed in App, titled in Layout, and named by the skills", () => {
+    const app = readFileSync("src/App.tsx", "utf8");
+    const layout = readFileSync("src/components/Layout.tsx", "utf8");
+    for (const tab of VOICE_SUB_TABS) {
+      expect(app).toContain(`<Route path="${tab.path}" element={<AdminVoice />} />`);
+      expect(layout).toContain(`"${tab.path}": { title: "Voice Models"`);
+    }
+    const skill = readFileSync("../runtime/assets/skill-data/ui-voice/SKILL.md", "utf8");
+    for (const tab of VOICE_SUB_TABS) expect(skill).toContain(`\`${tab.path}\``);
+  });
+
+  it("lands an old link to /admin/voice on Speech, its list on the page", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    expect(screen.getByRole("link", { name: "Speech" }).getAttribute("aria-current")).toBe("page");
+    expect(keysIn(upperList())).toEqual(["fixture-voice", "microsoft"]);
+  });
+
+  it("opens each tab at its own address, and Back walks between them", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => expect(screen.getByRole("link", { name: "Transcription" }).getAttribute("aria-current")).toBe("page"));
+    await waitFor(() => upperList());
+    fireEvent.click(screen.getByRole("link", { name: "Live calls" }));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/calls"));
+    await waitFor(() => expect(keysIn(upperList())).toEqual(["player-one-fixture-l6"]));
+    fireEvent.click(screen.getByRole("link", { name: "Speech" }));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice"));
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/calls"));
+    expect(screen.getByRole("link", { name: "Live calls" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await waitFor(() => expect(screen.getByTestId("path").textContent).toBe("/admin/voice/transcription"));
   });
 });
 
-describe("Admin > Voice Models > Models: one pick per voice provider", () => {
-  it("lists each voice provider's rows, the default marked and the saved pick in use", async () => {
-    const speech = voiceProvider("speech");
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
-    for (const row of speech.rows) {
-      expect(cardFor(list, speech.provider, row.id)).toBeTruthy();
-    }
-    expect(within(cardFor(list, speech.provider, speech.default!)).getByText("Default")).toBeTruthy();
-    // The fixture saves a speech pick that is not the default: that card is the one in use.
-    expect(speech.current?.row).not.toBe(speech.default);
-    expect(cardFor(list, speech.provider, speech.current!.row!).getAttribute("aria-pressed")).toBe("true");
-    expect(cardFor(list, speech.provider, speech.default!).getAttribute("aria-pressed")).toBe("false");
-    // No Automatic card: a voice job runs on the agent's own provider.
-    expect(within(list).queryByRole("button", { name: /^Automatic/ })).toBeNull();
+describe("Admin > Voice Models > Speech", () => {
+  it("draws the providers in the order they speak, the free Microsoft voice last, and says which speaks now", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    expect(keysIn(upperList())).toEqual(["fixture-voice", "microsoft"]);
+    expect(within(rowOf("microsoft")).getByText("No account needed")).toBeTruthy();
+    expect(within(rowOf("microsoft")).getByText("Free")).toBeTruthy();
+    expect(within(rowOf("fixture-voice")).getByText("Pay per use")).toBeTruthy();
+    expect(rightNow().getAttribute("data-right-now")).toBe("fixture-voice");
+    expect(within(rightNow()).getByText(/If it cannot serve: Microsoft/)).toBeTruthy();
   });
 
+  it("shows the voice model each provider speaks with on its row, and none on a provider with no models", async () => {
+    const speech = voiceProvider("speech");
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    const button = within(rowOf("fixture-voice")).getByRole("button", { name: /^Voice model for Fixture Voice: / });
+    // The fixture saves a pick that is not the default: that is the model in use.
+    expect(button.getAttribute("aria-label")).toBe(`Voice model for Fixture Voice: ${rowName(speech, speech.current!.row!)}`);
+    expect(within(rowOf("microsoft")).queryByRole("button", { name: /^Voice model/ })).toBeNull();
+  });
+
+  it("marks a voice model a live call cannot stream, still offers it, and says calls speak with another while it is in use", async () => {
+    // The runtime marks a spoken-reply row its live-call socket does not serve (ElevenLabs' Eleven v4).
+    const speech = voiceProvider("speech");
+    const inUse = speech.rows.find((row) => row.id === speech.current!.row)!;
+    inUse.liveCalls = false;
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    const note = await screen.findByText(
+      new RegExp(`speaks replies with ${inUse.name}\\. A live call cannot stream it, so its calls speak with ${rowName(speech, speech.default!)}\\.$`),
+    );
+    expect(note.closest("[data-live-call-speech]")?.getAttribute("data-live-call-speech")).toBe("speech");
+    fireEvent.keyDown(within(rowOf("fixture-voice")).getByRole("button", { name: /^Voice model for Fixture Voice/ }), { key: "Enter" });
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items).toHaveLength(speech.rows.length);
+    const marked = items.filter((item) => item.textContent?.includes("Replies only: a live call cannot stream it"));
+    expect(marked.map((item) => item.textContent?.startsWith(inUse.name))).toEqual([true]);
+  });
+
+  it("writes the order and no switch when a provider is dragged, and no config", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    moveEarlier("microsoft", "Microsoft");
+    await waitFor(() => expect(calls("routing.kind.order.set")).toEqual([{ kind: "spoken-replies", order: ["microsoft", "fixture-voice"] }]));
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+    expect(patches()).toEqual([]);
+  });
+
+  it("writes one switch when a provider is moved below the line", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    moveDown("fixture-voice", "Fixture Voice");
+    await waitFor(() =>
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "spoken-replies", modelKey: "fixture-voice", switch: "never" }]),
+    );
+    expect(calls("routing.kind.order.set")).toEqual([]);
+  });
+
+  it("keeps a signed-out provider's row with its fix, and draws none for a provider never connected", async () => {
+    answer("speech").lists = kindLists(
+      [listRow({ ...SPEECH_ROW, usable: false, reason: "unavailable" }), listRow({ ...FREE, key: "fixture-other", provider: "fixture-other", name: "Other voice", label: "Other voice", usable: false, reason: "not-connected" }), FREE],
+      [],
+    );
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    expect(within(rowOf("fixture-voice")).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
+    expect(hasRow("fixture-other")).toBe(false);
+    await expectOpensOnGroup(screen.getByRole("button", { name: "Add a voice provider" }), "voice");
+  });
+
+  it("puts narration's model under the list, one per provider, and says when a saved pick was replaced", async () => {
+    const narration = voiceProvider("narration");
+    expect(narration.current?.status).toBe("replaced");
+    renderAt("/admin/voice");
+    const section = await waitFor(() => screen.getByRole("region", { name: "Narration" }));
+    expect(within(section).getByRole("button", { name: new RegExp(`^Narration for .*: ${rowName(narration, narration.current!.row!)}$`) })).toBeTruthy();
+    expect(screen.getByText(new RegExp(`the saved ${narration.current!.saved} was replaced by ${rowName(narration, narration.current!.row!)}`))).toBeTruthy();
+  });
+
+  it("resets to the default order through routing.kind.reset once something is placed", async () => {
+    answer("speech").lists = kindLists([FREE, SPEECH_ROW], [], true);
+    renderAt("/admin/voice");
+    fireEvent.click(await screen.findByRole("button", { name: "Reset the order" }));
+    await waitFor(() => expect(calls("routing.kind.reset")).toEqual([{ kind: "spoken-replies" }]));
+  });
+});
+
+describe("Admin > Voice Models > Transcription", () => {
+  const PLATFORM = listRow({ key: "player-one-voice/whisper-large-v3-turbo", provider: "player-one-voice", id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", label: "Player One Provider", accountKind: "included", billing: "included", decidedBy: "nothing" });
+  const OWN = listRow({ key: "player-one-fixture-l6/transcribe-file", provider: "player-one-fixture-l6", id: "transcribe-file", name: "Fixture Transcribe File", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
+  const SPARE = listRow({ key: "player-one-fixture-b/transcribe-b", provider: "player-one-fixture-b", id: "transcribe-b", name: "Fixture Transcribe B", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked" });
+
+  beforeEach(() => {
+    answer("transcription").lists = kindLists([PLATFORM, OWN], [SPARE]);
+  });
+
+  it("shows the one chain in order, Player One Provider first and Included", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    expect(keysIn(upperList())).toEqual([PLATFORM.key, OWN.key]);
+    expect(rowOf(PLATFORM.key).querySelector('[data-account-kind="included"]')).not.toBeNull();
+    expect(within(rowOf(PLATFORM.key)).getByText("Player One Provider")).toBeTruthy();
+    expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
+  });
+
+  it("says a transcriber installed on the machine and phone lines do not follow the list", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    const line = document.querySelector<HTMLElement>("[data-list-scope-note='transcription']");
+    expect(line?.textContent).toContain("A transcriber installed on this machine");
+    expect(line?.textContent).toContain("phone lines always listen with OpenAI");
+  });
+
+  it("writes the order of transcription and no switch when a model is dragged, and no config", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    moveEarlier(OWN.key, OWN.name);
+    await waitFor(() => expect(calls("routing.kind.order.set")).toEqual([{ kind: "transcription", order: [OWN.key, PLATFORM.key] }]));
+    expect(calls("routing.model.setSwitch")).toEqual([]);
+    expect(patches()).toEqual([]);
+  });
+
+  it("asks before a model that bills is used automatically", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    moveUp(SPARE.key, SPARE.name);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
+    await waitFor(() =>
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "transcription", modelKey: SPARE.key, switch: null }]),
+    );
+  });
+
+  it("says when the config lists command-line transcribers that run first, and never asks to replace them", async () => {
+    answer("transcription").custom = true;
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => expect(screen.getByText(/lists command-line transcribers in its config/)).toBeTruthy());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("Admin > Voice Models > Live calls", () => {
+  it("draws the providers a call starts on, with the models each listens and speaks with on its row", async () => {
+    const live = voiceProvider("realtime-transcription");
+    const speech = voiceProvider("speech");
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    const row = rowOf("player-one-fixture-l6");
+    expect(within(row).getByRole("button", { name: new RegExp(`^Listens with for .*: ${rowName(live, live.default!)}$`) })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${rowName(speech, speech.current!.row!)}$`) })).toBeTruthy();
+    expect(rightNow().getAttribute("data-right-now")).toBe("player-one-fixture-l6");
+  });
+
+  it("speaks with the model a call can stream, offers only those, and a choice there is the one voice model Speech shows", async () => {
+    // Frank's call (2026-11-14): the voice model was ElevenLabs' Eleven v4, which a call cannot stream, so the call spoke
+    // with the default while this row said Eleven v4.
+    const speech = voiceProvider("speech");
+    const inUse = speech.rows.find((row) => row.id === speech.current!.row)!;
+    inUse.liveCalls = false;
+    const spoken = rowName(speech, speech.default!);
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    const trigger = within(rowOf("player-one-fixture-l6")).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${spoken}$`) });
+    expect(
+      screen.getByText(new RegExp(`^On Speech, .* speaks with ${inUse.name}, which a live call cannot stream, so its calls speak with ${spoken}\\.$`)),
+    ).toBeTruthy();
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent?.startsWith(inUse.name))).not.toContain(true);
+    expect(items).toHaveLength(speech.rows.length - 1);
+    expect(screen.getByText(/This is also the voice model on Speech, so it changes spoken replies too\./)).toBeTruthy();
+
+    const other = speech.rows.find((row) => row.id !== inUse.id && row.id !== speech.default)!;
+    fireEvent.click(items.find((item) => item.textContent?.startsWith(other.name))!);
+    await waitFor(() =>
+      expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [speech.provider]: other.id } } } } }]),
+    );
+  });
+
+  it("shows the voice model on Speech as what a call speaks with, and no note, when a call can stream it", async () => {
+    const speech = voiceProvider("speech");
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    expect(within(rowOf("player-one-fixture-l6")).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${rowName(speech, speech.current!.row!)}$`) })).toBeTruthy();
+    expect(document.querySelector("[data-live-call-speech]")).toBeNull();
+  });
+
+  it("puts Fast voice under the list, and says it is each agent's own switch", async () => {
+    renderAt("/admin/voice/calls");
+    const section = await waitFor(() => screen.getByRole("region", { name: "Fast voice" }));
+    expect(within(section).getByText(/each agent's own switch, off by default/)).toBeTruthy();
+    expect(within(section).getByText(/choosing a model here switches nothing on/)).toBeTruthy();
+    expect(within(section).getAllByRole("button", { name: /^Fast voice for / })).toHaveLength(1);
+  });
+
+  it("writes one switch for live-voice when a provider is moved below the line", async () => {
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    moveDown("player-one-fixture-l6", "player-one-fixture-l6");
+    await waitFor(() =>
+      expect(calls("routing.model.setSwitch")).toEqual([{ kind: "live-voice", modelKey: "player-one-fixture-l6", switch: "never" }]),
+    );
+  });
+});
+
+describe("Admin > Voice Models: each row says what it is used for", () => {
+  const usedFor = (key: string) => rowOf(key).querySelector("[data-used-for]")?.textContent;
+
+  it("on Speech: spoken replies, and a call's speaking where calls run on the provider; Microsoft replies only", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    expect(usedFor("fixture-voice")).toBe("Used for: Spoken replies, Calls (speaking)");
+    expect(usedFor("microsoft")).toBe("Used for: Spoken replies");
+  });
+
+  it("on Transcription: voice notes, and no row for a live-call model a voice note cannot use", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    expect(usedFor("player-one-fixture-l6/transcribe-file")).toBe("Used for: Voice notes");
+    // The runtime's answer (the fixture is its own) has no row for the live-call model: nothing can place it here.
+    expect(hasRow("player-one-fixture-l6/transcribe-live")).toBe(false);
+    expect(screen.queryByText("Fixture Transcribe Live")).toBeNull();
+  });
+
+  it("on Live calls: both directions of a call and Fast voice, and the live-call model offered where it works", async () => {
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    expect(usedFor("player-one-fixture-l6")).toBe("Used for: Calls (listening), Calls (speaking), Fast voice");
+    expect(answer("realtime-transcription").providers[0].rows.map((row) => row.id)).toEqual(["transcribe-live"]);
+  });
+
+  it("drops a use this build does not know, and draws no line for a row with none", () => {
+    expect(voiceUseLabels(["voice-notes", "a-later-use"])).toEqual(["Voice notes"]);
+    expect(voiceUseLabels(undefined)).toEqual([]);
+  });
+});
+
+describe("Admin > Voice Models: one model per provider, picked on its row", () => {
   it("writes the provider's pick to agents.defaults.voiceModels, and picking the default clears it", async () => {
     const speech = voiceProvider("speech");
     const other = speech.rows.find((row) => row.id !== speech.default && row.id !== speech.current?.row)!;
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
-
-    fireEvent.click(cardFor(list, speech.provider, other.id));
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    const trigger = within(rowOf("fixture-voice")).getByRole("button", { name: /^Voice model for Fixture Voice/ });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: new RegExp(`^${rowName(speech, other.id)}`) }));
     await waitFor(() =>
       expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [speech.provider]: other.id } } } } }]),
     );
     expect(state.gateway.request).toHaveBeenCalledWith("config.patch", expect.objectContaining({ baseHash: "hash-1" }));
-
-    await waitFor(() => expect(cardFor(list, speech.provider, speech.default!).disabled).toBe(false));
-    fireEvent.click(cardFor(list, speech.provider, speech.default!));
-    await waitFor(() =>
-      expect(patches()[1]).toEqual({ agents: { defaults: { voiceModels: { speech: { [speech.provider]: null } } } } }),
-    );
-  });
-
-  it("says when a saved pick was replaced by its successor, and shows the successor in use", async () => {
-    const narration = voiceProvider("narration");
-    expect(narration.current?.status).toBe("replaced");
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Narration models" }));
-    expect(
-      screen.getByText(new RegExp(`the saved ${narration.current!.saved} was replaced by ${rowName(narration, narration.current!.row!)}`)),
-    ).toBeTruthy();
-    expect(cardFor(list, narration.provider, narration.current!.row!).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("gives a second voice provider its own pick, in use at its default", async () => {
-    const speech = voiceProvider("speech");
-    answer("speech").providers.push({ ...structuredClone(speech), provider: SECOND, current: undefined });
-    const other = speech.rows.find((row) => row.id !== speech.default)!;
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
-
-    // Each provider's own card is in use: the first's saved pick, the second's default.
-    expect(cardFor(list, speech.provider, speech.current!.row!).getAttribute("aria-pressed")).toBe("true");
-    expect(cardFor(list, SECOND, speech.default!).getAttribute("aria-pressed")).toBe("true");
-    expect(cardFor(list, SECOND, speech.current!.row!).getAttribute("aria-pressed")).toBe("false");
-
-    fireEvent.click(cardFor(list, SECOND, other.id));
-    await waitFor(() =>
-      expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [SECOND]: other.id } } } } }]),
-    );
-  });
-
-  it("greys out a provider with no voice key, says so, and cannot pick it", async () => {
-    const speech = voiceProvider("speech");
-    Object.assign(speech, { usable: false, reason: "no-key" });
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
-    const choice = cardFor(list, speech.provider, speech.default!);
-    expect(choice.disabled).toBe(true);
-    const group = choice.closest("section") as HTMLElement;
-    expect(within(group).getByText(/voice needs its own key: ask the assistant to set up voice\./)).toBeTruthy();
-    // The voice key is not a provider connection, so there is no Providers link to follow.
-    expect(within(group).queryByRole("link", { name: "Providers" })).toBeNull();
-    fireEvent.click(choice);
-    expect(patches()).toEqual([]);
-  });
-
-  it("marks a spoken-reply model live calls cannot speak with, and still offers it", async () => {
-    const speech = voiceProvider("speech");
-    const off = speech.rows.find((row) => row.id !== speech.default)!;
-    off.liveCalls = false;
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
-    const mark = "Not on live calls, which speak with the default";
-    expect(within(cardFor(list, speech.provider, off.id)).getByText(mark)).toBeTruthy();
-    expect(within(cardFor(list, speech.provider, speech.default!)).queryByText(/Not on live calls/)).toBeNull();
-  });
-
-  it("offers live calls only the models that stream", async () => {
-    const live = voiceProvider("realtime-transcription");
-    const files = voiceProvider("transcription");
-    const fileOnly = files.rows.find((row) => row.realtime === false)!;
-    expect(live.rows.every((row) => row.realtime === true)).toBe(true);
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Live call transcription models" }));
-    for (const row of live.rows) expect(cardFor(list, live.provider, row.id)).toBeTruthy();
-    expect(cardFor(list, live.provider, fileOnly.id)).toBeNull();
-    fireEvent.click(cardFor(list, live.provider, live.default!));
-    // The default is already in use: nothing to write.
-    expect(patches()).toEqual([]);
-  });
-
-  it("says Fast voice is each agent's own switch, and writes its model per provider", async () => {
-    const realtime = voiceProvider("realtime-voice");
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "Fast voice models" }));
-    expect(screen.getByText(/each agent's own switch, off by default/)).toBeTruthy();
-    expect(screen.getByText(/choosing a model here switches nothing on/)).toBeTruthy();
-    expect(cardFor(list, realtime.provider, realtime.default!).getAttribute("aria-pressed")).toBe("true");
-  });
-});
-
-describe("Admin > Voice Models > Models: files, one pick for the installation", () => {
-  it("writes tools.media.audio.models with the picked provider entry, and clears it for Automatic", async () => {
-    const files = voiceProvider("transcription");
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("true");
-
-    fireEvent.click(cardFor(list, files.provider, files.default!));
-    await waitFor(() =>
-      expect(patches()).toEqual([
-        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
-      ]),
-    );
-    await waitFor(() =>
-      expect((within(list).getByRole("button", { name: /^Automatic/ }) as HTMLButtonElement).disabled).toBe(false),
-    );
-    fireEvent.click(within(list).getByRole("button", { name: /^Automatic/ }));
-    await waitFor(() => expect(patches()[1]).toEqual({ tools: { media: { audio: { models: null } } } }));
-  });
-
-  it("shows Player One Provider first, labelled Included, and selected while the operator has chosen nothing", async () => {
-    // What models.purposes answers on an instance the platform gives its voice key.
-    answer("transcription").providers.unshift({
-      provider: "player-one-voice",
-      label: "Player One Provider",
-      accountKind: "included",
-      rows: [{ id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", realtime: false }],
-      default: "whisper-large-v3-turbo",
-      usable: true,
-      current: { saved: "whisper-large-v3-turbo", row: "whisper-large-v3-turbo", status: "current" },
-    });
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    const [first] = within(list).getAllByRole("region");
-    expect(first.getAttribute("aria-label")).toBe("Player One Provider");
-    expect(within(first).getByText("Included")).toBeTruthy();
-    // The one account-kind label, not a badge of its own.
-    expect(first.querySelector('[data-account-kind="included"]')).not.toBeNull();
-    // Never Groq, and never the key: the name is the platform's.
-    expect(within(list).queryByText(/groq/i)).toBeNull();
-    expect(cardFor(list, "player-one-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("offers only providers the operator has connected, each labelled with its account kind", async () => {
-    const files = voiceProvider("transcription");
-    const copy = (provider: string, extra: Partial<PurposeProvider>): PurposeProvider => ({
-      ...structuredClone(files),
-      provider,
-      ...extra,
-    });
-    // As models.purposes answers for a signed-in provider, one never connected, and one connected but switched off.
-    answer("transcription").providers.push(
-      copy("player-one-fixture-subscribed", { accountKind: "subscription" }),
-      copy("player-one-fixture-unconnected", { usable: false, reason: "not-connected", accountKind: "api" }),
-      copy("player-one-fixture-switched-off", { usable: false, reason: "switched-off", accountKind: "api" }),
-    );
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-
-    const own = cardFor(list, files.provider, files.default!).closest("section") as HTMLElement;
-    expect(within(own).getByText("API")).toBeTruthy();
-    const subscribed = cardFor(list, "player-one-fixture-subscribed", files.default!);
-    expect(subscribed.disabled).toBe(false);
-    expect(within(subscribed.closest("section") as HTMLElement).getByText("Subscription")).toBeTruthy();
-
-    // Never connected: not offered at all.
-    expect(cardFor(list, "player-one-fixture-unconnected", files.default!)).toBeNull();
-    // Connected but switched off: still shown, greyed, and says why.
-    const off = cardFor(list, "player-one-fixture-switched-off", files.default!);
-    expect(off.disabled).toBe(true);
-    expect(within(off.closest("section") as HTMLElement).getByText("Switched off.")).toBeTruthy();
-  });
-
-  it("keeps the provider holding the saved pick in view after it is disconnected", async () => {
-    const files = voiceProvider("transcription");
-    answer("transcription").providers.push({
-      ...structuredClone(files),
-      provider: "player-one-fixture-unconnected",
-      usable: false,
-      reason: "not-connected",
-      current: { saved: files.default!, row: files.default!, status: "current" },
-    });
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    const saved = cardFor(list, "player-one-fixture-unconnected", files.default!);
-    expect(saved).toBeTruthy();
-    expect(saved.getAttribute("aria-pressed")).toBe("true");
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("asks before replacing a hand-made audio list, and writes only on Replace", async () => {
-    const files = voiceProvider("transcription");
-    answer("transcription").custom = true;
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    expect(screen.getByText(/lists its own audio models in its config/)).toBeTruthy();
-
-    fireEvent.click(cardFor(list, files.provider, files.default!));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Replace the audio models in the config?")).toBeTruthy();
-    expect(patches()).toEqual([]);
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
-    await waitFor(() =>
-      expect(patches()).toEqual([
-        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
-      ]),
-    );
   });
 });
 
@@ -367,6 +485,13 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
       </MemoryRouter>,
     );
   }
+
+  it("says a model an agent has not chosen follows the voice tabs' lists, as the page has no Models tab", async () => {
+    state.agents = [{ id: "fixture-agent-a", name: "Fixture Agent A" }];
+    renderAgents();
+    expect(await screen.findByText(/follows the lists on the Speech, Transcription and Live calls tabs/)).toBeTruthy();
+    expect(screen.queryByText(/Models tab/)).toBeNull();
+  });
 
   it("lists each agent's voice, its own model pins and Fast voice, linking to the agent's voice page", async () => {
     const speech = voiceProvider("speech");
@@ -390,7 +515,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     const [, first, second] = within(table).getAllByRole("row");
 
     expect(within(first).getByRole("link", { name: "Fixture Agent A" }).getAttribute("href")).toBe(
-      advancedSubTabPath("fixture-agent-a", "voice"),
+      settingsSubTabPath("fixture-agent-a", "voice"),
     );
     expect(within(first).getByText(speech.default!)).toBeTruthy();
     expect(within(first).getByText("Follows the defaults")).toBeTruthy();
@@ -399,6 +524,30 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     expect(within(second).getByText("No voice set")).toBeTruthy();
     expect(within(second).getAllByText("Follows the defaults")).toHaveLength(2);
     expect(within(second).getByText("Off")).toBeTruthy();
+  });
+
+  it("says which model live calls speak with under an agent's own speech model a call cannot stream", async () => {
+    const speech = voiceProvider("speech");
+    const pinned = speech.rows.find((row) => row.id !== speech.default && row.id !== speech.current?.row)!;
+    pinned.liveCalls = false;
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { ttsProvider: speech.provider, ttsModel: pinned.id },
+      "fixture-agent-b": { ttsProvider: speech.provider, ttsModel: speech.default },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    // The installation's voice model, which a call can stream, stands in for the agent's own. The note needs both the
+    // agent's voice and models.purposes, which load apart.
+    const note = `Live calls speak with ${rowName(speech, speech.current!.row!)}`;
+    await waitFor(() => expect(within(table).getByText(note)).toBeTruthy());
+    const [, first, second] = within(table).getAllByRole("row");
+    expect(within(first).getByText(pinned.id)).toBeTruthy();
+    expect(within(first).getByText(note)).toBeTruthy();
+    expect(within(second).queryByText(/^Live calls speak with/)).toBeNull();
   });
 
   it("says when the account's plan cannot use an agent's voice, with what to do", async () => {
@@ -471,7 +620,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
       "fixture-agent-a": { ttsProvider: library, ttsVoiceId: "fixture-library-voice", ttsVoiceName: "Library Voice" },
       "fixture-agent-b": { ttsProvider: library, ttsVoiceId: "fixture-plain-voice", ttsVoiceName: "Plain Voice" },
     };
-    state.credentials = [{ credentialId: "fixture-credential", provider: library }];
+    state.connected = [library];
     state.providerVoices = {
       [library]: [
         { voiceId: "fixture-library-voice", name: "Library Voice", gender: "male", accent: "Fixture accent" },
@@ -481,11 +630,101 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     renderAgents();
     const table = await screen.findByRole("table", { name: "Agents' voices" });
     await waitFor(() => expect(within(table).getByText(/male · Fixture accent/)).toBeTruthy());
-    expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", {
-      provider: library,
-      credentialId: "fixture-credential",
-    });
+    expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", { provider: library });
     const plain = within(table).getByText("Plain Voice").closest("td") as HTMLElement;
     expect(plain.textContent).not.toContain("·");
+  });
+});
+
+describe("Admin > Voice Models: Test on a row that runs on an account", () => {
+  it("tests a speech provider's account on its row, with no voice made, and not the free Microsoft voice", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    fireEvent.click(within(rowOf("fixture-voice")).getByRole("button", { name: /^Test / }));
+    await waitFor(() => expect(calls("providers.testAccount")).toHaveLength(1));
+    await waitFor(() => expect(rowOf("fixture-voice").querySelector('[data-model-test-result="ok"]')).not.toBeNull());
+    expect(rowOf("fixture-voice").querySelector('[data-model-test-result="ok"]')?.textContent).toContain("Checked the account's billing");
+    expect(within(rowOf("microsoft")).queryByRole("button", { name: /^Test / })).toBeNull();
+  });
+
+  it("tests a transcription model's account with its provider's id", async () => {
+    answer("transcription").lists = kindLists(
+      [listRow({ key: "player-one-fixture-l6/transcribe-file", provider: "player-one-fixture-l6", id: "transcribe-file", name: "Fixture Transcribe File", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" })],
+      [],
+    );
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    fireEvent.click(within(rowOf("player-one-fixture-l6/transcribe-file")).getByRole("button", { name: /^Test Fixture Transcribe File/ }));
+    await waitFor(() => expect(calls("providers.testAccount")).toEqual([{ provider: "player-one-fixture-l6" }]));
+  });
+});
+
+// Frank, 2026-11-16: Microsoft first on Speech, and calls still spoke with ElevenLabs.
+describe("Admin > Voice Models: what a list is for, and who it does not decide for", () => {
+  const ownVoice = { call: { decidedBy: "agent", speaksWith: { provider: "elevenlabs" } }, speech: { decidedBy: "agent", provider: "elevenlabs" } };
+  const fastVoice = { call: { decidedBy: "fast-voice", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+  const followsLists = { call: { decidedBy: "list", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+
+  beforeEach(() => {
+    state.agents = [
+      { id: "fixture-own", name: "Fixture Own" },
+      { id: "fixture-fast", name: "Fixture Fast" },
+      { id: "fixture-lists", name: "Fixture Lists" },
+    ];
+    state.voiceRoutes = { "fixture-own": ownVoice, "fixture-fast": fastVoice, "fixture-lists": followsLists };
+  });
+
+  it("says Speech is for spoken replies and audio, not calls, and links to Live calls", async () => {
+    renderAt("/admin/voice");
+    const scope = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-scope='speech']");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(scope.textContent).toContain("Calls do not use it");
+    expect(within(scope).getByRole("link", { name: "Live calls" }).getAttribute("href")).toBe("/admin/voice/calls");
+  });
+
+  it("names on Speech only the agents whose own voice bypasses it, each linking to its voice settings", async () => {
+    renderAt("/admin/voice");
+    const bypass = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-bypass]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(within(bypass).getByRole("link", { name: "Fixture Own" }).getAttribute("href")).toBe(
+      settingsSubTabPath("fixture-own", "voice"),
+    );
+    expect(bypass.textContent).toContain("its own voice, on ElevenLabs");
+    expect(within(bypass).queryByRole("link", { name: "Fixture Fast" })).toBeNull();
+    expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
+    expect(calls("voice.config.get").filter((params) => params.route === true).map((params) => params.agentId)).toEqual([
+      "fixture-own",
+      "fixture-fast",
+      "fixture-lists",
+    ]);
+  });
+
+  it("names on Live calls the agents with their own voice and those on Fast voice, and says how to hand them back", async () => {
+    renderAt("/admin/voice/calls");
+    const bypass = await waitFor(() => {
+      const found = document.querySelector("[data-voice-list-bypass]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(within(bypass).getByRole("link", { name: "Fixture Own" })).toBeTruthy();
+    expect(within(bypass).getByRole("link", { name: "Fixture Fast" }).getAttribute("href")).toBe(
+      settingsSubTabPath("fixture-fast", "voice"),
+    );
+    expect(bypass.textContent).toContain("Fast voice, on OpenAI Realtime");
+    expect(bypass.textContent).toContain("Follow the voice lists");
+    expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
+  });
+
+  it("names nobody when every agent follows the list", async () => {
+    state.voiceRoutes = { "fixture-own": followsLists, "fixture-fast": followsLists, "fixture-lists": followsLists };
+    renderAt("/admin/voice/calls");
+    await waitFor(() => expect(calls("voice.config.get").filter((params) => params.route === true)).toHaveLength(3));
+    expect(document.querySelector("[data-voice-list-bypass]")).toBeNull();
   });
 });

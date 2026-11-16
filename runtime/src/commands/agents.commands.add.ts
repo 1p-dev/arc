@@ -121,6 +121,7 @@ export async function agentsAddCommand(
         : { config: nextConfig, added: [], updated: [], skipped: [], conflicts: [] };
 
     await writeConfigFile(bindingResult.config, { agentFileReviveIds: [agentId] });
+    await settleAddedAgentRecord(agentId);
     // Its name lives on its contact card, not in the registration.
     ensureAgentCard({ agentId, name: nameInput });
     if (!opts.json) {
@@ -333,6 +334,10 @@ export async function agentsAddCommand(
     }
 
     await writeConfigFile(nextConfig, { agentFileReviveIds: [agentId] });
+    // An update of an agent that exists keeps what is stored about it.
+    if (!existingAgent) {
+      await settleAddedAgentRecord(agentId);
+    }
     ensureAgentCard({ agentId, name: agentName });
     logConfigUpdated(runtime);
     await ensureWorkspaceAndSessions(workspaceDir, runtime, {
@@ -357,4 +362,15 @@ export async function agentsAddCommand(
     }
     throw err;
   }
+}
+
+/**
+ * A newly added agent starts with nothing an earlier agent of its id left, and
+ * with its guessed profile row (1p.db). Imported here so the database and the
+ * agent stores are loaded only by an add that reached its write, as
+ * `agents delete` loads them.
+ */
+async function settleAddedAgentRecord(agentId: string): Promise<void> {
+  const { settleNewAgentRecord } = await import("../agents/agent-record/settle.js");
+  await settleNewAgentRecord(agentId);
 }

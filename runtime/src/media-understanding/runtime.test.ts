@@ -1,11 +1,22 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { describeImageFile, runMediaUnderstandingFile, transcribeAudioFileWithProvider } from "./runtime.js";
+
+// Every provider connected: a transcription or video call takes its key from the
+// provider's connection, through the provider access seam (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
 
 describe("media-understanding runtime helpers", () => {
   afterEach(() => {
@@ -34,7 +45,7 @@ describe("media-understanding runtime helpers", () => {
       tools: {
         media: {
           image: {
-            models: [{ provider: "vision-plugin", model: "vision-v1" }],
+            models: [{ provider: "vision-plugin", model: "vision-v1", timeoutSeconds: 30 }],
           },
         },
       },

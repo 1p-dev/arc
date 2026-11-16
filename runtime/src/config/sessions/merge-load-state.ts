@@ -46,6 +46,13 @@ const LIVE_ROW_OWNS = [
   "hydrated",
   "conversationModes",
   "todos",
+  // The `pins` tool writes this mid-run too: a session pins for itself in its
+  // own turn, and a run-start snapshot would put the old list back.
+  "pins",
+  // `teammate` start appends to it during the starter's own turn.
+  "arcTeamsLed",
+  // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
+  "arcApprovedAt",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

@@ -3,11 +3,13 @@ import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listRuns, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
 import type { Run } from "../../../orchestration/types.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { RunStartInput } from "../registry/tool-schemas.js";
+import { teammateNextStepLines, teammateNextTool } from "./job-run.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
-export function createRunStartTool(maxSpawnDepth?: number) {
+export function createRunStartTool(maxSpawnDepth?: number, callerContext: WorkspaceCallerContext = {}) {
   return {
     name: "run_start",
     label: "Start Run",
@@ -137,16 +139,13 @@ export function createRunStartTool(maxSpawnDepth?: number) {
       // Coordinator benefits from extended thinking for orchestration decisions.
       const suggestedThinking = "medium";
 
+      // Only `teammate` starts a chat: named when the caller holds it, else the
+      // caller is told to hand the start on (`teammateNextTool`, job-run.ts).
+      const nextTool = teammateNextTool("start", callerContext);
       const summary = [
         `Run ${run.id} ready for job "${job.title}" (${job.id}).`,
         "",
-        "Next step: call teammate with:",
-        `  action: "start"`,
-        `  agentId: "${job.team.coordinator.agentId}"`,
-        `  sessionKey: "${sessionKey}"`,
-        `  message: <the suggestedTask value below>`,
-        `  title: <the suggestedTitle value below>`,
-        `  description: <the suggestedDescription value below, when present>`,
+        ...teammateNextStepLines("start", job.team.coordinator.agentId, sessionKey, nextTool),
       ].join("\n");
 
       return {
@@ -165,7 +164,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
               ...(job.shortDescription ? { suggestedDescription: job.shortDescription } : {}),
               suggestedThinking,
               sessionKey,
-              nextTool: "teammate",
+              ...(nextTool ? { nextTool } : {}),
               nextAction: "start",
             }),
           },

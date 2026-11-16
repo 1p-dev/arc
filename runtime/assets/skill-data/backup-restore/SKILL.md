@@ -72,6 +72,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `installedPlugins` | Installed plugins |
 | `teamChat` | Team chat threads |
 | `modelRouting` | Model routing settings |
+| `teams` | Teams of agents they made |
 
 `reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other re-check refusals are in the `backup-router` skill.
 
@@ -156,7 +157,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 | Kind | Means | Where it is fixed |
 |---|---|---|
 | `goLive` | Channels and schedules are paused | **Go live** on the Done screen, after the old instance is stopped |
-| `reconnectAccount` | A provider or connected account needs signing in again | Admin > Providers (`/admin/providers`), or the account's own page |
+| `reconnectAccount` | A provider or connected account needs signing in again | Admin > Accounts (`/admin/accounts`), or the account's own page |
 | `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Connections (`/admin/connections`) |
 | `webhookUrl` | The instance's address changed, so this webhook's URL did (the detail gives the new one); or "Webhooks were not included; create them again." (a backup without secrets); or "Hooks stay off until they have a token" | Paste the new URL into the service that calls it, or create the webhooks again, on Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`). Hooks need a token set before they can be turned on |
 | `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
@@ -164,7 +165,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 | `reissueApiKey` | API keys did not come across, or came across revoked ("Issue a new key in place of ...") | New keys on Admin > API keys (`/admin/api-keys`), then update the apps and coding harnesses that use them |
 | `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Sharing, under Pairing (`/admin/agent-sharing/pairing`) |
 | `installedTools` | Programs installed on the old instance are listed, not copied | Install again what is still needed; you may help with that |
-| `restartForPlugins` | Restored plugins load after one more restart | **Restart Runtime** on Admin > Runtime (`/admin/gateway`) |
+| `restartForPlugins` | Restored plugins load after one more restart | **Restart runtime** on Admin > Runtime (`/admin/gateway`) |
 | `reindexing` | Search is being rebuilt, with progress in the detail | Nothing; see below |
 | `customDomain` | The custom domain, or a hosted app's public address ("Give the hosted app at ... a public address here"), still points at the old instance | Moving a domain is the provider's job: the operator asks them. A hosted app gets a new address when it is hosted again |
 

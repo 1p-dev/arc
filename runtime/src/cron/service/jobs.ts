@@ -22,6 +22,7 @@ import type {
   CronTimesSchedule,
 } from "../types.js";
 import { normalizeHttpWebhookUrl } from "../webhook-url.js";
+import { CRON_JOB_WRITTEN_BY_OPERATOR } from "../written-by.js";
 import { resolveInitialCronDelivery } from "./initial-delivery.js";
 import {
   normalizeOptionalAgentId,
@@ -244,6 +245,14 @@ function assertDeliverySupport(job: Pick<CronJob, "sessionTarget" | "delivery">)
       throw new CronJobParamError("cron webhook delivery requires delivery.to to be a valid http(s) URL");
     }
     job.delivery.to = target;
+    return;
+  }
+  // A run bound to a chat already answers in it; only an isolated run has an
+  // answer to post into one.
+  if (job.delivery.mode === "chat") {
+    if (job.sessionTarget !== "isolated") {
+      throw new CronJobParamError('cron chat delivery is only supported for sessionTarget="isolated"');
+    }
     return;
   }
   const isIsolatedLike =
@@ -650,6 +659,8 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
     // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
     ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+    // Who wrote its words: the gateway's stamp from the caller, never params (`cron/written-by.ts`).
+    ...(input.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? { writtenBy: CRON_JOB_WRITTEN_BY_OPERATOR } : {}),
     name: normalizeRequiredName(input.name),
     description: normalizeOptionalText(input.description),
     enabled,
@@ -699,6 +710,14 @@ export function applyJobPatch(
   if ("agentId" in patch) {
     const nextAgentId = normalizeOptionalAgentId((patch as { agentId?: unknown }).agentId);
     assertCronAgentIdAllowed({ agentId: nextAgentId }, opts);
+  }
+  // The gateway states it on every edit it applies (`cron/written-by.ts`): set, or present and empty to clear.
+  if ("writtenBy" in patch) {
+    if (patch.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
+      job.writtenBy = CRON_JOB_WRITTEN_BY_OPERATOR;
+    } else {
+      delete job.writtenBy;
+    }
   }
   if ("name" in patch) {
     job.name = normalizeRequiredName(patch.name);
@@ -786,7 +805,9 @@ export function applyJobPatch(
 
 function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronPayload {
   if (patch.kind !== existing.kind) {
-    return buildPayloadFromPatch(patch);
+    // A job that changes kind keeps the origin of the turn that set it.
+    const built = buildPayloadFromPatch(patch);
+    return existing.origin ? { ...built, origin: existing.origin } : built;
   }
 
   if (patch.kind === "systemEvent") {
@@ -794,7 +815,8 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
       return buildPayloadFromPatch(patch);
     }
     const text = typeof patch.text === "string" ? patch.text : existing.text;
-    return { kind: "systemEvent", text };
+    // The origin of the turn that set it stays: an update never changes it.
+    return { kind: "systemEvent", text, ...(existing.origin ? { origin: existing.origin } : {}) };
   }
 
   if (patch.kind === "sessionInput") {
@@ -806,6 +828,8 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
       systemMessage: typeof patch.systemMessage === "string" ? patch.systemMessage : existing.systemMessage,
       uiMessage: typeof patch.uiMessage === "string" ? patch.uiMessage : existing.uiMessage,
       maxRuns: typeof patch.maxRuns === "number" ? patch.maxRuns : existing.maxRuns,
+      // The origin of the turn that set it stays: an update never changes it.
+      ...(existing.origin ? { origin: existing.origin } : {}),
     };
   }
 
@@ -954,6 +978,10 @@ function mergeCronDelivery(existing: CronDelivery | undefined, patch: CronDelive
     to: existing?.to,
     accountId: existing?.accountId,
     bestEffort: existing?.bestEffort,
+    // Carried like the rest: an edit to any other field of the delivery used
+    // to drop it, so a task told to stay quiet started reporting quiet runs.
+    deliverWhenQuiet: existing?.deliverWhenQuiet,
+    sessionKey: existing?.sessionKey,
     failureDestination: existing?.failureDestination,
   };
 
@@ -971,6 +999,17 @@ function mergeCronDelivery(existing: CronDelivery | undefined, patch: CronDelive
   }
   if (typeof patch.bestEffort === "boolean") {
     next.bestEffort = patch.bestEffort;
+  }
+  if (typeof patch.deliverWhenQuiet === "boolean") {
+    next.deliverWhenQuiet = patch.deliverWhenQuiet;
+  }
+  if ("sessionKey" in patch) {
+    next.sessionKey = normalizeOptionalTrimmedString(patch.sessionKey);
+  }
+  // Only a chat delivery records a chat. Switched to another mode, the task
+  // forgets it; switched back, the gateway records the task's own chat again.
+  if (next.mode !== "chat") {
+    next.sessionKey = undefined;
   }
   if ("failureDestination" in patch) {
     if (patch.failureDestination === undefined) {

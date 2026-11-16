@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bedrockGlobalProfileIdFor } from "../../src/agents/amazon-bedrock-region.js";
 import { normalizeProviderIdForAuth } from "../../src/agents/provider-id.js";
-import { getProviderEnvVars } from "../../src/secrets/provider-env-vars.js";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { AuthState } from "./auth-state.js";
 
@@ -9,16 +8,12 @@ import type { AuthState } from "./auth-state.js";
 // it instead, so no case depends on the machine's own store.
 const authState = vi.hoisted(() => ({
   value: "present" as AuthState,
-  calls: [] as Array<[string[], string[]]>,
+  calls: [] as Array<string[]>,
   normalizers: [] as Array<((id: string) => string) | undefined>,
 }));
 vi.mock("./auth-state.js", () => ({
-  providerAuthState: (
-    providerIds: readonly string[],
-    envVars: readonly string[] = [],
-    normalizeId?: (id: string) => string,
-  ) => {
-    authState.calls.push([[...providerIds], [...envVars]]);
+  providerAuthState: (providerIds: readonly string[], normalizeId?: (id: string) => string) => {
+    authState.calls.push([...providerIds]);
     authState.normalizers.push(normalizeId);
     return authState.value;
   },
@@ -70,11 +65,11 @@ describe("player-one-models generic hook: curated providers with no hook of thei
     });
   });
 
-  it("suppresses everything when the provider has no credential, asking with its id and env vars", () => {
+  it("suppresses everything when the provider has no connection, asking with its id alone (an environment key never counts)", () => {
     const flagship = fixtureModel("api-flagship");
     authState.value = "absent";
     expect(hook()({ provider: flagship.provider, modelId: flagship.id })).toEqual({ suppress: true });
-    expect(authState.calls).toContainEqual([[flagship.provider], getProviderEnvVars(flagship.provider)]);
+    expect(authState.calls).toContainEqual([flagship.provider]);
   });
 
   it("compares credential ids through the auth-id normaliser, so a plan shares its base provider's key", () => {

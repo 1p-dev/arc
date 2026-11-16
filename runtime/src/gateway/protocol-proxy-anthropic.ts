@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ProviderStreamOptions } from "@earendil-works/pi-ai";
-import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -18,6 +17,7 @@ import { sendJson, setSseHeaders } from "./http-common.js";
 import type { ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
+  announceDropped,
   applyReasoningEffort,
   assertRequestOpen,
   createAbortScope,
@@ -32,6 +32,7 @@ import {
   resolveRequestModel,
   resolveToolChoiceForApi,
   samplingParamRefused,
+  STREAM_IDLE_TIMEOUT_MS,
   summariseRequestPrompt,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
@@ -60,15 +61,6 @@ type AnthropicProxyOptions = {
   /** The scoped key that authorised the call, for usage attribution (#427). */
   apiKey?: ProxyUsageKey;
 };
-
-/**
- * How long a stream may go quiet before the connection is abandoned.
- *
- * Claude Code counts every byte a gateway relays and gives up on a stream that
- * says nothing for 300 seconds, so this endpoint's own ceiling sits under that
- * and a silent provider is ended here rather than by the client.
- */
-const STREAM_IDLE_TIMEOUT_MS = 240_000;
 
 /**
  * How often a live stream that has produced nothing emits a keep-alive.
@@ -112,14 +104,6 @@ function withRowRefusals(
   return refused.length === 0 ? [...parsed.dropped] : [...new Set([...parsed.dropped, ...refused])].toSorted();
 }
 
-function announceDropped(res: ServerResponse, dropped: readonly AnthropicDroppedFeature[], model: string): void {
-  if (dropped.length === 0 || res.headersSent) {
-    return;
-  }
-  res.setHeader(PROXY_UNSUPPORTED_HEADER, dropped.join(","));
-  log.debug?.(`anthropic proxy dropped [${dropped.join(",")}] translating for ${model}`);
-}
-
 /**
  * The same header again, once the reply has proved the budget was too small.
  *
@@ -135,7 +119,7 @@ function announceReasoningBudget(
   model: string,
 ): void {
   const named = [...new Set([...dropped, ANTHROPIC_DROPPED_FEATURES.reasoningBudget])].toSorted();
-  announceDropped(res, named, model);
+  announceDropped(res, named, "anthropic", model);
 }
 
 /**
@@ -252,7 +236,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     assertRequestOpen(abort.signal);
     const parsed = parseAnthropicMessagesRequest(body, resolved.model);
     const dropped = withRowRefusals(resolved.model, parsed);
-    announceDropped(res, dropped, resolved.id);
+    announceDropped(res, dropped, "anthropic", resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({

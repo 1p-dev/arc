@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "./config.js";
 import { mergeMissing } from "./legacy.shared.js";
+import { RETIRED_LEGACY_SEARCH_BLOCK_KEYS, RETIRED_SHARED_SEARCH_KEY } from "./retired-web-search-keys.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -43,24 +44,27 @@ function resolveLegacySearchConfig(raw: unknown): JsonRecord | undefined {
   return isRecord(web?.search) ? web.search : undefined;
 }
 
-function copyLegacyProviderConfig(search: JsonRecord, providerKey: LegacyProviderId): JsonRecord | undefined {
+/**
+ * A legacy provider block split in two: the settings the normaliser moves under
+ * the plugin, and the retired key and endpoint settings, which it never carries
+ * into a plugin's config. Those stay where they were written, for the legacy
+ * rule to name and the boot's migration to remove (retired-web-search-keys.ts).
+ */
+function splitLegacyProviderConfig(
+  search: JsonRecord,
+  providerKey: LegacyProviderId,
+): { moved: JsonRecord; retired: JsonRecord } | undefined {
   const current = search[providerKey];
-  return isRecord(current) ? cloneRecord(current) : undefined;
-}
-
-function hasOwnKey(target: JsonRecord, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(target, key);
-}
-
-function hasMappedLegacyWebSearchConfig(raw: unknown): boolean {
-  const search = resolveLegacySearchConfig(raw);
-  if (!search) {
-    return false;
+  if (!isRecord(current)) {
+    return undefined;
   }
-  if (hasOwnKey(search, "apiKey")) {
-    return true;
+  const retiredKeys: readonly string[] = RETIRED_LEGACY_SEARCH_BLOCK_KEYS[providerKey];
+  const moved: JsonRecord = {};
+  const retired: JsonRecord = {};
+  for (const [key, value] of Object.entries(current)) {
+    (retiredKeys.includes(key) ? retired : moved)[key] = value;
   }
-  return (Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).some((providerId) => isRecord(search[providerId]));
+  return { moved, retired };
 }
 
 function migratePluginWebSearchConfig(params: {
@@ -108,16 +112,9 @@ export function listLegacyWebSearchConfigPaths(raw: unknown): string[] {
     return [];
   }
   const paths: string[] = [];
-
-  if ("apiKey" in search) {
-    paths.push("tools.web.search.apiKey");
-  }
   for (const providerId of Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]) {
-    const scoped = search[providerId];
-    if (isRecord(scoped)) {
-      for (const key of Object.keys(scoped)) {
-        paths.push(`tools.web.search.${providerId}.${key}`);
-      }
+    for (const key of Object.keys(splitLegacyProviderConfig(search, providerId)?.moved ?? {})) {
+      paths.push(`tools.web.search.${providerId}.${key}`);
     }
   }
   return paths;
@@ -134,18 +131,6 @@ export function normalizeLegacyWebSearchConfig<T>(raw: T): T {
   }
 
   return normalizeLegacyWebSearchConfigRecord(raw).config;
-}
-
-export function migrateLegacyWebSearchConfig<T>(raw: T): { config: T; changes: string[] } {
-  if (!isRecord(raw)) {
-    return { config: raw, changes: [] };
-  }
-
-  if (!hasMappedLegacyWebSearchConfig(raw)) {
-    return { config: raw, changes: [] };
-  }
-
-  return normalizeLegacyWebSearchConfigRecord(raw);
 }
 
 function normalizeLegacyWebSearchConfigRecord<T extends JsonRecord>(
@@ -165,41 +150,25 @@ function normalizeLegacyWebSearchConfigRecord<T extends JsonRecord>(
   const changes: string[] = [];
 
   for (const [key, value] of Object.entries(search)) {
-    if (key === "apiKey") {
-      continue;
-    }
     if ((Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]).includes(key as LegacyProviderId)) {
       if (isRecord(value)) {
         continue;
       }
     }
-    if (GENERIC_WEB_SEARCH_KEYS.has(key) || !isRecord(value)) {
+    // The retired shared Brave slot stays where it was written, a Vault
+    // reference included, and is never moved to the Brave plugin any more.
+    if (key === RETIRED_SHARED_SEARCH_KEY || GENERIC_WEB_SEARCH_KEYS.has(key) || !isRecord(value)) {
       nextSearch[key] = value;
     }
   }
   web.search = nextSearch;
 
-  const legacyBraveConfig = copyLegacyProviderConfig(search, "brave");
-  const braveConfig = legacyBraveConfig ?? {};
-  if (hasOwnKey(search, "apiKey")) {
-    braveConfig.apiKey = search.apiKey;
-  }
-  if (Object.keys(braveConfig).length > 0) {
-    migratePluginWebSearchConfig({
-      root: nextRoot,
-      legacyPath: hasOwnKey(search, "apiKey") ? "tools.web.search.apiKey" : "tools.web.search.brave",
-      targetPath:
-        hasOwnKey(search, "apiKey") && !legacyBraveConfig
-          ? "plugins.entries.brave.config.webSearch.apiKey"
-          : "plugins.entries.brave.config.webSearch",
-      pluginId: LEGACY_PROVIDER_MAP.brave,
-      payload: braveConfig,
-      changes,
-    });
-  }
-
-  for (const providerId of ["firecrawl", "gemini", "grok", "kimi", "perplexity"] as const) {
-    const scoped = copyLegacyProviderConfig(search, providerId);
+  for (const providerId of Object.keys(LEGACY_PROVIDER_MAP) as LegacyProviderId[]) {
+    const split = splitLegacyProviderConfig(search, providerId);
+    if (split && Object.keys(split.retired).length > 0) {
+      nextSearch[providerId] = split.retired;
+    }
+    const scoped = split?.moved;
     if (!scoped || Object.keys(scoped).length === 0) {
       continue;
     }

@@ -86,6 +86,33 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
+  // A place dies with its row, like the disable.
+  if (store.accountPlace) {
+    for (const profileId of Object.keys(store.accountPlace)) {
+      if (!(profileId in store.profiles)) {
+        delete store.accountPlace[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.accountPlace).length === 0) {
+      store.accountPlace = undefined;
+      changed = true;
+    }
+  }
+
+  if (store.accountKindPlaces) {
+    for (const profileId of Object.keys(store.accountKindPlaces)) {
+      if (!(profileId in store.profiles)) {
+        delete store.accountKindPlaces[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.accountKindPlaces).length === 0) {
+      store.accountKindPlaces = undefined;
+      changed = true;
+    }
+  }
+
   const storeWithAccounts = store as StoreWithAccounts;
   const accounts = storeWithAccounts.accounts;
   if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {

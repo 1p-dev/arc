@@ -120,6 +120,11 @@ export type CdpRelayEndpoint = {
   readonly closedReason: string | null;
   /** Whether a CDP client is connected to the socket right now. */
   readonly clientConnected: boolean;
+  /**
+   * Commands the browser has answered without an error. A call that fails with this unchanged since it began
+   * got nowhere: nothing it sent ran, so it is safe to run again (`reattach.ts`).
+   */
+  readonly repliesDelivered: number;
 };
 
 export type StartCdpRelayEndpointOptions = {
@@ -202,6 +207,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
   let client: CdpRelayClient | null = null;
   let closed = false;
   let closedReason: string | null = null;
+  let repliesDelivered = 0;
   const closedListeners: Array<(reason: string) => void> = [];
 
   const server = http.createServer();
@@ -357,6 +363,9 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
         // connection that sent it has gone and the answer is nobody's.
         if (!from.outstanding.delete(frame.id) || closed) {
           return;
+        }
+        if (reply.error === undefined) {
+          repliesDelivered += 1;
         }
         writeReply(from, frame.id, sessionId, reply);
       },
@@ -585,6 +594,9 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     },
     get closed() {
       return closed;
+    },
+    get repliesDelivered() {
+      return repliesDelivered;
     },
     get closedReason() {
       return closedReason;

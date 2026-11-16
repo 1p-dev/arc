@@ -2,15 +2,13 @@
  * `models list kind=...`: the models this instance uses for each job besides
  * chatting, listed exactly as the admin model pages list them.
  *
- * Every purpose but image generation comes from `models.purposes` over the
- * loopback, the same answer the Image Models, Agent Models, Embedding Models,
- * Voice Models and Decision Models pages read: its rows, the catalogue's
- * default per provider, whether this installation can use each provider (and
- * why not) and the instance's current choice as the runtime will resolve it.
- * So the tool and the pages cannot disagree, and no rule is restated here.
- * Image generation is not a purpose there; its list is built the way the
- * Image Models page builds it, from `models.list` rows that generate images,
- * with the catalogue's image-generation chain naming each provider's default.
+ * Every purpose, image generation included, comes from `models.purposes` over
+ * the loopback, the same answer the Image Models, Agent Models, Embedding
+ * Models, Voice Models and Decision Models pages read: its rows, the
+ * catalogue's default per provider, whether this installation can use each
+ * provider (and why not), the instance's current choice as the runtime will
+ * resolve it, and, for a kind with two lists, the lists. So the tool and the
+ * pages cannot disagree, and no rule is restated here.
  *
  * What this module adds from the catalogue in hand: each row's price, its
  * grades where it is a chat row, its announced retirement date, and the voice
@@ -19,6 +17,7 @@
 
 import { ACCOUNT_LEGEND, accountField } from "../../canon/account-kind.js";
 import { MODEL_DEFAULT_SETTINGS } from "../../canon/permission-requests.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import {
   kindOfPurpose,
   VOICE_GENDERS,
@@ -27,25 +26,21 @@ import {
   type VoiceGender,
 } from "../../catalog/catalogue-format.js";
 import {
-  curatedCanonicalModelId,
-  curatedDispatchModelId,
-  curatedImageGenerationChain,
   curatedKindModel,
   curatedModelGrades,
   curatedRowsForProvider,
   type ProjectedGrades,
 } from "../../catalog/curated-models.js";
-import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import type { PurposeListRow, PurposeLists } from "../../gateway/server-methods/model-purpose-lists.js";
 import type {
   ModelPurposesPayload,
   PurposeAnswer,
-  PurposeProvider,
   PurposeRow,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
+import { VOICE_USES } from "../../voice/voice-list-uses.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
-import { accountKindServed } from "./model-billing.js";
 import {
   compactGradeTokens,
   type GradeBounds,
@@ -53,6 +48,7 @@ import {
   hasGradeBounds,
   matchesGradeBounds,
 } from "./model-grades-view.js";
+import { billingWords, decidingLevelFlag, NEEDS_OK_FLAG, ROW_DECISION_LEGEND } from "./routing-row-words.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them
@@ -60,7 +56,9 @@ import {
  * the tool does not load that module's graph; a test pins the two together.
  */
 export const PURPOSE_KINDS = [
+  "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "transcription",
@@ -72,8 +70,11 @@ export const PURPOSE_KINDS = [
   "judgement",
 ] as const;
 
-/** What `models list` can list: chat models (the default), image generation, and every purpose above. */
-export const MODEL_LIST_KINDS = ["chat", "image-generation", ...PURPOSE_KINDS] as const;
+/**
+ * What `models list` can list: chat models (the default), every purpose above, image generation included, and the
+ * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose.
+ */
+export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice"] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -85,6 +86,7 @@ export function isModelListKind(value: unknown): value is ModelListKind {
 const CHAT_ROW_KINDS: ReadonlySet<OtherKind> = new Set([
   "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "judgement",
@@ -95,24 +97,26 @@ const VOICE_KINDS: ReadonlySet<OtherKind> = new Set(["speech", "narration", "rea
 
 /** Where the instance's choice for each kind lives in the config, as the admin pages write it. */
 export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
-  "image-generation": "agents.defaults.imageGenerationModel",
-  "image-description": "agents.defaults.imageModel",
-  "web-search": "tools.web.search.provider",
-  "audio-description": "tools.media.audio.models",
-  transcription: "tools.media.audio.models",
+  "image-generation": "the Image Models, Generation lists (routing store)",
+  "image-description": "the Image Models, Vision, Images lists (routing store)",
+  "video-description": "the Image Models, Vision, Video lists (routing store)",
+  "web-search": "the Web Search lists (routing store)",
+  "audio-description": "the Voice Models, Transcription lists (routing store)",
+  transcription: "the Voice Models, Transcription lists (routing store)",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
-  embedding: "agents.defaults.memorySearch",
-  judgement: "agents.defaults.judgementModel",
+  "live-voice": "the Voice Models, Live calls lists (routing store)",
+  embedding: "the Embedding Models lists (routing store)",
+  judgement: "the Decision Models lists (routing store)",
 };
 
 const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
   "not-connected": "no account for this provider on this instance",
-  "no-key": "the provider is connected, but this use reads a key of its own (a voice or web-search key)",
-  "switched-off": "the operator switched this provider off on the Providers page",
+  "switched-off": "the operator switched this provider off on the Accounts page",
   unavailable: "the provider's accounts can't be used right now (each is cooling down or unavailable)",
+  "needs-api-key": "the provider is connected only by a sign-in, and this use needs an API key on the same provider",
 };
 
 /** A `models.list` row, as far as the image-generation list reads it. */
@@ -158,6 +162,7 @@ const PRICE_LABEL: Readonly<Record<keyof KindPrice, string>> = {
   perMinute: "/min",
   perHour: "/hour",
   perMillionCharacters: "/1M characters",
+  perThousandRequests: "/1K requests",
 };
 
 function usd(value: number): string {
@@ -178,7 +183,8 @@ export function kindPriceText(price: KindPrice | undefined): string | undefined 
 
 type ChatCost = { input: number; output: number };
 
-function chatPriceText(cost: ChatCost | undefined): string | undefined {
+/** A chat row's price in one line, per 1M tokens. */
+export function chatPriceText(cost: ChatCost | undefined): string | undefined {
   if (!cost) {
     return undefined;
   }
@@ -306,65 +312,6 @@ function fullRow(row: PurposeRow, facts: RowFacts, flags: { isDefault: boolean; 
   };
 }
 
-// ── Image generation ────────────────────────────────────────────────────────
-
-function savedRef(value: unknown): string | undefined {
-  const raw = typeof value === "string" ? value : (value as { primary?: unknown } | undefined)?.primary;
-  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-}
-
-/** The image-generation list, built as the Image Models page builds it. */
-export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeAnswer {
-  const defaults = new Map(
-    curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
-  );
-  const saved = savedRef(loadConfig().agents?.defaults?.imageGenerationModel);
-  const savedSlash = saved?.indexOf("/") ?? -1;
-  const savedProvider = saved && savedSlash > 0 ? saved.slice(0, savedSlash) : undefined;
-  const savedId = saved && savedSlash > 0 ? saved.slice(savedSlash + 1) : undefined;
-  const groups = new Map<string, PurposeProvider>();
-  for (const model of catalog) {
-    if (model.capabilities?.image !== "native") {
-      continue;
-    }
-    let group = groups.get(model.provider);
-    if (!group) {
-      const fallback = defaults.get(model.provider);
-      const accountKind = accountKindServed(model.provider);
-      group = {
-        provider: model.provider,
-        rows: [],
-        ...(fallback ? { default: fallback } : {}),
-        usable: model.connected === true,
-        ...(model.connected === true ? {} : { reason: "not-connected" as const }),
-        ...(accountKind ? { accountKind } : {}),
-      };
-      groups.set(model.provider, group);
-    }
-    group.rows.push({
-      id: model.id,
-      name: model.name ?? model.id,
-      ...(model.tagline ? { tagline: model.tagline } : {}),
-    });
-  }
-  const providers = [...groups.values()].map((group) => {
-    if (group.provider !== savedProvider || !savedId) {
-      return group;
-    }
-    // As models.purposes reads a saved id: its row when it names one, its successor's when the catalogue moved it.
-    const ids = new Set(group.rows.map((row) => row.id));
-    const canonical = curatedCanonicalModelId(group.provider, savedId);
-    const sent = curatedDispatchModelId(group.provider, savedId);
-    const current = ids.has(canonical)
-      ? { saved: savedId, row: canonical, status: "current" as const }
-      : ids.has(sent)
-        ? { saved: savedId, row: sent, status: "replaced" as const }
-        : { saved: savedId, status: "not-offered" as const };
-    return { ...group, current };
-  });
-  return { providers };
-}
-
 // ── The list ────────────────────────────────────────────────────────────────
 
 function matchesSearch(row: PurposeRow, needle: string): boolean {
@@ -376,10 +323,64 @@ const KIND_LEGEND =
   "facts (voices with the genders the provider " +
   "states, streams, dims) · default = the catalogue's default on that provider · current = what this instance uses " +
   "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why. " +
+  "`routable` is the kind's order, used automatically, and `notRoutable` what is used only when picked: each row as " +
+  "`key · how it bills · the level that decided it`, as the kind's page lists it, and on a voice list " +
+  `\`used for\` (${VOICE_USES.join(", ")}). ` +
+  ROW_DECISION_LEGEND +
+  " " +
   ACCOUNT_LEGEND;
 
+/**
+ * A kind's lists in the payload the pages read, by the canon's kind: most kinds are a purpose of the same name,
+ * spoken replies are the speech purpose's lists, and live calls have lists of their own. Undefined for a kind with
+ * no list yet.
+ */
+export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: RoutingKind): PurposeLists | undefined {
+  if (kind === "live-voice") {
+    return payload?.liveVoice?.lists;
+  }
+  const purpose = kind === "spoken-replies" ? "speech" : kind;
+  return (payload?.purposes as Partial<Record<string, PurposeAnswer>> | undefined)?.[purpose]?.lists;
+}
+
+/** One row of a kind's list as the tool says it: its key, how it bills and the level that decided it. */
+function listRowText(row: PurposeListRow): string {
+  // A voice list's row ends with what it is used for, as the page's "Used for" line says it.
+  const usedFor = row.uses?.length ? `used for ${row.uses.join(", ")}` : undefined;
+  const parts = [
+    row.key,
+    billingWords(row.billing),
+    decidingLevelFlag(row.decidedBy),
+    row.needsOk ? NEEDS_OK_FLAG : undefined,
+    usedFor,
+  ].filter(Boolean);
+  return `${parts.join(" · ")}${row.usable ? "" : " (cannot serve now)"}`;
+}
+
+/**
+ * `models list kind=live-voice`: the Live calls list, the providers a call for an agent with no voice of its own
+ * starts on. Its rows are providers; the models each listens and speaks with are the realtime-transcription and
+ * speech kinds' picks.
+ */
+function listLiveVoice(payload: ModelPurposesPayload | undefined) {
+  const lists = kindListsOf(payload, "live-voice");
+  if (!lists) {
+    return err("kind_unavailable", "This runtime does not answer the live-voice list.");
+  }
+  return ok({
+    kind: "live-voice",
+    setting: KIND_SETTING["live-voice"],
+    settable: false,
+    routable: lists.routable.map(listRowText),
+    notRoutable: lists.notRoutable.map(listRowText),
+    ...(lists.off.length > 0 ? { turnedOff: lists.off.map(listRowText) } : {}),
+    legend: `Row: provider · how it bills · the level that decided it · what it is used for. ${ROW_DECISION_LEGEND}`,
+    note: "A call starts on the first routable provider that can serve and stays on it. An agent with a voice of its own, or with Fast voice on, does not follow this list: models(action=voice agent=<id>) says what an agent's call uses and why. The models a call listens and speaks with are each provider's realtime-transcription and speech picks (list those kinds). The main agent reorders the list with models(action=reorder kind=live-voice order=[...]).",
+  });
+}
+
 /** `models list` for any kind but chat. */
-export async function executeListKind(params: KindListParams, fetchCatalog: () => Promise<ListedModel[]>) {
+export async function executeListKind(params: KindListParams) {
   const { kind } = params;
   const gender = params.gender?.trim().toLowerCase();
   const accent = params.accent?.trim().toLowerCase();
@@ -404,11 +405,11 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     return err("invalid_filter", "sortBy orders the chat list; a kind list is ordered by provider.");
   }
 
-  const answer: PurposeAnswer | undefined =
-    kind === "image-generation"
-      ? imageGenerationAnswer(await fetchCatalog())
-      : (await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {})))
-          ?.purposes?.[kind];
+  const payload = await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}));
+  if (kind === "live-voice") {
+    return listLiveVoice(payload);
+  }
+  const answer: PurposeAnswer | undefined = payload?.purposes?.[kind];
   if (!answer) {
     return err("kind_unavailable", `This runtime does not answer the ${kind} list.`);
   }
@@ -469,13 +470,26 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
 
   const notes: string[] = [];
   if (answer.custom) {
-    notes.push(
-      `The setting (${KIND_SETTING[kind]}) holds something this list cannot show as one pick (a hand-made list or a local model), and the runtime uses that.`,
-    );
+    notes.push(`The config holds command-line entries for this (tools.media), which run before the list.`);
   }
   if (kind === "web-search") {
     notes.push(
-      `configured = the search provider the config names; active = the one in effect${answer.active ? ` (${answer.active})` : ""}. A provider that runs no model lists none.`,
+      `configured = the first search provider the operator placed in the routable list; active = the one that answers first${answer.active ? ` (${answer.active})` : ""}. A provider that runs no model lists none.`,
+    );
+  }
+  if (kind === "speech") {
+    notes.push(
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. Live calls do not read it: they start by the live-voice list. An agent whose own voice names a speech provider does not follow it either (models(action=voice)). The main agent reorders it with models(action=reorder kind=spoken-replies order=[...]).",
+    );
+  }
+  if (kind === "embedding") {
+    notes.push(
+      "The first routable row is the model a new vector index is built on. An index that exists stays on its model and never moves by itself, whatever the order says, even when that model is turned off.",
+    );
+  }
+  if (answer.lists && answer.lists.off.length > 0) {
+    notes.push(
+      "turnedOff = models the operator turned off for this use on its page: they serve nothing here, picked, named or by themselves, and no call of yours can use or turn them back on; the operator does that under Turned off on the page. Their other uses are not affected.",
     );
   }
   if (providers.length === 0) {
@@ -489,6 +503,14 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     providers,
     ...(answer.configured ? { configured: answer.configured } : {}),
     ...(answer.active ? { active: answer.active } : {}),
+    // A kind with two lists: the order a call picks in, and what is kept out of it; and the rows turned off for it.
+    ...(answer.lists
+      ? {
+          routable: answer.lists.routable.map(listRowText),
+          notRoutable: answer.lists.notRoutable.map(listRowText),
+          ...(answer.lists.off.length > 0 ? { turnedOff: answer.lists.off.map(listRowText) } : {}),
+        }
+      : {}),
     ...(params.format === "compact" && providers.length > 0 ? { legend: KIND_LEGEND } : {}),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   });

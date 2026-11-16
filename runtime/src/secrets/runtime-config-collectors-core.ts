@@ -1,11 +1,9 @@
 import type { PlayerOneConfig } from "../config/config.js";
-import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import { evaluateGatewayAuthSurfaceStates } from "./runtime-gateway-auth-surfaces.js";
 import { collectSecretInputAssignment, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
 import { isRecord } from "./shared.js";
 
 type ProviderLike = {
-  apiKey?: unknown;
   headers?: unknown;
   enabled?: unknown;
 };
@@ -21,20 +19,10 @@ function collectModelProviderAssignments(params: {
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
+  // A provider's inline apiKey is retired (config/retired-provider-keys.ts):
+  // its key is its connection's, so only the headers are secret inputs here.
   for (const [providerId, provider] of Object.entries(params.providers)) {
     const providerIsActive = provider.enabled !== false;
-    collectSecretInputAssignment({
-      value: provider.apiKey,
-      path: `models.providers.${providerId}.apiKey`,
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      active: providerIsActive,
-      inactiveReason: "provider is disabled.",
-      apply: (value) => {
-        provider.apiKey = value;
-      },
-    });
     const headers = isRecord(provider.headers) ? provider.headers : undefined;
     if (!headers) {
       continue;
@@ -93,129 +81,6 @@ function collectSkillAssignments(params: {
         },
       });
     }
-  }
-}
-
-function collectAgentMemorySearchAssignments(params: {
-  config: PlayerOneConfig;
-  defaults: SecretDefaults | undefined;
-  context: ResolverContext;
-}): void {
-  const agents = params.config.agents as Record<string, unknown> | undefined;
-  if (!isRecord(agents)) {
-    return;
-  }
-  const defaultsConfig = isRecord(agents.defaults) ? agents.defaults : undefined;
-  const defaultsMemorySearch = isRecord(defaultsConfig?.memorySearch) ? defaultsConfig.memorySearch : undefined;
-  const defaultsEnabled = defaultsMemorySearch?.enabled !== false;
-
-  const list = Array.isArray(agents.list) ? agents.list : [];
-  let hasEnabledAgentWithoutOverride = false;
-  for (const rawAgent of list) {
-    if (!isRecord(rawAgent)) {
-      continue;
-    }
-    if (rawAgent.enabled === false) {
-      continue;
-    }
-    const memorySearch = isRecord(rawAgent.memorySearch) ? rawAgent.memorySearch : undefined;
-    if (memorySearch?.enabled === false) {
-      continue;
-    }
-    if (!memorySearch || !Object.prototype.hasOwnProperty.call(memorySearch, "remote")) {
-      hasEnabledAgentWithoutOverride = true;
-      continue;
-    }
-    const remote = isRecord(memorySearch.remote) ? memorySearch.remote : undefined;
-    if (!remote || !Object.prototype.hasOwnProperty.call(remote, "apiKey")) {
-      hasEnabledAgentWithoutOverride = true;
-      continue;
-    }
-  }
-
-  if (defaultsMemorySearch && isRecord(defaultsMemorySearch.remote)) {
-    const remote = defaultsMemorySearch.remote;
-    collectSecretInputAssignment({
-      value: remote.apiKey,
-      path: "agents.defaults.memorySearch.remote.apiKey",
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      active: defaultsEnabled && (hasEnabledAgentWithoutOverride || list.length === 0),
-      inactiveReason: hasEnabledAgentWithoutOverride
-        ? undefined
-        : "all enabled agents override memorySearch.remote.apiKey.",
-      apply: (value) => {
-        remote.apiKey = value;
-      },
-    });
-  }
-
-  list.forEach((rawAgent, index) => {
-    if (!isRecord(rawAgent)) {
-      return;
-    }
-    const memorySearch = isRecord(rawAgent.memorySearch) ? rawAgent.memorySearch : undefined;
-    if (!memorySearch) {
-      return;
-    }
-    const remote = isRecord(memorySearch.remote) ? memorySearch.remote : undefined;
-    if (!remote || !Object.prototype.hasOwnProperty.call(remote, "apiKey")) {
-      return;
-    }
-    const enabled = rawAgent.enabled !== false && memorySearch.enabled !== false;
-    collectSecretInputAssignment({
-      value: remote.apiKey,
-      path: `agents.list.${index}.memorySearch.remote.apiKey`,
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      active: enabled,
-      inactiveReason: "agent or memorySearch override is disabled.",
-      apply: (value) => {
-        remote.apiKey = value;
-      },
-    });
-  });
-}
-
-function collectTalkAssignments(params: {
-  config: PlayerOneConfig;
-  defaults: SecretDefaults | undefined;
-  context: ResolverContext;
-}): void {
-  const talk = params.config.talk as Record<string, unknown> | undefined;
-  if (!isRecord(talk)) {
-    return;
-  }
-  collectSecretInputAssignment({
-    value: talk.apiKey,
-    path: "talk.apiKey",
-    expected: "string",
-    defaults: params.defaults,
-    context: params.context,
-    apply: (value) => {
-      talk.apiKey = value;
-    },
-  });
-  const providers = talk.providers;
-  if (!isRecord(providers)) {
-    return;
-  }
-  for (const [providerId, providerConfig] of Object.entries(providers)) {
-    if (!isRecord(providerConfig)) {
-      continue;
-    }
-    collectSecretInputAssignment({
-      value: providerConfig.apiKey,
-      path: `talk.providers.${providerId}.apiKey`,
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      apply: (value) => {
-        providerConfig.apiKey = value;
-      },
-    });
   }
 }
 
@@ -287,23 +152,6 @@ function collectGatewayAssignments(params: {
       },
     });
   }
-}
-
-function collectMessagesTtsAssignments(params: {
-  config: PlayerOneConfig;
-  defaults: SecretDefaults | undefined;
-  context: ResolverContext;
-}): void {
-  const messages = params.config.messages as Record<string, unknown> | undefined;
-  if (!isRecord(messages) || !isRecord(messages.tts)) {
-    return;
-  }
-  collectTtsApiKeyAssignments({
-    tts: messages.tts,
-    pathPrefix: "messages.tts",
-    defaults: params.defaults,
-    context: params.context,
-  });
 }
 
 function collectCronAssignments(params: {
@@ -456,18 +304,8 @@ function collectVoiceCallPluginAssignments(params: {
       parts: ["tunnel", "ngrokAuthToken"],
       active: isRecord(config.tunnel) && config.tunnel.provider === "ngrok",
     },
-    {
-      parts: ["streaming", "openaiApiKey"],
-      active: isRecord(config.streaming) && config.streaming.enabled === true,
-    },
-    {
-      parts: ["tts", "openai", "apiKey"],
-      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "openai",
-    },
-    {
-      parts: ["tts", "elevenlabs", "apiKey"],
-      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "elevenlabs",
-    },
+    // The Realtime transcription and speech keys were retired: they run on the
+    // provider's connection (one-provider-connection, phase 6).
   ];
   for (const spec of specs) {
     let parent: Record<string, unknown> | undefined = config;
@@ -519,11 +357,8 @@ export function collectCoreConfigAssignments(params: {
     });
   }
 
-  collectAgentMemorySearchAssignments(params);
-  collectTalkAssignments(params);
   collectGatewayAssignments(params);
   collectSandboxSshAssignments(params);
-  collectMessagesTtsAssignments(params);
   collectCronAssignments(params);
   collectHooksAssignments(params);
   collectVoiceCallPluginAssignments(params);

@@ -387,7 +387,7 @@ const formatVoiceModeLine = (config?: PlayerOneConfig, sessionEntry?: SessionEnt
   if (autoMode === "off") {
     return null;
   }
-  const provider = getTtsProvider(ttsConfig, prefsPath);
+  const provider = getTtsProvider(config);
   const maxLength = getTtsMaxLength(prefsPath);
   const summarize = isSummarizationEnabled(prefsPath) ? "on" : "off";
   return `🔊 Voice: ${autoMode} · provider=${provider} · limit=${maxLength} · summary=${summarize}`;

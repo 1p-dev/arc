@@ -35,6 +35,26 @@ export function acpHarnessAvatarUrl(harnessId: string | null | undefined): strin
 }
 
 /**
+ * The harness session a message speaks for, from the peer id the runtime
+ * stores on it (`mcp:<session key>`, `buildHarnessSessionRemoteAuthor`): the
+ * session key, or null for any other speaker, a key's harness (`mcp:ak_...`)
+ * included.
+ */
+export function harnessSessionKeyFromPeerId(peerId: string | null | undefined): string | null {
+  const key = peerId?.startsWith("mcp:") ? peerId.slice("mcp:".length) : "";
+  return key.startsWith("agent:") && isAcpHarnessSession(key) ? key : null;
+}
+
+/**
+ * The short tag that tells two sessions of one harness apart: the last three
+ * characters of the session's id.
+ */
+export function acpHarnessSessionTag(sessionKey: string): string {
+  const id = sessionKey.split(":").pop() ?? "";
+  return id.slice(-3);
+}
+
+/**
  * Agent-like identity for avatar/name surfaces when the chat is an ACP child.
  * Returns undefined for non-ACP sessions so callers can fall back to the
  * ordinary agent object. The avatar itself resolves through the central

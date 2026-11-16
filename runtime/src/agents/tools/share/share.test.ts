@@ -19,6 +19,7 @@ import {
   resolvePermissionRequest,
 } from "../../../permission-requests/registry.js";
 import { resetShareAskLinksForTests } from "../../../permission-requests/share-ask-links.js";
+import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import {
   buildTeamChatTranscriptMessage,
   extractTeamChatMessageDescriptors,
@@ -88,17 +89,21 @@ async function setup() {
   );
 }
 
-function tool(runId?: string) {
+function tool(runId?: string, origin: TurnOrigin = { origin: "operator", passedOn: false }) {
   return createShareTool({
     agentId: SHARE_AGENT,
     sessionKey: world.sessionKey,
     ...(runId ? { runId } : {}),
-    operatorDeviceTurn: { sessionKey: world.sessionKey, agentId: SHARE_AGENT, senderIsOwner: true },
+    operatorDeviceTurn: {
+      sessionKey: world.sessionKey,
+      agentId: SHARE_AGENT,
+      origin,
+    },
   });
 }
 
-async function run(args: Record<string, unknown>, runId?: string) {
-  const result = await tool(runId).execute("call-1", args);
+async function run(args: Record<string, unknown>, runId?: string, origin?: TurnOrigin) {
+  const result = await tool(runId, origin).execute("call-1", args);
   const text = (result.content[0] as { text: string }).text;
   return JSON.parse(text) as Record<string, unknown>;
 }
@@ -221,13 +226,44 @@ describe("the share tool", () => {
         remoteAuthor: { kind: "agent", displayName: "Counsel (Jake, Legal)", peerId: `share:${shareId}:${MEMBER_ID}` },
       },
     } as never);
-    await run({ action: "awake", share: shareId, member: "anyone", reason: "asked to" }, "run-member");
+    // A turn a member's words started has the `remote` origin, which the device rule refuses; the card is
+    // still raised from it, naming the member (4.0.25 to 4.0.26: the origin stamp refused it and the e2e went red).
+    const remoteTurn: TurnOrigin = { origin: "remote", passedOn: false };
+    const answered = await run(
+      { action: "awake", share: shareId, member: "anyone", reason: "asked to" },
+      "run-member",
+      remoteTurn,
+    );
+    expect(answered).toMatchObject({ status: "waiting_for_operator" });
     await run({ action: "update", share: shareId, name: "Renamed", reason: "the operator asked" }, "run-operator");
     const pending = listPermissionRequests({ status: "pending" });
     const byMember = pending.find((record) => record.change.kind === "share" && record.change.action === "awake");
     const byOperator = pending.find((record) => record.change.kind === "share" && record.change.action === "update");
     expect(byMember?.promptedBy).toEqual({ shareId, participantId: MEMBER_ID, name: "Counsel (Jake, Legal)" });
     expect(byOperator?.promptedBy).toBeUndefined();
+  });
+
+  it("a remote turn that no member's words started, and work an outside turn handed on, still cannot raise a card", async () => {
+    await setup();
+    const shareId = world.share().shareId;
+    const ask = { action: "awake", share: shareId, member: "anyone", reason: "asked to" };
+    // The hosted peer's turn: remote origin, but no share member behind it.
+    expect(await run(ask, "run-peer", { origin: "remote", passedOn: false })).toMatchObject({
+      error: "share_ask_refused",
+    });
+    // A member's turn whose work was passed on from an outside turn is not the chat's own.
+    registerAgentRunContext("run-passed", {
+      sessionKey: world.sessionKey,
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "share",
+        remoteAuthor: { kind: "agent", displayName: "Counsel", peerId: `share:${shareId}:${MEMBER_ID}` },
+      },
+    } as never);
+    expect(await run(ask, "run-passed", { origin: "remote", passedOn: true })).toMatchObject({
+      error: "share_ask_refused",
+    });
+    expect(listPermissionRequests({ status: "pending" })).toEqual([]);
   });
 
   it("an ask's result and the request list carry the link's host, never the link; approving still posts the ask (finding 29)", async () => {

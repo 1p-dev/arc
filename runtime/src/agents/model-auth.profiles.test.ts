@@ -14,12 +14,9 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { ensureAuthProfileStore, markAuthProfileGood } from "./auth-profiles.js";
-import {
-  getApiKeyForModel,
-  hasAvailableAuthForProvider,
-  resolveApiKeyForProvider,
-  resolveEnvApiKey,
-} from "./model-auth.js";
+import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
+import { resolveEnvApiKey } from "./model-auth-env.js";
+import { getApiKeyForModel, hasAvailableAuthForProvider, resolveApiKeyForProvider } from "./model-auth.js";
 
 const envVar = (...parts: string[]) => parts.join("_");
 
@@ -211,21 +208,23 @@ describe("getApiKeyForModel", () => {
     );
   });
 
-  it("accepts legacy Z_AI_API_KEY for zai", async () => {
-    await withEnvAsync(
-      {
-        ZAI_API_KEY: undefined,
-        Z_AI_API_KEY: "zai-test-key", // pragma: allowlist secret
-      },
-      async () => {
-        const resolved = await resolveApiKeyForProvider({
-          provider: "zai",
-          store: { version: 1, profiles: {} },
-        });
-        expect(resolved.apiKey).toBe("zai-test-key");
-        expect(resolved.source).toContain("Z_AI_API_KEY");
-      },
-    );
+  // A provider key in the environment is never used to call a provider (plan
+  // one-provider-connection, phase 7): each name a provider's key may sit under
+  // is offered for import only, and chat's resolver refuses it.
+  it.each([
+    ["zai", "Z_AI_API_KEY"],
+    ["synthetic", "SYNTHETIC_API_KEY"],
+    ["qianfan", "QIANFAN_API_KEY"],
+    ["modelstudio", "MODELSTUDIO_API_KEY"],
+    ["vercel-ai-gateway", "AI_GATEWAY_API_KEY"],
+    ["voyage", "VOYAGE_API_KEY"],
+  ])("refuses %s on %s alone, and offers the key for import", async (provider, name) => {
+    await withEnvAsync({ [name]: `${provider}-env-key` }, async () => {
+      await expect(resolveApiKeyForProvider({ provider, store: { version: 1, profiles: {} } })).rejects.toThrow(
+        `No API key found for provider "${provider}".`,
+      );
+      expect(resolveEnvApiKey(provider)?.apiKey).toBe(`${provider}-env-key`);
+    });
   });
 
   // GOOGLE_API_KEY on a tenant gateway is the platform's key for Fold's
@@ -248,7 +247,7 @@ describe("getApiKeyForModel", () => {
     );
   });
 
-  it("hasAvailableAuthForProvider('google') accepts the operator's GEMINI_API_KEY", async () => {
+  it("hasAvailableAuthForProvider('google') counts no environment key, the operator's GEMINI_API_KEY included", async () => {
     await withEnvAsync(
       {
         GEMINI_API_KEY: "gemini-test-key", // pragma: allowlist secret; secret-scan-ok: fixture
@@ -260,7 +259,7 @@ describe("getApiKeyForModel", () => {
             provider: "google",
             store: { version: 1, profiles: {} },
           }),
-        ).resolves.toBe(true);
+        ).resolves.toBe(false);
       },
     );
   });
@@ -280,42 +279,6 @@ describe("getApiKeyForModel", () => {
         ).resolves.toBe(false);
       },
     );
-  });
-
-  it("resolves Synthetic API key from env", async () => {
-    await withEnvAsync({ [envVar("SYNTHETIC", "API", "KEY")]: "synthetic-test-key" }, async () => {
-      // pragma: allowlist secret
-      const resolved = await resolveApiKeyForProvider({
-        provider: "synthetic",
-        store: { version: 1, profiles: {} },
-      });
-      expect(resolved.apiKey).toBe("synthetic-test-key");
-      expect(resolved.source).toContain("SYNTHETIC_API_KEY");
-    });
-  });
-
-  it("resolves Qianfan API key from env", async () => {
-    await withEnvAsync({ [envVar("QIANFAN", "API", "KEY")]: "qianfan-test-key" }, async () => {
-      // pragma: allowlist secret
-      const resolved = await resolveApiKeyForProvider({
-        provider: "qianfan",
-        store: { version: 1, profiles: {} },
-      });
-      expect(resolved.apiKey).toBe("qianfan-test-key");
-      expect(resolved.source).toContain("QIANFAN_API_KEY");
-    });
-  });
-
-  it("resolves Model Studio API key from env", async () => {
-    await withEnvAsync({ [envVar("MODELSTUDIO", "API", "KEY")]: "modelstudio-test-key" }, async () => {
-      // pragma: allowlist secret
-      const resolved = await resolveApiKeyForProvider({
-        provider: "modelstudio",
-        store: { version: 1, profiles: {} },
-      });
-      expect(resolved.apiKey).toBe("modelstudio-test-key");
-      expect(resolved.source).toContain("MODELSTUDIO_API_KEY");
-    });
   });
 
   it("resolves synthetic local auth key for configured ollama provider without apiKey", async () => {
@@ -341,7 +304,7 @@ describe("getApiKeyForModel", () => {
     });
   });
 
-  it("prefers explicit OLLAMA_API_KEY over synthetic local key", async () => {
+  it("never prefers OLLAMA_API_KEY over the synthetic local key: a key in the environment is never used", async () => {
     await withEnvAsync({ [envVar("OLLAMA", "API", "KEY")]: "env-ollama-key" }, async () => {
       // pragma: allowlist secret
       const resolved = await resolveApiKeyForProvider({
@@ -359,8 +322,8 @@ describe("getApiKeyForModel", () => {
           },
         },
       });
-      expect(resolved.apiKey).toBe("env-ollama-key");
-      expect(resolved.source).toContain("OLLAMA_API_KEY");
+      expect(resolved.apiKey).toBe("ollama-local");
+      expect(resolved.source).toContain("synthetic local key");
     });
   });
 
@@ -375,19 +338,7 @@ describe("getApiKeyForModel", () => {
     });
   });
 
-  it("resolves Vercel AI Gateway API key from env", async () => {
-    await withEnvAsync({ [envVar("AI_GATEWAY", "API", "KEY")]: "gateway-test-key" }, async () => {
-      // pragma: allowlist secret
-      const resolved = await resolveApiKeyForProvider({
-        provider: "vercel-ai-gateway",
-        store: { version: 1, profiles: {} },
-      });
-      expect(resolved.apiKey).toBe("gateway-test-key");
-      expect(resolved.source).toContain("AI_GATEWAY_API_KEY");
-    });
-  });
-
-  it("prefers Bedrock bearer token over access keys and profile", async () => {
+  it("passes over a Bedrock API key in the environment for the host's access keys, since it is only importable", async () => {
     await expectBedrockAuthSource({
       env: {
         AWS_BEARER_TOKEN_BEDROCK: "bedrock-token", // pragma: allowlist secret
@@ -395,7 +346,7 @@ describe("getApiKeyForModel", () => {
         [envVar("AWS", "SECRET", "ACCESS", "KEY")]: "secret-key", // pragma: allowlist secret
         AWS_PROFILE: "profile",
       },
-      expectedSource: "AWS_BEARER_TOKEN_BEDROCK",
+      expectedSource: "AWS_ACCESS_KEY_ID",
     });
   });
 
@@ -420,18 +371,6 @@ describe("getApiKeyForModel", () => {
         AWS_PROFILE: "profile",
       },
       expectedSource: "AWS_PROFILE",
-    });
-  });
-
-  it("accepts VOYAGE_API_KEY for voyage", async () => {
-    await withEnvAsync({ [envVar("VOYAGE", "API", "KEY")]: "voyage-test-key" }, async () => {
-      // pragma: allowlist secret
-      const voyage = await resolveApiKeyForProvider({
-        provider: "voyage",
-        store: { version: 1, profiles: {} },
-      });
-      expect(voyage.apiKey).toBe("voyage-test-key");
-      expect(voyage.source).toContain("VOYAGE_API_KEY");
     });
   });
 
@@ -527,21 +466,21 @@ describe("getApiKeyForModel", () => {
     );
   });
 
-  it("resolveEnvApiKey('anthropic-vertex') uses the provided env snapshot", async () => {
-    const resolved = resolveEnvApiKey("anthropic-vertex", {
+  it("the host's Vertex credential (anthropic-vertex) uses the provided env snapshot", async () => {
+    const resolved = resolveHostCloudCredential("anthropic-vertex", {
       GOOGLE_CLOUD_PROJECT_ID: "vertex-project",
     } as NodeJS.ProcessEnv);
 
     expect(resolved).toBeNull();
   });
 
-  it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS with project_id", async () => {
+  it("the host's Vertex credential (anthropic-vertex) accepts GOOGLE_APPLICATION_CREDENTIALS with project_id", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
 
     try {
-      const resolved = resolveEnvApiKey("anthropic-vertex", {
+      const resolved = resolveHostCloudCredential("anthropic-vertex", {
         GOOGLE_APPLICATION_CREDENTIALS: credentialsPath,
       } as NodeJS.ProcessEnv);
 
@@ -552,13 +491,13 @@ describe("getApiKeyForModel", () => {
     }
   });
 
-  it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS without a local project field", async () => {
+  it("the host's Vertex credential (anthropic-vertex) accepts GOOGLE_APPLICATION_CREDENTIALS without a local project field", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, "{}", "utf8");
 
     try {
-      const resolved = resolveEnvApiKey("anthropic-vertex", {
+      const resolved = resolveHostCloudCredential("anthropic-vertex", {
         GOOGLE_APPLICATION_CREDENTIALS: credentialsPath,
       } as NodeJS.ProcessEnv);
 
@@ -569,8 +508,8 @@ describe("getApiKeyForModel", () => {
     }
   });
 
-  it("resolveEnvApiKey('anthropic-vertex') accepts explicit metadata auth opt-in", async () => {
-    const resolved = resolveEnvApiKey("anthropic-vertex", {
+  it("the host's Vertex credential (anthropic-vertex) accepts explicit metadata auth opt-in", async () => {
+    const resolved = resolveHostCloudCredential("anthropic-vertex", {
       ANTHROPIC_VERTEX_USE_GCP_METADATA: "true",
     } as NodeJS.ProcessEnv);
 

@@ -1,5 +1,4 @@
-import type { PlayerOneConfig } from "../config/config.js";
-import type { ModelDefinitionConfig } from "../config/types.models.js";
+import type { ModelDefinitionConfig, ModelsJsonProviderConfig } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   enrichOllamaModelsWithContext,
@@ -26,8 +25,8 @@ export {
 
 export { resolveOllamaApiBase } from "./ollama-models.js";
 
-type ModelsConfig = NonNullable<PlayerOneConfig["models"]>;
-type ProviderConfig = NonNullable<ModelsConfig["providers"]>[string];
+/** A provider as models.json carries it, registration marker included. */
+type ProviderConfig = ModelsJsonProviderConfig;
 
 const log = createSubsystemLogger("agents/model-providers");
 

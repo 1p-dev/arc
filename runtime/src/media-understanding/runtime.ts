@@ -101,6 +101,13 @@ export async function describeImageFileWithModel(params: {
   prompt: string;
   maxTokens?: number;
   timeoutMs?: number;
+  /**
+   * The caller named the model: an account kept out of the kind may serve it. Absent: chosen by itself (a sticker's
+   * model from the Images list), so a kept-out account never does.
+   */
+  onPurpose?: boolean;
+  /** The operator allowed the model for describing images: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }) {
   const timeoutMs = params.timeoutMs ?? 30_000;
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
@@ -118,6 +125,8 @@ export async function describeImageFileWithModel(params: {
     prompt: params.prompt,
     maxTokens: params.maxTokens,
     timeoutMs,
+    ...(params.onPurpose ? { onPurpose: true } : {}),
+    ...(params.allowed ? { allowed: true } : {}),
     cfg: params.cfg,
     agentDir: params.agentDir ?? "",
   });
@@ -162,6 +171,10 @@ export async function transcribeAudioFileWithProvider(params: {
   provider: string;
   model?: string;
   language?: string;
+  /** The caller named the provider on purpose: an account kept out of the kind may serve it. Absent: chosen by itself. */
+  onPurpose?: boolean;
+  /** The operator allowed this row for transcription (`RecordingTranscriber.allowed`): a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<RunMediaUnderstandingFileResult> {
   const ctx = buildFileContext(params);
   const attachments = normalizeMediaAttachments(ctx);
@@ -190,6 +203,8 @@ export async function transcribeAudioFileWithProvider(params: {
       agentDir: params.agentDir,
       providerRegistry,
       config: params.cfg.tools?.media?.audio,
+      onPurpose: params.onPurpose === true,
+      allowed: params.allowed === true,
     });
     const text = output?.text?.trim();
     return {

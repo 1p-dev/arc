@@ -6,10 +6,12 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
+import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { applyAgentCardFromPack } from "./agent-card-pack.js";
@@ -301,7 +303,11 @@ export const agentApplier: EntityApplier = {
       return false;
     }
 
-    const rawIncoming = readJsonFromStaging<PlayerOneAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
+    // An archive an older build wrote may carry memory search's retired key
+    // settings, which the strict schema now refuses: they are dropped, not applied.
+    const rawIncoming = withoutRetiredAgentEntryKeys(
+      readJsonFromStaging<PlayerOneAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`),
+    );
     const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
     const rawWsRow = existsSync(wsRowPath)
       ? (JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>)
@@ -328,6 +334,8 @@ export const agentApplier: EntityApplier = {
     let incoming: PlayerOneAgentEntry = { ...rawIncoming, id: targetId };
     let previousEntry: PlayerOneAgentEntry | null = null;
     let appliedEntry: PlayerOneAgentEntry | null = null;
+    // The target id, when this apply registers it rather than replacing it.
+    const newlyRegistered: string[] = [];
     const registerConfigUndo = () => {
       if (!ctx.fsUndo || !appliedEntry) {
         return;
@@ -406,10 +414,12 @@ export const agentApplier: EntityApplier = {
               : (liveWorkspace ?? portableAgentWorkspace);
           appliedEntry = structuredClone(incoming);
 
+          newlyRegistered.length = 0;
           if (existingIdx >= 0) {
             list[existingIdx] = incoming;
           } else {
             list.push(incoming);
+            newlyRegistered.push(targetId);
           }
           return true;
         },
@@ -422,7 +432,6 @@ export const agentApplier: EntityApplier = {
       throw error;
     }
     registerConfigUndo();
-
     // 2. The workspace folder. The archive holds the agent's definition and,
     //    when they were ticked, its working files (the skills/ subdir was
     //    excluded on pack and is restored separately below). An older archive
@@ -478,6 +487,20 @@ export const agentApplier: EntityApplier = {
       wsRow.localPath = incoming.workspace;
       wsRow.isDefault = existingWs?.isDefault ?? 0;
       upsertRow("workspaces", wsRow);
+    }
+
+    // 4. An agent this apply registered, where none of its id was, is settled
+    //    as any newly registered agent is (agents/agent-record/settle.ts): a
+    //    pack carries no profile row and no tool override, and what an earlier
+    //    agent of the id left was that agent's. Last, so its worker kind is
+    //    read from the card just restored and the prompt-config.json checked
+    //    is the archive's. A full restore's own rows and plugin state arrive
+    //    afterwards, with the instance part. The contact card is the one step
+    //    2d wrote, so it stays; a card an earlier agent of the id left was
+    //    renamed there, and keeps its emoji and picture when the archive
+    //    carries none.
+    for (const agentId of newlyRegistered) {
+      await settleNewAgentRecord(agentId, { contactCardWrittenAtCreation: true });
     }
 
     return true;

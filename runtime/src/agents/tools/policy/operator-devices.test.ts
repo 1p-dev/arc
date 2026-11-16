@@ -1,27 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Who may reach the operator's paired devices, against the facts the decider
- * reads. The store behind each fact is stubbed at its one owner: which chats
- * are hosted (`a2a/conversation/hosted-turn.ts`), which chat a helper belongs
- * to (`sessions/root-session-key.ts`) and what an agent may touch here
- * (`agents/policy/local-resource-principal.ts`).
+ * Who may reach the operator's paired devices. The session facts are stubbed
+ * at their one owner: which chats are hosted (`a2a/conversation/hosted-turn.ts`),
+ * which chat a helper belongs to (`sessions/root-session-key.ts`), what an
+ * agent may touch here (`agents/policy/local-resource-principal.ts`) and the
+ * origin a session's row records (`sessions/session-origin.ts`). Where a turn
+ * came from is its origin (`sessions/message-origin.ts`), read from the run
+ * that holds it (`agents/turn-origin.ts`).
  */
 
 const hostedKeys = new Set<string>();
 const rootOf = new Map<string, string>();
 const principalOf = new Map<string, "local" | "sandboxed" | "none">();
-const stampOf = new Map<string, string>();
-const jobMarkOf = new Map<string, string>();
-
-vi.mock("../../../jobs/store/job-device-mark.js", () => ({
-  readJobDeviceMarkForSession: (sessionKey: string) => {
-    if (sessionKey === "agent:coord:subagent:job-unreadable") {
-      throw new Error("orchestration store will not read");
-    }
-    return jobMarkOf.get(sessionKey);
-  },
-}));
+const sessionOriginOf = new Map<string, string>();
 
 vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -34,12 +26,13 @@ vi.mock("../../../sessions/root-session-key.js", () => ({
     sessionKey ? (rootOf.get(sessionKey) ?? sessionKey) : undefined,
 }));
 
-vi.mock("../../../sessions/operator-device-stamp.js", () => ({
-  readOperatorDeviceStamp: (sessionKey: string) => {
+vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readSessionOrigin: (sessionKey: string) => {
     if (sessionKey === "agent:main:subagent:unreadable") {
       throw new Error("store will not read");
     }
-    return stampOf.get(sessionKey);
+    return sessionOriginOf.get(sessionKey);
   },
 }));
 
@@ -49,156 +42,174 @@ vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
     (agentId && principalOf.get(agentId)) || "local",
 }));
 
-const { operatorDeviceRefusal, resolveOperatorDeviceDenial, resolveOperatorDeviceRefusal } =
-  await import("./operator-devices.js");
+const {
+  operatorDeviceRefusal,
+  resolveOperatorDeviceDenial,
+  resolveOperatorDeviceRefusal,
+  withOperatorDeviceCheckAtCall,
+} = await import("./operator-devices.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../../turn-origin.js");
 
 const HOSTED = "agent:main:a2a:0123456789abcdef";
 const OWN_CHAT = "agent:main:main";
 const HELPER = "agent:worker:subagent:helper-1";
 
+const OPERATOR = { origin: "operator" as const, passedOn: false };
+
 beforeEach(() => {
   hostedKeys.clear();
   rootOf.clear();
   principalOf.clear();
-  stampOf.clear();
-  jobMarkOf.clear();
+  sessionOriginOf.clear();
   hostedKeys.add(HOSTED);
 });
 
-describe("turns that may not reach the operator's paired devices", () => {
+afterEach(() => {
+  resetRunTurnOriginsForTest();
+});
+
+describe("chats and agents that may never reach them", () => {
   it("refuses every turn in a chat hosted for another instance, the owner's own included", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, messageChannel: "webchat" })).toBe("hosted-chat");
-    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, senderIsOwner: true, messageChannel: "webchat" })).toBe(
-      "hosted-chat",
-    );
+    expect(resolveOperatorDeviceDenial({ sessionKey: HOSTED, origin: OPERATOR })).toBe("hosted-chat");
   });
 
   it("refuses a helper started from a hosted chat, by its parent or by its lineage", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, spawnedBy: HOSTED })).toBe("hosted-chat");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, spawnedBy: HOSTED, origin: OPERATOR })).toBe(
+      "hosted-chat",
+    );
     rootOf.set(HELPER, HOSTED);
-    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, senderIsOwner: true })).toBe("hosted-chat");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, origin: OPERATOR })).toBe("hosted-chat");
   });
 
   it("refuses a sandboxed agent, and an agent with no principal here", () => {
     principalOf.set("jailbot", "sandboxed");
     principalOf.set("peer-agent", "none");
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:jailbot:main", senderIsOwner: true })).toBe(
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:jailbot:main", origin: OPERATOR })).toBe("not-local-agent");
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:x:main", agentId: "peer-agent", origin: OPERATOR })).toBe(
       "not-local-agent",
     );
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:x:main", agentId: "peer-agent" })).toBe("not-local-agent");
   });
+});
 
-  it("refuses a channel sender the channel's owner check did not match", () => {
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: "agent:main:whatsapp:group:123",
-        senderIsOwner: false,
-        messageChannel: "whatsapp",
-      }),
-    ).toBe("channel-stranger");
-    // No verdict at all is not a pass.
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:telegram:dm:9", messageChannel: "telegram" })).toBe(
+describe("a turn, by its origin", () => {
+  it("reads the origin the turn's run holds", () => {
+    holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: false });
+    holdRunTurnOrigin("run-operator", { origin: "operator", passedOn: false });
+
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:whatsapp:group:1", runId: "run-contact" })).toBe(
       "channel-stranger",
     );
-  });
-});
-
-describe("work passed on from a turn that may not reach them", () => {
-  it("refuses a turn a team-chat message started, when the message's chain began in a denied turn", () => {
-    // The local agent's own chat, the owner's verdict on the delivery: the chain decides.
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: "agent:coordinator:main",
-        senderIsOwner: true,
-        messageChannel: "webchat",
-        teamChatChain: { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" },
-      }),
-    ).toBe("passed-on");
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, runId: "run-operator" })).toBeUndefined();
   });
 
-  it("refuses a helper whose chat was started by a denied turn, by the stamp on its session", () => {
-    stampOf.set(HELPER, "channel-stranger");
-    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, spawnedBy: "agent:main:whatsapp:group:1" })).toBe(
-      "passed-on",
-    );
-  });
-
-  it("refuses a job's coordinator and workers when a denied turn created the job, whoever runs it now", () => {
-    jobMarkOf.set("agent:coord:subagent:job-j1-r2", "channel-stranger");
-    jobMarkOf.set("agent:worker:subagent:job-j1-r2-w1", "channel-stranger");
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: "agent:coord:subagent:job-j1-r2",
-        spawnedBy: OWN_CHAT,
-        senderIsOwner: true,
-      }),
-    ).toBe("passed-on");
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:worker:subagent:job-j1-r2-w1" })).toBe("passed-on");
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:coord:subagent:job-unreadable" })).toBe("passed-on");
-  });
-
-  it("refuses a helper whose stamp the store will not read", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:subagent:unreadable" })).toBe("passed-on");
-  });
-
-  it("does not read a stamp for an ordinary chat", () => {
-    stampOf.set(OWN_CHAT, "hosted-chat");
-    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, senderIsOwner: true })).toBe(undefined);
-  });
-});
-
-describe("phone callers", () => {
-  it("refuses a caller who is not the operator, though the call arrives as webchat", () => {
+  it("refuses a phone caller who is not the operator", () => {
     expect(
       resolveOperatorDeviceDenial({
         sessionKey: OWN_CHAT,
-        senderIsOwner: false,
-        messageChannel: "webchat",
+        origin: { origin: "contact", passedOn: false },
         telephonyTurn: true,
       }),
     ).toBe("phone-caller");
   });
 
-  it("allows the operator calling from their own number", () => {
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: OWN_CHAT,
-        senderIsOwner: true,
-        messageChannel: "webchat",
-        telephonyTurn: true,
-      }),
-    ).toBe(undefined);
+  it("refuses work an outside turn passed on, however many sessions it crossed", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, origin: { origin: "contact", passedOn: true } })).toBe(
+      "passed-on",
+    );
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { origin: "remote", passedOn: true } })).toBe(
+      "passed-on",
+    );
+  });
+
+  it("refuses a turn that carries no origin, and a run it cannot find", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { passedOn: true } })).toBe("passed-on");
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, runId: "run-nobody-holds" })).toBe("passed-on");
+  });
+
+  it("refuses another instance's turn", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { origin: "remote", passedOn: false } })).toBe(
+      "hosted-chat",
+    );
+  });
+
+  it("allows the operator's turns and the helpers they start, and this instance's hooks, jobs and API clients", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: OPERATOR })).toBeUndefined();
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER, origin: { origin: "operator", passedOn: true } })).toBe(
+      undefined,
+    );
+    for (const origin of ["hook", "cron", "api"] as const) {
+      expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, origin: { origin, passedOn: false } })).toBe(
+        undefined,
+      );
+    }
   });
 });
 
-describe("turns that are the operator's", () => {
-  it("allows the operator's own chat and their own channel account", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, senderIsOwner: true, messageChannel: "webchat" })).toBe(
-      undefined,
+describe("a session with no turn named", () => {
+  it("is answered from the origin its row records", () => {
+    sessionOriginOf.set(HELPER, "contact");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER })).toBe("passed-on");
+    sessionOriginOf.set(HELPER, "operator");
+    expect(resolveOperatorDeviceDenial({ sessionKey: HELPER })).toBeUndefined();
+  });
+
+  it("is the operator's for a chat whose row records none", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT })).toBeUndefined();
+  });
+
+  it("refuses when the row will not read", () => {
+    expect(resolveOperatorDeviceDenial({ sessionKey: "agent:main:subagent:unreadable" })).toBe("passed-on");
+  });
+
+  it("leaves a tool set built for no session and no run as it was: there is no turn to judge", () => {
+    expect(resolveOperatorDeviceDenial({})).toBeUndefined();
+    expect(resolveOperatorDeviceDenial({ runId: "run-nobody-holds" })).toBe("passed-on");
+  });
+});
+
+describe("a device tool asked again on every call", () => {
+  const deviceTool = () => {
+    const execute = vi.fn(async () => ({ content: [], details: { ran: true } }));
+    return { tool: { name: "nodes", label: "nodes", description: "", parameters: {}, execute } as never, execute };
+  };
+
+  it("runs for a turn that may reach the devices, and refuses one that may not before anything runs", async () => {
+    holdRunTurnOrigin("run-operator-call", { origin: "operator", passedOn: false });
+    holdRunTurnOrigin("run-contact-call", { origin: "contact", passedOn: false });
+
+    const allowed = deviceTool();
+    await withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-operator-call" }, allowed.tool).execute(
+      "call-1",
+      {},
     );
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: "agent:main:whatsapp:dm:1",
-        senderIsOwner: true,
-        messageChannel: "whatsapp",
-      }),
-    ).toBe(undefined);
+    expect(allowed.execute).toHaveBeenCalledOnce();
+
+    const refused = deviceTool();
+    await expect(
+      withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-contact-call" }, refused.tool).execute(
+        "call-2",
+        {},
+      ),
+    ).rejects.toThrow(/somebody on a channel who is not the operator/);
+    expect(refused.execute).not.toHaveBeenCalled();
   });
 
-  it("allows a helper of the operator's own chat, whose owner flag is always false", () => {
-    rootOf.set(HELPER, OWN_CHAT);
-    expect(
-      resolveOperatorDeviceDenial({
-        sessionKey: HELPER,
-        spawnedBy: OWN_CHAT,
-        senderIsOwner: false,
-        messageChannel: "whatsapp",
-      }),
-    ).toBe(undefined);
+  it("refuses a call once the run it was built for has ended", async () => {
+    const release = holdRunTurnOrigin("run-ended-call", { origin: "operator", passedOn: false });
+    const wrapped = deviceTool();
+    const tool = withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-ended-call" }, wrapped.tool);
+    release();
+
+    await expect(tool.execute("call-3", {})).rejects.toThrow(/passed on from a turn/);
+    expect(wrapped.execute).not.toHaveBeenCalled();
   });
 
-  it("allows an internal re-entry into an operator chat that carries no owner verdict", () => {
-    expect(resolveOperatorDeviceDenial({ sessionKey: OWN_CHAT, messageChannel: "webchat" })).toBe(undefined);
+  it("refuses a call that names neither a session nor a run", async () => {
+    const wrapped = deviceTool();
+    await expect(withOperatorDeviceCheckAtCall({}, wrapped.tool).execute("call-4", {})).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(wrapped.execute).not.toHaveBeenCalled();
   });
 });
 
@@ -222,7 +233,7 @@ describe("the refusal", () => {
   });
 
   it("is undefined for a turn that may proceed", () => {
-    expect(resolveOperatorDeviceRefusal({ sessionKey: OWN_CHAT, senderIsOwner: true }, "computer")).toBeUndefined();
+    expect(resolveOperatorDeviceRefusal({ sessionKey: OWN_CHAT, origin: OPERATOR }, "computer")).toBeUndefined();
     expect(resolveOperatorDeviceRefusal({ sessionKey: HOSTED }, "browser")).toMatch(/somebody outside this instance/);
   });
 });

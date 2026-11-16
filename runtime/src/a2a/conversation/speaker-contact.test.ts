@@ -16,7 +16,7 @@ import {
   touchContactLastSeen,
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { resolveOrchestrationDbPath } from "../../player-one-db/orchestration-store-path.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { UNNAMED_REMOTE_HUMAN_DISPLAY_NAME } from "../../sessions/remote-author.js";

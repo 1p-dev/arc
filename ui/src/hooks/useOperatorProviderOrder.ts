@@ -7,9 +7,9 @@ let lastRead: readonly string[] = [];
 
 /**
  * The operator's provider order (the routing store's `providerOrder`, which the
- * Providers page writes), for the model pickers' group order. Read on mount and
+ * Accounts page writes), for the model pickers' group order. Read on mount and
  * again whenever `refreshKey` changes (the composer picker passes its open
- * state, so a reorder made on the Providers page shows the next time it opens).
+ * state, so a reorder made on the Accounts page shows the next time it opens).
  * Until a read answers, or when the routing store cannot, the pickers keep the
  * last order read, or their built-in order.
  *

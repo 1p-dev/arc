@@ -180,9 +180,8 @@ function writeCensusDatabaseLabels(): string[] {
  */
 const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
   "<auth profile>.lock": { root: "state", path: "agents/main/auth-profiles.json.lock.sqlite" },
-  "<memory store>.sqlite": { root: "state", path: "memory/main.sqlite" },
-  "<qmd index>": { root: "state", path: "agents/main/qmd/xdg-cache/qmd/index.sqlite" },
   "1p.db": { root: "state", path: "1p.db" },
+  "journal.db": { root: "state", path: "journal.db" },
   "orchestration.db": { root: "state", path: "jobs/orchestration.db" },
   "phone-lines.db": { root: "state", path: "phone-lines.db" },
   "providers.db": { root: "state", path: "providers.db" },

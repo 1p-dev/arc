@@ -14,7 +14,12 @@
  * every reader two homes to look in.
  */
 
-export const SHARE_KINDS = ["files", "agent", "chat"] as const;
+/**
+ * `readonly` is a read-only copy of a chat for people: its rows live in their
+ * own table (`share_readonly_copies`, `sharing/readonly/`), never in `shares`,
+ * and the service answers them as shares of this kind.
+ */
+export const SHARE_KINDS = ["files", "agent", "chat", "readonly"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 
 export const SHARE_ROLES = ["owner", "member"] as const;
@@ -62,6 +67,8 @@ export const SHARES_RPC_METHODS = {
   send: "shares.send",
   wake: "shares.wake",
   sendsList: "shares.sends.list",
+  /** A read-only copy: a signed-in reader's way in. */
+  readonlySignin: "shares.readonly.signin",
 } as const;
 export type SharesRpcMethod = (typeof SHARES_RPC_METHODS)[keyof typeof SHARES_RPC_METHODS];
 
@@ -71,6 +78,7 @@ export const SHARES_READ_RPC_METHODS: readonly SharesRpcMethod[] = [
   SHARES_RPC_METHODS.get,
   SHARES_RPC_METHODS.requestsList,
   SHARES_RPC_METHODS.sendsList,
+  SHARES_RPC_METHODS.readonlySignin,
 ];
 
 /**
@@ -82,6 +90,8 @@ export const SHARES_HUMAN_ONLY_RPC_METHODS: readonly SharesRpcMethod[] = [
   SHARES_RPC_METHODS.join,
   SHARES_RPC_METHODS.requestsAnswer,
   SHARES_RPC_METHODS.wake,
+  // A signed-in reader's one-time code is minted for a person's own page only.
+  SHARES_RPC_METHODS.readonlySignin,
 ];
 
 /** Methods that need a person's connection only when the call widens (finding 6). */
@@ -338,6 +348,27 @@ export type ShareRequestView = {
 /** Fold's agent-kind and chat-kind views ride on a share view (A16); fold narrows these. */
 export type AgentShareViewSlot = Readonly<Record<string, unknown>>;
 export type ChatShareViewSlot = Readonly<Record<string, unknown>>;
+/** A read-only copy's settings and counters (`sharing/readonly/view.ts`); never its link. */
+export type ReadonlyShareViewSlot = {
+  takenAt: number | null;
+  messages: number;
+  views: number;
+  lastViewedAt: number | null;
+  operatorLabel: "name" | "operator";
+  /** Live follows the chat after each turn; false is a snapshot until Update copy. */
+  live: boolean;
+  /**
+   * The chat's shared files the copy offers (its file tabs and the files its
+   * agent links), by id and name, each with whether the operator does not
+   * share it: hidden from readers and refused, until shared again.
+   */
+  files: Array<{ id: string; name: string; excluded: boolean }>;
+  /**
+   * What a Copy's settings show readers that its snapshot does not yet, each
+   * waiting for Update copy (`readonly/retake-rule.ts`); empty when nothing waits.
+   */
+  waitingFor: Array<"operator_name">;
+};
 
 export type ShareView = {
   shareId: string;
@@ -362,6 +393,7 @@ export type ShareView = {
   pendingRequests: number;
   agent?: AgentShareViewSlot;
   chat?: ChatShareViewSlot;
+  readonlyCopy?: ReadonlyShareViewSlot;
   rev: number;
   createdAt: number;
   updatedAt: number;

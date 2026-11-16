@@ -1,0 +1,190 @@
+/*
+ * The phone's frame (private-repo/1p/plans/mobile-shell/, sections 01 to 03): one box the size of the visible
+ * screen, with four rows laid out in it and nothing fixed over the page.
+ *
+ *   the top strip   the clock's room (--safe-top), in the page's colour, empty
+ *   the top row     the sidebar icon, the page's own controls, the corner (TopRow)
+ *   the page        the rest, and the only part that scrolls, inside itself
+ *   the bottom bar  52px and the home indicator's room (--safe-bottom), or the room alone while it is hidden
+ *
+ * PhoneFrame.tsx draws it; the numbers live in TypeScript (BOTTOM_BAR_ROW_PX, SHELL_PHONE_ROW_PX) and reach this sheet
+ * as the frame's own custom properties, so no size is written twice.
+ */
+
+/*
+ * The frame's one height source (section 01, "one place reads the screen's size"): 100dvh, anchored at the top. In a
+ * browser tab that is the visible area as the browser's bars come and go, and in an Android app the screen. Nothing
+ * else on a phone reads the viewport's height for the shell, and the frame never reads html's.
+ *
+ * In an iPhone's Home Screen app it is the fallback until the screen is measured: mobile/frame-height.ts sets this
+ * property on <html> before the first render, from the screen itself when the page is drawn under the clock (an icon
+ * added under the old black-translucent style, where 100dvh read short by the clock's room and left a band under the
+ * bar: Frank, 2026-11-16) and from the larger viewport measure when the page starts below the clock's band (default).
+ */
+:root {
+  --phone-frame-height: 100dvh;
+}
+
+/*
+ * While the frame is up it holds the phone's room itself. html's paddings and the installed app's fixed, scrolling
+ * #root (index.css) are for the pages outside the frame (the sign-in page, the gates); here the document is the
+ * screen, #root clips and is no scroll container, and nothing can scroll under the clock, where iOS would draw its
+ * scroll-edge blur over whatever passed beneath (section 03, "the blur at the top"). #root being no scroller also
+ * leaves html's overscroll refusal the only one on a swipe's way out (page-overscroll.test.ts).
+ */
+html[data-phone-shell] {
+  padding: 0;
+  background: hsl(var(--background));
+}
+
+html[data-phone-shell] #root {
+  position: static;
+  overflow: clip;
+  padding: 0;
+  background: none;
+}
+
+.phone-frame {
+  position: fixed;
+  top: var(--debug-panel-h, 0px);
+  left: 0;
+  right: 0;
+  height: calc(var(--phone-frame-height) - var(--debug-panel-h, 0px));
+  display: flex;
+  flex-direction: column;
+  /* clip, not hidden: a hidden box is still a scroll container that focus or scrollIntoView can move. */
+  overflow: clip;
+  /* The sides of a phone held sideways; zero in portrait. */
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  /* The colour alone, so the page's wash (.page-backdrop, on the frame while the top row shows) keeps its image. */
+  background-color: hsl(var(--background));
+}
+
+/*
+ * The keyboard's one signal (section 02, "the keyboard"): while a text field has focus on a phone the frame is marked,
+ * the bar's row closes, and the home indicator, which is behind the keyboard, takes no room anywhere in the frame, so
+ * the composer sits on the keyboard with no band.
+ */
+.phone-frame[data-keyboard="open"] {
+  --safe-bottom: 0px;
+}
+
+/*
+ * The top strip: the clock's room, a plain row with nothing drawn in it and nothing fixed over it. It paints nothing of
+ * its own, so the frame's ground and the page's faint wash run up behind the clock unbroken: the same colour as the
+ * top row under it, no edge, and nothing for iOS to blur but the page's own colour.
+ */
+.phone-frame__strip {
+  flex: none;
+  height: var(--safe-top);
+}
+
+/*
+ * The layer every overlay opens in (components/ui/modal-portal-layer.tsx) is the frame's box on a phone, so a sheet's
+ * foot is the frame's foot and its heights are fractions of the frame's, from the one height the frame reads (section
+ * 01 of the mobile shell plan). `contain: layout` makes the layer the box its fixed children are placed in.
+ */
+html[data-phone-shell] [data-player-one-modal-layer] {
+  top: var(--debug-panel-h, 0px);
+  bottom: auto;
+  height: calc(var(--phone-frame-height) - var(--debug-panel-h, 0px));
+  contain: layout;
+}
+
+/*
+ * A page with tabs of its own (PageShell's sticky header): its strip of tabs and the top row are one band in the strip's
+ * surface, edge to edge, with the Menu's icon, the assistant's button and the bell standing on it (Frank, 2026-11-16:
+ * "the white backing of the tabs should extend edge to edge - under the icons"). The strip loses the page's gutter
+ * round it, so its card runs to the screen's sides, and the top row takes the same card. The clock's room above keeps
+ * the page's colour and its wash.
+ */
+html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header]) {
+  --top-edge: var(--card);
+}
+.phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row] {
+  background-color: hsl(var(--top-edge));
+}
+.phone-frame [data-page-shell-sticky-gutter] {
+  padding-inline: 0;
+}
+
+/*
+ * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
+ * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
+ * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).
+ */
+.phone-frame.page-backdrop .page-backdrop {
+  background-color: transparent;
+  background-image: none;
+}
+
+/*
+ * The seam under the clock (Frank, 2026-11-16, from his iPhone: "the page background needs to go up to the header too
+ * - not just a white block - it looks like a cutoff line"). Under the `default` status-bar style iOS paints the clock's
+ * strip itself, flat, in `theme-color`, and the page starts under it; the wash is strongest at the page's top edge, so
+ * a flat block met a tinted page in a line. The frame's top edge is now the page's own colour, `theme-color` exactly
+ * (lib/theme-colour.ts reads the same --top-edge), and the wash fades in over the first 112px, so the strip and the
+ * page meet with nothing between them. A page with tabs of its own sets --top-edge to its band's card, so the strip
+ * takes the band's colour there.
+ */
+.phone-frame.page-backdrop {
+  background-image:
+    linear-gradient(to bottom, hsl(var(--top-edge, var(--background))), hsl(var(--top-edge, var(--background)) / 0) 112px),
+    var(--page-wash);
+}
+
+/* The top row and the page under it: the box the sidebar icon, the corner and the Menu's swipe edge stand in. */
+.phone-frame__column {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-frame__page {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * The bottom bar's row: the bar's 52px and the home indicator's room under it. While the bar is hidden (the keyboard,
+ * a voice session, the chat's Preview) the row closes to the room alone, zero with the keyboard, and the page takes
+ * the rest; the bar slides down out of it. The back-out easing is the bar's own bounce; with reduced motion it steps.
+ */
+.phone-frame__bar {
+  position: relative;
+  z-index: 40;
+  flex: none;
+  height: calc(var(--phone-bar-row) + var(--safe-bottom));
+  transition: height 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.phone-frame__bar[data-collapsed] {
+  height: var(--safe-bottom);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-frame__bar {
+    transition: none;
+  }
+}
+
+/*
+ * A voice call's panel on a phone (the orb, its mute and end buttons and the swarm behind them, Thread.tsx): its
+ * ground runs to the screen's foot under the home indicator, and its controls stand clear of it (Frank, 2026-11-16:
+ * "put the background into them, but leave the space free"). While it is up the bar's row, closed for the call, gives
+ * up the home indicator's room too, so the page reaches the frame's foot and nothing cuts the orb's glow at the room's
+ * edge; the panel keeps the room under its controls itself, with 4px more for the orb swelling with the voice.
+ */
+.phone-frame:has([data-voice-call-panel]) .phone-frame__bar[data-collapsed] {
+  height: 0;
+}
+
+.phone-frame [data-voice-call-panel] {
+  bottom: calc(var(--safe-bottom) + 4px);
+}

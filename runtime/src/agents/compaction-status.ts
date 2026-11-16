@@ -25,13 +25,31 @@ export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
  * remembering only one of the two is the mistake this pairing exists to make
  * obvious.
  */
-export function emitCompactionActivity(params: { runId: string; phase: "start" | "end"; completed?: boolean }): void {
+export function emitCompactionActivity(params: {
+  runId: string;
+  phase: "start" | "end";
+  completed?: boolean;
+  /**
+   * The chat's canonical key. A turn's run registers its own, but a run that
+   * only compacts or the separate compactor may have none, and a chat drops a
+   * frame that names no session.
+   */
+  sessionKey?: string;
+  /**
+   * The episode, as `chat.compaction.start` names it: a tab that hears this
+   * frame before that event names its card by it, and keeps the card when the
+   * event arrives.
+   */
+  episodeId?: string;
+}): void {
   emitAgentEvent({
     runId: params.runId,
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
     stream: "compaction",
     data: {
       phase: params.phase,
       ...(params.phase === "end" ? { completed: params.completed === true } : {}),
+      ...(params.episodeId ? { episodeId: params.episodeId } : {}),
     },
   });
 }
@@ -73,6 +91,20 @@ export const COMPACTION_REQUEST_SOURCE_VALUES = ["user", "agent", "auto"] as con
 
 export type CompactionRequestSource = (typeof COMPACTION_REQUEST_SOURCE_VALUES)[number];
 
+/**
+ * Why the runtime asked, when the request source is `auto`: the session's
+ * trigger, idle, or a request that did not fit (the provider's overflow, or
+ * no room left to reply). Recorded on the `requested` entry, so the session's
+ * list of compactions can say what started each (gateway/compaction-report-facts.ts).
+ */
+export const COMPACTION_AUTO_CAUSE_VALUES = ["trigger", "idle", "overflow"] as const;
+
+export type CompactionAutoCause = (typeof COMPACTION_AUTO_CAUSE_VALUES)[number];
+
+export function isCompactionAutoCause(value: unknown): value is CompactionAutoCause {
+  return typeof value === "string" && (COMPACTION_AUTO_CAUSE_VALUES as readonly string[]).includes(value);
+}
+
 export type CompactionRequestFacts = {
   /**
    * Deliberately NOT `source`: `data.source` already carries the literal
@@ -82,6 +114,8 @@ export type CompactionRequestFacts = {
   requestSource: CompactionRequestSource;
   /** An opaque requester id where there is one. Omitted for `auto`. */
   requestedBy?: string;
+  /** Only with `auto`: why the runtime asked. Absent on entries written before it was recorded. */
+  autoCause?: CompactionAutoCause;
   /** ISO 8601. */
   requestedAt: string;
 };
@@ -201,8 +235,11 @@ export type CompactionStatusEdgeRow = {
   state: CompactionStatusState;
 };
 
-/** The status edge a transcript message carries, if it carries one. */
-export function readCompactionStatusEdge(message: unknown): CompactionStatusEdgeRow | undefined {
+/** One status edge with everything its entry's data carries: who asked, the trigger, the outcome's diagnostics. */
+export type CompactionStatusEdgeData = CompactionStatusEdgeRow & { data: Readonly<Record<string, unknown>> };
+
+/** The status edge a transcript message carries, with its entry's whole data, if it carries one. */
+export function readCompactionStatusEdgeData(message: unknown): CompactionStatusEdgeData | undefined {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
@@ -223,7 +260,13 @@ export function readCompactionStatusEdge(message: unknown): CompactionStatusEdge
   if (!operationId || typeof state !== "string" || !COMPACTION_STATUS_STATE_VALUES.includes(state as never)) {
     return undefined;
   }
-  return { operationId, state: state as CompactionStatusState };
+  return { operationId, state: state as CompactionStatusState, data };
+}
+
+/** The status edge a transcript message carries, if it carries one. */
+export function readCompactionStatusEdge(message: unknown): CompactionStatusEdgeRow | undefined {
+  const edge = readCompactionStatusEdgeData(message);
+  return edge ? { operationId: edge.operationId, state: edge.state } : undefined;
 }
 
 /**
@@ -293,7 +336,39 @@ type CompactionStatusParams = {
   loadedTools?: readonly string[];
 };
 
+/**
+ * The compactor's reasons for a skip that means nothing needed compacting:
+ * no real conversation, pi's own refusal of a cut that leaves nothing before
+ * it (a chat whose only older turn is one long message), and the request
+ * service's word for a compactor that ran and found nothing.
+ */
+const NEEDLESS_SKIP_REASONS: ReadonlySet<string> = new Set([
+  "no real conversation messages",
+  "no_real_history",
+  "nothing to compact",
+  "nothing_to_compact",
+]);
+/** The same said in a context engine's own words, as `/compact` has always read them. */
+const NEEDLESS_SKIP_PHRASES = ["nothing to compact", "already compacted", "below threshold"] as const;
+
+/**
+ * A skip that means nothing needed compacting, as against one that could not
+ * reduce the thread. The one rule: the skipped entry's text and its `needless`
+ * mark, the end of the chat's episode (`benign`) and `/compact`'s silence all
+ * read it, so the chat, the settings modal and the command agree.
+ */
+export function isNeedlessCompactionSkip(reason: string | undefined): boolean {
+  if (reason === undefined) {
+    return true;
+  }
+  const text = reason.trim().toLowerCase();
+  return NEEDLESS_SKIP_REASONS.has(text) || NEEDLESS_SKIP_PHRASES.some((phrase) => text.includes(phrase));
+}
+
 function skippedCompactionStatusText(reason?: string): string {
+  if (isNeedlessCompactionSkip(reason)) {
+    return "Conversation compaction was not needed.";
+  }
   switch (reason) {
     case "base_prompt_exceeds_model_window":
       return "Conversation cannot be compacted enough for this model: the fixed part of the prompt (instructions and tools) is already larger than its context window. Start a new chat or pick a model with a bigger window.";
@@ -304,10 +379,6 @@ function skippedCompactionStatusText(reason?: string): string {
       return "Conversation compaction could not run: the most recent message and its replies are too large to keep whole for this model. Start a new chat, or remove the large attachment or pasted text from the last message.";
     case "keep_recent_consumed_history":
       return "Conversation compaction could not reduce the thread any further.";
-    case "no real conversation messages":
-    case "no_real_history":
-    case undefined:
-      return "Conversation compaction was not needed.";
     default:
       return "Conversation compaction did not reduce the thread.";
   }
@@ -325,7 +396,11 @@ function skippedCompactionStatusText(reason?: string): string {
  */
 function completedCompactionStatusText(loadedTools?: readonly string[]): string {
   const names = (loadedTools ?? []).map((name) => name.trim()).filter(Boolean);
-  const continuation = "The conversation was compacted; continue where you left off.";
+  // "Once", and where it ran: a kept part can show again the end of what the
+  // summary covers, and the request to compact, and without this the next reply
+  // told the operator of a second compaction (dev host, rolls 13 to 15).
+  const continuation =
+    "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.";
   if (names.length === 0) {
     return continuation;
   }
@@ -360,7 +435,7 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
     type: "compaction" as const,
     text: compactionStatusText(params.state, params.reason, params.loadedTools),
     severity:
-      params.state === "failed" || (params.state === "skipped" && params.reason)
+      params.state === "failed" || (params.state === "skipped" && !isNeedlessCompactionSkip(params.reason))
         ? ("warn" as const)
         : ("info" as const),
     rollupKey: COMPACTION_STATUS_ROLLUP_KEY,
@@ -374,11 +449,17 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.trigger ? { trigger: params.trigger } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
+      // Whether nothing needed compacting, on every skip: the chat says "not needed" only
+      // for true, words false as a refusal, and an entry with neither predates the mark.
+      ...(params.state === "skipped" ? { needless: isNeedlessCompactionSkip(params.reason) } : {}),
       ...(params.state === "requested" && params.request
         ? {
             requestSource: params.request.requestSource,
             requestedAt: params.request.requestedAt,
             ...(params.request.requestedBy ? { requestedBy: params.request.requestedBy } : {}),
+            ...(params.request.requestSource === "auto" && params.request.autoCause
+              ? { autoCause: params.request.autoCause }
+              : {}),
           }
         : {}),
       ...(params.state === "completed" && params.report ? params.report : {}),

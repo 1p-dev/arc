@@ -177,7 +177,7 @@ export async function transcribeAudioAttachments(params: {
     try {
       const mime = att.mimeType || "audio/webm";
       // Every provider in the chain gets the same hint; the next is tried only
-      // when one is out of billing or quota (recording-transcriber.ts).
+      // when one cannot serve on its account (recording-transcriber.ts).
       const transcribeAt = (filePath: string) =>
         transcribeWithRecordingChain(
           chain,

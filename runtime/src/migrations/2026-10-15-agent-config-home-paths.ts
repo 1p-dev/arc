@@ -74,6 +74,7 @@ import {
 } from "../config/agent-files.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../config/io.js";
+import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
 import { isConfigWriteConflictError, withConfigWriteLease } from "../config/write-transaction.js";
 import { AgentEntrySchema } from "../config/zod-schema.agent-runtime.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
@@ -175,10 +176,14 @@ function scanAgentFiles(
   const pending: PendingAgentFile[] = [];
   const refused: RefusedAgentFile[] = [];
   for (const file of readRawAgentFiles(env)) {
-    const next = normalizeLegacyAgentEntryPaths(file.agent, configHome);
-    if (next === file.agent) {
+    const paths = normalizeLegacyAgentEntryPaths(file.agent, configHome);
+    if (paths === file.agent) {
       continue;
     }
+    // A file rewritten for its paths loses memory search's retired key
+    // settings in the same write: the strict schema refuses them, and the
+    // reader drops them anyway (config/retired-memory-search-keys.ts).
+    const next = withoutRetiredAgentEntryKeys(paths);
     const checked = AgentEntrySchema.safeParse(next);
     if (checked.success) {
       pending.push({ ...file, next });

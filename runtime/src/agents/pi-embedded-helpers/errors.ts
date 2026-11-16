@@ -120,9 +120,9 @@ export const BILLING_ERROR_USER_MESSAGE = formatBillingErrorMessage();
 
 export function formatRevokedAuthTokenErrorMessage(provider?: string): string {
   if (provider?.trim().toLowerCase() === "openai-codex") {
-    return "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Providers.";
+    return "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Admin → Accounts.";
   }
-  return "The provider sign-in is no longer valid because its OAuth token was revoked. Reconnect this account under Settings → Providers.";
+  return "The provider sign-in is no longer valid because its OAuth token was revoked. Reconnect this account under Admin → Accounts.";
 }
 
 /**
@@ -143,8 +143,8 @@ export function formatModelUnavailableOnAccountMessage(provider?: string, model?
 export function formatAuthenticationErrorMessage(provider?: string): string {
   const providerName = provider?.trim();
   return providerName
-    ? `Authentication failed for ${providerName}. Reconnect this provider under Settings → Providers.`
-    : "Provider authentication failed. Reconnect the affected provider under Settings → Providers.";
+    ? `Authentication failed for ${providerName}. Reconnect this provider under Admin → Accounts.`
+    : "Provider authentication failed. Reconnect the affected provider under Admin → Accounts.";
 }
 
 /**
@@ -159,8 +159,8 @@ export function formatAuthenticationErrorMessage(provider?: string): string {
 export function formatTransientAuthErrorMessage(provider?: string): string {
   const providerName = provider?.trim();
   return providerName
-    ? `Authentication failed for ${providerName}; its sign-in refreshes automatically. If this repeats, check Settings → Providers.`
-    : "Provider authentication failed; sign-ins refresh automatically. If this repeats, check Settings → Providers.";
+    ? `Authentication failed for ${providerName}; its sign-in refreshes automatically. If this repeats, check Admin → Accounts.`
+    : "Provider authentication failed; sign-ins refresh automatically. If this repeats, check Admin → Accounts.";
 }
 
 /**

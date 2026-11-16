@@ -8,15 +8,14 @@ import {
   readHistoryMarker,
   sanitizeHistoryMessage,
 } from "../../agents/tools/sessions-history-format.js";
-import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import { getChatCatalogDb } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
-import { buildAgentPeerSessionKey, DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { harnessChannelChatKey, harnessStartedChat } from "../harness-chat-ownership.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
@@ -150,19 +149,11 @@ export function decodeInboxCursor(cursor: string): Position | undefined {
 
 /** The harness's `mcp` chat with each configured agent, whether or not it exists yet. */
 function harnessChannelChats(keyId: string): string[] {
-  return listAgentIds(loadConfig()).map((agentId) =>
-    buildAgentPeerSessionKey({
-      agentId,
-      channel: MCP_CHANNEL_ID,
-      accountId: DEFAULT_ACCOUNT_ID,
-      peerKind: "direct",
-      peerId: keyId,
-    }),
-  );
+  return listAgentIds(loadConfig()).map((agentId) => harnessChannelChatKey(agentId, keyId));
 }
 
 /** Chats the harness started that the catalogue saw active since `sinceMs`, newest first. */
-function startedChatsActiveSince(peerId: string, sinceMs: number, skip: ReadonlySet<string>): string[] {
+function startedChatsActiveSince(keyId: string, sinceMs: number, skip: ReadonlySet<string>): string[] {
   const rows = getChatCatalogDb()
     .prepare(
       `SELECT sessionKey FROM session_index
@@ -177,7 +168,7 @@ function startedChatsActiveSince(peerId: string, sinceMs: number, skip: Readonly
     if (skip.has(sessionKey)) {
       continue;
     }
-    if (loadSessionEntry(sessionKey).entry?.startedBy === peerId) {
+    if (harnessStartedChat(keyId, loadSessionEntry(sessionKey).entry?.startedBy)) {
       started.push(sessionKey);
     }
   }
@@ -243,7 +234,7 @@ function readChatRows(params: {
       }
       continue;
     }
-    if (!isChatHistoryMessage(message, { includeSystem: false, includeTools: false })) {
+    if (!isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true })) {
       continue;
     }
     const sanitized = sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false });
@@ -290,7 +281,7 @@ export function readHarnessInbox(params: {
   const channelChats = harnessChannelChats(params.keyId);
   const chats = [
     ...channelChats,
-    ...startedChatsActiveSince(peerId, floorTs - INBOX_READ_LIMITS.activitySlackMs, new Set(channelChats)),
+    ...startedChatsActiveSince(params.keyId, floorTs - INBOX_READ_LIMITS.activitySlackMs, new Set(channelChats)),
   ];
   const ready: Array<InboxRow & { position: Position }> = [];
   const truncated: string[] = [];

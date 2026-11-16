@@ -182,9 +182,11 @@ describe("tokens", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it("reads an un-prefixed app token only in the two token blocks", () => {
+  it("reads an un-prefixed app token only in the two token blocks, but the phone's room", () => {
+    // The phone's room is the app's own four safe-area tokens, which every surface reads instead of env() (the mobile
+    // shell plan, section 02, and safe-area-owners.test.ts): the full-screen views pad by --safe-top and --safe-bottom.
     const outside = css.replace(light, "{}").replace(dark, "{}");
-    expect(outside.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
+    expect(outside.match(/var\(--(?!uc-|safe-(?:top|right|bottom|left)\))[a-z0-9-]+/g) ?? []).toEqual([]);
     expect((light.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).length).toBeGreaterThan(5);
   });
 });
@@ -769,9 +771,14 @@ describe("the recipes lane's batch 1 against the demo (lane cards-polish)", () =
     expect(find('.ui-card .uc-row > .uc-icon + .uc-text[data-variant="caption"]')).toMatch(/margin-inline-start:\s*-4px/);
   });
 
-  it("puts a choice card's badge in its corner, its top line the overline's", () => {
+  it("puts a choice card's badge at the end of the overline's line, beside it and never over it", () => {
+    // Frank, 2026-11-13: "the badges are overlapping the title". The corner badge sat over a long overline.
     expect(find(".ui-card .uc-choice-top")).not.toMatch(/min-height|justify-content/);
-    expect(find(".ui-card .uc-choice-top > .uc-badge")).toMatch(/position:\s*absolute;\s*top:\s*12px;\s*right:\s*12px/);
+    expect(find(".ui-card .uc-choice-top")).toMatch(/display:\s*flex;\s*align-items:\s*flex-start;\s*gap:\s*8px/);
+    expect(find('.ui-card .uc-choice-top > .uc-text[data-variant="overline"]')).toMatch(/flex:\s*1 1 auto;\s*min-width:\s*0;\s*overflow-wrap:\s*anywhere/);
+    const badge = find(".ui-card .uc-choice-top > .uc-badge");
+    expect(badge).toMatch(/flex:\s*none;\s*margin:\s*-3px -2px -3px auto/);
+    expect(badge).not.toMatch(/position:\s*absolute/);
     expect(find(".ui-card .uc-choice-price small")).toMatch(/font-size:\s*12px;\s*color:\s*var\(--uc-muted-fg\);\s*font-weight:\s*500/);
   });
 });

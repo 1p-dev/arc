@@ -324,6 +324,8 @@ export type PlayerOneAuthDeviceCodeRequest = {
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
+  /** The origin of the request that carries the approval: what tells this instance's own page from a companion's listener. */
+  ownOrigin: string | null;
 };
 
 export type PlayerOneAuthServiceOptions = {

@@ -30,10 +30,13 @@ function toModelKey(provider?: string, model?: string): string | undefined {
   return `${p}/${m}`;
 }
 
+/**
+ * The plugin's own settings. It keeps no provider, model or account of its own
+ * (`defaultProvider`, `defaultModel` and `defaultAuthProfileId` are retired and
+ * removed on load; plan one-provider-connection, phase 7): a call runs on the
+ * model it names, else the agent's default, on that provider's connection.
+ */
 type PluginCfg = {
-  defaultProvider?: string;
-  defaultModel?: string;
-  defaultAuthProfileId?: string;
   allowedModels?: string[];
   maxTokens?: number;
   timeoutMs?: number;
@@ -74,25 +77,11 @@ export function createLlmTaskTool(api: PlayerOnePluginApi) {
       const primaryProvider = typeof primary === "string" ? primary.split("/")[0] : undefined;
       const primaryModel = typeof primary === "string" ? primary.split("/").slice(1).join("/") : undefined;
 
-      const provider =
-        (typeof params.provider === "string" && params.provider.trim()) ||
-        (typeof pluginCfg.defaultProvider === "string" && pluginCfg.defaultProvider.trim()) ||
-        primaryProvider ||
-        undefined;
+      const provider = (typeof params.provider === "string" && params.provider.trim()) || primaryProvider || undefined;
 
-      const model =
-        (typeof params.model === "string" && params.model.trim()) ||
-        (typeof pluginCfg.defaultModel === "string" && pluginCfg.defaultModel.trim()) ||
-        primaryModel ||
-        undefined;
+      const model = (typeof params.model === "string" && params.model.trim()) || primaryModel || undefined;
 
-      const authProfileId =
-        // oxlint-disable-next-line typescript/no-explicit-any
-        (typeof (params as any).authProfileId === "string" &&
-          // oxlint-disable-next-line typescript/no-explicit-any
-          (params as any).authProfileId.trim()) ||
-        (typeof pluginCfg.defaultAuthProfileId === "string" && pluginCfg.defaultAuthProfileId.trim()) ||
-        undefined;
+      const authProfileId = (typeof params.authProfileId === "string" && params.authProfileId.trim()) || undefined;
 
       const modelKey = toModelKey(provider, model);
       if (!provider || !model || !modelKey) {

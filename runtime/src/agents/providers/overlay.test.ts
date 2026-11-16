@@ -142,7 +142,7 @@ describe("applyProvidersOverlay", () => {
     expect(merged.label).toBe("kept");
   });
 
-  it("keeps a decisions endpoint's model list out of config: it is the judge's", () => {
+  it("keeps a decisions endpoint's model list, wire and rank out of config: they are the judge's", () => {
     upsertProvider(
       {
         id: "acme-decide",
@@ -150,7 +150,7 @@ describe("applyProvidersOverlay", () => {
         baseUrl: "https://decide.acme.example/v1",
         enabled: true,
         discovery: false,
-        meta: { decisionModels: ["decider-1"], label: "Acme" },
+        meta: { decisionModels: ["decider-1"], judgementApi: "typesafe", judgementFallbackRank: 2, label: "Acme" },
       },
       "connect",
     );
@@ -158,6 +158,8 @@ describe("applyProvidersOverlay", () => {
     const block = merged.models?.providers?.["acme-decide"] as Record<string, unknown> | undefined;
     expect(block).toMatchObject({ baseUrl: "https://decide.acme.example/v1", models: [], label: "Acme" });
     expect(block).not.toHaveProperty("decisionModels");
+    expect(block).not.toHaveProperty("judgementApi");
+    expect(block).not.toHaveProperty("judgementFallbackRank");
     expect(block).not.toHaveProperty("api");
   });
 });

@@ -65,7 +65,7 @@ tools.exec.approvalRunningNoticeMs
 
 ## Permission modes -- what an agent may run here
 
-Commands an agent runs on this computer, whichever host it names, follow its permission mode rather than `tools.exec.security` and `tools.exec.ask`: **Conservative** asks before every program not yet allowed, and asks for inline code, heredocs and disguised commands even for an allowed one; **Most things** runs the everyday tools (`ls`, `git`, `python3`, `curl`, the PDF and document tools such as `pdfinfo`, `weasyprint` and `pandoc`, and the like) and asks once for anything new; **Everything** runs anything. A card names every new program in the line, however it is chained or piped; a leading `cd` never asks. A recursive forced delete (`rm -rf` in any spelling) never runs on its first call in any mode: exec answers `confirm-required` with what each target is (a file or folder, where a link leads, inside the workspace or not, how much is under it, what git would lose) and a one-time token, and the agent runs the same command again with `confirm` and a `reason` once it has checked them. The token works once, for that exact command and folder, in that run, for about two minutes. Under Everything that is the only step; where the mode asks the operator about `rm`, the card follows the confirmation and offers Always like any other program, and Always spares the operator the card, never the agent's confirmation. The filesystem root, a home folder, Player One's state directory and config home, a protected path and a target a symlink takes out of the workspace are refused whatever the token or the allowlist says. A program answered Always runs from then on with any arguments, and one blocked on the Permissions tab never runs. The paired computer (`host: "node"`) keeps its own access mode, and a sandboxed agent's commands run in its jail. The modes live in the approvals file (the site default and each agent's own), and the operator sets them on the agent's **Advanced > Permissions** tab or the **Permissions** section of the notifications panel.
+Commands an agent runs on this computer, whichever host it names, follow its permission mode rather than `tools.exec.security` and `tools.exec.ask`: **Conservative** asks before every program not yet allowed, and asks for inline code, heredocs and disguised commands even for an allowed one; **Most things** runs the everyday tools (`ls`, `git`, `python3`, `curl`, the PDF and document tools such as `pdfinfo`, `weasyprint` and `pandoc`, and the like) and asks once for anything new; **Everything** runs anything. A card names every new program in the line, however it is chained or piped; a leading `cd` never asks. A recursive forced delete (`rm -rf` in any spelling) never runs on its first call in any mode: exec answers `confirm-required` with what each target is (a file or folder, where a link leads, inside the workspace or not, how much is under it, what git would lose) and a one-time token, and the agent runs the same command again with `confirm` and a `reason` once it has checked them. The token works once, for that exact command and folder, in that run, for about two minutes. Under Everything that is the only step; where the mode asks the operator about `rm`, the card follows the confirmation and offers Always like any other program, and Always spares the operator the card, never the agent's confirmation. The filesystem root, a home folder, Player One's state directory and config home, a protected path and a target a symlink takes out of the workspace are refused whatever the token or the allowlist says. A program answered Always runs from then on with any arguments, and one blocked on the Permissions tab never runs. The paired computer (`host: "node"`) keeps its own access mode, and a sandboxed agent's commands run in its jail. The modes live in the approvals file (the site default and each agent's own), and the operator sets them on the agent's **Settings > Permissions** tab or in a chat's **Chat settings**, under **All chats › Security** (the chat's agent's own level or **Use global default**, and under the **Global settings** line the **Default for all agents**, which leaves agents with their own level as they are).
 
 No agent changes permissions, its own or another agent's: a file tool or shell command that would write the approvals file, the config, the tool settings (`plugin-state.json`), an agent's record or the tool-group database is refused. To get more access, for itself or another agent, an agent calls `permission_request` (a mode, tools, or for a sandboxed agent it owns, workspace shares or admin rights) with one sentence of reason; the operator answers on a card in that chat, and the answer comes back as a turn. Ask for what the task needs, and do not ask the operator about it again while the card is waiting.
 
@@ -73,12 +73,10 @@ No agent changes permissions, its own or another agent's: a file tool or shell c
 
 ```
 tools.web.search.enabled
-tools.web.search.provider              -- auto-detected from API keys if omitted
+tools.web.search.provider              -- an old setting: read once into the Web Search list at boot, then ignored (the page and `models set` choose)
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
-tools.web.search.apiKey               -- native Player One vault SecretRef preferred
-tools.web.search.<provider>.apiKey    -- provider-specific native vault SecretRef
 
 tools.web.fetch.enabled
 tools.web.fetch.maxChars
@@ -89,24 +87,24 @@ tools.web.fetch.maxRedirects (default 3)
 tools.web.fetch.userAgent
 tools.web.fetch.readability            -- Readability HTML extraction
 tools.web.fetch.firecrawl.enabled
-tools.web.fetch.firecrawl.apiKey       -- native Player One vault SecretRef preferred
-tools.web.fetch.firecrawl.baseUrl
 tools.web.fetch.firecrawl.onlyMainContent (default: true)
 tools.web.fetch.firecrawl.maxAgeMs
 tools.web.fetch.firecrawl.timeoutSeconds
 ```
 
-Store new web-provider keys in the encrypted vault and bind `{source:"vault",provider:"player-one",id}` here. Existing ENV values remain available to legacy consumers until each consumer is converted and tested.
+Web search and web fetch's Firecrawl step run on the provider's connection, the one made on the Accounts page (Admin → Accounts); no key or endpoint goes in `tools.web`, and no key in the environment is used. Each search provider runs on one provider's connection: `brave` on Brave Search, `exa` on Exa, `tavily` on Tavily, `firecrawl` on Firecrawl, `gemini` on Google, `kimi` on Kimi (`moonshot`), `perplexity` on Perplexity, `openrouter` (Perplexity Sonar) on OpenRouter; `duckduckgo` needs none. To switch search on for a provider, connect it there, then set `provider` if "auto" would not pick it. "auto" takes the first provider whose connection can serve, else DuckDuckGo, and its answer then says no search provider is connected. A chosen provider that is not connected answers `provider_not_connected` and tells the operator to connect it on the Accounts page; it never switches to another provider, so the operator's choice holds.
 
 ## `tools.media` -- image/audio/video understanding
 
-`tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `baseUrl`, `headers`, `profile`, `preferredProfile`.
+`tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `profile` (the account of that provider's connection the entry must use; for transcription and video an entry whose account cannot serve is skipped), `preferredProfile` (the account it prefers).
+
+A provider entry takes its key and endpoint from the provider's connection on the Accounts page (Admin → Accounts), and from nothing else: there is no `baseUrl` or `headers` setting (retired, removed on load), and no key in the environment is used. Audio transcription and video description call the provider's API on that connection; image description runs on a chat model, as chat does. An entry whose model is turned off for its use (Turned off on Image Models or Voice Models; an entry that names no model stands for its provider's default) is skipped, and its attempt says so: it runs again once the operator turns the model back on.
 
 Per-modality:
 
 ```
 tools.media.image.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
-tools.media.audio.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
+tools.media.audio.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}   -- `models`: plain provider entries are read once into the Voice Models Transcription list; a command or an entry with settings of its own still runs first
 tools.media.video.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
 tools.media.concurrency
 ```

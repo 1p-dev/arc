@@ -1,6 +1,6 @@
 /**
  * Judge-facing summaries: jobs, runs, tasks and workers, the operator channel,
- * team messaging and the tools that provision, edit and fence agents.
+ * team messaging, teams, and the tools that provision, edit and fence agents.
  *
  * The hydrated `context_search` judge reads one of these per tool (never the
  * schema) to decide whether an agent about to do the work in its brief needs the
@@ -77,7 +77,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   worker_status:
     "Inspects one job worker by session key: its job, task and run, status, timestamps and whether the session can be resumed. Use it after worker_list has picked the worker.",
   worker_cancel:
-    "Records cancellation of one worker and sends it a cooperative stop message; its session is kept and later task writes from it are refused. To stop a whole job use job_cancel.",
+    "Stops one job worker at once: its running turn is cut, the cancellation is recorded and it is told why without being woken; its session is kept and later task writes from it are refused. To stop a whole job use job_cancel.",
 
   // ── Operator channel ──────────────────────────────────────────────────
   operator_ask:
@@ -99,6 +99,12 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   teammate_inbox:
     "Legacy audit view of a job's team messages, marking returned rows as read. Typed teammate posts already arrive in the transcript, so polling is rarely needed; teammate is the current messaging tool.",
 
+  // ── Teams ─────────────────────────────────────────────────────────────
+  team_list:
+    "Lists the teams in this chat's project with each member's role, title, notes and who it reports to, warning when a member is not in the project. Also one team by id, or the teams the caller is in. Changing teams is team_admin.",
+  team_admin:
+    "Makes, changes, duplicates and deletes teams and adds or removes members; a new team lands in this chat's project. The main agent changes any team and alone creates or deletes; a manager changes or duplicates its own team. Reading is team_list.",
+
   // ── Agent provisioning ────────────────────────────────────────────────
   agent_create:
     "Provisions a new agent with a workspace and bootstrap files. agent_forge is preferred for any new agent because it also gives it a role, skills and an avatar.",
@@ -118,6 +124,20 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Opens a bundled agent pack read-only, returning its folder and manifest (role, skills, welcome) so you can distill it into a new agent. For the synthesize-from-pack flow; installs nothing and creates no agent.",
   site_admin:
     "The main agent's admin switchboard: list and edit agents' identity and skills, read and update site config in validated batches, restart the gateway and run the post-update walkthrough. Tool policy is not editable here.",
+
+  // ── Arc ───────────────────────────────────────────────────────────────
+  journal:
+    "Arc's shared record: writes this session's status (active, waiting, blocked, stopped, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
+  lock: "The installation's locks on shared things (a test runner, a deploy target, a machine seat): claim, queue and be woken, release, see who holds what and why; claims time out on their own, and the operator can break one.",
+
+  // ── Machines ──────────────────────────────────────────────────────────
+  machines:
+    "The places work can run: this machine and servers over SSH, with what is installed and signed in (Claude Code, Codex), room, and who holds a seat. Gives the command to run something on one; adds, updates and removes servers.",
+
+  // ── Every session ─────────────────────────────────────────────────────
+  pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",
+  compaction:
+    "Reads and changes when this session or one below it compacts, how large its summary is and whether it compacts while idle, with what the settings come to in tokens and why idle does or does not apply.",
 
   // ── Sandboxed agents and their owner ──────────────────────────────────
   suggestion_record:

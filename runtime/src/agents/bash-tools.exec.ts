@@ -21,7 +21,11 @@ import {
   minSecurity,
   resolveExecPermissionMode,
 } from "../infra/exec-approvals.js";
-import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
+import {
+  type ExecMemoryClass,
+  resolveExecMemoryClass,
+  resolveExplicitExecMemoryMiB,
+} from "../infra/exec-memory-class.js";
 import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -67,6 +71,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
 import {
   DEFAULT_MAX_OUTPUT,
@@ -474,6 +479,7 @@ export function createExecTool(
         yieldMs?: number;
         background?: boolean;
         memoryClass?: "standard" | "lightweight";
+        memoryMiB?: number;
         timeout?: number;
         pty?: boolean;
         elevated?: boolean;
@@ -490,6 +496,10 @@ export function createExecTool(
 
       if (!params.command) {
         throw new Error("Provide a command to start.");
+      }
+      const nulByte = describeExecNulByte(params);
+      if (nulByte) {
+        throw new ToolInputError(nulByte);
       }
       // The agent's own confirmation of a confirm-class command, which needs a
       // reason (exec-confirm/gate.ts). Checked here, before anything is spent.
@@ -681,7 +691,6 @@ export function createExecTool(
           defaults?.operatorDeviceTurn ?? {
             sessionKey: defaults?.sessionKey,
             agentId: defaults?.agentId,
-            messageChannel: defaults?.messageProvider,
           },
           "computer",
         );
@@ -1202,13 +1211,17 @@ export function createExecTool(
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       if (!sandbox) {
         try {
-          const memoryClass: ExecMemoryClass = resolveExecMemoryClass({
-            requested: params.memoryClass,
-            command: params.command,
-            cwd: workdir,
-            env,
-            platform: process.platform,
-          });
+          const explicitMemoryMiB = resolveExplicitExecMemoryMiB(params.memoryMiB);
+          const memoryClass: ExecMemoryClass =
+            explicitMemoryMiB !== undefined
+              ? "explicit"
+              : resolveExecMemoryClass({
+                  requested: params.memoryClass,
+                  command: params.command,
+                  cwd: workdir,
+                  env,
+                  platform: process.platform,
+                });
           resolvedMemoryClass = memoryClass;
           const cgroupReader = new CgroupReader();
           const admission = await reserveExecMemoryBudgetWithWait({
@@ -1225,7 +1238,9 @@ export function createExecTool(
                 cfg,
                 containerLimitBytes: ceiling ? ceiling.ceilingBytes : memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
-                requestedMemoryMiB: memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
+                requestedMemoryMiB:
+                  explicitMemoryMiB ??
+                  (memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined),
               };
             },
             owner: {

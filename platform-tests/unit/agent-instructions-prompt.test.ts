@@ -22,7 +22,6 @@ const state = vi.hoisted(() => ({
   projectLookupThrows: false,
   suppressBasePrompt: false,
   sandboxed: false,
-  basePromptMode: "custom" as "custom" | "legacy",
   agentsFileEnabled: true,
 }));
 
@@ -73,7 +72,7 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
   STANDARD_BOOTSTRAP_FILES: ["AGENTS.md", "ROLE.md"],
   FORCE_DISABLED_FILES: [],
   getPromptConfigCached: async () => ({
-    basePrompt: { mode: state.basePromptMode },
+    basePrompt: { mode: "custom" },
     plugin: { appendText: "", jobContext: false, prependText: "", skillPreload: false },
   }),
   getEnabledCustomFiles: () => [],
@@ -233,7 +232,6 @@ import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builde
 
 type PromptResult = {
   systemPrompt?: string;
-  appendSystemContext?: string;
   appendFinalSystemContext?: string;
 };
 type PromptHandler = (
@@ -293,11 +291,7 @@ async function buildFor(
     { messages: [{ role: "user", content: "Hello" }] },
     { agentId, sessionKey, ...extra },
   );
-  return [
-    result.systemPrompt ?? "",
-    result.appendSystemContext ?? "",
-    result.appendFinalSystemContext ?? "",
-  ].join("\n\n");
+  return [result.systemPrompt ?? "", result.appendFinalSystemContext ?? ""].join("\n\n");
 }
 
 beforeEach(() => {
@@ -315,7 +309,6 @@ beforeEach(() => {
   state.projectLookupThrows = false;
   state.suppressBasePrompt = false;
   state.sandboxed = false;
-  state.basePromptMode = "custom";
   state.agentsFileEnabled = true;
   // The prompt file cache lives on globalThis and outlives a test file.
   delete (globalThis as Record<string, unknown>).__playerOnePromptFileCache;
@@ -607,23 +600,6 @@ describe("role coverage", () => {
     // Its own workspace file still reaches the prompt, once, as plain bootstrap.
     expect(prompt).toContain("## AGENTS.md");
     expect(prompt.split("Jail rule: stay in your lane.").length - 1).toBe(1);
-  });
-
-  it("still renders the hierarchy under the legacy base-prompt mode", async () => {
-    state.basePromptMode = "legacy";
-    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
-    writeSiteFile("Site rule.");
-    writeProjectFile("proj-alpha", "Project rule.");
-    writeAgentFile("main", "Agent rule.");
-
-    const prompt = await buildFor("main", "agent:main:aa:1");
-
-    const siteAt = prompt.indexOf(SITE_HEADING);
-    const projectAt = prompt.indexOf(PROJECT_HEADING);
-    const agentAt = prompt.indexOf(AGENT_HEADING);
-    expect(siteAt).toBeGreaterThan(-1);
-    expect(projectAt).toBeGreaterThan(siteAt);
-    expect(agentAt).toBeGreaterThan(projectAt);
   });
 
   it("excludes the engram agent, which owns a runtime-side prompt boundary", async () => {

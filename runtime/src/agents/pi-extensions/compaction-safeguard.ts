@@ -11,7 +11,7 @@ import { extractSections } from "../../auto-reply/reply/post-compaction-context.
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expansion.js";
+import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
@@ -26,7 +26,12 @@ import {
   type CompactionCoveredRange,
 } from "../compaction-prompt.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
-import { applyForcedCompactionTurnCut, resolveCompactionBranchBoundaryStart } from "../compaction-turn-cut.js";
+import {
+  applyForcedCompactionTurnCut,
+  moveCompactionCut,
+  resolveCompactionBranchBoundaryStart,
+  resolveKeptPartStart,
+} from "../compaction-turn-cut.js";
 import {
   COMPACTION_PREPARE_SOURCE_LOOP_HOLDER,
   CompactionCheckpointInvalidError,
@@ -38,13 +43,15 @@ import {
   warnIfCompactionArtifactExceedsSoftTarget,
 } from "../compaction.js";
 import { collectTextContentBlocks } from "../content-blocks.js";
+import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
+import { resolveApiKeyForProvider } from "../model-auth.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
   repairToolUseResultPairing,
   stripToolResultDetails,
 } from "../session-transcript-repair.js";
-import { isAgentTurnContextMessage } from "../system-message-context.js";
+import { isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
@@ -152,19 +159,104 @@ type MarkedCompactionSourceResult =
  * undefined for an entry that is only cited. A trailing-context copy is cited
  * and never summarised: it is the runtime's own context rather than anything
  * said, it would reach the summariser as `[User]: ...`, and the first call
- * after the compaction writes the current context afresh (#888).
+ * after the compaction writes the current context afresh (#888). A
+ * pinned-files copy is the same: the first call after the compaction reads the
+ * files again and writes them in full after the checkpoint, so a summary of
+ * them would only be a second, staler copy.
  */
 function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
   if (entry.type === "compaction") {
     return undefined;
   }
   const message = sessionEntryToContextMessages(entry)[0];
-  return message && isAgentTurnContextMessage(message) ? undefined : message;
+  return message && isRedeliveredContextMessage(message) ? undefined : message;
 }
 
-/** The messages the summariser reads: everything but trailing-context copies. */
-function withoutAgentTurnContext(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.filter((message) => !isAgentTurnContextMessage(message));
+/** The messages the summariser reads: everything but trailing-context and pinned-files copies. */
+function withoutRedeliveredContext(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.filter((message) => !isRedeliveredContextMessage(message));
+}
+
+/** The range a compaction replaces: its first and last entries, with their turn numbers and times. */
+function coveredRangeOfDiscardedEntries(discardedEntries: readonly SessionEntry[]): CompactionCoveredRange | undefined {
+  const firstEntry = discardedEntries[0];
+  const lastEntry = discardedEntries.at(-1);
+  const fromTs = firstEntry ? Date.parse(firstEntry.timestamp) : Number.NaN;
+  const toTs = lastEntry ? Date.parse(lastEntry.timestamp) : Number.NaN;
+  if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
+    return undefined;
+  }
+  return {
+    firstEntryId: firstEntry.id,
+    lastEntryId: lastEntry.id,
+    ...(readStampedTurnNo(firstEntry) === undefined ? {} : { firstTurnNo: readStampedTurnNo(firstEntry) }),
+    ...(readStampedTurnNo(lastEntry) === undefined ? {} : { lastTurnNo: readStampedTurnNo(lastEntry) }),
+    fromTs,
+    toTs,
+  };
+}
+
+// The closing note of a summary made in advance. Pi shows a summary as "the
+// conversation history before this point", but this one covers everything up
+// to its cut, so a kept part that starts earlier shows its end again just after
+// it, and the request to compact follows. Without the note, the next reply told
+// the operator of a second compaction and of steps done twice (dev host, rolls
+// 13 and 14).
+const SUMMARY_NOTE_KEPT_PART_REPEATS =
+  "Note from the runtime: the messages just after this summary repeat, word for word, the latest part of what it " +
+  "covers, so a step both show happened once. A request to compact straight after them is the one this compaction " +
+  "answered, not a second compaction.";
+const SUMMARY_NOTE_NOTHING_REPEATED =
+  "Note from the runtime: a request to compact straight after this summary is the one this compaction answered, " +
+  "not a second compaction.";
+
+/** The summary with its note, and with no note a model copied from an earlier summary. */
+function withPrecomputedSummaryNote(summary: string, keptPartRepeatsItsEnd: boolean): string {
+  let text = summary;
+  for (const note of [SUMMARY_NOTE_KEPT_PART_REPEATS, SUMMARY_NOTE_NOTHING_REPEATED]) {
+    text = text.split(note).join("");
+  }
+  const note = keptPartRepeatsItsEnd ? SUMMARY_NOTE_KEPT_PART_REPEATS : SUMMARY_NOTE_NOTHING_REPEATED;
+  return `${text.trimEnd()}\n\n${note}`;
+}
+
+/**
+ * The result for a summary a live attempt already made from the turn's own
+ * request (private-repo/1p/plans/compaction-cache-reuse): nothing is sent to
+ * a model here, only the range the summary replaces and the file lists are
+ * worked out. Undefined when that range cannot be read from the branch.
+ * `summaryEndEntryId` is the entry the summary was cut at, if known: a kept part
+ * that starts before it repeats the summary's end.
+ */
+function buildPrecomputedSummaryResult(params: {
+  summary: string;
+  operationId: string;
+  preparation: CompactionPreparation;
+  branchEntries: readonly SessionEntry[];
+  summaryEndEntryId?: string;
+}) {
+  const boundaryStart = resolveCompactionBranchBoundaryStart(params.branchEntries);
+  const firstKeptEntryIndex = params.branchEntries.findIndex(
+    (entry, index) => index >= boundaryStart && entry.id === params.preparation.firstKeptEntryId,
+  );
+  const coveredRange =
+    firstKeptEntryIndex > boundaryStart
+      ? coveredRangeOfDiscardedEntries(params.branchEntries.slice(boundaryStart, firstKeptEntryIndex))
+      : undefined;
+  if (!coveredRange) {
+    return undefined;
+  }
+  const { readFiles, modifiedFiles } = computeFileLists(params.preparation.fileOps);
+  const keptPartRepeatsItsEnd =
+    params.summaryEndEntryId !== undefined && params.summaryEndEntryId !== params.preparation.firstKeptEntryId;
+  return {
+    compaction: {
+      summary: withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd),
+      firstKeptEntryId: params.preparation.firstKeptEntryId,
+      tokensBefore: params.preparation.tokensBefore, // secret-scan-ok -- token count
+      details: { readFiles, modifiedFiles, operationId: params.operationId, coveredRange },
+    },
+  };
 }
 
 function buildMarkedCompactionSource(params: {
@@ -185,7 +277,7 @@ function buildMarkedCompactionSource(params: {
   }
   let retainedTrailMessages: AgentMessage[];
   try {
-    retainedTrailMessages = withoutAgentTurnContext(
+    retainedTrailMessages = withoutRedeliveredContext(
       params.branchEntries.slice(firstKeptEntryIndex).flatMap((entry) => sessionEntryToContextMessages(entry)),
     );
   } catch {
@@ -226,8 +318,8 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const historyMessages = withoutAgentTurnContext(params.preparation.messagesToSummarize);
-  const expectedMessages = [...historyMessages, ...withoutAgentTurnContext(params.preparation.turnPrefixMessages)];
+  const historyMessages = withoutRedeliveredContext(params.preparation.messagesToSummarize);
+  const expectedMessages = [...historyMessages, ...withoutRedeliveredContext(params.preparation.turnPrefixMessages)];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
@@ -290,22 +382,11 @@ function buildMarkedCompactionSource(params: {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
 
-  const firstEntry = discardedEntries[0];
-  const lastEntry = discardedEntries.at(-1);
-  const fromTs = firstEntry ? Date.parse(firstEntry.timestamp) : Number.NaN;
-  const toTs = lastEntry ? Date.parse(lastEntry.timestamp) : Number.NaN;
-  if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
+  const coveredRange = coveredRangeOfDiscardedEntries(discardedEntries);
+  if (!coveredRange) {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
   const historyMessageCount = historyMessages.length;
-  const coveredRange: CompactionCoveredRange = {
-    firstEntryId: firstEntry.id,
-    lastEntryId: lastEntry.id,
-    ...(readStampedTurnNo(firstEntry) === undefined ? {} : { firstTurnNo: readStampedTurnNo(firstEntry) }),
-    ...(readStampedTurnNo(lastEntry) === undefined ? {} : { lastTurnNo: readStampedTurnNo(lastEntry) }),
-    fromTs,
-    toTs,
-  };
   return {
     ok: true,
     source: {
@@ -1073,6 +1154,85 @@ async function readWorkspaceContextForSummary(): Promise<string> {
   }
 }
 
+/**
+ * Whatever cut was chosen, by Player One's policy, by a live attempt's own
+ * compaction call or by Pi, the continued conversation opens with some of the
+ * old one, word for word (operator, 2026-11-11). A cut that keeps less than
+ * the minimum, or no reply, is moved back; one that keeps enough is left alone.
+ */
+function withMinimumKeptPart(params: {
+  preparation: CompactionPreparation;
+  branchEntries: readonly SessionEntry[];
+  keepTokens: number;
+  operationId?: string;
+}): CompactionPreparation {
+  const { preparation } = params;
+  const keptPart = resolveKeptPartStart({
+    entries: params.branchEntries,
+    firstKeptEntryId: preparation.firstKeptEntryId,
+    keepTokens: params.keepTokens, // secret-scan-ok -- token count
+  });
+  const shortNote = keptPart.short ? ` short=${keptPart.short}` : "";
+  if (keptPart.firstKeptEntryId === preparation.firstKeptEntryId) {
+    if (keptPart.short) {
+      log.info(
+        `[compaction-safeguard] keptPart unchanged operationId=${params.operationId ?? "unknown"} ` +
+          `kept=${keptPart.keptTokens} minimum=${params.keepTokens}${shortNote}`,
+      );
+    }
+    return preparation;
+  }
+  const moved = moveCompactionCut({
+    preparation,
+    branchEntries: params.branchEntries,
+    firstKeptEntryId: keptPart.firstKeptEntryId,
+  });
+  if (!moved.ok) {
+    log.warn(
+      `[compaction-safeguard] keptPart could not move operationId=${params.operationId ?? "unknown"} ` +
+        `to=${keptPart.firstKeptEntryId} reason=${moved.reason}`,
+    );
+    return preparation;
+  }
+  log.info(
+    `[compaction-safeguard] keptPartMovedBack operationId=${params.operationId ?? "unknown"} ` +
+      `from=${preparation.firstKeptEntryId} to=${keptPart.firstKeptEntryId} ` +
+      `kept=${keptPart.keptTokens} minimum=${params.keepTokens}${shortNote}`,
+  );
+  return moved.preparation;
+}
+
+/**
+ * Where pi's registry found the provider's auth ("environment" when pi read a
+ * variable itself), or undefined when the registry cannot say.
+ */
+function registryAuthSource(registry: unknown, provider: string): string | undefined {
+  const status = (registry as { getProviderAuthStatus?: (id: string) => { source?: unknown } } | undefined)
+    ?.getProviderAuthStatus;
+  if (typeof status !== "function") {
+    return undefined;
+  }
+  try {
+    const source = status.call(registry, provider)?.source;
+    return typeof source === "string" ? source : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The provider's connection as chat's dispatch resolves it, or undefined when it has none. */
+async function resolveConnectionAuth(
+  provider: string,
+  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
+  agentDir: string | undefined,
+): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
+  try {
+    return await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "chat" });
+  } catch {
+    return undefined;
+  }
+}
+
 export default function compactionSafeguardExtension(api: ExtensionAPI): void {
   api.on("session_before_compact", async (event, ctx) => {
     const { customInstructions: eventInstructions, signal } = event;
@@ -1097,6 +1257,31 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         return { cancel: true };
       }
       preparation = adjusted.preparation;
+    }
+    if (runtime?.keptPartMinimumTokens) {
+      preparation = withMinimumKeptPart({
+        preparation,
+        branchEntries: event.branchEntries,
+        keepTokens: runtime.keptPartMinimumTokens, // secret-scan-ok -- token count
+        operationId: runtime.activeOperationId,
+      });
+    }
+    if (runtime?.precomputedSummary && runtime.activeOperationId) {
+      const precomputed = buildPrecomputedSummaryResult({
+        summary: runtime.precomputedSummary,
+        operationId: runtime.activeOperationId,
+        preparation,
+        branchEntries: event.branchEntries,
+        summaryEndEntryId: runtime.forcedFirstKeptEntryId,
+      });
+      if (precomputed) {
+        return precomputed;
+      }
+      // The range it replaces could not be read: the compactor below makes its own summary.
+      log.warn(
+        `[compaction-safeguard] precomputed summary could not be placed; compacting here instead ` +
+          `operationId=${runtime.activeOperationId}`,
+      );
     }
     const hasRealSummarizable = preparation.messagesToSummarize.some((message, index, messages) =>
       isRealConversationMessage(message, messages, index),
@@ -1160,8 +1345,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     }
 
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-    const apiKey = auth.ok ? auth.apiKey : undefined;
-    if (!apiKey) {
+    const registryKey = auth.ok ? auth.apiKey : undefined;
+    if (!registryKey) {
       log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
       recordCompactionRefusal({
         operationId: runtime?.activeOperationId,
@@ -1170,6 +1355,34 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       });
       return { cancel: true };
     }
+    // pi's registry falls back to a key in the environment for a provider with
+    // no credential it holds, under names of its own as well as ours, and a
+    // provider key in the environment never calls a provider (plan
+    // one-provider-connection, phase 7). When pi says its key came from the
+    // environment, or the key is one the environment holds, the call takes
+    // the connection's key from chat's dispatch instead, and with no
+    // connection it is refused. Bedrock on the host's AWS chain keeps pi's
+    // ambient marker: the AWS SDK signs the call.
+    let connectionKey: string | undefined;
+    if (
+      registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
+      isProviderKeyFromEnvironment(registryKey)
+    ) {
+      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir);
+      if (!connection) {
+        log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
+        recordCompactionRefusal({
+          operationId: runtime?.activeOperationId,
+          outcome: "skipped",
+          reason: "the compaction model's provider is not connected",
+        });
+        return { cancel: true };
+      }
+      if (connection.mode !== "aws-sdk" && connection.apiKey) {
+        connectionKey = connection.apiKey;
+      }
+    }
+    const apiKey: string = connectionKey ?? registryKey;
 
     try {
       const modelContextWindow = resolveContextWindowTokens(model);
@@ -1187,7 +1400,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       }
       // Trailing-context copies are not the conversation: the latest ask and
       // the identifiers are read from what was said.
-      const originalMessages = withoutAgentTurnContext([
+      const originalMessages = withoutRedeliveredContext([
         ...preparation.messagesToSummarize,
         ...preparation.turnPrefixMessages,
       ]);

@@ -1,0 +1,387 @@
+import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listProfilesForProvider } from "../auth-profiles/profiles.js";
+import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
+import { selectAuthProfile } from "../auth-profiles/select.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { resolveApiKeyForProvider } from "../model-auth.js";
+import { getKnownProvider } from "./known-providers.js";
+import { getProvider, type ProviderRecord } from "./store.js";
+
+/**
+ * THE ONE WAY a part other than chat's own dispatch asks for a provider: "this
+ * provider, for this use". It answers with the key, the endpoint and the
+ * account it chose, or with a reason it cannot, from the one connection the
+ * Accounts page (or an agent's `providers` tool) made: the credential store's
+ * accounts and the providers store's row, and nothing else. No environment
+ * variable, no inline config key, no synthetic local key and no store of a
+ * part's own is ever read, whatever the Vault's cutover state (operator,
+ * 2026-11-12: "providers are providers"; plan one-provider-connection).
+ *
+ * The account is chosen by chat dispatch's selector (`selectAuthProfile` over
+ * the canon availability verdict, so an account the operator switched off or
+ * one cooling down never serves), over the stored accounts alone and among the
+ * provider's API-key accounts:
+ * a part that calls a provider's HTTP API needs a key, and a sign-in account
+ * (an OAuth or token credential) is answered as `needs-api-key`. Resolving the
+ * chosen account by its id goes straight to that account in
+ * `resolveApiKeyForProvider`, which never reaches its environment, inline or
+ * synthetic steps.
+ *
+ * THE CALL NAMES ITS KIND (routing experience, lane 3). With `kind`, an
+ * account the operator kept out of the kind (its stored place, judged by the
+ * canon rule among the API keys the seam hands out) is passed over while
+ * another of the provider's accounts may serve it, so a key that is on
+ * for chat and off for images never makes an image beside one that is on. When
+ * every account is kept out, a call `onPurpose` (it names the provider or the
+ * model, or the operator allowed the model) still takes one, and an
+ * `automatic` call is refused as `kept-out`. Without `kind` every account is
+ * read, as before; the guard (phase 8) holds the callers that still pass none.
+ *
+ * The judge's service takes its connection check, account, key and endpoint
+ * from here (judge/service.ts), so there is one copy of each.
+ */
+
+/** Why a provider cannot be used for a part: a closed set, read as a value, never as a sentence. */
+export const PROVIDER_ACCESS_REASONS = [
+  "not-connected",
+  "switched-off",
+  "unavailable",
+  "needs-api-key",
+  "kept-out",
+] as const;
+export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
+
+/** The reasons a call that names no automatic kind is answered with: `kept-out` is only an automatic call's. */
+export type ProviderConnectionReason = Exclude<ProviderAccessReason, "kept-out">;
+
+/**
+ * A refusal as a page reads it, which asks with no kind: never `kept-out`, read
+ * as `unavailable` should a caller ever pass an automatic kind through it.
+ */
+export function connectionReasonOf(reason: ProviderAccessReason): ProviderConnectionReason {
+  return reason === "kept-out" ? "unavailable" : reason;
+}
+
+export type ProviderAccess =
+  | { ok: true; provider: string; apiKey: string; baseUrl?: string; profileId: string }
+  | { ok: false; provider: string; reason: ProviderAccessReason };
+
+/**
+ * Whether a provider's stored accounts can serve a call, and which one would.
+ * `accounts-off`: every account is switched off by the operator;
+ * `accounts-unavailable`: none can serve for another reason (cooling down,
+ * failed). With no stored account at all the answer is `usable` with no
+ * account: `providerAccessStatus` has answered `not-connected` before it asks.
+ */
+export type ProviderAccount =
+  | { usable: true; profileId?: string }
+  | { usable: false; reason: "accounts-off" | "accounts-unavailable" | "accounts-kept-out" };
+
+/** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
+export type ProviderAccessUse = {
+  /** The kind of use the account serves: an account kept out of it is passed over while another can serve. */
+  kind?: RoutableKind;
+  /** The call names the provider or the model: a kept-out account may serve when no other can. */
+  onPurpose?: boolean;
+  /** Player One chose the provider by itself: with every account kept out of `kind`, the call is refused (`kept-out`). */
+  automatic?: boolean;
+  /**
+   * Player One chose a row the operator allowed for `kind` (its model's "always" switch). Allowing a model is not the
+   * yes for an account that bills (Frank, 2026-11-16): a kept-out account serves it when no other can only if that
+   * account cannot add to a bill. Read only when the call is not `onPurpose`.
+   */
+  allowed?: boolean;
+};
+
+/**
+ * The use of a call on one row of `kind`: a row the call or the operator NAMED for it (on purpose: any account may
+ * serve), a row the operator ALLOWED that Player One chose by itself (`allowed`: a kept-out account serves only if it
+ * cannot bill), or one the list chose by itself (`automatic`).
+ */
+export function rowUse(kind: RoutableKind, row: { named: boolean; allowed?: boolean }): ProviderAccessUse {
+  if (row.named) {
+    return { kind, onPurpose: true, automatic: false };
+  }
+  return { kind, onPurpose: false, automatic: true, ...(row.allowed ? { allowed: true } : {}) };
+}
+
+/** What the answer reads; tests replace these. */
+export type ProviderAccessDeps = {
+  authStore: (agentDir?: string) => AuthProfileStore;
+  providerRow: (provider: string) => ProviderRecord | undefined;
+  resolveKey: (params: {
+    provider: string;
+    profileId: string;
+    cfg?: PlayerOneConfig;
+    agentDir?: string;
+  }) => Promise<string | undefined>;
+  now: () => number;
+};
+
+const log = createSubsystemLogger("provider-access");
+
+/** The production readers: the real credential store, providers store and key resolution. */
+export const productionProviderAccessDeps: ProviderAccessDeps = {
+  authStore: (agentDir) => ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+  providerRow: (provider) => {
+    try {
+      return getProvider(provider);
+    } catch {
+      // The providers store is absent in some embedded and test contexts. No
+      // row means no operator override: the registry's facts apply.
+      return undefined;
+    }
+  },
+  resolveKey: async ({ provider, profileId, cfg, agentDir }) =>
+    (await resolveApiKeyForProvider({ provider, profileId, cfg, agentDir, apiKeyOnly: true })).apiKey,
+  now: () => Date.now(),
+};
+
+/**
+ * The production readers over a credential store the caller holds, in place
+ * of the agent's own: a caller handed a store (image generation's live tests
+ * pass one) reads that store's accounts and their keys, and still nothing else.
+ */
+export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAccessDeps {
+  return {
+    ...productionProviderAccessDeps,
+    authStore: () => store,
+    resolveKey: async ({ provider, profileId, cfg, agentDir }) =>
+      (await resolveApiKeyForProvider({ provider, profileId, cfg, agentDir, store, apiKeyOnly: true })).apiKey,
+  };
+}
+
+/** True when the operator switched the provider off on the Accounts page. */
+export function isProviderSwitchedOff(
+  provider: string,
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): boolean {
+  return deps.providerRow(provider)?.enabled === false;
+}
+
+/** The provider's endpoint: the connection's own row, else the known-providers registry. */
+export function providerEndpoint(
+  provider: string,
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): string | undefined {
+  return deps.providerRow(provider)?.baseUrl ?? getKnownProvider(provider)?.baseUrl;
+}
+
+/**
+ * The account a call on `provider` would use, by chat dispatch's selector over
+ * the stored accounts alone: `selectAuthProfile` over the canon availability
+ * verdict, so an account the operator switched off (for a while or for good) is
+ * never chosen and its key is never read. `exclude` leaves accounts out of the
+ * choice (the seam leaves out those that are not API keys). An order the
+ * operator stored (`store.order`) still sets the candidates.
+ *
+ * The config is deliberately not passed: `auth.profiles` (and the legacy
+ * `auth.order`) is a registry only the sign-in flows write, and the selector
+ * reads a non-empty one as the provider's complete account set, so an API key
+ * connected beside a sign-in (xAI's SuperGrok plus a key) was never a
+ * candidate and the part answered `unavailable`. The connection is the
+ * credential store and the providers row, and nothing else.
+ */
+function accountFromStore(
+  store: AuthProfileStore,
+  provider: string,
+  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number } & ProviderAccessUse,
+): ProviderAccount {
+  const select = (exclude: ReadonlySet<string> | undefined) =>
+    selectAuthProfile({
+      store,
+      provider,
+      exclude,
+      preferredProfile: params.preferredProfile,
+      now: params.now,
+    });
+  // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
+  // passed over while another may serve it, and a sign-in that serves the kind never hides a key the call can use.
+  const keptOut = params.kind ? keptOutOfKind(store, provider, params.kind, params.exclude) : undefined;
+  // An account a call names on purpose is its own: it stays a candidate whatever its place.
+  if (keptOut && params.onPurpose && params.preferredProfile) {
+    keptOut.delete(params.preferredProfile);
+  }
+  let selection = select(keptOut ? new Set([...(params.exclude ?? []), ...keptOut]) : params.exclude);
+  if (keptOut && keptOut.size > 0 && (!selection.profileId || selection.allInCooldown)) {
+    // An allowed row may take only the kept-out accounts that cannot bill; one that can needs its own yes for the kind.
+    const billing =
+      !params.onPurpose && params.allowed ? [...keptOut].filter((id) => storedProfileCanBill(store, id)) : [];
+    const liftable = params.onPurpose ? keptOut.size : params.allowed ? keptOut.size - billing.length : 0;
+    if (params.automatic && liftable === 0) {
+      return { usable: false, reason: "accounts-kept-out" };
+    }
+    // Chosen on purpose: an account kept out of the kind serves it when no other can.
+    selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
+  }
+  if (selection.order.length === 0) {
+    return { usable: true };
+  }
+  if (selection.profileId && !selection.allInCooldown) {
+    return { usable: true, profileId: selection.profileId };
+  }
+  const everyOff = selection.order.every((profileId) =>
+    isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
+  );
+  return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+}
+
+/** The provider's accounts, outside `exclude`, whose place for `kind` keeps them out of automatic use (canon rule). */
+function keptOutOfKind(
+  store: AuthProfileStore,
+  provider: string,
+  kind: RoutableKind,
+  exclude: ReadonlySet<string> | undefined,
+): Set<string> {
+  return new Set(
+    listProfilesForProvider(store, provider).filter(
+      (profileId) =>
+        !exclude?.has(profileId) &&
+        !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind) }).routable,
+    ),
+  );
+}
+
+/** Which account would serve, or why none can: the access decision without reading a key. */
+export type ProviderAccessStatus =
+  | { ok: true; provider: string; profileId: string }
+  | { ok: false; provider: string; reason: ProviderAccessReason };
+
+/**
+ * Whether `provider`'s connection can serve a part other than chat, and which
+ * account would, without reading the key: what a list of choices (the admin
+ * model pages, through models.purposes) shows, so it says what the part will
+ * find when it calls `resolveProviderAccess`. `preferredProfile` names the
+ * account a part's own setting prefers (a media entry's `profile`): it is
+ * chosen when it is one of the provider's API-key accounts and can serve now,
+ * else the account the rule chooses, as chat dispatch treats a preference.
+ */
+export function providerAccessStatus(
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): ProviderAccessStatus {
+  const provider = params.provider.trim().toLowerCase();
+  const refuse = (reason: ProviderAccessReason): ProviderAccessStatus => ({ ok: false, provider, reason });
+  let store: AuthProfileStore;
+  try {
+    store = deps.authStore(params.agentDir);
+  } catch (err) {
+    log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
+    return refuse("unavailable");
+  }
+  const accounts = listProfilesForProvider(store, provider);
+  if (accounts.length === 0) {
+    return refuse("not-connected");
+  }
+  if (isProviderSwitchedOff(provider, deps)) {
+    return refuse("switched-off");
+  }
+  const signIns = new Set(accounts.filter((profileId) => store.profiles[profileId]?.type !== "api_key"));
+  if (signIns.size === accounts.length) {
+    return refuse("needs-api-key");
+  }
+  const account = accountFromStore(store, provider, {
+    exclude: signIns,
+    preferredProfile: params.preferredProfile?.trim() || undefined,
+    now: deps.now(),
+    kind: params.kind,
+    onPurpose: params.onPurpose,
+    automatic: params.automatic,
+    allowed: params.allowed,
+  });
+  if (!account.usable) {
+    if (account.reason === "accounts-kept-out") {
+      log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
+      return refuse("kept-out");
+    }
+    return refuse(account.reason === "accounts-off" ? "switched-off" : "unavailable");
+  }
+  if (!account.profileId) {
+    // API-key accounts exist, and none is eligible to be chosen (an expired or
+    // mismatched credential, or a stored order that leaves the key out): none
+    // can serve now.
+    // Debug: the model pages ask on every read, and the state persists.
+    log.debug(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
+    return refuse("unavailable");
+  }
+  return { ok: true, provider, profileId: account.profileId };
+}
+
+/**
+ * The key and endpoint `provider`'s connection gives a part other than chat,
+ * or the reason it gives none. Never throws for an expected refusal.
+ */
+export async function resolveProviderAccess(
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): Promise<ProviderAccess> {
+  const status = providerAccessStatus(params, deps);
+  if (!status.ok) {
+    return status;
+  }
+  const { provider, profileId } = status;
+  let apiKey: string | undefined;
+  try {
+    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir });
+  } catch (err) {
+    log.warn(
+      `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,
+    );
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!apiKey?.trim()) {
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  const baseUrl = providerEndpoint(provider, deps);
+  return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
+}
+
+/**
+ * The key and endpoint of ONE named account, for a test of that account (Test
+ * on the Accounts page, `providers.testAccount`). Nothing is chosen: the
+ * account is the one named, and no availability verdict applies, because
+ * testing an account the operator parked or one cooling down is theirs to ask
+ * for (the Accounts page keeps Test on such a row). Still the credential store
+ * and the providers row alone: a missing account is `not-connected`, a sign-in
+ * is no key (`needs-api-key`), and a key that will not resolve is
+ * `unavailable`.
+ */
+export async function resolveAccountConnection(
+  params: { provider: string; profileId: string; cfg?: PlayerOneConfig; agentDir?: string },
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): Promise<ProviderAccess> {
+  const provider = params.provider.trim().toLowerCase();
+  const profileId = params.profileId.trim();
+  let store: AuthProfileStore;
+  try {
+    store = deps.authStore(params.agentDir);
+  } catch (err) {
+    log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!listProfilesForProvider(store, provider).includes(profileId)) {
+    return { ok: false, provider, reason: "not-connected" };
+  }
+  if (store.profiles[profileId]?.type !== "api_key") {
+    return { ok: false, provider, reason: "needs-api-key" };
+  }
+  let apiKey: string | undefined;
+  try {
+    apiKey = await deps.resolveKey({ provider, profileId, cfg: params.cfg, agentDir: params.agentDir });
+  } catch (err) {
+    log.warn(
+      `evt=provider_access_key_unresolved provider=${provider} profile=${profileId} error=${formatErrorMessage(err)}`,
+    );
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!apiKey?.trim()) {
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  const baseUrl = providerEndpoint(provider, deps);
+  return { ok: true, provider, apiKey, profileId, ...(baseUrl ? { baseUrl } : {}) };
+}

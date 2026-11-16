@@ -562,7 +562,7 @@ export function describeChatAttachmentUploadError(error: unknown): string {
   // quota, model retired), not that the local upload failed. Surface
   // something the operator can act on instead of the raw token.
   if (/^\s*(unauthorized|401|forbidden|403)\s*$/i.test(message) || /\b(401|403)\b\s*[:-]/.test(message)) {
-    return "The model provider rejected the request (auth failed). Check your provider credentials in Settings → Providers, or try a different model.";
+    return "The model provider rejected the request (auth failed). Check your provider credentials in Admin → Accounts, or try a different model.";
   }
   // A dropped connection arrives as the fetch layer's own wording -- "Failed
   // to fetch", "NetworkError when attempting to fetch resource", "Load

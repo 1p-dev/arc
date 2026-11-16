@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
 
 const log = createSubsystemLogger("providers-store");
@@ -30,6 +31,7 @@ const log = createSubsystemLogger("providers-store");
 // ALTER TABLEs below run on an existing store: a migration whose version does
 // not move never executes and ships as a fix that does nothing.
 const SCHEMA_VERSION = 2;
+const readProvidersSchema = readSettingsSchema("providers_settings", "value_json");
 
 export interface ProviderRecord {
   id: string;
@@ -45,6 +47,11 @@ export interface ProviderRecord {
   discovery: boolean;
   /** Non-secret display/connection metadata (labels, default ctx, headers). */
   meta?: Record<string, unknown>;
+  /**
+   * The order the row was added in, kept so a read lists providers the same way
+   * every time. NOT an operator order, and nothing writes it after the insert:
+   * the operator's provider order is the routing store's `providerOrder`.
+   */
   position: number;
   /**
    * When the row last changed, epoch ms. **NULL means "changed before this was
@@ -199,6 +206,15 @@ function open(): StoreState | null {
     // database that is not already in WAL. 5000 matches the value the sessions,
     // usage and player-one-db stores already use.
     db.exec("PRAGMA busy_timeout = 5000;");
+    // A file this build would migrate is copied first, before the WAL pragma
+    // writes to it; a copy that cannot be made leaves it unmigrated and the
+    // store unavailable, as any failed open does.
+    try {
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readProvidersSchema });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };
@@ -331,17 +347,17 @@ export function getProvider(id: string): ProviderRecord | undefined {
 
 /**
  * Create or replace one provider. Throws on store failure -- writes must never
- * silently no-op. A new provider with no explicit position is appended last.
+ * silently no-op. A new provider is appended last; an existing one keeps its place.
  */
 export function upsertProvider(
-  rec: Omit<ProviderRecord, "position" | "updatedAt" | "updatedBy"> & { position?: number },
+  rec: Omit<ProviderRecord, "position" | "updatedAt" | "updatedBy">,
   source: ProviderWriteSource,
 ): void {
   const s = open();
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  const position = typeof rec.position === "number" && Number.isFinite(rec.position) ? rec.position : nextPosition(s);
+  const position = nextPosition(s);
   s.db
     .prepare(
       // `enabled` is operator intent (the provider arm of the three-level
@@ -354,7 +370,7 @@ export function upsertProvider(
        ON CONFLICT(id) DO UPDATE SET
          type = excluded.type, base_url = excluded.base_url, api = excluded.api,
          enabled = excluded.enabled, discovery = excluded.discovery,
-         meta_json = excluded.meta_json, position = excluded.position,
+         meta_json = excluded.meta_json,
          updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     )
     .run(
@@ -396,25 +412,6 @@ export function setProviderEnabled(id: string, enabled: boolean, source: Provide
   s.db
     .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
     .run(enabled ? 1 : 0, Date.now(), source, id);
-  bump(s);
-}
-
-/** Set the display/iteration order; ids not listed keep their relative order after. */
-export function setProviderOrder(ids: string[]): void {
-  const s = open();
-  if (!s) {
-    throw new Error("providers store unavailable");
-  }
-  const tx = s.db;
-  tx.exec("BEGIN");
-  try {
-    const update = tx.prepare(`UPDATE providers SET position = ? WHERE id = ?`);
-    ids.forEach((id, index) => update.run(index, id));
-    tx.exec("COMMIT");
-  } catch (err) {
-    tx.exec("ROLLBACK");
-    throw err;
-  }
   bump(s);
 }
 

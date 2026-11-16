@@ -27,8 +27,6 @@ import {
   VaultCredentialKindChangeError,
   VaultCredentialNameOwnedError,
 } from "../../vault/user-prompt-vault.js";
-import { listVoiceCredentials, removeVoiceCredential } from "../../voice/credentials.js";
-import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
 import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../workspaces/file-cache.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -72,7 +70,6 @@ const MEDIA_STORE_INBOUND_DIR = ["inbound"] as const;
 /** Where a chat workspace keeps its copies of received media. */
 const WORKSPACE_INBOUND_MEDIA_DIR = INBOUND_MEDIA_RELATIVE_DIR.split("/");
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
-const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
 const VAULT_BASE_PATH = "/__jobs__/vault";
 const DEVICE_BOOTSTRAP_BASE_PATH = "/__jobs__/device-bootstrap";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
@@ -754,105 +751,6 @@ async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<
     req.on("end", () => resolveBody(Buffer.concat(chunks)));
     req.on("error", rejectBody);
   });
-}
-
-async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, UPLOAD_CORS_HEADERS);
-    res.end();
-    return;
-  }
-
-  if (!checkBearerAuth(req)) {
-    json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
-    return;
-  }
-
-  if (req.method !== "POST") {
-    json(res, 405, { error: "method_not_allowed", message: "Use POST" });
-    return;
-  }
-
-  let payload: any = {};
-  try {
-    const raw = await readRequestBody(req, 256 * 1024);
-    payload = raw.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      json(res, 400, { error: "invalid_json", message: "Invalid JSON body" });
-      return;
-    }
-    json(res, 400, {
-      error: "invalid_body",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return;
-  }
-
-  const action = url.pathname.slice(`${VOICE_CREDENTIAL_BASE_PATH}/`.length);
-
-  try {
-    if (action === "upsert") {
-      if (
-        payload?.apiKey !== undefined ||
-        payload?.api_key !== undefined ||
-        payload?.token !== undefined ||
-        payload?.key !== undefined ||
-        payload?.secret !== undefined
-      ) {
-        json(res, 400, {
-          error: "raw_credential_rejected",
-          message: "Raw voice credentials are forbidden. Use credentialRef from secure browser capture.",
-        });
-        return;
-      }
-      const result = await linkVoiceCredentialRef(
-        {
-          provider: payload?.provider,
-          credentialRef: payload?.credentialRef ?? payload?.credential_ref,
-          projectId: payload?.projectId ?? payload?.project_id,
-        },
-        {
-          stateDir: getStateDir(),
-        },
-      );
-      json(res, 200, { ok: true, ...result });
-      return;
-    }
-
-    if (action === "list") {
-      json(res, 200, {
-        ok: true,
-        credentials: listVoiceCredentials(getStateDir()),
-      });
-      return;
-    }
-
-    if (action === "remove") {
-      const removed = await removeVoiceCredential(
-        getStateDir(),
-        payload?.credentialId ?? payload?.credential_id,
-        undefined,
-        payload?.projectId ?? payload?.project_id,
-      );
-      if (!removed) {
-        json(res, 404, {
-          error: "voice_credential_not_found",
-          message: "Voice credential not found.",
-        });
-        return;
-      }
-      json(res, 200, { ok: true, removed: true });
-      return;
-    }
-
-    json(res, 404, { error: "not_found", message: "Unknown voice credential endpoint." });
-  } catch (error) {
-    json(res, 500, {
-      error: "voice_credential_error",
-      message: error instanceof Error ? error.message : String(error),
-    });
-  }
 }
 
 async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
@@ -2190,11 +2088,6 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname === WORKSPACE_UPLOAD_BASE_PATH || url.pathname.startsWith(`${WORKSPACE_UPLOAD_BASE_PATH}/`)) {
     await handleWorkspaceUpload(req, res, url);
-    return true;
-  }
-
-  if (url.pathname === VOICE_CREDENTIAL_BASE_PATH || url.pathname.startsWith(`${VOICE_CREDENTIAL_BASE_PATH}/`)) {
-    await handleVoiceCredential(req, res, url);
     return true;
   }
 

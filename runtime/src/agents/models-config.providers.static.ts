@@ -11,6 +11,7 @@ export {
   buildNvidiaProvider,
   buildOpenAICodexProvider,
   buildOpenrouterProvider,
+  buildPerplexityProvider,
   buildQianfanProvider,
   buildSyntheticProvider,
   buildTogetherProvider,

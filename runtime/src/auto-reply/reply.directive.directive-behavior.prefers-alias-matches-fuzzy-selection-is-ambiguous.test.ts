@@ -46,17 +46,22 @@ function makeModelDefinition(id: string, name: string): ModelDefinitionConfig {
 }
 
 /**
- * A provider entry that only carries a credential: enough for the router to
- * count the provider as CONNECTED (connectedProviderIds) without adding models.
+ * A provider entry with no models. Anthropic's catalogue row counts as
+ * connected only through an account for it (ANTHROPIC_ACCOUNT): a key on the
+ * row is retired and removed on load.
  */
 function makeConnectedProvider(baseUrl: string) {
   return {
     baseUrl,
-    apiKey: "sk-test", // pragma: allowlist secret
     api: "anthropic-messages" as const,
     models: [],
   };
 }
+
+/** The account that connects Anthropic for the router (connectedProviderIds). */
+const ANTHROPIC_ACCOUNT = {
+  profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" as const } },
+};
 
 function makeModelSwitchConfig(home: string) {
   return makeWhatsAppDirectiveConfig(home, {
@@ -95,6 +100,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
         },
       },
     },
+    auth: ANTHROPIC_ACCOUNT,
     session: { store: storePath },
   } as unknown as PlayerOneConfig);
 }
@@ -302,6 +308,7 @@ describe("directive behavior", () => {
               },
             },
           },
+          auth: ANTHROPIC_ACCOUNT,
           session: { store: storePath },
         }),
       );
@@ -336,6 +343,17 @@ describe("directive behavior", () => {
                 type: "api_key",
                 provider: "anthropic",
                 key: "sk-test-1234567890",
+              },
+              // The credential store is what connects a provider to the router, so
+              // the account that makes Anthropic connected also makes the router
+              // enforce the connected set. The config's default chain names
+              // openai/gpt-4.1-mini, so openai holds an account too; without one
+              // the chain is dropped, and a catalogue the e2e mocks leave
+              // unprimed names no implicit model, which refuses the turn.
+              "openai:default": {
+                type: "api_key",
+                provider: "openai",
+                key: "openai-test-key",
               },
             },
           },

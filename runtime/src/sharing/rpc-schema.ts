@@ -10,6 +10,13 @@ import { Type } from "@sinclair/typebox";
 const ShareId = Type.String({ minLength: 1, maxLength: 64 });
 const SessionKeyParam = Type.String({ minLength: 1, maxLength: 512 });
 const Tabs = Type.Array(Type.Object({ tabId: Type.String({ minLength: 1, maxLength: 64 }) }), { maxItems: 200 });
+const OperatorLabel = Type.Union([Type.Literal("name"), Type.Literal("operator")]);
+/** A read-only copy's link segment: 43 base64url characters. */
+const CopyLinkSegment = Type.String({ minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" });
+/** The ids of a read-only copy's offered files the operator does not share. */
+const ReadonlyExcluded = Type.Array(Type.String({ minLength: 1, maxLength: 22, pattern: "^[A-Za-z0-9_-]{1,22}$" }), {
+  maxItems: 500,
+});
 const ExpiresInDays = Type.Union([Type.Number({ exclusiveMinimum: 0, maximum: 3650 }), Type.Null()]);
 
 export const SHARES_RPC_PARAMS = {
@@ -18,7 +25,9 @@ export const SHARES_RPC_PARAMS = {
   create: Type.Object({
     // Required for `files` and `chat`, which are made in a chat; the `agent` kind names a publication instead.
     sessionKey: Type.Optional(SessionKeyParam),
-    kind: Type.Optional(Type.Union([Type.Literal("files"), Type.Literal("agent"), Type.Literal("chat")])),
+    kind: Type.Optional(
+      Type.Union([Type.Literal("files"), Type.Literal("agent"), Type.Literal("chat"), Type.Literal("readonly")]),
+    ),
     name: Type.Optional(Type.String({ maxLength: 200 })),
     documents: Type.Optional(Tabs),
     expiresInDays: Type.Optional(ExpiresInDays),
@@ -28,6 +37,11 @@ export const SHARES_RPC_PARAMS = {
     publicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     terms: Type.Optional(Type.Unknown()),
+    // The `readonly` kind: a read-only copy of the chat (never its tool steps), and how the operator is named.
+    operatorLabel: Type.Optional(OperatorLabel),
+    live: Type.Optional(Type.Boolean()),
+    // No choice of who can open it (Frank, 16 Nov): an ask for one is refused, never made into an open copy.
+    access: Type.Optional(Type.Never()),
   }),
   update: Type.Union([
     Type.Object(
@@ -47,6 +61,17 @@ export const SHARES_RPC_PARAMS = {
         name: Type.Optional(Type.String({ maxLength: 200 })),
         showPresence: Type.Optional(Type.Boolean()),
         agent: Type.Optional(Type.Unknown()),
+        // A read-only copy's "Update copy": a new snapshot, with these settings when given.
+        readonly: Type.Optional(
+          Type.Object(
+            {
+              operatorLabel: Type.Optional(OperatorLabel),
+              live: Type.Optional(Type.Boolean()),
+              excluded: Type.Optional(ReadonlyExcluded),
+            },
+            { additionalProperties: false },
+          ),
+        ),
       },
       // Closed, both arms (code review AG-1): an open object let a frame
       // carrying shareId and a string dailyWakeLimit match this arm and reach
@@ -89,4 +114,5 @@ export const SHARES_RPC_PARAMS = {
   }),
   wake: Type.Object({ sessionKey: SessionKeyParam }),
   sendsList: Type.Object({ sessionKey: SessionKeyParam, shareId: ShareId, filename: Type.Optional(Type.String()) }),
+  readonlySignin: Type.Object({ token: CopyLinkSegment }), // secret-scan-ok: a shape, not a value
 } as const;

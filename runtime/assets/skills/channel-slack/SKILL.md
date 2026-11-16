@@ -46,5 +46,5 @@ Your messages show under your name only when the Slack app has the `chat:write.c
 
 ## Style
 
-- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Slack, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Slack, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and use a thread for long detail rather than several top-level messages.

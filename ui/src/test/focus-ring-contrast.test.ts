@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { block, contrast, indexCss as css, luminance, rgb, token } from "@/test/helpers/token-contrast";
 
 /**
  * The global keyboard ring (`:focus-visible` in index.css) reaches the 3:1 a
@@ -11,46 +10,6 @@ import { describe, expect, it } from "vitest";
  * and the sidebar's hover and active rows, in both themes. Solid, so nothing
  * is blended (private-repo/1p/plans/ui-shell/ ruling 4).
  */
-
-const css = readFileSync(path.join(process.cwd(), "src/index.css"), "utf8");
-
-/** The first `<selector> {` block at the given indent. */
-function block(selector: string, indent = "  "): string {
-  const start = css.indexOf(`\n${indent}${selector} {`);
-  expect(start, `${selector} block`).toBeGreaterThan(-1);
-  const end = css.indexOf(`\n${indent}}`, start);
-  return css.slice(start, end);
-}
-
-function token(body: string, name: string): string {
-  const match = body.match(new RegExp(`--${name}:\\s*([^;]+);`));
-  expect(match, `--${name}`).not.toBeNull();
-  return match![1].trim();
-}
-
-/** An integer-percent HSL triplet ("40 4% 46%") as 0-255 sRGB channels. */
-function rgb(triplet: string): [number, number, number] {
-  const [h, s, l] = triplet.replace(/%/g, "").split(/\s+/).map(Number);
-  const sat = s / 100;
-  const light = l / 100;
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = sat * Math.min(light, 1 - light);
-  const f = (n: number) => light - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [f(0), f(8), f(4)].map((x) => Math.round(x * 255)) as [number, number, number];
-}
-
-function luminance([r, g, b]: [number, number, number]): number {
-  const c = (v: number) => {
-    const x = v / 255;
-    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(rgb(a)), luminance(rgb(b))].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const light = block(":root");
 const dark = block(".dark");
@@ -100,14 +59,21 @@ describe("the global focus ring", () => {
     }
   });
 
-  it("is redefined for the scopes that are dark in a light theme", () => {
-    // The Admin menu's surface and the phone login's dark scope keep the dark ring.
+  it("reaches 3:1 on the Admin menu's ground and its toggle's hover, in both themes", () => {
+    // The Admin menu takes its ground and hover tone from --admin-surface and
+    // keeps the theme's own ring (operator, 2026-11-15: no dark surface).
     const admin = block('[data-nav-variant="admin"]');
     expect(token(admin, "sidebar-background")).toBe("var(--admin-surface)");
-    const adminSurface = token(css, "admin-surface");
-    for (const surface of [adminSurface, token(admin, "sidebar-accent")]) {
-      expect(contrast(token(admin, "focus-ring"), surface), `admin ${surface}`).toBeGreaterThanOrEqual(3);
+    expect(token(admin, "sidebar-accent")).toBe("var(--admin-surface-hover)");
+    expect(admin).not.toMatch(/--focus-ring:/);
+    for (const [theme, body] of [["light", light], ["dark", dark]] as const) {
+      for (const surface of ["admin-surface", "admin-surface-hover"]) {
+        expect(contrast(token(body, "focus-ring"), token(body, surface)), `${theme} --${surface}`).toBeGreaterThanOrEqual(3);
+      }
     }
+  });
+
+  it("is redefined for the phone login's dark scope", () => {
     const auth = block(".auth-mobile-dark", "    ");
     for (const surface of ["background", "card"]) {
       expect(contrast(token(auth, "focus-ring"), token(auth, surface)), `auth --${surface}`).toBeGreaterThanOrEqual(3);
@@ -127,5 +93,21 @@ describe("the global focus ring", () => {
     };
     expect(old(light)).toBeLessThan(3);
     expect(old(dark)).toBeLessThan(3);
+  });
+});
+
+describe("the Admin menu's text", () => {
+  // Operator, 2026-11-15: "the text is a bit faint". A page's row reads
+  // comfortably on the menu's ground in both themes, and the current page,
+  // in the full text colour, stays the strongest.
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ] as const)("reads at 4.5:1 or better in %s, under the current page's contrast", (_theme, body) => {
+    const ground = token(body, "admin-surface");
+    const row = contrast(token(body, "admin-row-foreground"), ground);
+    const current = contrast(token(body, "sidebar-foreground"), ground);
+    expect(row).toBeGreaterThanOrEqual(4.5);
+    expect(current).toBeGreaterThan(row);
   });
 });

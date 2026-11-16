@@ -1,5 +1,7 @@
 import type { CronConfig } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
+import type { CronChatPost, CronChatPostOutcome } from "../chat-delivery.js";
 import type { CronOwnerNotice } from "../owner-notice.js";
 import type {
   CronDeliveryStatus,
@@ -69,7 +71,10 @@ export type CronServiceDeps = {
    * Additional missed jobs will be rescheduled to fire gradually.
    */
   maxMissedJobsPerRestart?: number;
-  enqueueSystemEvent: (text: string, opts?: { agentId?: string; sessionKey?: string; contextKey?: string }) => void;
+  enqueueSystemEvent: (
+    text: string,
+    opts?: { agentId?: string; sessionKey?: string; contextKey?: string; origin?: MessageOrigin },
+  ) => void;
   requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
   runSentryOnce?: (opts?: {
     reason?: string;
@@ -95,6 +100,8 @@ export type CronServiceDeps = {
     data: Record<string, unknown>;
     /** The channel route the callback was set from; the reply goes there too. */
     route?: CronSessionInputRoute;
+    /** The origin of the turn that set the callback, which the callback's turn carries. */
+    origin?: MessageOrigin;
   }) => Promise<"accepted" | "dropped">;
   runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
     {
@@ -135,6 +142,12 @@ export type CronServiceDeps = {
    * rather than spending it on a notice that went nowhere.
    */
   notifyCronJobOwner?: (params: { job: CronJob; notice: CronOwnerNotice }) => Promise<"accepted" | "dropped">;
+  /**
+   * Post a finished run's answer into the chat its task posts into
+   * (`delivery.mode: "chat"`), as the agent's message and without starting a
+   * turn. Answers at once whether that chat could take it.
+   */
+  postCronResultToChat?: (params: { sessionKey: string; post: CronChatPost }) => CronChatPostOutcome;
   onEvent?: (evt: CronEvent) => void;
   /**
    * Load-governor gate (#138 Phase 3): partition due jobs into run/defer at

@@ -44,11 +44,12 @@ describe("cli program (smoke)", () => {
     ensureConfigReady.mockResolvedValue(undefined);
   });
 
-  it("registers memory + status commands", () => {
+  // The memory command went with the per-agent memory index (2fe15d284e).
+  it("registers message + status commands, and no memory command", () => {
     const names = program.commands.map((command) => command.name());
     expect(names).toContain("message");
-    expect(names).toContain("memory");
     expect(names).toContain("status");
+    expect(names).not.toContain("memory");
   });
 
   it("runs tui with explicit timeout override", async () => {

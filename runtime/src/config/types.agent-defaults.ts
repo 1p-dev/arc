@@ -1,4 +1,9 @@
 import type { ChannelId } from "../channels/plugins/types.js";
+import type {
+  CompactionIdleSetting,
+  CompactionSummarySetting,
+  CompactionTriggerSetting,
+} from "./compaction-settings.js";
 import type { AgentModelConfig, AgentSandboxConfig } from "./types.agents-shared.js";
 import type {
   BlockStreamingChunkConfig,
@@ -6,7 +11,6 @@ import type {
   HumanDelayConfig,
   TypingMode,
 } from "./types.base.js";
-import type { MemorySearchConfig } from "./types.tools.js";
 
 export type AgentModelEntryConfig = {
   alias?: string;
@@ -19,29 +23,6 @@ export type AgentModelEntryConfig = {
 export type AgentModelListConfig = {
   primary?: string;
   fallbacks?: string[];
-};
-
-export type AgentContextPruningConfig = {
-  mode?: "off" | "cache-ttl";
-  /** TTL to consider cache expired (duration string, default unit: minutes). */
-  ttl?: string;
-  keepLastAssistants?: number;
-  softTrimRatio?: number;
-  hardClearRatio?: number;
-  minPrunableToolChars?: number;
-  tools?: {
-    allow?: string[];
-    deny?: string[];
-  };
-  softTrim?: {
-    maxChars?: number;
-    headChars?: number;
-    tailChars?: number;
-  };
-  hardClear?: {
-    enabled?: boolean;
-    placeholder?: string;
-  };
 };
 
 export type CliBackendConfig = {
@@ -151,14 +132,6 @@ export type AgentDefaultsConfig = {
    */
   voiceModels?: VoiceModelsConfig;
   /**
-   * The installation's decision model (`provider/model`), used by the judge
-   * when a call pins none and its provider is usable; otherwise the model
-   * catalogue's leading decision model. Admin > Decision Models sets it.
-   */
-  judgementModel?: string;
-  /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */
-  pdfModel?: AgentModelConfig;
-  /**
    * The operator's own model for a need a background job asks for, instead of
    * the catalogue's pick (agents/model-picks.ts). Each is one chain entry,
    * `provider/model` with an optional thinking level in brackets. Unset, the
@@ -210,8 +183,6 @@ export type AgentDefaultsConfig = {
   contextTokens?: number;
   /** Optional CLI backends for text-only fallback (claude-cli, etc.). */
   cliBackends?: Record<string, CliBackendConfig>;
-  /** Opt-in: prune old tool results from the LLM context to reduce token usage. */
-  contextPruning?: AgentContextPruningConfig;
   /** Compaction tuning and legacy memory-reminder compatibility. */
   compaction?: AgentCompactionConfig;
   /** Embedded Pi runner hardening and compatibility controls. */
@@ -224,8 +195,6 @@ export type AgentDefaultsConfig = {
      */
     projectSettingsPolicy?: "trusted" | "sanitize" | "ignore";
   };
-  /** Vector memory search configuration (per-agent overrides supported). */
-  memorySearch?: MemorySearchConfig;
   /** Default thinking level when no /think directive is present. */
   thinkingDefault?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
   /** Default verbose level when no /verbose directive is present. */
@@ -346,7 +315,6 @@ export type AgentDefaultsConfig = {
 };
 
 export type AgentCompactionMode = "default" | "safeguard";
-export type AgentCompactionPostIndexSyncMode = "off" | "async" | "await";
 export type AgentCompactionIdentifierPolicy = "strict" | "off" | "custom";
 export type AgentCompactionQualityGuardConfig = {
   /** Enable compaction summary quality audits and regeneration retries. Default: false. */
@@ -362,10 +330,12 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
-  /** Optional Player One trigger override, raised when needed to preserve a useful compaction prefix. */
-  triggerTokens?: number;
-  /** Soft output token target for the durable checkpoint artifact. */
-  checkpointOutputAllowanceTokens?: number;
+  /** When a session compacts, unless its own settings say otherwise (compaction-settings.ts). Default: 95%. */
+  trigger?: CompactionTriggerSetting;
+  /** The size the summary is asked to be, unless a session's own settings say otherwise. Default: 10,000 tokens. */
+  summary?: CompactionSummarySetting;
+  /** Whether a session compacts while idle, unless its own settings say otherwise. Default: on at 40% for a chat the operator uses directly. */
+  idle?: CompactionIdleSetting;
   /** Soft output token target for the searchable compaction history artifact. */
   reportOutputAllowanceTokens?: number;
   /** Operator-owned content template for compaction history. Platform framing and citations remain fixed. */
@@ -386,8 +356,6 @@ export type AgentCompactionConfig = {
   identifierInstructions?: string;
   /** Optional quality-audit retries for safeguard compaction summaries. */
   qualityGuard?: AgentCompactionQualityGuardConfig;
-  /** Post-compaction session memory index sync mode. */
-  postIndexSync?: AgentCompactionPostIndexSyncMode;
   /**
    * H2/H3 section names from AGENTS.md to inject after compaction.
    * Defaults to ["Session Startup", "Red Lines"] when unset.

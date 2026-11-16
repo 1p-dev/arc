@@ -1,10 +1,29 @@
 import type { SpeechProviderPlugin } from "player-one/plugin-sdk/core";
 import { openaiTTS, openaiTtsModels, openaiTtsVoices } from "player-one/plugin-sdk/speech";
 
+/** OpenAI's API root, where no connection endpoint is given. */
+const OPENAI_API_ROOT = "https://api.openai.com/v1";
+
+/**
+ * OpenAI's speech for spoken replies, Talk and the telephony plugin. It speaks
+ * on OpenAI's connection (Admin → Accounts): the core hands each call its
+ * key and endpoint (`connection`), and nothing else is read, neither a key in
+ * the speech settings nor one in the environment (plan one-provider-connection,
+ * phase 6).
+ */
+function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
+  if (!connection?.apiKey) {
+    throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Admin → Accounts).");
+  }
+  const baseUrl = (connection.baseUrl?.trim() || OPENAI_API_ROOT).replace(/\/+$/, "");
+  return { apiKey: connection.apiKey, baseUrl }; // secret-scan-ok: the connection's key passed on, no literal
+}
+
 export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
   return {
     id: "openai",
     label: "OpenAI",
+    connection: "openai",
     // The model catalogue's OpenAI speech rows, read when asked.
     get models() {
       return openaiTtsModels();
@@ -13,17 +32,13 @@ export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
       return openaiTtsVoices();
     },
     listVoices: async () => openaiTtsVoices().map((voice) => ({ id: voice, name: voice })),
-    isConfigured: ({ config }) => Boolean(config.openai.apiKey || process.env.OPENAI_API_KEY),
     synthesize: async (req) => {
-      const apiKey = req.config.openai.apiKey || process.env.OPENAI_API_KEY;
-      if (!apiKey) {
-        throw new Error("OpenAI API key missing");
-      }
+      const { apiKey, baseUrl } = requireConnection(req.connection);
       const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
       const audioBuffer = await openaiTTS({
         text: req.text,
         apiKey,
-        baseUrl: req.config.openai.baseUrl,
+        baseUrl,
         model: req.overrides?.openai?.model ?? req.config.openai.model,
         voice: req.overrides?.openai?.voice ?? req.config.openai.voice,
         speed: req.overrides?.openai?.speed ?? req.config.openai.speed,
@@ -39,16 +54,13 @@ export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
       };
     },
     synthesizeTelephony: async (req) => {
-      const apiKey = req.config.openai.apiKey || process.env.OPENAI_API_KEY;
-      if (!apiKey) {
-        throw new Error("OpenAI API key missing");
-      }
+      const { apiKey, baseUrl } = requireConnection(req.connection);
       const outputFormat = "pcm";
       const sampleRate = 24_000;
       const audioBuffer = await openaiTTS({
         text: req.text,
         apiKey,
-        baseUrl: req.config.openai.baseUrl,
+        baseUrl,
         model: req.config.openai.model,
         voice: req.config.openai.voice,
         speed: req.config.openai.speed,

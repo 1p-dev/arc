@@ -48,12 +48,19 @@ describe("each mode's icon and colour (plan section 5)", () => {
     });
   });
 
-  it.each(CHOICES)("colours %s's icon, ring and tint with its own token, and nothing else", (mode) => {
+  it.each(CHOICES)("colours %s's icon, tint and chosen tile with its own token, and nothing else", (mode) => {
     const token = PERMISSION_MODE_PRESENTATION[mode].token;
     const tone = PERMISSION_MODE_TONES[mode];
-    expect(tone.icon).toBe(`text-[hsl(var(${token}))]`);
-    expect(tone.ring).toBe(`ring-[hsl(var(${token}))]`);
-    expect(tone.tint).toBe(`bg-[hsl(var(${token})/0.1)]`);
+    expect(tone).toEqual({
+      icon: `text-[hsl(var(${token}))]`,
+      tint: `bg-[hsl(var(${token})/0.1)]`,
+      // An opaque mix with the card, never an alpha fill under the label, and
+      // the ring on top of the surface tier the tile keeps.
+      selected: `bg-[color-mix(in_srgb,hsl(var(${token}))_10%,hsl(var(--card)))] shadow-surface ring-[1.5px] ring-[hsl(var(${token})/0.35)]`,
+    });
+    // An arbitrary shadow with a comma compiles to a shadow colour, so the ring
+    // would not draw (found on the dev host, 2026-11-11).
+    expect(tone.selected).not.toMatch(/shadow-\[/);
   });
 
   it("points each mode at the plan's hue in dark mode and its light shade in light mode", () => {
@@ -99,7 +106,7 @@ describe("the mode badge", () => {
   });
 
   it("links to the agent's Permissions tab the same way everywhere", () => {
-    expect(permissionTabPath("nova")).toBe("/agents/nova/advanced/permissions");
+    expect(permissionTabPath("nova")).toBe("/agents/nova/settings/permissions");
   });
 });
 
@@ -129,9 +136,9 @@ describe("program icons", () => {
 // -- Stylesheets and contrast -----------------------------------------------
 //
 // The operator asked for labels at full contrast in light and dark mode, with
-// colour only on icons, rings and tints. This reads the real token values out
-// of the stylesheets and measures what a selected segment draws: the label in
-// the foreground colour over the card with the mode's 10% tint.
+// colour only on icons and tints. This reads the real token values out of the
+// stylesheets and measures what a mode's chip draws: the label in the
+// foreground colour over the card with the mode's 10% tint.
 
 type Hsl = [number, number, number];
 
@@ -219,7 +226,7 @@ describe("contrast in light and dark mode", () => {
     dark: [dark, light, palette],
   } as const;
 
-  it.each(Object.keys(themes) as Array<keyof typeof themes>)("labels on every selected segment read at full contrast (%s)", (theme) => {
+  it.each(Object.keys(themes) as Array<keyof typeof themes>)("labels on every mode's tinted chip read at full contrast (%s)", (theme) => {
     const scopes = [...themes[theme]];
     const card = toRgb(resolveToken("--card", scopes));
     const text = toRgb(resolveToken("--foreground", scopes));
@@ -231,7 +238,7 @@ describe("contrast in light and dark mode", () => {
     }
   });
 
-  it("icons reach 3:1 on the card and on their own selected tint, in both themes", () => {
+  it("icons reach 3:1 on the card and on their own tint, in both themes", () => {
     // WCAG asks 3:1 of meaningful graphics. The shared green and orange sat near
     // 2.5:1 on the light card, so light mode draws them a shade darker.
     for (const [theme, scopes] of Object.entries(themes)) {

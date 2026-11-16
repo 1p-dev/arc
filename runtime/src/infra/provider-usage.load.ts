@@ -9,6 +9,7 @@ import {
   fetchCodexUsage,
   fetchGeminiUsage,
   fetchMinimaxUsage,
+  fetchXaiUsage,
   fetchZaiUsage,
 } from "./provider-usage.fetch.js";
 import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
@@ -83,6 +84,8 @@ async function fetchProviderUsageSnapshotFallback(params: {
       return await fetchZaiUsage(params.auth.token, params.timeoutMs, params.fetchFn);
     case "minimax":
       return await fetchMinimaxUsage(params.auth.token, params.timeoutMs, params.fetchFn);
+    case "xai":
+      return await fetchXaiUsage(params.auth.token, params.timeoutMs, params.fetchFn);
     case "xiaomi":
       return {
         provider: "xiaomi",

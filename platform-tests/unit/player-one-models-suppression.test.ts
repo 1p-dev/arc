@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CURATED, curatedRowsForProvider } from "player-one/plugin-sdk/curated-models";
-import { normalizeProviderIdForAuth } from "../../runtime/src/agents/provider-id.js";
-import { getProviderEnvVars } from "player-one/plugin-sdk/provider-env-vars";
 
 /**
  * The `player-one-models` extension is what makes the picker show a curated subset
@@ -25,11 +23,11 @@ import { getProviderEnvVars } from "player-one/plugin-sdk/provider-env-vars";
  */
 
 let authState: "present" | "absent" | "unknown" = "present";
-const authQueries: Array<{ providers: string[]; envVars?: string[] }> = [];
+const authQueries: Array<{ providers: string[] }> = [];
 
 vi.mock("../../runtime/extensions/player-one-models/auth-state.js", () => ({
-  providerAuthState: (providers: string[], envVars?: string[]) => {
-    authQueries.push({ providers, envVars });
+  providerAuthState: (providers: string[]) => {
+    authQueries.push({ providers });
     return authState;
   },
 }));
@@ -206,7 +204,7 @@ describe("the credential gate", () => {
     }
   });
 
-  it("asks the auth probe with the provider aliases and env keys each gate owns", () => {
+  it("asks the auth probe with the provider aliases each gate owns, and no env keys (a key in the environment is no connection)", () => {
     // The aliases are not decoration: the bundled extensions write zai:default /
     // kimi:default, and an operator-renamed row or a legacy alias must still
     // count as a credential.
@@ -216,32 +214,23 @@ describe("the credential gate", () => {
       hooks.get(id)!.suppressBuiltInModel({ provider: providerOf(id), modelId: "x" });
     }
     expect(authQueries).toEqual([
-      { providers: ["xai"], envVars: ["XAI_API_KEY"] },
-      { providers: ["zai", "z-ai"], envVars: ["ZAI_API_KEY", "Z_AI_API_KEY"] },
-      { providers: ["moonshot"], envVars: ["MOONSHOT_API_KEY"] },
-      {
-        providers: ["kimi", "kimi-code", "kimi-coding"],
-        envVars: ["KIMI_API_KEY", "KIMICODE_API_KEY"],
-      },
+      { providers: ["xai"] },
+      { providers: ["zai", "z-ai"] },
+      { providers: ["moonshot"] },
+      { providers: ["kimi", "kimi-code", "kimi-coding"] },
     ]);
   });
 
-  it("asks the auth probe with the provider's own id and its manifest env keys, for the generic hook", () => {
+  it("asks the auth probe with the provider's own id, and no env keys, for the generic hook", () => {
     authState = "absent";
     const { hooks } = register();
     expect(GENERIC_PROVIDERS.length, "the catalogue has a provider for the generic hook").toBeGreaterThan(0);
     for (const provider of GENERIC_PROVIDERS) {
       hooks.get(GENERIC)!.suppressBuiltInModel({ provider, modelId: "x" });
     }
-    // A provider's own env vars, plus those of the provider its auth id
-    // normalises to (a plan variant shares its base's key).
-    const envVarsOf = (provider: string) => {
-      const authId = normalizeProviderIdForAuth(provider);
-      return [...new Set([...getProviderEnvVars(provider), ...(authId === provider ? [] : getProviderEnvVars(authId))])];
-    };
-    expect(authQueries).toEqual(
-      GENERIC_PROVIDERS.map((provider) => ({ providers: [provider], envVars: envVarsOf(provider) })),
-    );
+    // The normaliser is what lets a plan variant share its base's connection;
+    // a key in the environment never counts (one-provider-connection, phase 7).
+    expect(authQueries).toEqual(GENERIC_PROVIDERS.map((provider) => ({ providers: [provider] })));
   });
 
   it("asks nothing of the auth probe for an ungated provider", () => {

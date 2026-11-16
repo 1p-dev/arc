@@ -94,6 +94,8 @@ describe("mobile composer attachments", () => {
       clickedInput.current = this;
     });
 
+    // The paperclip opens its actions as the one sheet on a phone (mobile shell, section 04).
+    fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
 
     expect(inputClick).toHaveBeenCalledTimes(1);
@@ -130,7 +132,11 @@ describe("mobile composer attachments", () => {
     render(<Harness />);
     const inputClick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "Choose files" }));
+    // The paperclip is off while the composer is not editing, so its sheet of actions cannot open at all.
+    const paperclip = screen.getByRole("button", { name: "Attach files" });
+    expect(paperclip).toBeDisabled();
+    fireEvent.click(paperclip);
+    expect(screen.queryByRole("menuitem", { name: "Choose files" })).not.toBeInTheDocument();
 
     expect(inputClick).not.toHaveBeenCalled();
   });

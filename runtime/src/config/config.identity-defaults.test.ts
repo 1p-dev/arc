@@ -115,67 +115,59 @@ describe("config identity defaults", () => {
     });
   });
 
-  it("accepts blank model provider apiKey values", async () => {
-    await withTempHome("player-one-config-identity-", async (home) => {
-      const cfg = await writeAndLoadConfig(home, {
-        models: {
-          mode: "merge",
-          providers: {
-            minimax: {
-              baseUrl: "https://api.minimax.io/anthropic",
-              apiKey: "",
-              api: "anthropic-messages",
-              models: [
-                {
-                  id: "MiniMax-M2.7",
-                  name: "MiniMax M2.7",
-                  reasoning: false,
-                  input: ["text"],
-                  cost: {
-                    input: 0,
-                    output: 0,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                  },
-                  contextWindow: 200000,
-                  maxTokens: 8192,
-                },
-              ],
+  const minimaxProvider = (extra: Record<string, unknown>) => ({
+    models: {
+      mode: "merge",
+      providers: {
+        minimax: {
+          baseUrl: "https://api.minimax.io/anthropic",
+          api: "anthropic-messages",
+          models: [
+            {
+              id: "MiniMax-M2.7",
+              name: "MiniMax M2.7",
+              reasoning: false,
+              input: ["text"],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 200000,
+              maxTokens: 8192,
             },
-          },
+          ],
+          ...extra,
         },
-      });
+      },
+    },
+  });
 
-      expect(cfg.models?.providers?.minimax?.baseUrl).toBe("https://api.minimax.io/anthropic");
+  // Phase 7 of one-provider-connection retired models.providers.*.apiKey, blank
+  // or not: a key is the connection's, so a config still holding one is invalid
+  // until the boot's migration removes it.
+  it("rejects a model provider apiKey, blank or not, as retired", async () => {
+    for (const apiKey of ["", "sk-test"]) {
+      await withTempHome("player-one-config-identity-", async (home) => {
+        await expect(writeAndLoadConfig(home, minimaxProvider({ apiKey }))).rejects.toMatchObject({
+          code: "INVALID_CONFIG",
+          details: expect.stringContaining("models.providers.*.apiKey"),
+        });
+      });
+    }
+  });
+
+  it("accepts SecretRef values in model provider headers that do not name a credential", async () => {
+    await withTempHome("player-one-config-identity-", async (home) => {
+      const tenant = { source: "env", provider: "default", id: "OPENAI_TENANT" };
+      const cfg = await writeAndLoadConfig(home, minimaxProvider({ headers: { "X-Tenant": tenant } }));
+
+      expect(cfg.models?.providers?.minimax?.headers?.["X-Tenant"]).toEqual(tenant);
     });
   });
 
-  it("accepts SecretRef values in model provider headers", async () => {
+  it("rejects a model provider header named for a credential as retired", async () => {
     await withTempHome("player-one-config-identity-", async (home) => {
-      const cfg = await writeAndLoadConfig(home, {
-        models: {
-          providers: {
-            openai: {
-              baseUrl: "https://api.openai.com/v1",
-              api: "openai-completions",
-              headers: {
-                Authorization: {
-                  source: "env",
-                  provider: "default",
-                  id: "OPENAI_HEADER_TOKEN",
-                },
-              },
-              models: [],
-            },
-          },
-        },
-      });
-
-      expect(cfg.models?.providers?.openai?.headers?.Authorization).toEqual({
-        source: "env",
-        provider: "default",
-        id: "OPENAI_HEADER_TOKEN",
-      });
+      const token = { source: "env", provider: "default", id: "OPENAI_HEADER_TOKEN" };
+      await expect(
+        writeAndLoadConfig(home, minimaxProvider({ headers: { Authorization: token } })),
+      ).rejects.toMatchObject({ code: "INVALID_CONFIG" });
     });
   });
 

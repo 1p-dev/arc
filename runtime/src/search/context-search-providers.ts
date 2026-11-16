@@ -25,15 +25,20 @@ import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
 import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js";
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
-import { getClientForSource, type ContextSource } from "../context-sources/service.js";
+import { type ContextSource } from "../context-sources/service.js";
+import { type SourceHit } from "../context-sources/source-backend.js";
 import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
 import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import { type GateRunOptions } from "../infra/request-gate.js";
-import { type FoldSearchResult } from "../knowledge/fold-client.js";
+import { foldSourceProjectRef } from "../memory-providers/fold-community/index.js";
+import { providerFor } from "../memory-providers/registry.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";
 import { admitChatHits, readableSessionKeys, type ChatHitReader } from "./chat-hit-access.js";
+import { productionChatMeaningDeps } from "./chat-meaning/deps.js";
+import { mergeKeywordAndMeaningHits } from "./chat-meaning/merge.js";
+import { chatMeaningQueryVector } from "./chat-meaning/query.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
 import {
@@ -62,6 +67,7 @@ import {
 } from "./context-search-shared.js";
 import { filterSearchHitsForProject } from "./project-membership.js";
 import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
+import { foldSourceSlug } from "./sources/refs.js";
 
 // ---------------------------------------------------------------------------
 // Provider implementations
@@ -81,6 +87,9 @@ export async function searchFts5(
   /** Who reads the chat rows: a public sandboxed agent's chats are left out
    *  unless this reader may see them (`chat-hit-access.ts`, audit item A3). */
   chatReader: ChatHitReader,
+  /** The call's natural-language question: with "Search chats by meaning" on,
+   *  chats are found by meaning as well as by words (`search/chat-meaning/`). */
+  meaningQuery?: string,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -96,6 +105,10 @@ export async function searchFts5(
   }
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
+
+  // Meaning search, when the operator switched it on and the call asked a question in words: the question's vector
+  // goes with the keyword search, so the indexer finds the nearest chat titles and summaries inside the same filter.
+  const meaning = meaningQuery ? await chatMeaningQueryVector(meaningQuery, productionChatMeaningDeps) : undefined;
 
   const result: SearchQueryResult = await querySearchIndex(
     {
@@ -117,11 +130,16 @@ export async function searchFts5(
             },
           }
         : {}),
+      ...(meaning?.ok
+        ? { vector: { model: meaning.model, values: meaning.values, limit: Math.min(limit * 2, 50) } }
+        : {}),
     },
     gateOpts,
   );
 
-  const projectHits = projectScope ? filterSearchHitsForProject(result.hits, projectScope) : result.hits;
+  // Both lists made one, then every filter below runs on the meaning hits exactly as on the keyword hits.
+  const { hits: foundHits, byMeaning } = mergeKeywordAndMeaningHits(result.hits, result.vectorHits ?? []);
+  const projectHits = projectScope ? filterSearchHitsForProject(foundHits, projectScope) : foundHits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
   const { hits: loadableHits, facts: skillFacts } = await filterLoadableSkillHits(unshadowedHits, skillCaller);
   // Without a project there is no membership to narrow, so this is the only
@@ -147,6 +165,7 @@ export async function searchFts5(
         snippet,
         ...(session ? { session } : {}),
         rank: withSkillFacts(buildFts5RankFacts(hit, docType), skillFacts),
+        ...(typeof hit.id === "string" && byMeaning.has(hit.id) ? { matchedBy: "meaning" } : {}),
       } as UnifiedResult;
     })
     .filter((r): r is UnifiedResult => r !== null);
@@ -621,24 +640,11 @@ export function foldLineRange(r: { line_start?: number; line_end?: number }): st
   return "";
 }
 
-export function foldSourceSlug(source: ContextSource): string {
-  const config = source.config as { slug?: string };
-  return config.slug?.trim() || source.name.trim();
-}
+// One definition, beside the names a search shows a source by.
+export { foldSourceSlug };
 
-/**
- * The Fold project this source is searched against: the durable UUID when the
- * row carries one, else whatever legacy reference it has. Empty when the source
- * names none, which is one of the two ways a strand used to disappear.
- *
- * Exported because the answer names it when a source is queried and comes back
- * empty: "searched project <ref>, nothing matched" is one step from the
- * operator's own `POST /projects/<id>/search`, whereas "no results" is not.
- */
-export function foldSourceProjectRef(source: ContextSource): string {
-  const config = source.config as { slug?: string; projectId?: string };
-  return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
-}
+// Kept exported from here for the callers that name the project in an answer.
+export { foldSourceProjectRef };
 
 /**
  * How long a reader trusts an `unreachable` reading before trying anyway.
@@ -716,18 +722,20 @@ export async function searchFoldSource(
   if (unavailable) {
     throw new SourceNotSearchedError(unavailable);
   }
-  const client = await getClientForSource(source);
-  if (!client) {
-    throw new SourceNotSearchedError(
-      "no Fold client could be built for this source -- its endpoint credential is missing or unreadable",
-    );
+  const provider = providerFor(source);
+  const opened = await provider.open(source);
+  if ("unavailable" in opened) {
+    throw new SourceNotSearchedError(opened.unavailable);
   }
+  const { backend } = opened;
   const slug = foldSourceSlug(source);
-  // Durable UUID wins so a Fold-side rename cannot silently break recall.
-  // Legacy discovered rows may still have only the slug.
-  const foldProject = foldSourceProjectRef(source);
-  if (!foldProject) {
-    throw new SourceNotSearchedError("the source carries no Fold project id or slug to search");
+
+  // A date-bounded search that came back unbounded would pass old notes off
+  // as recent ones, so a provider that cannot bound by date is not searched.
+  if ((after || before) && !provider.declares.dateFilter) {
+    throw new SourceNotSearchedError(
+      "this source cannot yet bound a search by date -- search it again without the dates",
+    );
   }
 
   // Fetch generously, then band-trim
@@ -744,47 +752,50 @@ export async function searchFoldSource(
     searchParams.before = foldBefore;
   }
 
-  const { results } = await client.search(foldProject, searchParams, gateOpts);
-  const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
-    const filePath = (r.metadata?.file_path as string) ?? "";
+  const hits = await backend.search(searchParams, gateOpts);
+  const mapped = hits.map((hit: SourceHit): UnifiedResult => {
+    const filePath = hit.filePath ?? "";
+    const lines = foldLineRange({ line_start: hit.lineStart, line_end: hit.lineEnd });
     // Non-file memories fall back to the title but keep any line span Fold
     // returned, so a ranged hit is never silently flattened.
-    const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ? `${r.title}${foldLineRange(r)}` : "";
-    const snippet = truncate(r.content || r.snippet || r.title || "", FOLD_SNIPPET_LENGTH);
+    const path = filePath ? `${filePath}${lines}` : hit.title ? `${hit.title}${lines}` : "";
+    const snippet = truncate(hit.text || hit.title || "", FOLD_SNIPPET_LENGTH);
 
     // Same-file sibling sections the server grouped under this best hit
     // (Fold >= 0.5.24). Don't dedupe them away -- surface each span so the
     // agent knows the file matched in several places and can read them
-    // directly. Field is absent on older servers, so this is a safe no-op.
-    const sections = (r.related_sections ?? [])
+    // directly. A server that groups nothing sends none, so this is a safe no-op.
+    const sections = hit.sections
       .map((s) => {
-        const sectionSnippet = truncate(s.snippet || s.content || "", 80);
+        const sectionSnippet = truncate(s.text, 80);
         return {
-          range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
-          score: s.combined_score ?? s.score,
+          range:
+            foldLineRange({ line_start: s.lineStart, line_end: s.lineEnd }) ||
+            (s.title ? `(${truncate(s.title, 40)})` : ""),
+          score: s.score,
           ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
         };
       })
       .filter((s) => s.range);
 
-    const sectionTitles = (r.related_sections ?? [])
+    const sectionTitles = hit.sections
       .map((s) => s.title?.trim() ?? "")
       .filter((title): title is string => title.length > 0);
     return {
       provider: `fold:${slug}`,
-      score: r.combined_score ?? r.score,
+      score: hit.score,
       path,
       snippet,
       ...(filePath ? { filePath } : {}),
-      ...(r.line_start != null ? { lineStart: r.line_start } : {}),
-      ...(r.line_end != null ? { lineEnd: r.line_end } : {}),
+      ...(hit.lineStart != null ? { lineStart: hit.lineStart } : {}),
+      ...(hit.lineEnd != null ? { lineEnd: hit.lineEnd } : {}),
       ...(sections.length > 0 ? { sections } : {}),
       rank: {
-        ...(r.title ? { title: r.title } : {}),
-        description: r.content || r.snippet || "",
-        ...(r.created_at ? { createdAt: r.created_at } : {}),
+        ...(hit.title ? { title: hit.title } : {}),
+        description: hit.text,
+        ...(hit.createdAt ? { createdAt: hit.createdAt } : {}),
         ...(sectionTitles.length > 0 ? { sectionTitles } : {}),
-        ...(r.source ? { origin: r.source } : {}),
+        ...(hit.origin ? { origin: hit.origin } : {}),
       },
     };
   });

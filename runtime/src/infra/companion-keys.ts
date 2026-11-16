@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
+import { getPairedDevice } from "./device-pairing.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 
 /**
@@ -28,6 +29,25 @@ import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } f
 
 export const COMPANION_KEY_PREFIX = "crk_";
 export const COMPANION_KEY_BYTES = 32;
+
+/**
+ * How long a key may renew a device that is not paired: a day.
+ *
+ * The exchange mints a key for any device id the caller names, before that
+ * device has connected, so a key for an id nobody ever pairs would otherwise
+ * mint operator bootstrap tokens for ever, invisibly. A key is therefore good
+ * for an unpaired device only for a day after it was made, and after that the
+ * pairing must exist.
+ *
+ * It is a day, not the ten minutes of the bootstrap token that pairs the
+ * device, because someone who signed in and came back later that day has done
+ * nothing wrong: the browser extension mints a fresh node bootstrap from its
+ * key for a connection that signed in and never paired, and sending that person
+ * to sign in again helps no one. An invented key dies within the day. Removing
+ * a pairing has always revoked its keys, so a paired device's key is
+ * unaffected.
+ */
+export const COMPANION_KEY_UNPAIRED_GRACE_MS = 24 * 60 * 60 * 1000;
 
 export type CompanionKeyRecord = {
   userId: string;
@@ -148,8 +168,20 @@ export async function issueCompanionKey(params: {
   });
 }
 
+/** May this key renew its device now? A paired device always; an unpaired one only while the key is new. */
+async function renewsDevice(record: CompanionKeyRecord, baseDir: string | undefined, nowMs: number): Promise<boolean> {
+  if (nowMs - record.createdAtMs < COMPANION_KEY_UNPAIRED_GRACE_MS) {
+    return true;
+  }
+  return (await getPairedDevice(record.deviceId, baseDir)) !== null;
+}
+
 /**
  * Who a renewal key belongs to, or null.
+ *
+ * A key for a device that is not paired and is older than
+ * `COMPANION_KEY_UNPAIRED_GRACE_MS` answers null like an unknown key, and is
+ * not stamped.
  *
  * A hit stamps `lastUsedAtMs`, so an operator looking at the store can tell a
  * companion that is still in use from one that was reinstalled months ago.
@@ -167,10 +199,11 @@ export async function lookupCompanionKey(
     const state = await loadState(baseDir);
     const digest = hashCompanionKey(normalized);
     const record = state[digest];
-    if (!record) {
+    const nowMs = now();
+    if (!record || !(await renewsDevice(record, baseDir, nowMs))) {
       return null;
     }
-    state[digest] = { ...record, lastUsedAtMs: now() };
+    state[digest] = { ...record, lastUsedAtMs: nowMs };
     await persistState(state, baseDir);
     return { userId: record.userId, deviceId: record.deviceId };
   });

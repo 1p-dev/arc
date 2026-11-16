@@ -146,6 +146,12 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           maxLength: 1000,
           description: "Opaque cursor returned by a previous items page.",
         },
+        ids: {
+          type: "array",
+          maxItems: 100,
+          items: { type: "string", maxLength: 200 },
+          description: "On items: list only these item ids (at most 100), for the names of ids seen elsewhere.",
+        },
         limit: { type: "integer", minimum: 1, maximum: 100 },
         force: {
           type: "boolean",
@@ -202,6 +208,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           const query = nonEmptyString(raw.query);
           const kind = nonEmptyString(raw.kind);
           const cursor = nonEmptyString(raw.cursor);
+          const ids = Array.isArray(raw.ids) ? raw.ids.filter((id): id is string => typeof id === "string") : undefined;
+          if (raw.ids !== undefined && (!ids || ids.length !== (raw.ids as unknown[]).length || ids.length > 100)) {
+            return invalidRequest("ids", "an array of at most 100 item ids");
+          }
           if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
             return invalidRequest("kind", `one of ${VAULT_ITEM_KINDS.join(", ")}`);
           }
@@ -209,6 +219,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             query,
             kind: kind as VaultItemKind | undefined,
             cursor,
+            ids,
             limit: typeof raw.limit === "number" ? raw.limit : undefined,
           });
           return jsonResult({

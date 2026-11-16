@@ -15,11 +15,11 @@
  * without those tests in front of you.
  */
 
+import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
+import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "./teammate-tools.js";
 import { isToolHardExcluded } from "./tool-hard-exclusions.js";
 
-const TOOLS_LOAD_NAME = "tools_load";
-const TEAMMATE_TOOL_NAME = "teammate";
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 /**
@@ -81,12 +81,25 @@ export function requiresOperatorNotifyTool(
 
 /** Profile-backed agents are trusted internal participants. An exclusive
  * allowlist denotes a public/support policy and keeps teammate out unless the
- * operator explicitly opted it in. */
+ * operator explicitly opted it in. A policy that holds `teammate_send` in its
+ * place (teammate-tools.ts) keeps that and nothing of teammate. */
 export function requiresTeammateTool(agentId: string, isSandbox: boolean, policy: AgentToolPolicy | null): boolean {
-  if (!requiresToolLoader(agentId, isSandbox, policy)) {
+  if (!requiresToolLoader(agentId, isSandbox, policy) || holdsTeammateSendInstead(policy)) {
     return false;
   }
   return !policy?.allow || policy.allow.includes(TEAMMATE_TOOL_NAME);
+}
+
+/**
+ * The other half of that last sentence: for the policy that holds
+ * `teammate_send` in teammate's place, the send-only form is what the floor
+ * protects. The agent's own policy grants it by name, so nothing has to attach
+ * it; what this decides is that the runtime's policy pipeline may not drop it
+ * (required-runtime-tools.ts), or an instance's own allowlist that does not
+ * name it would leave the agent with neither tool.
+ */
+export function requiresTeammateSendTool(agentId: string, isSandbox: boolean, policy: AgentToolPolicy | null): boolean {
+  return requiresToolLoader(agentId, isSandbox, policy) && holdsTeammateSendInstead(policy);
 }
 
 export interface ResolvedToolVisibility {

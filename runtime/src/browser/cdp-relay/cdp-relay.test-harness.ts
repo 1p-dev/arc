@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -154,8 +154,19 @@ export function resolveChromiumHeadlessShell(): string | null {
   return null;
 }
 
+/**
+ * Installed AND able to start. The runners' plain image shares its home, and so
+ * the shell Playwright downloaded there, with the image that carries Chromium's
+ * system libraries; without them the shell cannot load (exit 127, "error while
+ * loading shared libraries"), and these suites skip as they do where no shell
+ * is installed, rather than failing on the machine instead of the code.
+ */
 export function hasChromiumHeadlessShell(): boolean {
-  return resolveChromiumHeadlessShell() !== null;
+  const executable = resolveChromiumHeadlessShell();
+  if (!executable) {
+    return false;
+  }
+  return spawnSync(executable, ["--version"], { stdio: "ignore", timeout: 15_000 }).status === 0;
 }
 
 export type ChromiumNode = {
@@ -202,9 +213,11 @@ export async function startChromiumNode(): Promise<ChromiumNode> {
   );
 
   const browserWsUrl = await new Promise<string>((resolve, reject) => {
+    let stderr = "";
     const timer = setTimeout(() => reject(new Error("chromium did not report a devtools endpoint")), 30_000);
     child.stderr?.on("data", (chunk: Buffer) => {
-      const match = /DevTools listening on (ws:\S+)/.exec(chunk.toString());
+      stderr = (stderr + chunk.toString()).slice(-2000);
+      const match = /DevTools listening on (ws:\S+)/.exec(stderr);
       if (match?.[1]) {
         clearTimeout(timer);
         resolve(match[1]);
@@ -213,6 +226,14 @@ export async function startChromiumNode(): Promise<ChromiumNode> {
     child.once("error", (err) => {
       clearTimeout(timer);
       reject(err);
+    });
+    // A shell that is installed but cannot start (a container without
+    // Chromium's system libraries) exits at once: say so, with its stderr,
+    // rather than waiting out the timer for an endpoint that never comes.
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      const why = `code=${code} signal=${signal}`;
+      reject(new Error(`chromium exited before its devtools endpoint (${why}): ${stderr.trim()}`));
     });
   });
 

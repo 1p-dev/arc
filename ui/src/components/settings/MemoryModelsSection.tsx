@@ -1,56 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
-import { resolveProviderFamily } from "@/components/modelProviders";
-import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { useModelPurposes, type PurposeAnswer, type PurposeProvider, type PurposeRow } from "@/gateway/modelPurposesApi";
-import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
-import {
-  patchConfig,
-  purposeGroups,
-  saveErrorText,
-  savedProvider,
-  selectedChoice,
-  settingProviderId,
-} from "@/components/settings/model-lists/purposes";
+import { useCallback, useState } from "react";
+import { Link } from "react-router-dom";
+import { useGateway } from "@/gateway/hooks";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
+import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
+import type { ModelTestState } from "@/components/settings/model-lists/model-test";
+import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Embedding Models: this installation's default embedding model, the one that
-// turns text into embeddings so it can be compared by meaning. The code keeps
-// its old name ("memory"), as does the setting it writes,
-// `agents.defaults.memorySearch.{provider, model}`. Its rows, default and saved
-// choice are the runtime's (`models.purposes`, `embedding`).
+// Embedding Models: the order of the embedding models, on the routing list (routable model lists plan, phase 7; the
+// routing experience, section 05, frame 3). Whatever in Player One turns text into vectors takes the first model that
+// can serve, and an index it builds keeps the model it was built on (runtime/src/embeddings/binding.ts). Rows and the
+// order are the runtime's (`models.purposes`, `embedding`: `lists`); a drag writes the order and a move across the line
+// one switch (`KindLists`, kind `embedding`). A provider that was never connected has no row.
 //
-// What reads the setting (traced 2026-09-25): only the runtime's built-in
-// index, which nothing in an agent's ordinary work uses. Player One switches the
-// memory_search tools off, and agents search through Fold, which embeds on its
-// own server. So the page claims no search, and a pick saves at once: there is
-// no rebuild to warn about.
+// The per-agent memory index this page used to order models for was removed on 2026-11-15, with its Search indexes card
+// and rebuilds. The order now serves the agents' `embeddings` tool, and "Search chats by meaning", which starts on the
+// first model here and then stays on it. Its switch, progress and rebuild live on its own page under Admin › Memory
+// (`/admin/chat-meaning`, pages/admin/AdminChatMeaning.tsx); this page keeps one line linking there
+// (private-repo/1p/plans/semantic-chat-search).
 //
-// FOLLOW-UP: the health line makes one paid embed call on every page load
-// (`doctor.memory.status` probes the model with "ping"). A check the operator
-// asks for, or a cached answer, would cost less.
-
-type EmbeddingHealth = {
-  /** The model the runtime embeds with now, as it resolves the setting. */
-  model?: string;
-  embedding: { ok: boolean; error?: string };
-};
-
-type EmbeddingConfig = {
-  provider?: string;
-  model?: string;
-  outputDimensionality?: number;
-};
-
-type ConfigPayload = {
-  config?: {
-    agents?: {
-      defaults?: { memorySearch?: EmbeddingConfig };
-    };
-  };
-};
+// Each row that can serve carries a quiet Test in its controls: one tiny embedding request to that model on its provider's
+// connection (`embedding.probe`), answered on the row's status line with the model, the vector's length and the time, or
+// the reason it could not embed. A test writes nothing.
 
 const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   id: "settings-memory-models",
@@ -58,14 +34,15 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant can explain embedding models and recommend one; choosing the installation's embedding model " +
-      "is the operator's pick on this page (one config setting).",
+      "The assistant can explain embedding models and recommend one; the order of the embedding models is the operator's " +
+      "choice on this page, and Test checks that a model embeds right now.",
   },
   summary:
-    "Admin → Embedding Models: pick this installation's default embedding model, the model that turns text into " +
-    "embeddings (lists of numbers that let text be compared by meaning), from the embedding models of connected " +
-    "providers (plus Automatic). A pick saves at once. Embeddings made with one model can't be compared with " +
-    "another's, so anything already embedded is embedded again after a change.",
+    "Admin → Embedding Models: the order of the embedding models. Right now names the model in use. Used " +
+    "automatically is the order: the agents' embeddings tool takes the first model that can serve, and Search chats " +
+    "by meaning starts on it, then keeps the model it was built on until the operator confirms a rebuild on its own " +
+    "page (Admin → Memory → Search chats by meaning), which a line here links to. Each model has a Test button that " +
+    "sends it one tiny request and shows the model, the vector's length and the time, or why it could not embed.",
   skills: ["ui-embedding-models"],
   panel: {
     autoOpen: true,
@@ -79,153 +56,79 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
       label: "Should I change my embedding model?",
       prompt:
         "Explain what an embedding model does, how the ones I can pick here differ (cost, languages, what they " +
-        "embed besides text), and what changing mine would mean.",
+        "embed besides text), and what changing the first one would mean.",
     },
   ],
 });
-
-function providerLabel(provider: PurposeProvider): string {
-  return provider.label ?? resolveProviderFamily(provider.provider).label;
-}
-
-const INPUT_WORDS: Record<string, string> = {
-  image: "images",
-  audio: "audio",
-  video: "video",
-  document: "documents",
-};
-
-/** "3,072 dimensions", and what it embeds besides text. */
-function embeddingFacts(row: PurposeRow): string[] {
-  const facts: string[] = [];
-  if (row.dimensions) facts.push(`${row.dimensions.toLocaleString("en-GB")} dimensions`);
-  const media = (row.input ?? []).filter((kind) => kind !== "text").map((kind) => INPUT_WORDS[kind] ?? kind);
-  if (media.length > 0) facts.push(`Also ${media.join(", ")}`);
-  return facts;
-}
-
-/** The row a pick or the saved choice names. */
-function rowFor(answer: PurposeAnswer | undefined, choice: { provider: string; id: string } | null) {
-  if (!choice) return undefined;
-  const provider = answer?.providers.find((entry) => entry.provider === choice.provider);
-  const row = provider?.rows.find((entry) => entry.id === choice.id);
-  return provider && row ? { provider, row } : undefined;
-}
-
-function useEmbeddingState() {
-  const gw = useGateway();
-  const { status } = useGatewayStatus();
-  const [health, setHealth] = useState<EmbeddingHealth | null>(null);
-  const [config, setConfig] = useState<ConfigPayload["config"] | null>(null);
-
-  const load = useCallback(async () => {
-    if (status !== "connected") return;
-    const [healthRes, configRes] = await Promise.all([
-      gw.request("doctor.memory.status", {}),
-      gw.request("config.get", {}),
-    ]);
-    if (healthRes.ok) setHealth(healthRes.payload as EmbeddingHealth);
-    if (configRes.ok) setConfig((configRes.payload as ConfigPayload).config ?? {});
-  }, [gw, status]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  return { health, config, reload: load };
-}
 
 export function MemoryModelsSection() {
   useAssistDefinition(EMBEDDING_MODELS_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const { health, config, reload } = useEmbeddingState();
-  const [saving, setSaving] = useState<string | null>(null);
+  // Each row's last Test, by its key.
+  const [tests, setTests] = useState<Record<string, ModelTestState>>({});
 
   const answer = purposes?.purposes.embedding;
-  const groups = useMemo(() => {
-    const all = purposeGroups(answer, { facts: embeddingFacts });
-    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [answer]);
-  const saved = savedProvider(answer);
-  const configured = config?.agents?.defaults?.memorySearch;
-  const currentName = rowFor(answer, selectedChoice(answer))?.row.name ?? health?.model ?? "The embedding model";
 
-  const pick = useCallback(
-    async (choice: ModelChoicePick | null) => {
-      const current = selectedChoice(answer);
-      // Picking what is already in use changes nothing, so it writes nothing.
-      if (!choice && current === null && !answer?.custom) return;
-      if (choice && current?.provider === choice.group.provider && current.id === choice.row.id) return;
-      const target = choice ? rowFor(answer, { provider: choice.group.provider, id: choice.row.id }) : undefined;
-      if (choice && !target) return;
-      setSaving(target ? `${target.provider.provider}/${target.row.id}` : "automatic");
-      try {
-        const memorySearch = !target
-          ? { provider: null, model: null, outputDimensionality: null }
-          : {
-              provider: settingProviderId(target.provider),
-              model: target.row.id,
-              // A length the new model cannot be asked for goes; one it offers stays.
-              ...(configured?.outputDimensionality !== undefined &&
-              !(target.row.dimensionOptions ?? []).includes(configured.outputDimensionality)
-                ? { outputDimensionality: null }
-                : {}),
-            };
-        await patchConfig(gw, { agents: { defaults: { memorySearch } } });
-        await Promise.all([refresh(), reload()]);
-        toast.success(target ? `Embedding model set to ${target.row.name}` : "Embedding model set to automatic");
-      } catch (err) {
-        toast.error(saveErrorText("the embedding model", err));
-      } finally {
-        setSaving(null);
-      }
+  const test = useCallback(
+    async (key: string, provider: string, model: string) => {
+      setTests((prev) => ({ ...prev, [key]: { status: "testing" } }));
+      const outcome = await testEmbeddingModel(gw, provider, model);
+      setTests((prev) => ({ ...prev, [key]: outcome }));
     },
-    [answer, configured, gw, refresh, reload],
+    [gw],
   );
 
   return (
-    <section className="space-y-4" aria-label="Embedding models">
-      <p className="text-sm text-muted-foreground">
-        Embeddings made with one model can't be compared with another's, so anything already embedded is embedded
-        again after a change. Agents with their own embedding setting keep theirs.
-      </p>
-      {health && !health.embedding.ok ? (
-        <p className="rounded-md border border-destructive/30 p-3 text-xs text-destructive">
-          {currentName} can't embed right now: {health.embedding.error ?? "no embedding provider is available"}.
+    <section className="space-y-6" aria-label="Embedding models">
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>The order of the embedding models. Agents' embeddings tool uses the first one that can serve.</p>
+        <ListScopeNote scope="embedding-models">
+          Anything already built with an embedding model keeps that model, whatever this order says.
+        </ListScopeNote>
+        <p data-chat-meaning-link>
+          Search chats by meaning starts on the first model here.{" "}
+          <Link
+            to="/admin/chat-meaning"
+            className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+          >
+            Manage it →
+          </Link>
         </p>
-      ) : null}
-      {answer?.custom ? (
-        <p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-          The config names a model by hand ({configured?.provider}
-          {configured?.model ? `, ${configured.model}` : ""}). Pick a model below to use it instead.
-        </p>
-      ) : null}
-      {saved?.current?.status === "not-offered" ? (
-        <p className="rounded-md border border-[hsl(var(--status-warn)/0.3)] p-3 text-xs text-[hsl(var(--status-warn))]">
-          The saved model {saved.current.saved} is not one the catalogue lists for {providerLabel(saved)}. It is sent
-          as written.
-        </p>
-      ) : null}
-      {loading && !purposes ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-        </div>
-      ) : error && !purposes ? (
+      </div>
+      {error && !purposes ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : (
-        <ModelChoiceList
+        <KindLists
+          kind="embedding"
+          lists={answer?.lists}
+          loading={loading && !purposes}
+          refresh={refresh}
+          what="the embedding models"
+          use="Embeddings"
           label="Embedding models"
-          groups={groups}
-          selected={selectedChoice(answer)}
-          automatic={{
-            title: "Automatic",
-            description: "The first connected provider that embeds, with its default model.",
-            selected: selectedChoice(answer) === null && !answer?.custom,
+          automaticHint="The first that can serve is the one used."
+          pickedHint="Never used by itself."
+          automaticEmpty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Accounts.</>}
+          rightNowEmpty="Nothing can embed right now. Connect a provider that embeds, or move a model up."
+          renderControls={(row) => {
+            // A model written by hand (Ollama, a custom connection) has no catalogue row to test, and a row whose
+            // account cannot serve has no Test: its status line already says why.
+            const entry = answer?.providers.find((candidate) => candidate.provider === row.provider);
+            const id = row.id;
+            const testable = Boolean(entry?.default && id) && (row.usable || row.ignored);
+            return testable && id ? (
+              <TestButton
+                label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
+                state={tests[row.key]}
+                onTest={() => void test(row.key, row.settingId ?? row.provider, id)}
+              />
+            ) : null;
           }}
-          onPick={(choice) => void pick(choice)}
-          saving={saving}
-          empty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Providers.</>}
+          renderStatus={(row) => {
+            const state = tests[row.key];
+            return testAnswered(state) ? <TestResult state={state} /> : null;
+          }}
         />
       )}
     </section>

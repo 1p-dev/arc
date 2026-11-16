@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
-import { Activity, Bug, Headphones, Loader2, MessageSquare, Mic, MicOff, Phone, PhoneOff, RefreshCw, Volume2 } from "lucide-react";
+import PageShell from "@/components/PageShell";
+import { Loader2, Mic, MicOff, Phone, PhoneOff, RefreshCw } from "lucide-react";
 import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
+import { VoiceDebug, VoiceLiveState } from "@/components/voice/VoiceCallState";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
-import { VoiceCredentialSetup } from "@/components/voice/VoiceCredentialSetup";
+import { VoiceConnectSetup } from "@/components/voice/VoiceConnectSetup";
+import { VoiceLiveCallNotice } from "@/components/voice/VoiceLiveCallNotice";
+import { VoiceGroup, VoiceReadout, VoiceSection } from "@/components/voice/VoiceSection";
+import { VoiceTranscript, type TranscriptEntry } from "@/components/voice/VoiceTranscript";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import {
@@ -20,16 +24,10 @@ import {
   type VoiceModelCatalogue,
 } from "@/gateway/voiceGatewayApi";
 import { takesAccountVoices, voiceProviderLabel } from "@/lib/voice-providers";
-import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
-
-type TranscriptEntry = {
-  source: "user" | "bot";
-  text: string;
-  final: boolean;
-};
 
 type AudioState = {
   remoteAudioLevel: number;
@@ -95,7 +93,7 @@ function formatVoiceError(value: unknown): string {
   const message = extractErrorMessage(value) ?? "Voice client error";
 
   if (/voice_id/i.test(message) && /does not exist/i.test(message)) {
-    return `${message} Pick a voice that exists in your voice provider's account on this page, or on the agent's page (Advanced > Voice).`;
+    return `${message} Pick a voice that exists in your voice provider's account on this page, or in the agent's Settings > Voice.`;
   }
 
   return message;
@@ -107,13 +105,11 @@ function normaliseForm(form: VoiceSettings): VoiceStartRequest {
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),
-    sttCredentialId: form.sttCredentialId?.trim() || undefined,
     ttsProvider: form.ttsProvider.trim(),
     ttsModel: form.ttsModel.trim(),
     ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
     ttsInstructions: form.ttsInstructions?.trim() || undefined,
     ttsSpeed: form.ttsSpeed !== 1.0 ? form.ttsSpeed : undefined,
-    ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
   };
 }
 
@@ -206,24 +202,17 @@ export default function VoicePage() {
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
+  // A new call's chat is filed in the sidebar's project, as a new text chat is (none under All projects).
+  const callProjectId = useProjectOptional()?.scopeProjectId;
   const voiceModels = useVoiceModels();
+  // The voice providers' connections (Admin → Accounts): voice keeps no key of its own.
   const {
-    api: voiceCredentialsApi,
-    credentials,
-    loading: credentialsLoading,
-    error: credentialsError,
-    refresh: refreshCredentials,
+    connections,
+    connected,
+    loading: connectionsLoading,
+    error: connectionsError,
     ready,
-  } = useVoiceCredentials();
-  // Clear stale credential references that no longer exist on the backend.
-  useEffect(() => {
-    if (credentialsLoading || !ready) return;
-    const ids = new Set(credentials.map((c) => c.credentialId));
-    const patch: Partial<VoiceSettings> = {};
-    if (form.sttCredentialId && !ids.has(form.sttCredentialId)) patch.sttCredentialId = "";
-    if (form.ttsCredentialId && !ids.has(form.ttsCredentialId)) patch.ttsCredentialId = "";
-    if (Object.keys(patch).length > 0) update(patch);
-  }, [credentials, credentialsLoading, ready, form.sttCredentialId, form.ttsCredentialId, update]);
+  } = useVoiceConnections();
 
   const [transportState, setTransportState] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [busy, setBusy] = useState(false);
@@ -454,6 +443,7 @@ export default function VoicePage() {
     const requestData: VoiceStartRequest = {
       ...normaliseForm(form),
       deferPrime: true,
+      ...(callProjectId ? { projectId: callProjectId } : {}),
     };
 
     const validationError = validateVoiceRequest(requestData, voiceModels);
@@ -553,7 +543,7 @@ export default function VoicePage() {
     } finally {
       if (callGenerationRef.current === generation) setBusy(false);
     }
-  }, [endCallResources, ensureClient, form, gateway, ready, refreshStatus, voiceModels]);
+  }, [callProjectId, endCallResources, ensureClient, form, gateway, ready, refreshStatus, voiceModels]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;
@@ -567,10 +557,10 @@ export default function VoicePage() {
   const remoteAudioPercent = Math.max(0, Math.min(100, Math.round(audioState.remoteAudioLevel * 100)));
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto">
-      <div className="flex min-h-full w-full flex-col gap-6 p-6 pb-10">
-        {/* PageHeader rather than a copy of its markup: the copy had no wrap,
-            so the badges could squeeze the title the way they did on Memories. */}
+    <PageShell
+      pageHeader={(
+        // PageHeader rather than a copy of its markup: the copy had no wrap,
+        // so the badges could squeeze the title the way they did on Memories.
         <PageHeader
           icon={Mic}
           title="Voice Test"
@@ -583,254 +573,92 @@ export default function VoicePage() {
             </>
           )}
         />
+      )}
+    >
+      <div className="grid gap-x-10 gap-y-10 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <VoiceSection
+          testId="voice-call-setup"
+          title="Call setup"
+          className="h-fit space-y-6"
+          description={(
+            <>
+              Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
+              <Link to="/admin/voice" className="font-medium text-primary hover:underline">
+                Admin &rarr; Voice Models
+              </Link>.
+            </>
+          )}
+        >
+          {!connectionsLoading && connected.length === 0 && ready ? (
+            <VoiceConnectSetup connections={connections} />
+          ) : null}
+          {/* A provider connected with an endpoint of its own takes no live call: said before one is tried. */}
+          <VoiceLiveCallNotice connections={connections} />
 
-        <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
-          <Card className="h-fit">
-            <CardHeader>
-              <CardTitle>Call Setup</CardTitle>
-              <CardDescription>
-                This page uses runtime voice session APIs and the WebSocket voice client.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-                <div className="font-semibold text-foreground">Saved voice defaults</div>
-                <p className="mt-1">
-                  Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
-                  <Link to="/admin/voice" className="font-medium text-primary hover:underline">
-                    Admin &rarr; Voice Models
-                  </Link>.
-                </p>
-              </div>
+          <VoiceConfigurationForm
+            value={form}
+            onChange={update}
+          />
 
-              {!credentialsLoading && credentials.length === 0 && ready ? (
-                <VoiceCredentialSetup
-                  api={voiceCredentialsApi}
-                  onSaved={async () => { await refreshCredentials(); }}
-                />
-              ) : null}
+          <VoiceGroup title="Connection">
+            <VoiceReadout
+              rows={[
+                { label: "Runtime status", value: gatewayStatus },
+                { label: "Voice transport", value: voiceBotUrlRef.current ?? "not set", mono: true },
+                {
+                  label: "Connected voice providers",
+                  value: connectionsLoading ? "loading..." : connected.map(voiceProviderLabel).join(", ") || "none",
+                },
+              ]}
+            />
+          </VoiceGroup>
 
-              <VoiceConfigurationForm
-                value={form}
-                onChange={update}
-              />
+          {connectionsError ? (
+            <Notice tone="danger" accent>
+              <NoticeText>{connectionsError}</NoticeText>
+            </Notice>
+          ) : null}
 
-              <Separator />
+          {error ? (
+            <Notice tone="danger" accent>
+              <NoticeTitle>Call error</NoticeTitle>
+              <NoticeText>{error}</NoticeText>
+            </Notice>
+          ) : null}
 
-              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-0.5">
-                <div>Runtime status: {gatewayStatus}</div>
-                <div>Voice transport: {voiceBotUrlRef.current ?? "not set"}</div>
-                <div>Stored credentials: {credentialsLoading ? "loading..." : credentials.length}</div>
-              </div>
-
-              {credentialsError ? (
-                <Notice tone="danger" accent>
-                  <NoticeText>{credentialsError}</NoticeText>
-                </Notice>
-              ) : null}
-
-              {error ? (
-                <Notice tone="danger" accent>
-                  <NoticeTitle>Call error</NoticeTitle>
-                  <NoticeText>{error}</NoticeText>
-                </Notice>
-              ) : null}
-
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void startCall()} disabled={busy || isConnected || !ready}>
-                  {busy && !isConnected ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Phone className="mr-2 h-4 w-4" />}
-                  Start call
-                </Button>
-                <Button variant="outline" onClick={() => void stopCall()} disabled={busy || (!call && !isConnected)}>
-                  <PhoneOff className="mr-2 h-4 w-4" />
-                  Stop
-                </Button>
-                <Button variant="outline" onClick={toggleMute} disabled={!isConnected}>
-                  {muted ? <MicOff className="mr-2 h-4 w-4" /> : <Mic className="mr-2 h-4 w-4" />}
-                  {muted ? "Unmute" : "Mute"}
-                </Button>
-                <Button variant="ghost" onClick={() => void refreshStatus()} disabled={!call?.callId}>
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Refresh
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-6">
-            <Card>
-            <CardHeader>
-              <CardTitle>Live State</CardTitle>
-              <CardDescription>Current browser transport and backend call metadata.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Activity className="h-4 w-4 text-brand-icon" />
-                  Browser transport
-                </div>
-                <dl className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">State</dt>
-                    <dd className="font-medium text-foreground">{transportState}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Bot ready</dt>
-                    <dd className="font-medium text-foreground">{botReady ? "yes" : "no"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Mic</dt>
-                    <dd className="font-medium text-foreground">{muted ? "muted" : "live"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Remote audio level</dt>
-                    <dd className="font-medium text-foreground">{remoteAudioPercent}%</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Headphones className="h-4 w-4 text-brand-icon" />
-                  Voice session
-                </div>
-                <dl className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Call ID</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.callId || "\u2014"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Session ID</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionId || "\u2014"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Session key</dt>
-                    <dd className="max-w-[16rem] truncate font-mono text-xs text-foreground">{call?.sessionKey || "\u2014"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Status</dt>
-                    <dd className="font-medium text-foreground">{callStatus?.status || "\u2014"}</dd>
-                  </div>
-                </dl>
-              </div>
-            </CardContent>
-          </Card>
-
-            <Card>
-            <CardHeader>
-              <CardTitle>Audio Output</CardTitle>
-              <CardDescription>Remote audio activity from the voice server.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Volume2 className="h-4 w-4 text-brand-icon" />
-                  Remote audio activity
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Level</span>
-                    <span className="tabular-nums font-medium text-foreground">{remoteAudioPercent}%</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-150"
-                      style={{ width: `${remoteAudioPercent}%` }}
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Audio output plays via the default system speaker.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-            <Card>
-            <CardHeader>
-              <CardTitle>Transcript</CardTitle>
-              <CardDescription>Best-effort transcript events from the voice pipeline.</CardDescription>
-              {currentUtterance ? (
-                <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
-                  {currentUtterance}
-                </div>
-              ) : null}
-            </CardHeader>
-            <CardContent>
-              <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 p-4">
-                {transcript.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center text-center py-10">
-                    <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mb-3">
-                      <MessageSquare className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
-                    </div>
-                    <p className="text-sm font-medium text-foreground">No transcript yet</p>
-                    <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                      Start a call and any speech detected by the voice pipeline will stream here.
-                    </p>
-                  </div>
-                ) : transcript.map((entry, index) => (
-                  <div
-                    key={`${entry.source}-${index}-${entry.text}`}
-                    className={`rounded-lg border px-3 py-2 text-sm ${
-                      entry.source === "user"
-                        ? "border-border bg-muted/40"
-                        : "border-primary/20 bg-primary/5"
-                    }`}
-                  >
-                    <div className="mb-1 flex items-center gap-2 text-xs uppercase tracking-[0.12em] text-muted-foreground">
-                      <span>{entry.source}</span>
-                      {!entry.final ? <Badge variant="outline">partial</Badge> : null}
-                    </div>
-                    <div className="whitespace-pre-wrap text-foreground">{entry.text}</div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-            <Card>
-            <CardHeader>
-              <CardTitle>Debug</CardTitle>
-              <CardDescription>Server-side phases and raw payloads for this call.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="rounded-lg border border-border bg-muted/30 p-4">
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Bug className="h-4 w-4 text-brand-icon" />
-                  Call phases
-                </div>
-                <div className="max-h-[240px] space-y-2 overflow-y-auto">
-                  {(callStatus?.events?.length ?? 0) === 0 ? (
-                    <p className="text-sm text-muted-foreground text-center py-6">No server-side call events yet.</p>
-                  ) : callStatus?.events?.map((event, index) => (
-                    <div
-                      key={`${event.timestamp}-${event.phase}-${index}`}
-                      className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm"
-                    >
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="font-medium text-foreground">{event.phase}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground">{event.timestamp}</div>
-                      </div>
-                      {event.message ? (
-                        <div className="mt-1 text-muted-foreground">{event.message}</div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
-                {JSON.stringify(call, null, 2)}
-              </pre>
-              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
-                {JSON.stringify(callStatus, null, 2)}
-              </pre>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void startCall()} disabled={busy || isConnected || !ready}>
+              {busy && !isConnected ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Phone className="mr-2 h-4 w-4" />}
+              Start call
+            </Button>
+            <Button variant="outline" onClick={() => void stopCall()} disabled={busy || (!call && !isConnected)}>
+              <PhoneOff className="mr-2 h-4 w-4" />
+              Stop
+            </Button>
+            <Button variant="outline" onClick={toggleMute} disabled={!isConnected}>
+              {muted ? <MicOff className="mr-2 h-4 w-4" /> : <Mic className="mr-2 h-4 w-4" />}
+              {muted ? "Unmute" : "Mute"}
+            </Button>
+            <Button variant="ghost" onClick={() => void refreshStatus()} disabled={!call?.callId}>
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Refresh
+            </Button>
           </div>
+        </VoiceSection>
+
+        <div className="min-w-0 space-y-10">
+          <VoiceLiveState
+            transportState={transportState}
+            botReady={botReady}
+            muted={muted}
+            remoteAudioPercent={remoteAudioPercent}
+            call={call}
+            callStatus={callStatus}
+          />
+          <VoiceTranscript entries={transcript} currentUtterance={currentUtterance} />
+          <VoiceDebug call={call} callStatus={callStatus} />
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 }

@@ -143,7 +143,7 @@ describe("Vault access review", () => {
     expect(within(dialog).getByRole("button", { name: "Deny request" })).toBeEnabled();
   });
 
-  it("shows exact grant state and a review deep link in Activity", async () => {
+  it("shows grant state, the item's deep link and, behind Details, the exact identity in Activity", async () => {
     const events: VaultAccessEvent[] = [
       {
         id: "event-revoked",
@@ -173,9 +173,22 @@ describe("Vault access review", () => {
 
     expect(await screen.findByText("Access granted")).toBeVisible();
     expect(screen.getAllByText("Revoked").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("agent:recipient-b").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/find, use/i).length).toBeGreaterThan(0);
-    const links = screen.getAllByRole("link", { name: "Review access" });
+    // The row names the recipient and its rights; the exact identity waits behind Details.
+    expect(screen.getAllByText("Bob").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Can find and use").length).toBeGreaterThan(0);
+    expect(screen.queryByText("agent:recipient-b")).not.toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: "Item item-1" });
     expect(links[0]).toHaveAttribute("href", "/admin/vault/item-1?grant=grant-1");
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    expect(screen.getByText("agent:recipient-b")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review access" })).toHaveAttribute("href", "/admin/vault/item-1?grant=grant-1");
+  });
+
+  // An item's Activity tab passed the item as `ref`, which React keeps for
+  // itself, so the tab showed every item's history (found 2026-11-15).
+  it("reads only the item's history on an item's Activity tab", async () => {
+    const itemRef = { source: "vault", provider: "player-one", id: "item-1" } as const;
+    renderWithProviders(<GrantHistoryPanel itemRef={itemRef} limit={100} />);
+    await waitFor(() => expect(mocks.accessHistory).toHaveBeenCalledWith(itemRef, 100));
   });
 });

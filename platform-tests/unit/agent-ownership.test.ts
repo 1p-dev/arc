@@ -13,14 +13,15 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { removeAgentRecord } from "../../runtime/src/agents/agent-record/remove.js";
 import {
   assertOwnerOrThrow,
-  deleteAgentOwner,
   getAgentOwner,
   getAllAgentOwners,
   loadAgentOwnershipCache,
   setAgentOwner,
 } from "../../runtime/src/agents/sandbox/ownership.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 let directory = "";
 let statePath = "";
@@ -43,6 +44,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // The removal reaches 1p.db under this state dir, which is about to go.
+  closePlayerOneDb();
   if (previousStateDir === undefined) delete process.env.PLAYER_ONE_STATE_DIR;
   else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   fs.rmSync(directory, { recursive: true, force: true });
@@ -153,9 +156,11 @@ describe("writing ownership", () => {
     );
   });
 
-  it("removes an assignment", async () => {
+  // An assignment has one remover: the removal of everything stored about a
+  // deleted agent (agents/agent-record/remove.ts). Its own delete had no caller.
+  it("is removed with its agent", async () => {
     await setAgentOwner("jailed", "main");
-    await deleteAgentOwner("jailed");
+    await removeAgentRecord("jailed", { store: null });
 
     expect(readState().ownerAgent).toEqual({});
     expect(getAgentOwner("jailed")).toBeNull();
@@ -164,7 +169,7 @@ describe("writing ownership", () => {
   it("leaves the file untouched when there is nothing to remove", async () => {
     writeState({ preloadSkills: { scout: [] } });
 
-    await deleteAgentOwner("never-owned");
+    await removeAgentRecord("never-owned", { store: null });
 
     expect(readState()).toEqual({ preloadSkills: { scout: [] } });
   });
@@ -173,7 +178,7 @@ describe("writing ownership", () => {
     await setAgentOwner("one", "main");
     await setAgentOwner("two", "custodian");
 
-    await deleteAgentOwner("one");
+    await removeAgentRecord("one", { store: null });
 
     expect(readState().ownerAgent).toEqual({ two: "custodian" });
   });

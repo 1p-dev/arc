@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
+import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import {
   splitModelRef,
   useSingleModelLookup,
@@ -71,9 +72,12 @@ export interface ModelEffortState {
   /** The level the chat would run at on another model (B53 keep rule). */
   levelOn: (ref: string, row: ModelChoice | undefined) => string | null;
   /**
-   * Pick a model, or null to follow routing. Keeps the operator's gestures:
+   * Pick a model, or null to follow routing (the picker's Use applies a
+   * highlighted choice; it never offers the pinned model again, since the
+   * bar's Use is grey for it, and "Your routing" is the way to un-pin).
+   * Keeps the operator's gestures:
    * picking the model a queued change already shows retracts the change,
-   * re-picking the pinned model un-pins it, and a level the chat chose rides
+   * and a level the chat chose rides
    * along when the new model has it, while a model without it takes its own
    * and the chosen level comes off the draft or the waiting change (B53).
    * `rowOf` finds a model's row in the caller's list; its name and effort
@@ -83,9 +87,26 @@ export interface ModelEffortState {
   pickModel: (
     ref: string | null,
     rowOf: (ref: string) => ModelChoice | undefined,
+    /** A level the operator set in the picker for this model: it goes with the
+     *  switch in place of the one the keep rule would carry. */
+    effort?: string,
   ) => "retracted" | "unpinned" | "pinned" | "unchanged";
   pickEffort: (level: string) => void;
   setFast: (on: boolean) => void;
+  /** A new chat set to Auto: its first message asks the decision model for
+   *  the model and effort, so the trigger reads "Auto" until then. */
+  autoModel: boolean;
+  /** Nothing routable can serve and the chat has no pin: the trigger reads "Select a model" and sending waits for a pick. */
+  needsSelection: boolean;
+  /** The chat has not started, so it can be set to Auto. */
+  canStartOnAuto: boolean;
+  /** This chat's route is an Auto pick and the chat has not started: Follow routing means Auto. */
+  routeIsAutoPick: boolean;
+  /** Set this new chat to Auto. */
+  pickAuto: () => void;
+  /** Who pinned the model the chat shows, when it was not the operator: only
+   *  while the picker shows the server's own pin, never a pick of this tab. */
+  pinnedBy: ModelInitiatedBy | null;
 }
 
 /** The model-choice revision as React state, for a reader that keys a
@@ -155,6 +176,11 @@ function labelFor(row: ModelChoice | null, ref: string | null): string {
 
 export function useModelEffortState(): ModelEffortState | null {
   const ctx = useChatModelOptional();
+  // Auto chooses this chat's model: set on the new chat, or its route is an
+  // Auto pick and the new chat has no model of its own yet.
+  const autoModel =
+    ctx?.autoModel === true ||
+    (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false);
   const effectiveModel = ctx?.effectiveModel ?? null;
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId);
@@ -228,7 +254,7 @@ export function useModelEffortState(): ModelEffortState | null {
   const activeModel = ctx?.activeModel ?? null;
   const routingModel = ctx?.routingModel ?? null;
   const pickModel = useCallback<ModelEffortState["pickModel"]>(
-    (ref, rowOf) => {
+    (ref, rowOf, effort) => {
       if (!selectModel) return "unchanged";
       // The model and its level go as one change (B53): the chosen level
       // when the new model has it, else none, so a chosen level still waiting
@@ -240,10 +266,11 @@ export function useModelEffortState(): ModelEffortState | null {
         rememberPickedModel(
           nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
         );
-        selectModel(next, effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
+        selectModel(next, effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
       };
       const follow = (): "unpinned" | "unchanged" => {
-        if (activeModel === null) return "unchanged";
+        // A new chat on Auto has no pin, but following routing still takes Auto off.
+        if (activeModel === null && !autoModel) return "unchanged";
         switchTo(null, routingModel);
         return "unpinned";
       };
@@ -251,10 +278,6 @@ export function useModelEffortState(): ModelEffortState | null {
       // Clicking the model a queued change shows means "forget it", not
       // "queue a second change": retract the row and put the picker back.
       if (matchesModelRef(ref, effectiveModel) && cancelQueuedModelChange?.()) return "retracted";
-      // Re-clicking the pinned row un-pins it (operator ruling, shared with
-      // the full-screen picker): the only way back to following routing
-      // from the list itself.
-      if (ref === activeModel) return follow();
       switchTo(ref, ref);
       return "pinned";
     },
@@ -262,6 +285,7 @@ export function useModelEffortState(): ModelEffortState | null {
       activeEffort,
       activeEffortIsOverride,
       activeModel,
+      autoModel,
       cancelQueuedModelChange,
       effectiveModel,
       routingModel,
@@ -287,11 +311,11 @@ export function useModelEffortState(): ModelEffortState | null {
     routingModel,
     current,
     ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null),
-    label,
+    label: autoModel ? "Auto" : label,
     spec,
     shape,
     level,
-    effortText: triggerEffortText(spec, level),
+    effortText: autoModel ? null : triggerEffortText(spec, level),
     routeLevel: effectiveModel ? routeLevelFor(effectiveModel) : null,
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
@@ -301,5 +325,14 @@ export function useModelEffortState(): ModelEffortState | null {
     pickModel,
     pickEffort: (next) => selectEffort?.(next),
     setFast: (on) => selectFast?.(on),
+    autoModel,
+    needsSelection: ctx.needsModelSelection === true && activeModel === null,
+    canStartOnAuto: ctx.isChatStarted?.() === false,
+    routeIsAutoPick: ctx.routeIsAutoPick === true && ctx.isChatStarted?.() === false,
+    pickAuto: () => ctx.selectAuto?.(),
+    pinnedBy:
+      !autoModel && activeModel !== null && ctx.pinActor?.pin === activeModel && !ctx.pendingApply
+        ? ctx.pinActor.actor
+        : null,
   };
 }

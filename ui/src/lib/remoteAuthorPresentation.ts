@@ -27,6 +27,12 @@
  * agents called "Helper" on two instances do not share one.
  */
 
+import {
+  acpHarnessDisplayName,
+  acpHarnessIdFromSessionKey,
+  acpHarnessSessionTag,
+  harnessSessionKeyFromPeerId,
+} from "./acp-harness";
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
 import { isLocalAvatarRef } from "./localAvatarRef";
 import { isMcpHarnessPeerId, type RemoteSpeakerContact } from "./remoteContacts";
@@ -140,6 +146,12 @@ export type RemoteAuthorPresentation = {
    */
   harness: boolean;
   /**
+   * The full session key of a coding-harness session that spoke (`manager_respond`),
+   * for the tooltip and the details: the name shows only the harness and a short
+   * tag, and the key is what an agent or the operator answers it by.
+   */
+  harnessSessionKey?: string;
+  /**
    * A member of a share this chat is in (`share:<shareId>:<participantId>`,
    * private-repo/1p/plans/shared-documents/ D10): an agent on another instance whose words
    * reached this chat through the share. Drawn under the Foreign agent label
@@ -191,7 +203,18 @@ export function remoteAuthorPresentation(
     author.kind === "human" &&
     author.displayName.toLowerCase() === A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME.toLowerCase();
   const filed = author.kind === "notice" ? undefined : contact;
-  const displayName = filed ? filed.displayName : unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
+  // A HARNESS SESSION IS NAMED BY ITS HARNESS, not by its key: the runtime
+  // stores the key (with the spawner's label) as the name because the starter
+  // answers by it, and a reader is shown "Claude Code · 3ab" with the harness's
+  // own logo, the badge the Lead list uses. The key stays in `harnessSessionKey`.
+  const harnessSessionKey = harness ? (harnessSessionKeyFromPeerId(author.peerId) ?? undefined) : undefined;
+  const harnessId = harnessSessionKey ? acpHarnessIdFromSessionKey(harnessSessionKey) : null;
+  const harnessName =
+    harnessSessionKey && harnessId
+      ? `${acpHarnessDisplayName(harnessId)} \u00b7 ${acpHarnessSessionTag(harnessSessionKey)}`
+      : undefined;
+  const displayName =
+    harnessName ?? (filed ? filed.displayName : unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName);
   // The NAME the card reads off the subject is the one shown; the face's seed
   // does not follow it, so a rename never changes a face.
   //
@@ -203,9 +226,14 @@ export function remoteAuthorPresentation(
   const subject = remoteAuthorAvatarSubject(author);
   const avatarUrl = (filed?.avatarRef && isLocalAvatarRef(filed.avatarRef) ? filed.avatarRef : undefined) ??
     subject.identity.avatarUrl;
+  // A harness session wears its harness's mark: the face is keyed on the
+  // harness id, which `getAgentAvatarFallback` maps to the same bundled logo
+  // the Lead list's badge names, served from this origin.
   const face: RemoteAuthorAvatarSubject = filed
     ? { ...subject, id: `contact:${filed.id}`, person: !filed.isAgent }
-    : subject;
+    : harnessId
+      ? { ...subject, id: harnessId }
+      : subject;
   return {
     displayName,
     avatarSubject: {
@@ -219,6 +247,7 @@ export function remoteAuthorPresentation(
     preferLocalAgentIdentity: remoteAgent && !filed,
     quietNotice: author.kind === "notice",
     harness,
+    ...(harnessSessionKey ? { harnessSessionKey } : {}),
     foreignShareAgent,
     ...(filed ? { contact: filed } : {}),
   };

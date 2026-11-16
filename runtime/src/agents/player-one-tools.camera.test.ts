@@ -47,10 +47,13 @@ function unexpectedGatewayMethod(method: unknown): never {
 }
 
 function getNodesTool(options?: { modelHasVision?: boolean; allowMediaInvokeCommands?: boolean }) {
+  // The operator's own turn: the nodes tool asks the device rule on every
+  // call, and a call that names no turn at all has nothing to answer for.
   const toolOptions: {
+    operatorDeviceTurn: { origin: { origin: "operator"; passedOn: boolean } };
     modelHasVision?: boolean;
     allowMediaInvokeCommands?: boolean;
-  } = {};
+  } = { operatorDeviceTurn: { origin: { origin: "operator", passedOn: false } } };
   if (options?.modelHasVision !== undefined) {
     toolOptions.modelHasVision = options.modelHasVision;
   }

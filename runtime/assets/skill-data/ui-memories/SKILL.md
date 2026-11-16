@@ -1,7 +1,7 @@
 ---
 name: ui-memories
 description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Fold, Access, Sleep and Projects tabs. Load when the operator asks what their agents remember, wants a Memory Space made, changed or searched, or asks about its indexing."
-tags: [memories, memory-space, memory-spaces, remember, readme, read, write, files, access, sleep, project-connections, semantic-search, search, fold-health, usage, pause, resume, index-changes, re-index, rescan, trash, create]
+tags: [memories, memory-space, memory-spaces, remember, readme, read, write, files, access, sleep, project-connections, semantic-search, search, fold-health, usage, pause, resume, index-changes, re-index, rescan, trash, create, internal, public, remove-space, add-existing]
 parent: ui-manage
 metadata:
   player-one:
@@ -11,11 +11,13 @@ disable-model-invocation: true
 
 # Memories (/manage/memories)
 
-The durable things agents remember, grouped into agent-owned and shared **Memory Spaces**. The list is scoped to the project selected in the sidebar's project row, with audience filters, creation, rescan and recoverable trash; searching it is the search box in its header row. Three counts sit in a row under the title, and an **Explain more** button beside the title opens this panel with the question already asked. It updates live as memories and Spaces change. Talk to the operator about "what your assistant remembers", not registries and entries, unless they go technical.
+The durable things agents remember, grouped into agent-owned and shared **Memory Spaces**. The list is scoped to the project selected in the sidebar's project row, with **All**, **Internal** and **Public** audience filters (an internal Space stays private to the installation, a public one is surfaced to bots and customers), **New**, **Rescan** and a **Trash** of removed Spaces; searching it is the search box in its header row. Three counts (total, internal, public) sit in a row under the title, each Space's card links to its Fold tab and, once indexed, to its index on the Fold page, and an **Explain more** button beside the title opens this panel with the question already asked. It updates live as memories and Spaces change. Talk to the operator about "what your assistant remembers", not registries and entries, unless they go technical.
 
 Memory Spaces are indexed by Fold, which embeds with its own models. The Admin **Embedding Models** page does not change how memories are found.
 
-**Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers to add existing ones or switch back to Default Project. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
+**Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers **New Memory Space** and **Add existing...**: a list over the page of every Memory Space in every project, each with its projects on one line. Ticked ones join the selected project for use (Manage is set on the Project page or the space's **Projects** tab), and the project stays selected. An agent's own Memory Space reads "Follows its agent" and has no tick, because it goes where its agent goes. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
+
+**From your memory accounts.** Under the Memory Spaces, a card for each memory connected from a memory account (a fold space at Fold, or a project on the operator's own Fold Community server): where it is kept, what leaves the instance, Use or Use and update, how its account bills and the projects it is used in, with **Where it is used** and **Disconnect**. Below them, **Connect a memory from <account>** for each account and **Add a memory provider**, which opens the Add an account dialog on its Memory group. The `memory-providers` skill has the rest.
 
 ## Acting on this page
 
@@ -26,7 +28,7 @@ Memory Spaces are indexed by Fold, which embeds with its own models. The Admin *
 - **Sleep.** The `memory_system_sleep_trigger` tool starts consolidation for one Space; settings come from the `memory_system_settings_get` and `memory_system_settings_set` tools. The page shows the current run and inbox count. Global queue health and operator-only safety recovery live on Engram.
 - **Fold health and indexing.** The `fold_status` tool reads the Space's index health, indexed contents, memory count, skipped-file counts with reasons, current-job tokens and optional persisted usage. `memory_system_get` includes the same indexing verdict as a `fold_status` block, which is the quick answer to "did my content actually index?". The `fold_indexing` tool pauses or resumes it, processes changes, or runs a confirmed full re-index.
 - **Modernise an old Space.** A Space created before the current layout keeps its content under `engram/` rather than `memory/`, which the header pills and its Files tab both show. The `modernise-memory-space` skill converts one in place, keeping everything it remembers: nothing is re-learned and recall is unaffected. Offer it when the operator asks why a Space looks different from the others or wants them consistent, and say it is a tidy-up rather than a fix, because an old Space works exactly as well as a new one.
-- **Removing a Space.** The page's **Remove** button unregisters it and asks two separate questions, both unticked: whether the files move to the workspace's `.trash/` (recoverable until it is purged), and whether the Space's Fold project goes with it. The index is the one that does not come back -- a Space restored from trash is re-indexed into a new project, so anything held only in the old one is gone. The `memory_system_delete` tool puts the same Fold question to you before it acts.
+- **Removing a Space.** The page's **Remove** button unregisters it and asks up to two separate questions, both unticked: whether the files move to the workspace's `.trash/` (recoverable until it is purged), and, only when a Fold project is attached, whether that project goes with it. The index is the one that does not come back -- a Space restored from trash is re-indexed into a new project, so anything held only in the old one is gone. The `memory_system_delete` tool puts the same Fold question to you before it acts.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
 
 ## A single memory system (`/manage/memories/<slug>`)
@@ -42,7 +44,7 @@ Opening one Space has eight tabs:
 - **Sleep** shows consolidation health, inbox count, schedule and thresholds, and can start or follow a run.
 - **Projects** connects a shared Space to projects as Use or Use and update. It is hidden when Projects is disabled.
 
-The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, link to this Space's Fold tab or to the global [Fold page](/admin/fold).
+The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, send the operator to this Space's Fold tab or to the global Fold page.
 
 - A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
 - When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home. That is a change of address; changing the shape *inside* a Space is `modernise-memory-space`, and moving a Space to a different home is `migrate-memory-systems`.
@@ -52,7 +54,7 @@ The header pills show the Space's physical location and **Fold binding**, the se
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Agents -- `/agents`
 - This Space's Fold index -- `/manage/memories/<slug>/fold`

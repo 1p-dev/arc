@@ -65,8 +65,8 @@ describe("describeMoonshotVideo", () => {
 
     expect(result.text).toBe("reasoned answer");
     // Default model when none is passed -- the cheapest current curated Kimi
-    // vision tier. K2.6 held this slot until it was uncurated on 2026-08-16;
-    // K2.7 Code carries its price and 256k context exactly.
-    expect(result.model).toBe("kimi-k2.7-code");
+    // vision tier. K2.6 and then K2.7 Code held this slot; with the K2 series
+    // closed to new accounts (revision 216), it is K3.1 Pro, cheaper than K3.
+    expect(result.model).toBe("kimi-k3.1-pro");
   });
 });

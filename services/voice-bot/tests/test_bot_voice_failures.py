@@ -6,8 +6,10 @@ from pipecat.frames.frames import ErrorFrame, OutputTransportMessageUrgentFrame
 from pipecat.processors.frame_processor import FrameDirection
 
 import voice_bot.bot as bot_module
+from voice_bot.providers import build_realtime_service
 
 from test_voice_failures import make_config, make_session
+from test_voice_providers import app_config, openai_session
 
 
 class RecordingErrorProcessor(bot_module.ErrorSpeakProcessor):
@@ -17,6 +19,15 @@ class RecordingErrorProcessor(bot_module.ErrorSpeakProcessor):
 
     async def push_frame(self, frame, direction=FrameDirection.DOWNSTREAM):
         self.pushed.append((frame, direction))
+
+
+class SpeechService(bot_module.TTSService):
+    async def run_tts(self, text, context_id):
+        yield None
+
+
+class LanguageModel(bot_module.LLMService):
+    pass
 
 
 class OrderedTerminalWebSocket:
@@ -95,6 +106,101 @@ class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
             json.loads(messages[0])["data"]["code"],
             "voice_provider_authentication_failed",
         )
+
+    async def test_an_error_event_on_a_fast_voice_connection_ends_the_call(self):
+        # Pipecat stops reading the connection after an error event it does
+        # not list, but reports it as one the call carries on from: on mai a
+        # refused session update left the call open on an unread socket for
+        # 50 s (2026-11-15).
+        service = build_realtime_service(openai_session(), app_config())
+        service.push_error = AsyncMock()
+        evt = Mock()
+        await service._handle_evt_error(evt)
+        self.assertTrue(service.connection_ended)
+        service.push_error.assert_awaited_once()
+
+        for ended in (True, False):
+            with self.subTest(ended=ended):
+                service.connection_ended = ended
+                reports = []
+                processor = RecordingErrorProcessor(
+                    lambda phase, **values: reports.append((phase, values)),
+                    session=make_session(),
+                    speak_errors=False,
+                )
+                hangup = Mock()
+                processor.request_hangup = hangup
+                error = ErrorFrame(error="Error: type='error' error=RealtimeError(type='invalid_request_error')")
+                error.processor = service
+                await processor.process_frame(error, FrameDirection.UPSTREAM)
+                self.assertEqual(hangup.called, ended)
+                self.assertEqual(reports[-1][1]["data"]["terminal"], ended)
+
+    async def test_errors_after_a_terminal_one_are_neither_reported_nor_acted_on(self):
+        # Every audio send queued behind a closed socket raises its own error:
+        # on mai some 80 followed the first.
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+        await processor.process_frame(ErrorFrame(error="OpenAI returned 401 invalid_api_key"), FrameDirection.UPSTREAM)
+        for _ in range(5):
+            await processor.process_frame(
+                ErrorFrame(error="Error sending client event: sent 1011 (internal error) keepalive ping timeout"),
+                FrameDirection.UPSTREAM,
+            )
+        hangup.assert_called_once_with()
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(
+            len([frame for frame, _ in processor.pushed if isinstance(frame, OutputTransportMessageUrgentFrame)]), 1
+        )
+        self.assertEqual([frame for frame, _ in processor.pushed if isinstance(frame, ErrorFrame)], [])
+
+    async def test_a_speech_service_pipecat_wrote_off_ends_the_call(self):
+        # Pipecat 1.8 marks the service unusable where 0.0.105 sent a fatal
+        # error, as when a socket gives up reconnecting; an LLM it writes off
+        # still runs, so an LLM's error is judged on its own as before.
+        tts = SpeechService()
+        await tts.set_usable(False)
+        llm = LanguageModel()
+        await llm.set_usable(False)
+        for processor, terminal in ((tts, True), (llm, False)):
+            with self.subTest(processor=type(processor).__name__):
+                reports = []
+                processor_under_test = RecordingErrorProcessor(
+                    lambda phase, **values: reports.append((phase, values)),
+                    session=make_session(),
+                    speak_errors=False,
+                )
+                hangup = Mock()
+                processor_under_test.request_hangup = hangup
+                error = ErrorFrame(error="websocket failed to reconnect after 3 attempts")
+                error.processor = processor
+                await processor_under_test.process_frame(error, FrameDirection.UPSTREAM)
+                self.assertEqual(hangup.called, terminal)
+                self.assertEqual(reports[-1][1]["data"]["terminal"], terminal)
+
+    async def test_a_tts_reply_context_that_ended_silent_is_not_a_call_failure(self):
+        reports = []
+        processor = RecordingErrorProcessor(
+            lambda phase, **values: reports.append((phase, values)),
+            session=make_session(),
+            speak_errors=False,
+        )
+        hangup = Mock()
+        processor.request_hangup = hangup
+        for _ in range(processor._MAX_ERRORS):
+            error = ErrorFrame(error="TTS context ctx-1 completed with no audio")
+            error.processor = SpeechService()
+            await processor.process_frame(error, FrameDirection.UPSTREAM)
+
+        hangup.assert_not_called()
+        self.assertEqual(reports, [])
+        self.assertEqual(processor.pushed, [])
 
     async def test_elevenlabs_audio_pacing_error_remains_recoverable(self):
         reports = []
@@ -276,6 +382,30 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all(frame.append_to_context is False for frame in frames))
 
+    async def test_a_fast_voice_call_opens_in_frank_s_words_then_listens(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(realtime_mode=True, realtime_opening="Hi, I'm Fast Chat. I can check things with Mai."),
+        )
+
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Hi, I'm Fast Chat. I can check things with Mai.", "I'm listening."],
+        )
+        self.assertTrue(all(frame.append_to_context is False for frame in frames))
+
+        # A gateway that predates the opening sends none: the agent goes unnamed.
+        task.queue_frame.reset_mock()
+        await bot_module._queue_startup_greeting(task, make_session(realtime_mode=True))
+        self.assertEqual(
+            [call.args[0].text for call in task.queue_frame.await_args_list],
+            ["Hi, I'm Fast Chat. I can check things with your agent.", "I'm listening."],
+        )
+
     async def test_existing_chat_uses_the_same_connection_sequence(self):
         task = Mock()
         task.queue_frame = AsyncMock()
@@ -338,8 +468,8 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=[upstream_error_handler, downstream_error_handler],
             ),
             patch.object(bot_module, "Pipeline", return_value=object()) as pipeline,
-            patch.object(bot_module, "PipelineTask", return_value=task),
-            patch.object(bot_module, "PipelineRunner", return_value=runner),
+            patch.object(bot_module, "PipelineWorker", return_value=task),
+            patch.object(bot_module, "WorkerRunner", return_value=runner),
         ):
             with self.assertRaisesRegex(RuntimeError, "realtime provider failed"):
                 await bot_module._run_realtime_session(
@@ -366,10 +496,22 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.queue_frame.await_count, 2)
         greetings = [call.args[0] for call in task.queue_frame.await_args_list]
         self.assertTrue(all(isinstance(frame, bot_module.TTSSpeakFrame) for frame in greetings))
+        # A Fast voice call opens as Fast Chat; this session names no agent in its opening.
         self.assertEqual(
             [frame.text for frame in greetings],
-            ["Just a moment, connecting.", "Listening, go ahead!"],
+            ["Hi, I'm Fast Chat. I can check things with your agent.", "I'm listening."],
         )
+        # OpenAI Realtime only proposes the caller's turn boundaries (Pipecat
+        # 1.8); right after it, a turn processor on external strategies
+        # resolves them into the turn frames and the interruption that cut
+        # the reply off when the caller speaks.
+        user_turns = processors[processors.index(realtime_service) + 1]
+        self.assertIsInstance(user_turns, bot_module.UserTurnProcessor)
+        strategies = user_turns._user_turn_controller._user_turn_strategies
+        self.assertEqual([type(s) for s in strategies.start], [bot_module.ExternalUserTurnStartStrategy])
+        self.assertEqual([type(s) for s in strategies.stop], [bot_module.ExternalUserTurnStopStrategy])
+        # No transcription reaches it (the service sends them upstream), so it must not wait for one.
+        self.assertIs(strategies.stop[0].wait_for_transcript, False)
 
 
 if __name__ == "__main__":

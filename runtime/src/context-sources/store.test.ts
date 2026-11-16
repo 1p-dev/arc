@@ -199,6 +199,133 @@ describe("1p.db Fold-source store", () => {
     ).toBeNull();
   });
 
+  it("gives a discovered row back as discovery left it when the source made from it is deleted", () => {
+    const discoveredConfig = {
+      slug: "own-fold",
+      projectId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      url: "https://fold.example.test",
+      tokenVar: "FOLD_TOKEN",
+    };
+    upsertFoldSource({ id: "fold:own-fold", name: "Own Fold", description: "From Fold", config: discoveredConfig });
+    const identity = { endpointUrl: "https://fold.example.test", foldProjectId: discoveredConfig.projectId };
+
+    const promoted = createOrPromoteManualFoldSource({
+      ...identity,
+      name: "Roll own Fold",
+      config: {
+        slug: "custom-slug",
+        credentialRef: { source: "vault", provider: "player-one", id: "captured" },
+        // A caller cannot choose what a delete restores.
+        discovered: { name: "Forged", config: {} },
+      },
+    });
+    expect(promoted).toMatchObject({ id: "fold:own-fold", name: "Roll own Fold", isManual: true });
+    // Neither an edit nor a second create on the same identity replaces what was saved.
+    updateManualFoldSource(promoted.id, { ...identity, name: "Renamed", config: { slug: "renamed" } });
+    createOrPromoteManualFoldSource({ ...identity, name: "Created again" });
+
+    expect(deleteManualFoldSource(promoted.id)).toBe(true);
+    expect(getFoldSource(promoted.id)).toMatchObject({
+      name: "Own Fold",
+      description: "From Fold",
+      isManual: false,
+      config: discoveredConfig,
+    });
+
+    // A source nobody discovered has nothing to go back to, so it goes, and its
+    // project's identity is free for discovery to write when the endpoint lists it.
+    const opaque = createManualFoldSource({
+      name: "Added by hand",
+      endpointUrl: "https://other-fold.example.test",
+      foldProjectId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    });
+    expect(deleteManualFoldSource(opaque.id)).toBe(true);
+    expect(getFoldSource(opaque.id)).toBeNull();
+    upsertFoldSource({
+      id: "fold:found-later",
+      name: "Found later",
+      config: {
+        slug: "found-later",
+        projectId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        url: "https://other-fold.example.test",
+      },
+    });
+    expect(getFoldSource("fold:found-later")).toMatchObject({ name: "Found later", isManual: false });
+  });
+
+  describe("discovery's sync and the rows somebody made their own", () => {
+    const endpointUrl = "https://fold.example.test";
+    const foldProjectId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const credentialRef = { source: "vault", provider: "player-one", id: "captured" };
+    const found = (name: string, extra: Record<string, unknown> = {}) => ({
+      id: "fold:own-fold",
+      name,
+      description: `${name} on Fold`,
+      config: { slug: "own-fold", projectId: foldProjectId, url: endpointUrl, tokenVar: "FOLD_TOKEN", ...extra },
+    });
+
+    it("keeps a promoted source's name and credential, and a delete restores what discovery last found", () => {
+      upsertFoldSource(found("Own Fold"));
+      const promoted = createOrPromoteManualFoldSource({
+        endpointUrl,
+        foldProjectId,
+        name: "My own Fold",
+        config: { slug: "own-fold", credentialRef },
+      });
+
+      upsertFoldSource(found("Own Fold renamed", { rootPath: "/srv/renamed" }));
+      const synced = getFoldSource(promoted.id);
+      expect(synced).toMatchObject({ name: "My own Fold", description: null, isManual: true });
+      expect(synced?.config).toMatchObject({ credentialRef });
+      expect(synced?.config).not.toHaveProperty("rootPath");
+
+      expect(deleteManualFoldSource(promoted.id)).toBe(true);
+      expect(getFoldSource(promoted.id)).toMatchObject({
+        name: "Own Fold renamed",
+        description: "Own Fold renamed on Fold",
+        isManual: false,
+        config: found("Own Fold renamed", { rootPath: "/srv/renamed" }).config,
+      });
+
+      // Discovered again, the row is discovery's to rewrite.
+      upsertFoldSource(found("Own Fold again"));
+      expect(getFoldSource(promoted.id)).toMatchObject({
+        name: "Own Fold again",
+        description: "Own Fold again on Fold",
+        config: found("Own Fold again").config,
+      });
+    });
+
+    it("gives a row promoted before copies were kept one at the next sync", () => {
+      upsertFoldSource(found("Own Fold"));
+      const promoted = createOrPromoteManualFoldSource({ endpointUrl, foldProjectId, name: "My own Fold" });
+      getPlayerOneDb()
+        .prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?")
+        .run(JSON.stringify({ slug: "own-fold", projectId: foldProjectId, url: endpointUrl }), promoted.id);
+
+      upsertFoldSource(found("Own Fold"));
+      expect(getFoldSource(promoted.id)?.name).toBe("My own Fold");
+      expect(deleteManualFoldSource(promoted.id)).toBe(true);
+      expect(getFoldSource(promoted.id)).toMatchObject({ name: "Own Fold", config: found("Own Fold").config });
+    });
+
+    it("leaves a project held by a source added by hand under its own id, without failing the sync", () => {
+      const byHand = createManualFoldSource({
+        id: "manual-fold:by-hand",
+        name: "By hand",
+        endpointUrl,
+        foldProjectId,
+        config: { credentialRef },
+      });
+
+      expect(() => upsertFoldSource(found("Found later"))).not.toThrow();
+      expect(getFoldSource("fold:own-fold")).toBeNull();
+      const kept = getFoldSource(byHand.id);
+      expect(kept).toMatchObject({ name: "By hand", isManual: true, config: { credentialRef } });
+      expect(kept?.config).not.toHaveProperty("discovered");
+    });
+  });
+
   it("manages direct project edges atomically and keeps effective resolution behind one seam", () => {
     const project = createProject({ name: "Search context" });
     for (const [id, foldProjectId] of [

@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Speech, Square, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Phone, SlidersHorizontal, Speech, Square, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -12,14 +12,7 @@ import { cn } from "@/lib/utils";
 import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
 import { Progress } from "@/components/ui/progress";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,6 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
+import { requestModelSelection } from "@/lib/selectModelEvent";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
@@ -69,6 +63,7 @@ import {
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatIsCompacting, useChatRemoteReplyWaiting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
@@ -384,6 +379,16 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
     if (msgs.length === 0) return null;
     const last = msgs[msgs.length - 1];
     if (last?.role !== "user") return null;
+    // A `/compact` is a command, not a message a reply is coming to: nothing answers it but the compaction's own card
+    // (the echo draws nothing). Taken for one, it kept the chat reading "a reply is on its way" for the grace window
+    // after the compaction ended: Stop offered with nothing to stop, and the send button saying "Add to queue".
+    const content = last.content as unknown;
+    const words = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => (part as { type?: string; text?: string }).type === "text" ? (part as { text?: string }).text ?? "" : "").join("")
+        : "";
+    if (isCompactionRequestText(words)) return null;
     const ca = (last as { createdAt?: unknown }).createdAt;
     if (ca instanceof Date) return ca.getTime();
     if (typeof ca === "number") return ca;
@@ -422,7 +427,9 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
 
   return (
     <div className="flex items-center gap-1.5">
-      {(isRunning || waitingForRemoteReply) && (
+      {/* A compaction shows the same disabled Stop, "Compacting", whether or not a turn runs with it: a `/compact`
+          sent from here and an announced episode make no running reply. */}
+      {(isRunning || waitingForRemoteReply || isCompacting) && (
         <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
       )}
       {showQueueButton && (
@@ -570,8 +577,19 @@ export const ComposerAddAttachmentButton = memo(({
     <>
       {isMobile ? (
         <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          {/* On a phone the one sheet (private-repo/1p/plans/mobile-shell/, section 04), from the row-actions menu
+              that a chat row's own actions use: the items written once. */}
+          <RowActionsDropdown
+            sheetTitle="Attach"
+            items={[
+              { key: "photo", label: "Take photo", icon: Camera, onSelect: onTakePhoto },
+              { key: "files", label: "Choose files", icon: Paperclip, onSelect: onChooseFiles },
+            ]}
+            align="end"
+            side="top"
+            arrow
+            contentClassName="w-44"
+            trigger={
               <button
                 type="button"
                 disabled={disabled}
@@ -580,29 +598,8 @@ export const ComposerAddAttachmentButton = memo(({
               >
                 <Paperclip className="h-5 w-5" />
               </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              side="top"
-              arrow
-              className="w-44 rounded-xl p-1 shadow-lg"
-            >
-              <DropdownMenuItem
-                onSelect={onTakePhoto}
-                className="min-h-11 cursor-pointer gap-2"
-              >
-                <Camera className="h-5 w-5 shrink-0 text-muted-foreground" />
-                <span>Take photo</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={onChooseFiles}
-                className="min-h-11 cursor-pointer gap-2"
-              >
-                <Paperclip className="h-5 w-5 shrink-0 text-muted-foreground" />
-                <span>Choose files</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            }
+          />
         </>
       ) : (
         <ComposerActionTooltip
@@ -826,6 +823,11 @@ const RECORDER_HELP_HOVER_DELAY_MS = 500;
 const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:transition-none";
 
+/** Speak back's icon while its setting saves, for the phone's composer options (a row's icon takes its className). */
+function SpeakBackSavingIcon({ className }: { className?: string }) {
+  return <Loader2 className={cn(className, "animate-spin")} />;
+}
+
 export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   // Which of the three surfaces this is (hooks/use-surface.ts). The Player One
   // Sidekick side panel is narrower than the tablet breakpoint and is not a
@@ -959,8 +961,17 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // Every typed or pasted text send funnels through here (form submit / Enter,
   // Enter-to-queue while running, mobile keyboard-dismiss). The warning scan
   // runs once at this boundary, never while the operator is typing.
+  // Nothing routable can serve and the chat has no pin: a send waits for a model
+  // (the trigger reads "Select a model"). Set from the picker's own state below.
+  const needsModelSelectionRef = useRef(false);
   const acceptComposerTurn = useCallback((send: () => void) => {
     const text = aui.composer().getState().text;
+    // A slash command (`/model provider/model` itself pins one) is not a turn.
+    if (needsModelSelectionRef.current && !text.trimStart().startsWith("/")) {
+      // The draft stays; the picker opens straight to the choice, and a pick pins it for this chat.
+      requestModelSelection();
+      return;
+    }
     requestApiKeyCheckedSend(text, () => finishComposerTurn(send));
   }, [requestApiKeyCheckedSend, aui, finishComposerTurn]);
   const handleSend = useCallback(() => {
@@ -994,6 +1005,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // The composer doesn't need the whole catalogue, only the current model's
   // window for the token-fit hint.
   const modelState = useModelEffortState();
+  needsModelSelectionRef.current = modelState?.needsSelection === true;
   const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
   const activeModelForFit = modelState?.current ?? null;
   const modelControlsReady = modelState?.ready === true;
@@ -1367,6 +1379,38 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
    */
   const showHomeQuickActions =
     !!homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen;
+
+  // The phone's composer options (the sliders beside send): Speak back, then Context & Compact. A row's icon takes the
+  // row's className alone, so the gauge, which needs its percentage, is a component kept for as long as the percentage
+  // holds, and an open sheet does not remount it on every render.
+  const ContextIcon = useMemo(
+    () =>
+      function ContextIcon({ className }: { className?: string }) {
+        return <ContextUsageGaugeIcon percentage={currentSessionContextPercentage} className={className} />;
+      },
+    [currentSessionContextPercentage],
+  );
+  const composerOptions: RowAction[] = [
+    ...(hideSpeakBack
+      ? []
+      : [{
+          key: "speak-back",
+          label: "Speak back",
+          icon: speakBackPending ? SpeakBackSavingIcon : Speech,
+          checked: speakBackEnabled,
+          disabled: speakBackPending,
+          hint: speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off",
+          onSelect: () => handleSpeakBackChange(!speakBackEnabled),
+        }]),
+    {
+      key: "context",
+      label: "Context & Compact",
+      icon: ContextIcon,
+      hint: "Review before compacting",
+      separatorBefore: !hideSpeakBack,
+      onSelect: () => setCompactConfirmOpen(true),
+    },
+  ];
   const homeQuickActionsRow = showHomeQuickActions
     ? (
       <div
@@ -1432,7 +1476,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // (private-repo/1p/plans/panels/ B7). Animated over 300 ms, it changed the transcript's height on every frame as a chat with tabs
   // opened, so the reveal's settle never saw three quiet frames and waited out its 450 ms cap (46b9349d at 1440).
   return (
-    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : "2rem", ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* The hidden file inputs, mounted here and nowhere else: they must
           outlive every button that opens them, because the operating system
           keeps the page alive but not necessarily this subtree while the
@@ -1728,65 +1772,25 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   <div className="ml-auto flex items-center gap-0.5 md:ml-0 md:gap-1">
                     <SendOrCancel onSend={handleSend} />
                     {isMobile ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
+                      // The composer's own options, on a sliders icon so a chat page has one ⋮ and it always
+                      // means this chat (mobile shell, section 04); the one sheet on a phone.
+                      <RowActionsDropdown
+                        sheetTitle="Composer options"
+                        items={composerOptions}
+                        align="end"
+                        side="top"
+                        arrow
+                        contentClassName={inSidekickPanel ? "w-56" : "w-60"}
+                        trigger={
                           <button
                             type="button"
                             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                             aria-label="More composer options"
                           >
-                            <MoreVertical className="h-5 w-5" />
+                            <SlidersHorizontal className="h-5 w-5" />
                           </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="end"
-                          side="top"
-                          arrow
-                          // Portalled to the body, so the panel's own
-                          // [data-presentation] scope cannot reach it; the
-                          // mark travels with it instead (index.css, "The
-                          // composer's more menu in the side panel").
-                          data-sidekick-dense={inSidekickPanel ? "" : undefined}
-                          className={cn("w-60 rounded-xl p-1 shadow-lg", inSidekickPanel && "w-56")}
-                        >
-                          <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
-                            {!hideSpeakBack && (
-                              <>
-                                <DropdownMenuCheckboxItem
-                                  checked={speakBackEnabled}
-                                  disabled={speakBackPending}
-                                  onCheckedChange={(checked) => handleSpeakBackChange(checked === true)}
-                                  className="min-h-11 cursor-pointer gap-2 pl-2 [&>span:first-child]:hidden"
-                                >
-                                  {speakBackPending ? (
-                                    <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
-                                  ) : (
-                                    <Speech className="h-5 w-5 shrink-0 text-muted-foreground" />
-                                  )}
-                                  <span>Speak back</span>
-                                  <span className="ml-auto text-xs text-muted-foreground">
-                                    {speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off"}
-                                  </span>
-                                </DropdownMenuCheckboxItem>
-                                <DropdownMenuSeparator className="mx-0" />
-                              </>
-                            )}
-                            <DropdownMenuItem
-                              onSelect={() => setCompactConfirmOpen(true)}
-                              className="min-h-11 cursor-pointer gap-2"
-                            >
-                              <ContextUsageGaugeIcon
-                                percentage={currentSessionContextPercentage}
-                                className="h-5 w-5 shrink-0"
-                              />
-                              <span className="flex flex-col">
-                                <span>Context &amp; Compact</span>
-                                <span className="text-xs text-muted-foreground">Review before compacting</span>
-                              </span>
-                            </DropdownMenuItem>
-                          </div>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                        }
+                      />
                     ) : null}
                   </div>
                 </div>

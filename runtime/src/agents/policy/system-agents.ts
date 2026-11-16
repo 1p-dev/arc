@@ -20,6 +20,33 @@ export function isRequiredSystemAgentId(agentId: string): boolean {
   return REQUIRED_SYSTEM_AGENT_IDS.includes(agentId as (typeof REQUIRED_SYSTEM_AGENT_IDS)[number]);
 }
 
+/** What no system agent allows. */
+export type SystemAgentAction = "delete" | "make_main";
+
+/**
+ * The refusal for `action` on a system agent, or null for any other agent.
+ *
+ * One owner for the code and the sentence, as `systemAgentDispatchBlock` is for
+ * its own: `agent.delete`, `agents.delete`, the CLI's `agents delete`,
+ * `agent_delete` and `site_admin` `update_agent` (the one writer that can set
+ * `default`) all read it, so no door answers differently from the others.
+ * A system agent is one `isRequiredSystemAgentId` names, the list its reserved
+ * System tag is repaired from on every boot.
+ */
+export function systemAgentRefusal(
+  agentId: string,
+  action: SystemAgentAction,
+): { error: "protected_system_agent"; message: string } | null {
+  if (!isRequiredSystemAgentId(agentId)) {
+    return null;
+  }
+  const what = action === "delete" ? "deleted" : "made the main agent";
+  return {
+    error: "protected_system_agent",
+    message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be ${what}.`,
+  };
+}
+
 /**
  * Why a system agent the roster lists cannot be given work, or null for any
  * other agent. One owner for the sentence: the roster's `notDispatchableReason`
@@ -71,4 +98,14 @@ export function isOperatorPassthroughSessionKey(sessionKey: string): boolean {
     parts[2] === PASSTHROUGH_OPERATOR_SCOPE &&
     parts[3] !== ""
   );
+}
+
+/**
+ * A passthrough session that is Player One's own infrastructure, not a chat
+ * anyone had: Fold's file summaries (`openai`), the auto-titler, provider
+ * probes, the file summariser, the flow runtime. Every passthrough session
+ * that is not the operator's. Such a chat is never indexed for search.
+ */
+export function isInternalPassthroughSessionKey(sessionKey: string): boolean {
+  return sessionKey.startsWith(`agent:${PASSTHROUGH_AGENT_ID}:`) && !isOperatorPassthroughSessionKey(sessionKey);
 }

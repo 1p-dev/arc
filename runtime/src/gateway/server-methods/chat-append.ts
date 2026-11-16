@@ -34,7 +34,7 @@ import {
   transcribeAudioAttachmentRefs,
 } from "../../sessions/chat-attachment-manifest.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
-import { hasDynamicSurface } from "../../sessions/surface-presence.js";
+import { hasReadingSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
@@ -370,7 +370,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         text: previewTextWithoutForgedMarkers({ role }, effectiveDisplayText),
         role,
         agentId,
-        unread: role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined,
+        unread: role === "assistant" ? !hasReadingSurface(sessionKey) : undefined,
       });
       emitSessionIndexUpdated(sessionKey, { action: "append_message", agentId, role });
 

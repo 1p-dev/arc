@@ -100,7 +100,7 @@
 // provider file's `account` block says which (`plan: "always"`, `plan:
 // "oauth"`, or the per-account `accountPlan` switch), and the answer is
 // DERIVED at read time from it and the credential -- see
-// agents/tools/model-billing.ts (tools), agents/account-plan-cost.ts (a turn a
+// agents/model-billing.ts (tools and gateway), agents/account-plan-cost.ts (a turn a
 // plan serves costs $0) and ui modelProviders isSubscriptionServed (display),
 // which all read the same fields. Routing and suggestions must STRONGLY prefer
 // subscription-served models: a per-token route costs real dollars per message
@@ -128,6 +128,8 @@ import {
   type GlobalGradeName,
   type GradeEvidence,
   type HarnessNameKey,
+  type JudgementApi,
+  type JudgementLimits,
   type KindPurpose,
   kindOfPurpose,
   type ModelFamily,
@@ -173,6 +175,8 @@ export type {
   EmbeddingInputKind,
   EmbeddingRow,
   HarnessNameKey,
+  JudgementApi,
+  JudgementLimits,
   KindPrice,
   KindPurpose,
   KindRow,
@@ -210,6 +214,7 @@ export {
   RELATIVE_COST_BASES,
   SPEED_BASES,
   HARNESS_NAME_KEYS,
+  JUDGEMENT_APIS,
   KIND_PURPOSES,
   MODEL_KINDS,
   SIGN_IN_CLIENT_VERSION,
@@ -518,8 +523,12 @@ export function isEffortAdjustable(spec: Pick<EffortSpec, "levels">): boolean {
  * (we're agentic - it means customer jobs get done better)").
  *
  * A row starts at `high` -- one step above `medium`, the middle of the scale --
- * or at the highest rung it can express when it cannot express high. Never
- * invent a level a row does not advertise.
+ * when it has a rung above high. When high is its highest rung, or it has no
+ * high, it starts in the middle of its own ladder (the upper middle of an even
+ * one), never at the top or the bottom (operator, 2026-11-12: "avoid making the
+ * model default the max or min level - if not sure pick the middle"). So a
+ * low/medium/high row starts at medium, and a row offering xhigh or max starts
+ * at high. Never invent a level a row does not advertise.
  *
  * `off` is an absence and `adaptive` is a delegation, so neither is a rung: a
  * row whose only levels are those has no floor and keeps whatever it declares.
@@ -537,7 +546,12 @@ export function platformEffortFloor(levels: readonly EffortLevel[]): EffortLevel
   if (ladder.length === 0) {
     return undefined;
   }
-  return ladder.includes("high") ? "high" : ladder[ladder.length - 1];
+  const highAt = ladder.indexOf("high");
+  if (highAt >= 0 && highAt < ladder.length - 1) {
+    return "high";
+  }
+  // The middle rung, the upper one of an even ladder, but never the top while there is more than one rung.
+  return ladder[ladder.length === 1 ? 0 : Math.min(Math.ceil((ladder.length - 1) / 2), ladder.length - 2)];
 }
 
 /** True when a row starts at or above the platform floor (or keeps adaptive). */
@@ -764,6 +778,15 @@ function providerFilePart<T>(provider: string, part: (entry: LoadedProvider) => 
   const found = providers.find((entry) => entry.id === exact);
   const byNormalized = providers.find((entry) => entry.id === normalized);
   return (found ? part(found) : undefined) ?? (byNormalized ? part(byNormalized) : undefined);
+}
+
+/**
+ * The id of the catalogue file `provider` belongs to, matched as the account
+ * notes and links are (exactly, then through `normalizeProviderId`), or
+ * undefined when the catalogue has no file for it.
+ */
+export function curatedProviderFileId(provider: string): string | undefined {
+  return providerFilePart(provider, (entry) => entry.id);
 }
 
 /** The catalogue in hand's revision (a whole number that goes up with every published change). */
@@ -1109,6 +1132,57 @@ export function curatedModelsForRole(role: ModelRole): string[] {
 }
 
 /**
+ * One row Auto may choose (agents/auto-model): what the decision model is
+ * shown of it, and the effort levels its answer is clamped to.
+ */
+export interface AutoModelRow {
+  provider: string;
+  id: string;
+  name: string;
+  /** The model across providers (index.jsonc `families`); rows of one family are one choice. */
+  family?: string;
+  tagline?: string;
+  /** Public release date, ISO YYYY-MM-DD, when the catalogue has it. */
+  releasedAt?: string;
+  contextWindow?: number;
+  vision: boolean;
+  effort: EffortSpec;
+  grades: ProjectedGrades;
+}
+
+/**
+ * A provider's rows Auto may choose, in file order: dispatchable, taking text,
+ * able to chat and graded `native` for agentic work, since a chat's model
+ * drives its tool loop. A disabled row is left out, as the media chain leaves
+ * it out.
+ */
+export function curatedAutoModelRows(provider: string): AutoModelRow[] {
+  return curatedRowsForProvider(provider).flatMap((row): AutoModelRow[] => {
+    const caps = effectiveCapabilities(row);
+    if (!row.api || !row.input.includes("text") || caps.chat === "unsupported" || caps.agentic !== "native") {
+      return [];
+    }
+    if (isDisabledModel(`${row.provider}/${row.id}`)) {
+      return [];
+    }
+    return [
+      {
+        provider: row.provider,
+        id: row.id,
+        name: row.name,
+        ...(row.family ? { family: row.family } : {}),
+        ...(row.tagline ? { tagline: row.tagline } : {}),
+        ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
+        ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
+        vision: caps.vision !== "unsupported" && row.input.includes("image"),
+        effort: effectiveEffortSpec(row),
+        grades: gradesOf(row),
+      },
+    ];
+  });
+}
+
+/**
  * FIRST-CLASS FALLBACK CHAIN for the media tools (image / pdf): the first
  * dispatchable row per provider group that accepts `kind` input (rows are
  * flagship-first, so that is the provider's current flagship), excluding
@@ -1190,8 +1264,8 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
  * judgment equivalent of curatedImageGenerationChain, and it exists for the
  * same reason: no judge code anywhere names a provider or a model. The judge
  * service walks this chain and takes the first provider that has a credential,
- * so a second judgment vendor is a catalogue provider file plus an adapter and
- * nothing else.
+ * so a judgment vendor on a wire the judge speaks is a catalogue provider file
+ * with its `judgementApi` and nothing else (curatedJudgementWire).
  *
  * Like the image chain it does NOT exclude `chat: "unsupported"` rows (judgment
  * models are exactly that) and does not require `api` (they are display-only;
@@ -1244,23 +1318,64 @@ export function curatedJudgementOptInRefs(): string[] {
 }
 
 /**
- * The judge's fallbacks: each provider's first `limited` row, in catalogue
- * provider order, for the providers with no `native` row. The judge takes them
- * after the `native` chain, so a tenant whose only judging account is OpenAI or
- * Vercel AI Gateway still has a judge (operator, 2026-11-08: "the system should
- * use a decision model when it has access to one").
+ * The judge's fallbacks: each provider's first `limited` row, for the providers
+ * with no `native` row, lowest `judgementFallbackRank` first (absent is 0) and in
+ * catalogue provider order within a rank. The judge takes them after the `native`
+ * chain, so a tenant whose only judging account is OpenAI, Vercel AI Gateway or
+ * OpenRouter still has a judge (operator, 2026-11-08: "the system should use a
+ * decision model when it has access to one"). A provider that joins later takes a
+ * rank, so it sits behind the fallbacks that tenants already route through,
+ * wherever the index places it.
  */
 export function curatedJudgementFallbackChain(): string[] {
+  return curatedJudgementFallbacks().map((fallback) => fallback.ref);
+}
+
+/**
+ * The judge's fallbacks with the rank each stands at (`curatedJudgementFallbackChain`),
+ * so a decisions endpoint can take its place among them by a rank of its own
+ * (judge/judgement-providers.ts).
+ */
+export function curatedJudgementFallbacks(): Array<{ ref: string; rank: number }> {
   const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
-  const out: string[] = [];
+  const firstRows: CuratedModel[] = [];
   for (const m of judgementOptInRows()) {
     if (leading.has(m.provider)) {
       continue;
     }
     leading.add(m.provider);
-    out.push(`${m.provider}/${m.id}`);
+    firstRows.push(m);
   }
-  return out;
+  // A stable sort: equal ranks keep the catalogue's provider order.
+  return firstRows
+    .map((m) => ({ ref: `${m.provider}/${m.id}`, rank: m.judgementFallbackRank ?? 0 }))
+    .toSorted((a, b) => a.rank - b.rank);
+}
+
+/**
+ * The wire a provider's decision rows speak and, where it is not the wire's
+ * own, the path of its decisions endpoint against the connection's base
+ * (`judgementApi`, `judgementPath`), or undefined when its file names none.
+ * The judge builds its adapter for the provider from this alone
+ * (judge/wires.ts), so a provider on a known wire needs no code.
+ */
+export function curatedJudgementWire(provider: string): { api: JudgementApi; path?: string } | undefined {
+  const entry = currentCatalogue().providers.find((candidate) => candidate.id === provider.trim());
+  if (!entry?.judgementApi) {
+    return undefined;
+  }
+  return { api: entry.judgementApi, ...(entry.judgementPath ? { path: entry.judgementPath } : {}) };
+}
+
+/**
+ * A decision model's limits for one request, as its row states them
+ * (`judgementLimits`), or undefined when the row states none or there is no
+ * row (a decisions endpoint's model). A row's other ids and dated ids
+ * resolve to it, as the tokenizer family's lookup does.
+ */
+export function curatedJudgementLimits(provider: string, id: string): JudgementLimits | undefined {
+  const limits = findCuratedRowFuzzy(provider, id)?.judgementLimits;
+  return limits ? { ...limits } : undefined;
 }
 
 function judgementOptInRows() {
@@ -2138,6 +2253,19 @@ export function curatedFastMode(provider: string, id: string): CuratedFastMode |
 }
 
 /**
+ * The catalogue's model family (`claude-opus-5.5`) and wire for a model (dated snapshot ids resolve to their row),
+ * or undefined when we hold no row. Read by the image limits (`agents/model-image-limits.ts`), which tell a
+ * model's generation from its family before they fall back to its id.
+ */
+export function curatedModelFamily(provider: string, id: string): { family?: string; api?: string } | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  if (!row) {
+    return undefined;
+  }
+  return { ...(row.family ? { family: row.family } : {}), ...(row.api ? { api: row.api } : {}) };
+}
+
+/**
  * The tokenizer family a model belongs to (dated snapshot ids resolve to their
  * row). An uncurated model falls back to the PROVIDER id, which is the
  * conservative reading: a token measurement transfers within that provider's
@@ -2157,6 +2285,21 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
 export function curatedContextWindow(provider: string, id: string): number | undefined {
   const window = findCuratedRowFuzzy(provider, id)?.contextWindow;
   return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : undefined;
+}
+
+/**
+ * The most tokens one reply of a curated model can write, if we hold a row
+ * for it: the output limit a compaction's summary size is capped at. Undefined
+ * means no row, and no fact.
+ */
+export function curatedMaxOutputTokens(provider: string, id: string): number | undefined {
+  const limit = findCuratedRowFuzzy(provider, id)?.maxTokens;
+  return typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : undefined;
+}
+
+/** The API a curated model is served on, if its row names one (dated snapshot ids resolve to their row). */
+export function curatedModelApi(provider: string, id: string): string | undefined {
+  return findCuratedRowFuzzy(provider, id)?.api;
 }
 
 /**

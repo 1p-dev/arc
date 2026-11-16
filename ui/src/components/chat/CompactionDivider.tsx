@@ -2,11 +2,9 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { FoldVertical, ChevronDown } from "lucide-react";
 import { formatTokenCount } from "@/components/assistant-ui/thread/utils";
 import type { UiCompactionCompletion } from "@/lib/message-converter";
-import {
-  formatExactTokens,
-  useCompactionReport,
-  useGatewayCompactionReportLoader,
-} from "@/lib/compaction-report";
+import { useCompactionReport, useGatewayCompactionReportLoader } from "@/lib/compaction-report";
+import { compactionStarterText } from "@/lib/compaction-starter";
+import { formatExactTokens } from "@/lib/exact-tokens";
 import { CompactionReportBody } from "./CompactionReportPanel";
 
 interface CompactionDividerProps {
@@ -121,7 +119,14 @@ export function CompactionDivider({
       </div>
 
       {expanded && (
-        <CompactionReportBody completion={completion} loading={loading} error={error} data={data} />
+        <CompactionReportBody
+          completion={completion}
+          // No episode claims this boundary, so only the report list can say what started it.
+          startedBy={data ? compactionStarterText(data) : null}
+          loading={loading}
+          error={error}
+          data={data}
+        />
       )}
     </div>
   );

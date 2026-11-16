@@ -78,8 +78,10 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
 }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 
-const REFRESH = "Refresh token (re-authenticates if refresh fails)";
+const REFRESH = "Refresh";
+const ACCOUNT_ACTIONS = /account actions$/;
 
 beforeEach(() => {
   state.request.mockReset();
@@ -111,6 +113,7 @@ describe("the refresh button's fallback to a sign-in", () => {
     }));
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
 
     const signIn = await screen.findByTestId("sign-in");
@@ -134,6 +137,7 @@ describe("the refresh button's fallback to a sign-in", () => {
     });
     render(<ProvidersSection />);
 
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     fireEvent.click(await screen.findByRole("button", { name: REFRESH }));
 
     expect(
@@ -147,8 +151,14 @@ describe("the refresh button's fallback to a sign-in", () => {
 
 describe("the sign-in dialog while its answer is on the way", () => {
   it("cannot be dismissed until the answer arrives", async () => {
-    render(<ProvidersSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add provider" }));
+    render(
+      <ProviderAddTriggerProvider>
+        <ProviderAddButton />
+        <ProvidersSection />
+      </ProviderAddTriggerProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Claude Subscription" }));
     await screen.findByTestId("sign-in");
 
     fireEvent.click(screen.getByRole("button", { name: "Send the code" }));
@@ -184,6 +194,7 @@ describe("a sign-in that failed after its dialog had gone", () => {
     // Dismissed stays dismissed on the next visit; a newer failure shows again.
     unmount();
     render(<ProvidersSection />);
+    fireEvent.click(await screen.findByRole("button", { name: ACCOUNT_ACTIONS }));
     await screen.findByRole("button", { name: REFRESH });
     expect(screen.queryByText(/^Last sign-in attempt failed/)).not.toBeInTheDocument();
   });

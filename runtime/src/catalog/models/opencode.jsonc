@@ -88,26 +88,28 @@
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
-      "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
-      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
+      "tagline": "Anthropic's Opus, for long-running agentic coding, through OpenCode Zen",
+      "description": "Claude Opus 5.5 through OpenCode Zen: Anthropic's Opus for long-running agentic coding and knowledge work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. Adaptive thinking is always on. $4/$20 per 1M tokens, $0.20 cache reads, $5 cache writes.",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Claude on the Messages API. $10/$50, cache reads $0.25, cache writes $12.50. Always thinks (anthropic.jsonc).
+    // Claude on the Messages API. https://opencode.ai/zen/v1/models (read 2026-11-09): id claude-fable-5-2, released
+    // 2026-11-09, context 1000000, output 128000, $8/$40, cache reads $0.20, cache writes $10, effort low to max. Zen's
+    // docs pricing table does not list it yet. Always thinks (anthropic.jsonc). No live call has been made.
     {
-      "id": "claude-fable-5-1",
-      "name": "Claude Fable 5.1",
-      "family": "claude-fable-5.1",
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      "cost": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, Claude Fable 5.1 high (adaptive) index 51.2;
-      // speed 3 at low, 15.05 s for 500 tokens on Anthropic.
-      "grades": { "power": 9, "speed": 3 },
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+      // Grades: the model's own, an estimate until an Artificial Analysis read (anthropic.jsonc gives the evidence):
+      // power 10, Fable 5.1's 9 plus one point for the system card's results; speed 3 at low, at least Fable 5.1's 3.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
       "tokenizerFamily": "opencode-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
@@ -123,10 +125,10 @@
       // dropped temperature, top_p and top_k for this row.
       "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
-      // Claude Fable 5.1's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-09-01",
-      "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
-      "description": "Claude Fable 5.1 through OpenCode Zen: Anthropic's most capable model, the Mythos-class tier above Opus, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At 2.5x Opus 5.5's price, route it at work that earns it. $10/$50 per 1M tokens, $0.25 cache reads, $12.50 cache writes.",
+      // Claude Fable 5.2's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-11-09",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work, through Zen",
+      "description": "Claude Fable 5.2 through OpenCode Zen: the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated, built for demanding reasoning and long-horizon agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. At twice Opus 5.5's price, route it at work that earns it. $8/$40 per 1M tokens, $0.20 cache reads, $10 cache writes.",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
@@ -318,12 +320,70 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
       },
       // Gemini 3.8 Flash's public release, as google.jsonc records it.
       "releasedAt": "2026-09-02",
       "tagline": "Google's current Gemini Flash, through Zen",
       "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads.",
+    },
+    // Gemini 4 on Google's API (https://opencode.ai/zen/v1/models, read 2026-11-12: `api.generate-content` at
+    // opencode.ai/inference/google/v1beta, context 1,048,576, output 65,536, effort low, medium and high, caching
+    // implicit, `temperature`, `top_p` and `top_k` not taken, knowledge "2026-03", release 2026-11-10). Zen lists $2/$10
+    // and $0.10 cache reads with a multiplier of 2 from 2026-12-01, which is Google's introductory price ending: the
+    // row carries the durable $4/$20, $0.20 cache reads. Zen lists no cache-write price. Effort low, medium and high,
+    // with medium as Google's default (google.jsonc).
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host).
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+      },
+      // Gemini 4 Carbon's public release, as google.jsonc records it.
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through Zen",
+      "description": "Gemini 4 Carbon through OpenCode Zen: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026.",
+    },
+    // Gemini 4 Argon on Google's API, as Gemini 4 Carbon above (Zen lists the same $2/$10, $0.10 and multiplier; release
+    // 2026-10-13; read 2026-11-12).
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+      },
+      // Gemini 4 Argon's public release, as google.jsonc records it.
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through Zen",
+      "description": "Gemini 4 Argon through OpenCode Zen: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026.",
     },
     // Open, on Chat Completions. $3/$15, cache reads $0.30, Moonshot's own list price (moonshot.jsonc). 1M context,
     // 131K output (models.dev). models.dev lists "max" as its only effort value on Zen, so the effort is fixed there.
@@ -373,7 +433,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max.",
       },
       // GLM-5.3's public release, as zai.jsonc records it.
@@ -401,7 +461,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max.",
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
@@ -421,7 +481,10 @@
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
     // Claude Fable 5 ($10/$50, $1 cache reads) -> Fable 5.1 ($0.25 cache reads).
-    "claude-fable-5": "claude-fable-5-1",
+    "claude-fable-5": "claude-fable-5-2",
+    // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on opencode: $10/$50 down to $8/$40 and the newer model, the same
+    // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
+    // stays there). "claude-fable-5-1": "claude-fable-5-2",
     // Claude Sonnet 4, 4.5 and 4.6 ($3/$15) -> Sonnet 5 ($2/$10).
     "claude-sonnet-4": "claude-sonnet-5",
     "claude-sonnet-4-5": "claude-sonnet-5",

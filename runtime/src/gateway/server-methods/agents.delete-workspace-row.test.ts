@@ -14,6 +14,10 @@
 import fsSync from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { seedStoredRecord, storedRecordLeftovers } from "../../agents/agent-record/stored-record.test-helpers.js";
+import { loadAgentTitleCache } from "../../agents/registry/title.js";
+import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
+import { loadToolConfigCache } from "../../agents/tools/registry/agent-tool-config.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../projects/store.js";
@@ -109,5 +113,41 @@ describe("agents.delete removes the agent's workspace row", () => {
       await succeed("agents.create", { name: "Work", workspace });
       expect(listProjectsForEntity("agent", "work").map((row) => row.id)).not.toContain(project.id);
     });
+  });
+
+  it("leaves no place naming the agent, in either database or in plugin-state.json, files kept or not", async () => {
+    // The RPC took the catalogue rows, the profile row and the tool override,
+    // and left the agent's owner, title, preload list and usage count in
+    // plugin-state.json for the next agent of the id.
+    for (const deleteFiles of [false, true]) {
+      await withBootedGatewayAndStore(async ({ root }) => {
+        vi.spyOn(console, "log").mockImplementation(() => {});
+        loadToolConfigCache();
+        loadAgentOwnershipCache();
+        loadAgentTitleCache();
+        await succeed("agents.create", { name: "Work", workspace: path.join(root, "workspace-work") });
+        await seedStoredRecord("work");
+        // THE CONTROL: the places really name it before the delete.
+        expect(storedRecordLeftovers("work")).toEqual(
+          expect.arrayContaining([
+            "plugin_state.toolConfig",
+            "plugin_state.ownerAgent",
+            "plugin_state.agentTitle",
+            "plugin_state.preloadSkills",
+            "plugin_state.agentUsage",
+            "profile_row",
+            "tags",
+            "applied_updates",
+            "workspace_rows",
+            "project_links",
+            "contact_card",
+          ]),
+        );
+
+        await succeed("agents.delete", { agentId: "work", deleteFiles });
+
+        expect(storedRecordLeftovers("work")).toEqual([]);
+      });
+    }
   });
 });

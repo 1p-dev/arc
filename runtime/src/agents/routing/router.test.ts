@@ -30,6 +30,7 @@ import {
   readRoutingTable,
   readUnavailableModels,
   setModelIgnored,
+  setModelSwitch,
   setRoutingDbPathForTests,
   setSessionRoute,
   sweepSessionRoutingRows,
@@ -1780,13 +1781,22 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(route.dropped).toEqual([{ ref: SONNET, reason: "provider_not_connected", wasPrimary: true }]);
   });
 
-  it("an api key on that same row IS a connection", () => {
+  it("an account for that row's provider IS a connection, and a key on the row is not", () => {
     freshStore();
     connectProvider("openai");
+    // A key on the row is retired and removed on load (config/retired-provider-keys.ts).
+    const inlineKeyOnly = {
+      models: { providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-sonnet" }] } } },
+    } as unknown as PlayerOneConfig;
+    writeRoutingTable({
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [SONNET, GPT] } }],
+    });
+    expect(resolveRoute({ cfg: inlineKeyOnly, context: { agentId: "linus" } }).dropped).toEqual([
+      { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
+    ]);
     const cfg = {
-      models: {
-        providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-sonnet" }] } },
-      },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
+      auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
     } as unknown as PlayerOneConfig;
     writeRoutingTable({
       rules: [
@@ -1811,6 +1821,9 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(CODERS.some((ref) => ref.startsWith(`${outsider}/`))).toBe(false);
     connectProvider(outsider);
     writeRoutingTable({ default: { models: [`${outsider}/tool-model`] } });
+    // A fixture provider is never used by itself (canon/fixture-providers.ts): the operator allows its model.
+    setModelSwitch("chat", `${outsider}/tool-model`, "always");
+    flushRouterCaches();
 
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("default");

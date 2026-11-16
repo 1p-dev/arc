@@ -22,7 +22,7 @@ import { WorkingAnimationHover } from "./WorkingAnimationHover";
  * edge never cuts a cube. The swarm opens out as the run goes: one school as
  * it starts, one more with each step the reply takes, up to four. Hovering it
  * on a desktop offers a switch to turn it off in this browser
- * (WorkingAnimationHover); Admin > User turns it back on.
+ * (WorkingAnimationHover); Chat settings › All chats › Display turns it back on.
  */
 
 /** Desktop: the axis's depth into the composer card, as a share of the card's height. */
@@ -48,15 +48,15 @@ export function desktopAxisAboveBottom(card: CardBox): number {
  * hugs the composer, so it is placed against the composer itself: from the
  * swarm's reach above the axis down to the composer's bottom. It follows the
  * keyboard, a grown composer and the queue panel with nothing measured. The
- * desktop band hangs off the thread root above the safe-area inset and is as
- * tall as the measured card needs.
+ * desktop band hangs off the thread root's foot (the home indicator's room is
+ * the shell's, below the page) and is as tall as the measured card needs.
  */
 export function ribbonBandStyle(placement: RibbonBandPlacement, card: CardBox): CSSProperties {
   if (placement === "above-composer") {
     return { top: `${MOBILE_AXIS_BELOW_CARD_TOP_PX - SWARM_REACH_PX}px`, bottom: "0px" };
   }
   return {
-    bottom: "env(safe-area-inset-bottom, 0px)",
+    bottom: "0px",
     height: `${desktopAxisAboveBottom(card) + SWARM_REACH_PX}px`,
   };
 }
@@ -104,7 +104,7 @@ function useCardBox(bandRef: RefObject<HTMLDivElement | null>, enabled: boolean)
 export function ThreadRibbonBand({ active, placement }: { active: boolean; placement: RibbonBandPlacement }) {
   const aboveComposer = placement === "above-composer";
   const bandRef = useRef<HTMLDivElement>(null);
-  // The person can turn the animation off in this browser (the pop-up below, or Admin > User).
+  // The person can turn the animation off in this browser (the pop-up below, or Chat settings › All chats).
   const [animationOn] = useWorkingAnimationOn();
   const playing = active && animationOn;
   const steps = useCurrentReplySteps();
@@ -114,6 +114,9 @@ export function ThreadRibbonBand({ active, placement }: { active: boolean; place
     <div
       ref={bandRef}
       data-thread-ribbon-band={placement}
+      // Whether the swarm is playing now, for the checks that watch the thread (e2e/live-compaction.spec.ts); the
+      // strand count alone is its resting one while it is off.
+      data-playing={playing ? "true" : "false"}
       data-strands={strands}
       className="absolute left-0 right-0 pointer-events-none z-0"
       style={ribbonBandStyle(placement, measured ?? DESKTOP_CARD_DEFAULT)}

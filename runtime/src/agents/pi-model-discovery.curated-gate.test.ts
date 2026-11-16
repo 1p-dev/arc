@@ -103,36 +103,21 @@ afterEach(async () => {
   }
 });
 
-describe("curated gate: the cloud-ollama key source order", () => {
-  it("falls back to the config key when the profile and the credentials file are both absent", () => {
-    const { agentDir } = makeDirs();
-    setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(agentDir).cloudOllamaApiKey).toBe(CONFIG_KEY);
-  });
-
-  it("prefers the credentials file over config", () => {
+describe("curated gate: cloud-ollama registers on its connection only", () => {
+  // A provider key in the config or a key file is never used to call a
+  // provider (plan one-provider-connection, phase 7): the retired credentials
+  // file and the retired config key are not read, whatever the install.
+  it("takes the connection's key, and never the retired credentials file or the config key", () => {
     const { agentDir, stateDir } = makeDirs();
     writeCredentialsFile(stateDir, FILE_KEY);
     setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(agentDir).cloudOllamaApiKey).toBe(FILE_KEY);
-  });
+    expect(resolveCuratedProviderGates(agentDir).cloudOllamaApiKey).toBeUndefined();
 
-  it("prefers the auth profile over both", () => {
-    const { agentDir, stateDir } = makeDirs();
     writeCloudOllamaProfile(agentDir, { type: "api_key", provider: "cloud-ollama", key: PROFILE_KEY });
-    writeCredentialsFile(stateDir, FILE_KEY);
-    setConfigKey(CONFIG_KEY);
     expect(resolveCuratedProviderGates(agentDir).cloudOllamaApiKey).toBe(PROFILE_KEY);
   });
 
-  // The two negatives, written so a process-level cache in the auth store cannot
-  // decide the result: each runs the SAME setup twice and changes only the
-  // condition under test, so an always-read-config regression fails the pair.
-  it("reads config without a cutover profile and stops reading it with one", () => {
-    const withoutCutover = makeDirs();
-    setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(withoutCutover.agentDir).cloudOllamaApiKey).toBe(CONFIG_KEY);
-
+  it("takes a cutover connection's vault marker, and never falls back to config for a rejected one", () => {
     const withCutover = makeDirs();
     writeCloudOllamaProfile(withCutover.agentDir, {
       type: "api_key",
@@ -141,50 +126,17 @@ describe("curated gate: the cloud-ollama key source order", () => {
       metadata: { vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" },
     });
     setConfigKey(CONFIG_KEY);
-    // A cutover credential resolves to the vault marker, so the config key is
-    // never reached. Pinning the marker rather than "not the config key" keeps
-    // this honest about which mechanism does the refusing.
     expect(resolveCuratedProviderGates(withCutover.agentDir).cloudOllamaApiKey).toBe("player-one-vault-auth");
-  });
 
-  // The guard's OWN live branch. A cutover credential whose conversion is
-  // REJECTED never becomes a pi credential, so no vault marker is produced and
-  // execution actually reaches readCloudOllamaConfigApiKey. An expired token
-  // with a tokenRef is exactly that shape (pi-auth-credentials.ts:31-37 returns
-  // null on expiry, whatever the ref). Paired on the marker alone: the two
-  // halves differ only in metadata, so the guard is what decides, not the
-  // conversion.
-  it("ignores config for a rejected cutover credential and reads it without the marker", () => {
-    const expiredToken = {
+    const expired = makeDirs();
+    writeCloudOllamaProfile(expired.agentDir, {
       type: "token",
       provider: "cloud-ollama",
       tokenRef: { source: "vault", provider: "player-one", id: "itm_test" },
       expires: 1,
-    };
-
-    const withMarker = makeDirs();
-    writeCloudOllamaProfile(withMarker.agentDir, {
-      ...expiredToken,
-      metadata: { vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" },
     });
     setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(withMarker.agentDir).cloudOllamaApiKey).toBeUndefined();
-
-    const withoutMarker = makeDirs();
-    writeCloudOllamaProfile(withoutMarker.agentDir, expiredToken);
-    setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(withoutMarker.agentDir).cloudOllamaApiKey).toBe(CONFIG_KEY);
-  });
-
-  it("reads config on a legacy-compatible install and refuses it on a vault-native one", () => {
-    const legacy = makeDirs();
-    setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(legacy.agentDir).cloudOllamaApiKey).toBe(CONFIG_KEY);
-
-    const native = makeDirs();
-    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
-    setConfigKey(CONFIG_KEY);
-    expect(resolveCuratedProviderGates(native.agentDir).cloudOllamaApiKey).toBeUndefined();
+    expect(resolveCuratedProviderGates(expired.agentDir).cloudOllamaApiKey).toBeUndefined();
   });
 });
 
@@ -219,9 +171,24 @@ describe("curated gate: the generic rule for providers not wired by hand", () =>
     expect(gated(agentDir)).not.toContain(provider());
   });
 
-  it("registers the provider from its env var, with its KNOWN_PROVIDERS connection", () => {
+  const connect = (agentDir: string) =>
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: { [`${provider()}:default`]: { type: "api_key", provider: provider(), key: "fixture-key" } }, // secret-scan-ok: fixture
+      } as never,
+      agentDir,
+    );
+
+  it("never registers the provider from its env var alone: a key in the environment is no connection", () => {
     const { agentDir } = makeDirs();
     process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    expect(gated(agentDir)).not.toContain(provider());
+  });
+
+  it("registers a connected provider with its KNOWN_PROVIDERS connection", () => {
+    const { agentDir } = makeDirs();
+    connect(agentDir);
     const entry = resolveCuratedProviderGates(agentDir).gatedProviders.find((item) => item.id === provider());
     expect(entry).toEqual({ id: provider(), baseUrl: known().baseUrl, api: known().api });
   });
@@ -230,7 +197,7 @@ describe("curated gate: the generic rule for providers not wired by hand", () =>
     const { agentDir } = makeDirs();
     const baseUrlByApi = { "anthropic-messages": "https://fixture.invalid/messages" };
     KNOWN_PROVIDERS[provider()] = { ...known(), baseUrlByApi };
-    process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    connect(agentDir);
     const entry = resolveCuratedProviderGates(agentDir).gatedProviders.find((item) => item.id === provider());
     expect(entry?.baseUrlByApi).toEqual(baseUrlByApi);
   });
@@ -270,25 +237,10 @@ describe("curated gate: the generic rule for providers not wired by hand", () =>
     }
   });
 
-  it("lights up a plan variant from its base provider's env var, through the auth-id normaliser", () => {
-    const plan = fixtureModel("plan-default").provider;
-    authPairs.set(plan, provider());
-    KNOWN_PROVIDERS[plan] = { ...known(), id: plan, api: "anthropic-messages" };
-    try {
-      const { agentDir } = makeDirs();
-      expect(gated(agentDir)).not.toContain(plan);
-      process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
-      expect(gated(agentDir)).toContain(plan);
-    } finally {
-      authPairs.clear();
-      delete KNOWN_PROVIDERS[plan];
-    }
-  });
-
   it("skips a KNOWN_PROVIDERS entry that is not marked curated", () => {
     const { agentDir } = makeDirs();
     KNOWN_PROVIDERS[provider()] = { ...known(), curated: false };
-    process.env[envVar()] = "fixture-env-key"; // secret-scan-ok: fixture
+    connect(agentDir);
     expect(gated(agentDir)).not.toContain(provider());
   });
 
@@ -334,25 +286,29 @@ describe("curated gate: a provider wired by hand never takes the generic rule", 
 });
 
 // GOOGLE_API_KEY on a tenant gateway is the platform's key for Fold's
-// embeddings, left in the shared tenant secret (vault/platform-credential-env.ts).
-// On its own it must not register Google's models as if the operator had
-// connected Google; the operator's GEMINI_API_KEY still does.
-describe("curated gate: the platform's Google key connects nothing", () => {
+// embeddings (vault/platform-credential-env.ts), and since phase 7 no key in
+// the environment registers a provider: Google registers on its connection.
+describe("curated gate: no key in the environment connects Google", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("does not register Google from GOOGLE_API_KEY alone", () => {
-    const { agentDir } = makeDirs();
-    vi.stubEnv("GOOGLE_API_KEY", "fixture-platform-google-key"); // secret-scan-ok: fixture
-    vi.stubEnv("GEMINI_API_KEY", "");
-    expect(resolveCuratedProviderGates(agentDir).registerGoogle).toBe(false);
-  });
-
-  it("registers Google from the operator's GEMINI_API_KEY", () => {
+  it("does not register Google from GOOGLE_API_KEY or the operator's GEMINI_API_KEY", () => {
     const { agentDir } = makeDirs();
     vi.stubEnv("GOOGLE_API_KEY", "fixture-platform-google-key"); // secret-scan-ok: fixture
     vi.stubEnv("GEMINI_API_KEY", "fixture-operator-gemini-key"); // secret-scan-ok: fixture
+    expect(resolveCuratedProviderGates(agentDir).registerGoogle).toBe(false);
+  });
+
+  it("registers Google from its connection", () => {
+    const { agentDir } = makeDirs();
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: { "google:default": { type: "api_key", provider: "google", key: "fixture-key" } },
+      } as never, // secret-scan-ok: fixture
+      agentDir,
+    );
     expect(resolveCuratedProviderGates(agentDir).registerGoogle).toBe(true);
   });
 });

@@ -22,6 +22,7 @@ const reapStaleManagedTempEntriesMock = vi.fn(async () => defaultTempCleanupResu
 // chat index or routing store, and a job's duration is whatever the test says.
 const pruneUsageEventsMock = vi.fn(() => defaultUsagePruneResult());
 const runOrphanIndexSweepMock = vi.fn(async () => {});
+const runChatMeaningRoundMock = vi.fn(async () => {});
 const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 
@@ -49,6 +50,11 @@ vi.mock("./usage-db/store.js", async (importOriginal) => ({
 vi.mock("./chat-history-index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./chat-history-index.js")>()),
   runOrphanIndexSweep: runOrphanIndexSweepMock,
+}));
+
+vi.mock("../search/chat-meaning/backfill.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../search/chat-meaning/backfill.js")>()),
+  runScheduledChatMeaningRound: runChatMeaningRoundMock,
 }));
 
 vi.mock("../agents/routing/store.js", async (importOriginal) => ({
@@ -359,6 +365,7 @@ describe("startGatewayMaintenanceTimers", () => {
       ["managed-temp-sweep", true],
       ["usage-retention-prune", true],
       ["chat-index-orphan-sweep", true],
+      ["chat-meaning-backfill", true],
       ["media-cleanup", true],
     ]);
     // Every row has the operator's name for it and a sentence on what it does.
@@ -372,7 +379,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 7, running: 0, paused: 0, sinceStart: { runs: 4 } });
+    expect(listed.summary).toMatchObject({ tasks: 8, running: 0, paused: 0, sinceStart: { runs: 4 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });

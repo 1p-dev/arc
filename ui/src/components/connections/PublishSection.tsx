@@ -1,10 +1,16 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Link2, Share, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import { AgentPicker } from "@/components/AgentPicker";
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount, SubsectionHeader } from "@/components/SectionHeader";
+import {
+  ConnectionsEmpty,
+  ConnectionsList,
+  ConnectionsSection,
+} from "@/components/connections/ConnectionsSection";
+import { refocusSection } from "@/components/connections/refocus-section";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { useProjectOptional } from "@/contexts/ProjectContext";
@@ -30,13 +36,20 @@ import { useAgentList } from "@/monitors/hooks";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { useOrderedProjects } from "@/hooks/useOrderedProjects";
 
-const NO_PROJECTS: Array<{ id: string; name: string }> = [];
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 import { ShareLink } from "./ShareLink";
-import { Notice, NoticeTitle } from "@/components/ui/notice";
+import {
+  SHARING_FORM_CLASS,
+  SHARING_HINT_CLASS,
+  SHARING_INPUT_CLASS,
+  SHARING_LABEL_CLASS,
+  SHARING_ROW_ACTIONS_CLASS,
+  SHARING_ROW_CLASS,
+  SHARING_SELECT_CLASS,
+} from "./sharing-page-classes";
 
-const SELECT_CLASS =
-  "h-11 min-w-0 max-w-full rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8";
+const NO_PROJECTS: Array<{ id: string; name: string }> = [];
 
 /**
  * "New chats go to: [project]", for one shared agent.
@@ -62,15 +75,15 @@ function NewChatsProjectSelect({
 }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2" data-a2a-new-chats-project={id}>
-      <label htmlFor={id} className="shrink-0">
-        New chats go to:
+      <label htmlFor={id} className="shrink-0 text-xs text-muted-foreground">
+        New chats go to
       </label>
       <select
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
-        className={SELECT_CLASS}
+        className={SHARING_SELECT_CLASS}
       >
         {rows.map(({ project, depth }) => (
           <option key={project.id} value={project.id}>
@@ -119,9 +132,10 @@ export function PublishSection({
 }) {
   const gateway = useGateway();
   const roster = useAgentList();
+  const headingId = useId();
+  const agentLabelId = useId();
   const nameId = useId();
   const descriptionId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
   const { confirm, dialog } = useConfirmDialog();
   const [agentId, setAgentId] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -269,7 +283,7 @@ export function PublishSection({
       setFreshUrl(null);
       await onChanged();
       // The row is gone, and the control that had focus went with it.
-      heading.current?.focus();
+      refocusSection(headingId);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -279,111 +293,17 @@ export function PublishSection({
 
   return (
     <ConnectionsSection
+      headingId={headingId}
       title="Agents you share"
-      description="Publish one of your agents to get a link. The link alone gives nobody access: they ask, then you approve with a code they send you."
-      headingRef={heading}
+      count={ours.length > 0 ? <SectionCount value={ours.length} label={ours.length === 1 ? "agent" : "agents"} /> : undefined}
+      description="Publish one of your agents to get a pairing link. The link alone gives nobody access: they ask, then you approve them with a code they send you."
     >
-      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
-        <div className="min-w-0">
-          <AgentPicker
-            agents={localAgents}
-            value={agentId}
-            onChange={setAgentId}
-            excludeIds={alreadyPublished}
-            placeholder="Choose an agent"
-            disabled={publishing || nothingToPublish !== null}
-          />
-          {nothingToPublish ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-a2a-publish-blocked="true">
-              {nothingToPublish}
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={nameId} className="text-xs font-medium text-foreground">
-            Name they see <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Input
-            id={nameId}
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            placeholder={chosen?.name?.trim() || "The agent's own name"}
-            maxLength={A2A_SHARE_NAME_MAX_CHARS}
-            disabled={publishing}
-            className="h-11 w-full text-xs sm:h-8"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={descriptionId} className="text-xs font-medium text-foreground">
-            Description they see <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Textarea
-            id={descriptionId}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="A line about what it does, for the people you share it with"
-            maxLength={A2A_SHARE_DESCRIPTION_MAX_CHARS}
-            disabled={publishing}
-            rows={2}
-            className="min-h-0 w-full resize-none text-xs"
-          />
-        </div>
-
-        {projects.length > 0 ? (
-          <div className="text-xs text-muted-foreground">
-            <NewChatsProjectSelect
-              id={newChatsFormId}
-              rows={projectRows}
-              value={formProject}
-              onChange={setFormProjectId}
-              disabled={publishing}
-            />
-          </div>
-        ) : null}
-
-        {agentId ? (
-          <div className="space-y-1.5">
-            {/* SAID IN PLAIN WORDS, AND SHOWN. Two sentences: what a holder of
-                the link can see, and what they cannot do with it. */}
-            <p className="text-[11px] text-muted-foreground">
-              Anyone with the link sees this card: the name, the picture and the description above. They cannot use
-              the agent, see your other agents, or learn anything else about this installation until you approve
-              them with a code.
-            </p>
-            <ShareCard card={preview} agent={chosen} direction="export" compact />
-            {chosenHasNoPicture ? (
-              <p className="text-[11px] text-muted-foreground" data-a2a-publish-no-picture="true">
-                This agent has no picture of its own, so they see a generated face rather than this one. Give the agent
-                a picture on its own page if you want it on the card.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="flex justify-end">
-          <RowAction primary icon={Share} busy={publishing} disabled={!agentId || publishing} onClick={() => void publish()}>
-            Publish
-          </RowAction>
-        </div>
-      </div>
-
-      {/* Here before it has anything to say, so the link is announced when it
-          arrives rather than mounting silently with its region. */}
-      <div role="status">
-        {freshUrl ? (
-          <Notice tone="info" accent>
-            <NoticeTitle>Send this link to the other person</NoticeTitle>
-            <ShareLink url={freshUrl} label="Link" className="mt-1.5" />
-          </Notice>
-        ) : null}
-      </div>
-
       {ours.length === 0 ? (
         <ConnectionsEmpty icon={Share} title="You are not sharing any agents">
-          Choose an agent above and publish it. You get a link to send to the person you want to share it with.
+          Choose an agent below and publish it. You get a link to send to the person you want to share it with.
         </ConnectionsEmpty>
       ) : (
-        <ul className="space-y-2">
+        <ConnectionsList label="Agents you share">
           {ours.map((row) => {
             // Named as the roster names it, like every other row here. The
             // card's own name is what a holder of the link is shown, and is
@@ -392,7 +312,7 @@ export function PublishSection({
             const name = publicationName(row, roster);
             const sharedAs = sharedAsWords(row, name);
             return (
-              <li key={row.publicationId} data-a2a-publication={row.publicationId}>
+              <li key={row.publicationId} className={SHARING_ROW_CLASS} data-a2a-publication={row.publicationId}>
                 {/* OUR agent, so its own face: the one the roster, the picker
                     and the chat draw for it. Looked up in the roster, with the
                     bare id while the roster has not answered, which falls back
@@ -401,8 +321,9 @@ export function PublishSection({
                   card={{ ...publicationCard(row), displayName: name }}
                   agent={ownPublicationAgent(row, roster)}
                   direction="export"
+                  className="rounded-none border-0 bg-transparent p-0"
                   footnote={
-                    <>
+                    <div className="space-y-2 pt-1 text-xs">
                       {sharedAs ? (
                         <span className="block" data-a2a-publication-shared-as={row.publicationId}>
                           {sharedAs}
@@ -420,36 +341,161 @@ export function PublishSection({
                       {row.shareUrl ? (
                         <ShareLink url={row.shareUrl} label="Link" />
                       ) : (
-                        "This installation has no public address, so there is no link to give out."
+                        <span className="block">This installation has no public address, so there is no link to give out.</span>
                       )}
-                    </>
-                  }
-                  actions={
-                    <>
-                      <RowAction
-                        icon={Link2}
-                        busy={busyId === row.publicationId}
-                        disabled={busyId === row.publicationId}
-                        onClick={() => void newLink(row)}
-                      >
-                        New link
-                      </RowAction>
-                      <RowAction
-                        destructive
-                        icon={Trash2}
-                        disabled={busyId === row.publicationId}
-                        onClick={() => void unpublish(row)}
-                      >
-                        Stop sharing
-                      </RowAction>
-                    </>
+                    </div>
                   }
                 />
+                <div className={SHARING_ROW_ACTIONS_CLASS}>
+                  <RowAction
+                    icon={Link2}
+                    busy={busyId === row.publicationId}
+                    disabled={busyId === row.publicationId}
+                    onClick={() => void newLink(row)}
+                  >
+                    New link
+                  </RowAction>
+                  <RowAction
+                    destructive
+                    icon={Trash2}
+                    disabled={busyId === row.publicationId}
+                    onClick={() => void unpublish(row)}
+                  >
+                    Stop sharing
+                  </RowAction>
+                </div>
               </li>
             );
           })}
-        </ul>
+        </ConnectionsList>
       )}
+      <div className="space-y-3 pt-3">
+        <SubsectionHeader
+          title={ours.length > 0 ? "Publish another agent" : "Publish an agent"}
+          description="Choose one of your agents, and the name and line the people you send the link to will see."
+        />
+        <div className={SHARING_FORM_CLASS} data-a2a-publish-form="true">
+          <div className="space-y-1.5">
+            <p id={agentLabelId} className={SHARING_LABEL_CLASS}>
+              Agent
+            </p>
+            <div className="min-w-0" aria-labelledby={agentLabelId} role="group">
+              <AgentPicker
+                agents={localAgents}
+                value={agentId}
+                onChange={setAgentId}
+                excludeIds={alreadyPublished}
+                placeholder="Choose an agent"
+                disabled={publishing || nothingToPublish !== null}
+              />
+            </div>
+            {nothingToPublish ? (
+              <p className={SHARING_HINT_CLASS} data-a2a-publish-blocked="true">
+                {nothingToPublish}
+              </p>
+            ) : null}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor={nameId} className={SHARING_LABEL_CLASS}>
+                Name they see <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input
+                id={nameId}
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder={chosen?.name?.trim() || "The agent's own name"}
+                maxLength={A2A_SHARE_NAME_MAX_CHARS}
+                disabled={publishing}
+                className={SHARING_INPUT_CLASS}
+              />
+            </div>
+            {projects.length > 0 ? (
+              <div className="space-y-1.5">
+                <label htmlFor={newChatsFormId} className={SHARING_LABEL_CLASS}>
+                  New chats go to
+                </label>
+                <select
+                  id={newChatsFormId}
+                  value={formProject}
+                  onChange={(event) => setFormProjectId(event.target.value)}
+                  disabled={publishing}
+                  className={`${SHARING_SELECT_CLASS} block w-full`}
+                  data-a2a-new-chats-project={newChatsFormId}
+                >
+                  {projectRows.map(({ project, depth }) => (
+                    <option key={project.id} value={project.id}>
+                      {"\u00a0\u00a0\u00a0".repeat(depth)}
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={descriptionId} className={SHARING_LABEL_CLASS}>
+              Description they see <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id={descriptionId}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="A line about what it does, for the people you share it with"
+              maxLength={A2A_SHARE_DESCRIPTION_MAX_CHARS}
+              disabled={publishing}
+              rows={2}
+              className="min-h-0 w-full resize-none rounded-lg bg-card text-sm sm:text-xs"
+            />
+          </div>
+
+          {agentId ? (
+            <div className="space-y-2">
+              {/* SAID IN PLAIN WORDS, AND SHOWN. Two sentences: what a holder of
+                  the link can see, and what they cannot do with it. */}
+              <p className={SHARING_HINT_CLASS}>
+                Anyone with the link sees this card: the name, the picture and the description above. They cannot use
+                the agent, see your other agents, or learn anything else about this installation until you approve
+                them with a code.
+              </p>
+              <ShareCard card={preview} agent={chosen} direction="export" compact className="rounded-lg border-0 bg-muted p-3" />
+              {chosenHasNoPicture ? (
+                <p className={SHARING_HINT_CLASS} data-a2a-publish-no-picture="true">
+                  This agent has no picture of its own, so they see a generated face rather than this one. Give the agent
+                  a picture on its own page if you want it on the card.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex justify-end">
+            <RowAction
+              primary
+              icon={Share}
+              className="w-full sm:w-auto"
+              busy={publishing}
+              disabled={!agentId || publishing}
+              onClick={() => void publish()}
+            >
+              Publish
+            </RowAction>
+          </div>
+        </div>
+      </div>
+
+      {/* Here before it has anything to say, so the link is announced when it
+          arrives rather than mounting silently with its region. No margin of
+          its own, so the empty region takes no room. */}
+      <div role="status" className="!mt-0">
+        {freshUrl ? (
+          <Notice tone="info" accent className="mt-5">
+            <NoticeTitle>Send this link to the other person</NoticeTitle>
+            <ShareLink url={freshUrl} label="Link" className="mt-1.5" />
+            <NoticeText className="mt-1.5">Holding it lets them ask. You approve them with the code they send you.</NoticeText>
+          </Notice>
+        ) : null}
+      </div>
+
       {dialog}
     </ConnectionsSection>
   );

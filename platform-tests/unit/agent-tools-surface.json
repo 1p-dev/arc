@@ -105,7 +105,7 @@
   ],
   "project_membership": [
     "Project Membership",
-    "2c5fd0b6bf99279b",
+    "11d66de86ad96245",
     [
       "action",
       "entity_id",
@@ -158,11 +158,35 @@
       "topic"
     ]
   ],
+  "team_admin": [
+    "Manage Teams",
+    "f1df31e373ba265c",
+    [
+      "action",
+      "agent_id",
+      "description",
+      "members",
+      "name",
+      "reports_to",
+      "role",
+      "summary",
+      "team_id",
+      "title"
+    ]
+  ],
   "team_chat_display": [
     "Team message display",
     "46d473d75531f1ed",
     [
       "mode"
+    ]
+  ],
+  "team_list": [
+    "List Teams",
+    "06b62fbf3834d975",
+    [
+      "mine",
+      "team_id"
     ]
   ],
   "todo": [

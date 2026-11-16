@@ -13,8 +13,10 @@ import { describe, expect, it } from "vitest";
 import {
   describeInstant,
   formatDurationSpan,
+  formatExactInstant,
   formatLocalDayTime,
   formatLocalInstant,
+  formatRelativeInstant,
   formatTimeSince,
   formatTimeUntil,
 } from "@/lib/duration";
@@ -155,5 +157,56 @@ describe("formatLocalDayTime", () => {
     );
     // Shorter than the hover title, which keeps the date and the zone.
     expect(label.length).toBeLessThan(formatLocalInstant(NOW).length);
+  });
+});
+
+// Operator, 2026-11-15, on the Vault's Activity: "human readable time". Built
+// from the viewer's own calendar (local Date fields), so the day words hold in
+// any zone the runner sets.
+describe("formatRelativeInstant", () => {
+  const now = new Date(2026, 10, 15, 19, 30, 0).getTime();
+  const at = (day: number, hours: number, minutes: number) => new Date(2026, 10, day, hours, minutes, 8).getTime();
+  const clock = (instant: number) => new Date(instant).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+  it("says minutes and hours while it is recent", () => {
+    expect(formatRelativeInstant(now - 20_000, now)).toBe("Just now");
+    expect(formatRelativeInstant(now - MIN, now)).toBe("1 minute ago");
+    expect(formatRelativeInstant(now - 2 * MIN - 5_000, now)).toBe("2 minutes ago");
+    expect(formatRelativeInstant(now - 3 * HOUR, now)).toBe("3 hours ago");
+  });
+
+  it("names yesterday and the last week's days with the clock time", () => {
+    const yesterday = at(14, 19, 8);
+    expect(formatRelativeInstant(yesterday, now)).toBe(`Yesterday at ${clock(yesterday)}`);
+    const tuesday = at(10, 9, 5);
+    expect(formatRelativeInstant(tuesday, now)).toBe(
+      `${new Date(tuesday).toLocaleDateString(undefined, { weekday: "long" })} at ${clock(tuesday)}`,
+    );
+  });
+
+  it("gives older instants a date, and the year once it is not this one", () => {
+    const november = at(3, 8, 0);
+    expect(formatRelativeInstant(november, now)).toBe(
+      `${new Date(november).toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${clock(november)}`,
+    );
+    const lastYear = new Date(2025, 10, 3, 8, 0).getTime();
+    expect(formatRelativeInstant(lastYear, now)).toBe(
+      new Date(lastYear).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }),
+    );
+  });
+
+  it("reads a later instant forwards, lowercasing only its own words mid-sentence", () => {
+    expect(formatRelativeInstant(now + 5 * MIN, now)).toBe("In 5 minutes");
+    const tomorrow = at(16, 10, 0);
+    expect(formatRelativeInstant(tomorrow, now)).toBe(`Tomorrow at ${clock(tomorrow)}`);
+    expect(formatRelativeInstant(tomorrow, now, { midSentence: true })).toBe(`tomorrow at ${clock(tomorrow)}`);
+    const friday = at(20, 10, 0);
+    expect(formatRelativeInstant(friday, now, { midSentence: true })).toMatch(/^[A-Z]/);
+  });
+
+  it("keeps the exact instant to the second for the tooltip", () => {
+    const instant = at(15, 19, 8);
+    expect(formatExactInstant(instant)).toBe(new Date(instant).toLocaleString(undefined, { dateStyle: "full", timeStyle: "long" }));
+    expect(formatExactInstant(instant)).toMatch(/19:08:08|7:08:08/);
   });
 });

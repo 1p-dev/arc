@@ -2,9 +2,16 @@ import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
+import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
+import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
+import { readOldParameterNames } from "./old-parameter-names.js";
+import { startOutsideRouting } from "./teammate-outside-routing.js";
+
+/** The start's division option was `arcTeam` until an arc's parts became divisions (2026-11-13). */
+const OLD_NAMES = { arcTeam: "arcDivision" } as const;
 
 const TeammateToolSchema = Type.Object({
   action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
@@ -13,14 +20,13 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "Target agent for action=start. A new chat session is created. An agent that runs on a connected instance is named by agentId for action=send and action=wait as well, because it has no session or label on this one; its answer arrives in this chat.",
+        "start: the agent to open a new chat with. Left off, the work is placed (among). An agent on a connected instance has no session or label here, so agentId names it for send and wait too.",
     }),
   ),
   sessionKey: Type.Optional(
     Type.String({
       minLength: 1,
-      description:
-        "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
+      description: "send: the exact existing target. start: an optional new canonical key to create.",
     }),
   ),
   to: Type.Optional(
@@ -28,7 +34,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "action=send in a chat another Player One instance started: whom it is for, by the handle in their tag (like c-7kq2). Needed only when the chat has more than one other side. There, sessionKey is not needed: absent means this chat.",
+        "In a chat another Player One instance started, send needs no sessionKey; `to` names whom it is for, by the handle in their tag (like c-7kq2), and is needed only when the chat has more than one other side.",
     }),
   ),
   label: Type.Optional(
@@ -36,28 +42,50 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "action=send only. Targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. It does not name a session: start returns the new sessionKey, and set-label names one.",
+        "send: targets an EXISTING session by its unique label when its sessionKey is not at hand. start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>.",
     }),
   ),
   title: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        'action=start only. Required. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+        'start only. Required. A few words naming the job, like "Working on UI": the short line people see for this session in lists, the team tree and beside its messages. Under 48 characters.',
     }),
   ),
   description: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "action=start only. Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
+        "start only. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
+    }),
+  ),
+  pinnedFiles: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description:
+        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. To change a file's text, edit it and tell the session; on a live session, use the pins tool.",
+    }),
+  ),
+  pinnedText: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only. Texts pinned to the new session, given like pinnedFiles.",
+    }),
+  ),
+  skills: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only. Skills the new session keeps for its life, by name. Up to 8.",
+    }),
+  ),
+  tools: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description:
+        "start only. Tool names or toolset ids loaded for the new session, within its agent's tool policy. A tool named on its own that cannot load fails the start; a toolset's tools the agent may not have are left out and named in the result.",
     }),
   ),
   message: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "The message to deliver. Required for action=start and action=send. For action=start, do not put a callback or return sessionKey in this text: the gateway attaches the authoritative sender route separately.",
+        "Required for start and send. On start, do not put a callback or return sessionKey in it: the gateway attaches the authoritative sender route separately.",
     }),
   ),
   hours: Type.Optional(
@@ -65,21 +93,26 @@ const TeammateToolSchema = Type.Object({
       minimum: 0,
       maximum: 168,
       description:
-        "action=wait only. How many hours from now a late answer from the agent on a connected instance may still arrive in this chat. Up to 168; 0 stops waiting. Omitted means 24.",
+        "wait only. Hours from now the connected instance's agent may still answer. Up to 168; 0 stops waiting; omitted means 24.",
     }),
   ),
   replyTo: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       maxItems: 50,
-      description:
-        "Optional reply IDs this message relates to. Cosmetic correlation only; never used for routing or delivery.",
+      description: "replyIds this message relates to: cosmetic correlation, never routing or delivery.",
     }),
   ),
   model: Type.Optional(
     Type.String({
       minLength: 1,
       description:
-        "action=start only. OMIT THIS unless one of two things is true: the operator asked for a particular model, or a skill, brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off and let the teammate's own routing decide -- that is the right answer for nearly every chat, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict -- a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
+        "start only. OMIT for nearly every chat: routing decides. Name a model only when the operator asked for one, or a skill, brief, AGENTS.md or team page you are following names one for this work, never because the task feels hard or a dearer model might do better. Pins the new session to it (provider/model-id, bare id or alias). Strict: one the catalogue lacks is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows the catalogue.",
+    }),
+  ),
+  auto: Type.Optional(
+    Type.Boolean({
+      description:
+        "start only. Starts the new chat on Auto: the decision model reads `message` and picks its model and effort. Only when the operator or your instructions ask for Auto, as with `model`, and never beside `model` or `effort`. Refused when no decision model is connected.",
     }),
   ),
   effort: Type.Optional(
@@ -96,9 +129,54 @@ const TeammateToolSchema = Type.Object({
       ],
       {
         description:
-          "action=start only. The reasoning effort the new teammate runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
+          "start only. The new session's reasoning effort. As strict as `model` and omitted on its rule: name a level only when the operator asked for one or your instructions require it.",
       },
     ),
+  ),
+  compaction: compactionSettingsParameter("start only."),
+  arcDivision: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "start only, in an arc. The division it joins; left out, the one you lead, else your own. The first start naming a new id founds the division you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together.",
+    }),
+  ),
+  role: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "start only. Its role in a word or two, such as manager, worker or specialist. In an arc only a manager leads; worker by default.",
+    }),
+  ),
+  team: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "start only. A team in this chat's project, by id or name: the new chat works in it, as its member's role, and with no agentId its members are considered. Left out: the team it is placed from, else this chat's. Not arcDivision.",
+    }),
+  ),
+  harness: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "start only. A coding harness to start as your worker, such as claude or codex, in place of agentId: message is its directive, and it reports back to you.",
+    }),
+  ),
+  cwd: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "start with harness only, and required there: the absolute path of the folder it works in.",
+    }),
+  ),
+  among: Type.Optional(
+    Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")], {
+      description:
+        "start only, with no agentId: the decision model reads title, description and message and starts the best fit among team (this chat's), my_teams (your teams) or any (every agent you can start), else General. Left out, the narrowest that exists; it never widens itself.",
+    }),
   ),
 });
 
@@ -108,8 +186,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the current causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only. An agent that runs on a connected instance answers in this chat and may take a long time: each send lets its answer arrive for 24 hours, and action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you when it comes.",
+      "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
+    // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
+    // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.
+    prepareArguments: (args: unknown) => normalizeCompactionArgument(readOldParameterNames(args, OLD_NAMES)),
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
@@ -120,9 +201,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         return jsonResult({ status: "error", error: `message is required for ${action}.` });
       }
       if (action === "start") {
-        if (typeof input.agentId !== "string" || !input.agentId.trim()) {
-          return jsonResult({ status: "error", error: "agentId is required for start." });
-        }
+        // agentId is optional: left off, the runtime places the work
+        // (`team-chat/start-team.ts`), and inside an arc refuses the start.
         if (typeof input.title !== "string" || !input.title.trim()) {
           // Not optional (operator ruling 2026-09-16): the chat is named by the
           // agent that starts it, and a model asked nicely still skipped it.
@@ -132,17 +212,22 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               'title is required for start: a few words naming the job, like "Working on UI", under 48 characters.',
           });
         }
-        if (input.label !== undefined) {
-          // A refusal that names the alternative: label looks like a plausible
-          // optional field on a flat schema, so agents reach for it to name a
-          // new chat. Without the next step they each pay this toll once and
-          // work around it.
-          return jsonResult({
-            status: "error",
-            error:
-              "start does not accept label. start returns the new sessionKey; name that session with action=set-label, or target an existing labelled session with action=send plus label.",
-          });
+        // `label` on start names the new session (arc: a position is a label,
+        // given in the call that creates it). It used to be refused here with a
+        // pointer to set-label; the title still names the chat in a list.
+        if (input.harness !== undefined) {
+          // A coding harness as a worker in the tree (team-chat/start-harness.ts).
+          return jsonResult(await startHarnessTeammate(input, options ?? {}));
         }
+        if (input.cwd !== undefined) {
+          return jsonResult({ status: "error", error: "cwd goes with harness: the folder a harness works in." });
+        }
+      } else if (input.harness !== undefined || input.cwd !== undefined) {
+        // Only a start makes a harness; an existing one is reached by its key or label.
+        return jsonResult({
+          status: "error",
+          error: `${String(action)} does not accept harness or cwd: they start a harness, with action=start.`,
+        });
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for
         // a local run, which blocks, and this tool has never offered it: a local
@@ -192,12 +277,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           });
         }
       }
-      const result = await executeAction(
-        {
-          ...input,
-          __deliveryIdempotencyKey: `teammate:${toolCallId}`,
-        },
-        onUpdate,
+      const { result, warning } = await startOutsideRouting(input, options, () =>
+        executeAction({ ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` }, onUpdate),
       );
       const details =
         result.details && typeof result.details === "object" ? (result.details as Record<string, unknown>) : {};
@@ -206,6 +287,13 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         replyId: details.replyId,
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
+        // action=start: the new session's arc division and its role.
+        ...(details.arcDivision !== undefined ? { arcDivision: details.arcDivision } : {}),
+        ...(details.role !== undefined ? { role: details.role } : {}),
+        // action=start: the core team the new session works in, and, with no
+        // agentId, what placement did (status not_placed when it started no one).
+        ...(details.team !== undefined ? { team: details.team } : {}),
+        ...(details.placement !== undefined ? { placement: details.placement } : {}),
         error: details.error,
         // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries
         // no `sessionKey` and no `threadId`, so without this the model reads an
@@ -220,6 +308,13 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.delivery !== undefined ? { delivery: details.delivery } : {}),
         // action=wait for a remote agent: when the wait ends, or null once closed.
         ...(details.repliesAllowedUntil !== undefined ? { repliesAllowedUntil: details.repliesAllowedUntil } : {}),
+        // action=start that took its label from an ended session below: which,
+        // and the label that session keeps now.
+        ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
+        // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
+        ...(details.pins !== undefined ? { pins: details.pins } : {}),
+        // action=start on a model outside routing the manager's brief names: it may bill per use.
+        ...(warning && details.status === "accepted" ? { warning } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

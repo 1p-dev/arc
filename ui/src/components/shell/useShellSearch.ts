@@ -110,26 +110,45 @@ function shownSearchTarget(): HTMLElement | null {
   return null;
 }
 
+/** How long after the last keystroke the query reaches `?q=`, and with it the page's search. */
+export const SEARCH_QUERY_SETTLE_MS = 250;
+
 /**
- * The `?q=` binding /search's input wears: the value is the URL's, and typing
- * writes it with `replace: true`, deleting the key when empty, so the page
- * reads the query from the URL and Back does not step through keystrokes.
- * The local copy keeps the caret steady while the navigation lands; it follows
- * the URL when that changes under the input (Back, a deep link), at render
- * time rather than one painted frame late in an effect.
+ * The `?q=` binding /search's input wears. The box keeps its own copy, so
+ * typing never waits on the page: the query reaches the URL with
+ * `replace: true` (the key deleted when empty, so Back does not step through
+ * keystrokes) only once typing has paused for SEARCH_QUERY_SETTLE_MS, or at
+ * once on `commit` (Enter). The page reads its query from the URL, so it
+ * re-renders and searches once per pause rather than once per key: written on
+ * every key, the whole results page re-rendered under each one and the
+ * operator could not type (Frank, 2026-11-15).
+ *
+ * The copy follows the URL when the URL changes under it (Back, a deep link,
+ * the other copy of this hook), at render time rather than one painted frame
+ * late in an effect, and that drops a write still waiting. The URL catching
+ * up with this hook's own write leaves the copy alone, since the operator may
+ * already have typed past it.
  */
-export function useSearchQuery(): { value: string; onChange: (value: string) => void; placeholder: string } {
+export function useSearchQuery(): {
+  value: string;
+  onChange: (value: string) => void;
+  commit: () => void;
+  placeholder: string;
+} {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlValue = searchParams.get("q") ?? "";
   const [value, setValue] = useState(urlValue);
-  const [seenUrlValue, setSeenUrlValue] = useState(urlValue);
-  if (seenUrlValue !== urlValue) {
-    setSeenUrlValue(urlValue);
-    setValue(urlValue);
+  const [seen, setSeen] = useState({ url: urlValue, written: urlValue });
+  if (seen.url !== urlValue) {
+    setSeen({ url: urlValue, written: seen.written });
+    if (urlValue !== seen.written) setValue(urlValue);
   }
 
-  const onChange = useCallback((next: string) => {
-    setValue(next);
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; next: string } | null>(null);
+  const write = useCallback((next: string) => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
+    setSeen((current) => ({ ...current, written: next }));
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
       if (next) params.set("q", next); else params.delete("q");
@@ -137,7 +156,29 @@ export function useSearchQuery(): { value: string; onChange: (value: string) => 
     }, { replace: true });
   }, [setSearchParams]);
 
-  return { value, onChange, placeholder: searchScopePlaceholder(searchParams.get("scope") ?? "") };
+  // The URL moved to something this hook did not write: a write still
+  // waiting would undo it.
+  useEffect(() => {
+    if (urlValue !== seen.written && pending.current) {
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+    }
+  }, [urlValue, seen.written]);
+  useEffect(() => () => {
+    if (pending.current) clearTimeout(pending.current.timer);
+  }, []);
+
+  const onChange = useCallback((next: string) => {
+    setValue(next);
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { next, timer: setTimeout(() => write(next), SEARCH_QUERY_SETTLE_MS) };
+  }, [write]);
+
+  const commit = useCallback(() => {
+    if (pending.current) write(pending.current.next);
+  }, [write]);
+
+  return { value, onChange, commit, placeholder: searchScopePlaceholder(searchParams.get("scope") ?? "") };
 }
 
 export function useShellSearch(): ShellSearchModel {

@@ -4,6 +4,8 @@ export type Requirements = {
   env: string[];
   config: string[];
   os: string[];
+  /** Provider ids whose connection must serve (a skill's `requires.providers`); absent, none. */
+  providers?: string[];
 };
 
 export type RequirementConfigCheck = {
@@ -12,7 +14,7 @@ export type RequirementConfigCheck = {
 };
 
 export type RequirementsMetadata = {
-  requires?: Partial<Pick<Requirements, "bins" | "anyBins" | "env" | "config">>;
+  requires?: Partial<Pick<Requirements, "bins" | "anyBins" | "env" | "config" | "providers">>;
   os?: string[];
 };
 
@@ -28,6 +30,8 @@ type RequirementsEvaluationContext = {
   localPlatform: string;
   isEnvSatisfied: (envName: string) => boolean;
   isConfigSatisfied: (pathStr: string) => boolean;
+  /** Whether a provider's connection serves; absent, a provider requirement is unmet. */
+  isProviderConnected?: (provider: string) => boolean;
 };
 
 type RequirementsEvaluationRemoteContext = {
@@ -138,15 +142,22 @@ export function evaluateRequirements(
     isSatisfied: params.isConfigSatisfied,
   });
   const missingConfig = configChecks.filter((check) => !check.satisfied).map((check) => check.path);
+  const missingProviders = (params.required.providers ?? []).filter(
+    (provider) => !params.isProviderConnected?.(provider),
+  );
 
-  const missing = params.always
-    ? { bins: [], anyBins: [], env: [], config: [], os: [] }
+  // `providers` is reported only for an entry that requires some, so an
+  // entry without the requirement keeps the shape it always had.
+  const requiresProviders = (params.required.providers ?? []).length > 0;
+  const missing: Requirements = params.always
+    ? { bins: [], anyBins: [], env: [], config: [], os: [], ...(requiresProviders ? { providers: [] } : {}) }
     : {
         bins: missingBins,
         anyBins: missingAnyBins,
         env: missingEnv,
         config: missingConfig,
         os: missingOs,
+        ...(requiresProviders ? { providers: missingProviders } : {}),
       };
 
   const eligible =
@@ -155,7 +166,8 @@ export function evaluateRequirements(
       missing.anyBins.length === 0 &&
       missing.env.length === 0 &&
       missing.config.length === 0 &&
-      missing.os.length === 0);
+      missing.os.length === 0 &&
+      missingProviders.length === 0);
 
   return { missing, eligible, configChecks };
 }
@@ -177,6 +189,7 @@ export function evaluateRequirementsFromMetadata(
     env: params.metadata?.requires?.env ?? [],
     config: params.metadata?.requires?.config ?? [],
     os: params.metadata?.os ?? [],
+    ...(params.metadata?.requires?.providers?.length ? { providers: params.metadata.requires.providers } : {}),
   };
 
   const result = evaluateRequirements({
@@ -189,6 +202,7 @@ export function evaluateRequirementsFromMetadata(
     remotePlatforms: params.remotePlatforms,
     isEnvSatisfied: params.isEnvSatisfied,
     isConfigSatisfied: params.isConfigSatisfied,
+    isProviderConnected: params.isProviderConnected,
   });
   return { required, ...result };
 }
@@ -214,5 +228,6 @@ export function evaluateRequirementsFromMetadataWithRemote(
     remotePlatforms: params.remote?.platforms,
     isEnvSatisfied: params.isEnvSatisfied,
     isConfigSatisfied: params.isConfigSatisfied,
+    isProviderConnected: params.isProviderConnected,
   });
 }

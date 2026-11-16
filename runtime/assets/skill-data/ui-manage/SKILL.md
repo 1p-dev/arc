@@ -1,7 +1,7 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Player One web UI (/agents, /project, /manage/memories, /workspaces, /manage/contacts and /activity): agents, project, memories, files, contacts and messages. Also routes the pages in the sidebar's Dashboard section, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
-tags: [manage, manage-menu, work-surfaces, active-agents, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
+description: "Router for the Manage area of the Player One web UI (/agents, /manage/teams, /project, /manage/memories, /workspaces, /manage/contacts and /activity): agents, teams, project, memories, files, contacts and messages. Also routes the pages in the sidebar's Dashboard section, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
+tags: [manage, manage-menu, work-surfaces, active-agents, teams, team, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:
   player-one:
@@ -18,9 +18,10 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Page | Skill | For |
 |---|---|---|
 | Agents (`/agents`) | the `ui-agents` skill | the agent gallery in the global project scope; tags, counts, and concrete-project agent creation |
+| Teams (`/manage/teams`) | the `ui-teams` skill | named groups of agents, each with a role: one row a team in the selected project; a team's own page with its members, a small chart of who reports to whom, sheets to edit them, and a Projects tab |
 | Project (`/project`) | the `ui-projects` skill | the selected concrete project: overview, agents, automations, resources, knowledge, instructions, advanced; hidden in All projects |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
-| Workspaces (`/workspaces`) | the `ui-workspaces` skill | workspaces, files, cloud sync and their Fold identity |
+| Files (`/workspaces`, workspaces) | the `ui-workspaces` skill | workspaces, files, cloud sync and their Fold identity |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |
 
 `/activity`, the cross-job message and activity feed, is a working route with no menu row; link it directly when it is genuinely what the operator wants.

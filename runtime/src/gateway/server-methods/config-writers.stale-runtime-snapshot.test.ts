@@ -31,9 +31,9 @@ vi.mock("../../workspaces/manager.js", async (importOriginal) => ({
 vi.mock("../../agents/registry/trash-agent-data.js", () => ({
   trashAgentData: vi.fn(async () => ({ trashBase: "/state/.trash", moved: [], failed: [] })),
 }));
-vi.mock("../../agents/registry/delete.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/registry/delete.js")>()),
-  forgetDeletedAgentRows: vi.fn(async () => {}),
+vi.mock("../../agents/agent-record/remove.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-record/remove.js")>()),
+  removeAgentRecord: vi.fn(async () => ({ steps: [] })),
 }));
 
 import { agentFilePath } from "../../config/agent-files.js";

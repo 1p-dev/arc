@@ -61,22 +61,20 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
       sttProvider: "elevenlabs",
       sttModel: "scribe_v2_realtime",
       sttLanguage: "en",
-      sttCredentialId: "voice:elevenlabs:default",
       ttsProvider: "elevenlabs",
       ttsModel: "eleven_flash_v2_5",
       ttsVoiceId: "voice-1",
       ttsInstructions: "",
       ttsSpeed: 1,
-      ttsCredentialId: "voice:elevenlabs:default",
     },
   }),
 }));
 vi.mock("@/contexts/VoiceSendContext", () => ({ useVoiceSendRef: () => ({ current: null }) }));
 vi.mock("@/contexts/ChatModelContext", () => ({ useChatModelOptional: () => null }));
-vi.mock("@/hooks/useVoiceCredentials", () => ({
-  useVoiceCredentials: () => ({
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({
     ready: true,
-    refresh: async () => [{ credentialId: "voice:elevenlabs:default", provider: "elevenlabs" }],
+    refresh: async () => [{ provider: "elevenlabs", connected: true }],
   }),
 }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));

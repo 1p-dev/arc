@@ -10,6 +10,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import type { AgentEntry } from "@/monitors/agents";
 import type { Project } from "@/monitors/projects";
+import { ChatDeliveryWords } from "./ChatDeliveryTitle";
 import type { CronJob, CronRunLogEntry } from "./cron-utils";
 import { formatAbsolute } from "./cron-utils";
 import {
@@ -233,7 +234,13 @@ export function ScheduledJobAbout({
           )}
         </AboutRow>
         <AboutRow label="Runs in">{sessionTargetWords(job.sessionTarget)}</AboutRow>
-        <AboutRow label="Result">{deliveryWords(job)}</AboutRow>
+        <AboutRow label="Result">
+          {job.delivery?.mode === "chat" && job.delivery.sessionKey ? (
+            <ChatDeliveryWords sessionKey={job.delivery.sessionKey} />
+          ) : (
+            deliveryWords(job)
+          )}
+        </AboutRow>
         <AboutRow label="If it fails">{failureWords(job)}</AboutRow>
         {job.payload.kind === "agentTurn" ? (
           <AboutRow label="Model">{model ?? <span className="text-muted-foreground">The agent's routing</span>}</AboutRow>

@@ -281,29 +281,67 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     expect(ollamaSources).toHaveLength(1);
   });
 
-  it("marks a config row keyless only when its entry holds no key, so no label calls a local endpoint an API key", () => {
+  it("marks every config row keyless, and counts a remote endpoint with only an inline key as not connected", () => {
     writeConfig({
       models: {
         providers: {
           ollama: { models: [] },
+          "local-llm": { baseUrl: "http://127.0.0.1:8080/v1", api: "openai-completions", models: [{ id: "local-model" }] },
+          // On this machine, but with no models of its own: dispatch gives it no local marker.
+          "bare-local": { baseUrl: "http://127.0.0.1:8081/v1", api: "openai-completions", models: [] },
           "moonshot-kimi-api": { apiKey: "sk-test-xxxxxxxx", models: [] }, // secret-scan-ok: inert fixture
         },
       },
     });
-    const rows = new Map(checkOnboardStatus(dir).providers.map((row) => [row.provider, row]));
+    const status = checkOnboardStatus(dir);
+    const rows = new Map(status.providers.map((row) => [row.provider, row]));
     expect(rows.get("ollama")).toMatchObject({ source: "config", type: "api_key", keyless: true });
-    expect(rows.get("moonshot-kimi-api")).toMatchObject({ source: "config", type: "api_key" });
-    expect(rows.get("moonshot-kimi-api")).not.toHaveProperty("keyless");
+    expect(rows.get("local-llm")).toMatchObject({ source: "config", type: "api_key", keyless: true });
+    expect(rows.has("bare-local")).toBe(false);
+    // An inline key is never read (one-provider-connection, phase 7): a remote
+    // endpoint with nothing else has no connection, gets no row and is not counted.
+    expect(rows.has("moonshot-kimi-api")).toBe(false);
+    expect(status.sources).not.toContain("config:moonshot-kimi-api");
+  });
+
+  it("counts a Vertex entry on a host with Google credentials, and not one on a host without", () => {
+    writeConfig({ models: { providers: { "google-vertex": { models: [] } } } });
+    const adc = path.join(dir, "adc.json");
+    fs.writeFileSync(adc, "{}\n");
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", adc);
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "fixture-project");
+    vi.stubEnv("GOOGLE_CLOUD_LOCATION", "europe-west4");
+    try {
+      expect(checkOnboardStatus(dir).sources).toContain("config:google-vertex");
+      vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", path.join(dir, "missing.json"));
+      expect(checkOnboardStatus(dir).sources).not.toContain("config:google-vertex");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not let a remote endpoint whose inline key was removed suppress the onboarding gate", () => {
+    writeConfig({ models: { providers: { "remote-endpoint": { baseUrl: "https://llm.example.invalid/v1", models: [] } } } });
+
+    const status = checkOnboardStatus(dir);
+    expect(status.hasCredentials).toBe(false);
+    expect(status.sources).toEqual([]);
   });
 
   it("fails open to the config view when no providers.db exists", () => {
     // No store file at all -- the read-only open throws and is swallowed; the
-    // config-level provider with an inline key is still counted.
-    writeConfig({ models: { providers: { openrouter: { apiKey: "sk-or-test-xxxxxxxx" } } } });
+    // config-level keyless local provider is still counted.
+    writeConfig({
+      models: {
+        providers: {
+          "local-llm": { baseUrl: "http://localhost:11500/v1", api: "openai-completions", models: [{ id: "local-model" }] },
+        },
+      },
+    });
 
     const status = checkOnboardStatus(dir);
     expect(status.hasCredentials).toBe(true);
-    expect(status.sources).toContain("config:openrouter");
+    expect(status.sources).toContain("config:local-llm");
   });
 
   it("still folds the store in when the config is unreadable (the regression-fix branch)", () => {

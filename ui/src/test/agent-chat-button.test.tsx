@@ -37,6 +37,17 @@ describe("AgentChatButton", () => {
     expect(screen.getByLabelText("Location")).toHaveTextContent("/chat/eira");
   });
 
+  it("sits as a small badge on the avatar's bottom-right corner on the detail page", () => {
+    render(
+      <MemoryRouter>
+        <AgentChatButton agentId="eira" agentName="Eira" />
+      </MemoryRouter>,
+    );
+
+    const button = screen.getByRole("button", { name: "Chat with Eira" });
+    expect(button).toHaveClass("absolute", "-bottom-1.5", "-right-1.5", "h-7", "w-7");
+  });
+
   it("keeps the gallery action visible with a touch-sized target", () => {
     render(
       <MemoryRouter>

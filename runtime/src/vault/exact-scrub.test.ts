@@ -23,9 +23,24 @@ describe("scrubExactValues", () => {
   });
 
   it("returns the text unchanged when there is nothing to scrub", () => {
-    expect(scrubExactValues("plain", [])).toEqual({ text: "plain", matches: 0 });
-    expect(scrubExactValues("", ["s3cret"])).toEqual({ text: "", matches: 0 });
-    expect(scrubExactValues("plain", [""])).toEqual({ text: "plain", matches: 0 });
+    expect(scrubExactValues("plain", [])).toEqual({ text: "plain", matches: 0, found: [] });
+    expect(scrubExactValues("", ["s3cret"])).toEqual({ text: "", matches: 0, found: [] });
+    expect(scrubExactValues("plain", [""])).toEqual({ text: "plain", matches: 0, found: [] });
+  });
+
+  it("finds every interleaved hit of several values in one pass", () => {
+    const text = Array.from({ length: 50 }, (_, i) => (i % 2 === 0 ? "alpha-1" : "beta-22")).join(" | ");
+    const result = scrubExactValues(text, ["alpha-1", "beta-22", "gamma-333"], "#");
+    expect(result.text).toBe(Array.from({ length: 50 }, () => "#").join(" | "));
+    expect(result.matches).toBe(50);
+    expect(result.found.toSorted()).toEqual(["alpha-1", "beta-22"]);
+  });
+
+  it("uses a caller's own replacement and names each distinct value it found", () => {
+    const result = scrubExactValues("a=s3cret b=s3cret c=0th3r d=unused", ["s3cret", "0th3r", "n0tthere"], "[masked]");
+    expect(result.text).toBe("a=[masked] b=[masked] c=[masked] d=unused");
+    expect(result.matches).toBe(3);
+    expect(result.found.toSorted()).toEqual(["0th3r", "s3cret"]);
   });
 
   it("scrubs a value that spans the whole stream", () => {

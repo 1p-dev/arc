@@ -26,6 +26,18 @@ function wordsFor(share: ShareView, name: string) {
       ended: `Closed the public link for ${name}.`,
     };
   }
+  if (share.kind === "readonly") {
+    return {
+      label: "Link",
+      rotateTitle: `A new link for the copy of ${name}?`,
+      rotateText: "The link you sent stops working at once, and anyone who has it can no longer read the copy.",
+      rotateAction: "New link",
+      endTitle: `End the read-only copy of ${name}?`,
+      endText: "The link stops working and the copy is deleted. This cannot be undone.",
+      endAction: "End copy",
+      ended: `Ended the read-only copy of ${name}.`,
+    };
+  }
   if (share.kind === "chat") {
     return {
       label: "Invite link",

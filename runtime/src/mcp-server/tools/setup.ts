@@ -26,7 +26,8 @@ export const MCP_SETUP_TOOL_NAME = "setup";
  * What each scope lets the harness do, in the harness's own terms, and the
  * label the operator ticks for it on the API keys page. `mcp.owner` is said
  * separately, because it changes how the harness's messages are treated
- * rather than adding tools.
+ * rather than adding tools. `mcp.model` is a capability of `chat_send`, so it
+ * is listed here, though it opens no tool of its own.
  */
 const SCOPE_CAPABILITIES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.owner">; label: string; can: string }> = [
   {
@@ -38,6 +39,11 @@ const SCOPE_CAPABILITIES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.owner">;
   { scope: "mcp.decide", label: "Decide", can: "Answer the decisions waiting for the operator." },
   { scope: "mcp.notify", label: "Notify", can: "Send the operator a notification." },
   { scope: "mcp.memory", label: "Memory", can: "Search and read what Player One knows." },
+  {
+    scope: "mcp.model",
+    label: "Change a chat's model",
+    can: "Set the model of a chat you started or were given, by sending a message that is only `/model provider/model`.",
+  },
 ];
 
 const WHERE_TO_WIDEN = "The operator can change what this key may do on Admin > API keys > MCP.";

@@ -19,19 +19,15 @@ import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-ch
 import {
   applyCatalogueGates,
   buildCandidates,
-  fillBucketBudget,
   hasExactName,
   hasExactPhrase,
-  mergeDuplicateCandidates,
-  mergeRankedBuckets,
   prioritiseNameMatches,
   type Candidate,
   type UnjudgeableHit,
 } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
-import { runContextSearchFanOut, type FanOutProfile, type FanOutRan } from "./context-search-fanout.js";
+import { namedSourceTags, runContextSearchFanOut, type FanOutRan } from "./context-search-fanout.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
-import { foldSourceSlug } from "./context-search-providers.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
@@ -54,6 +50,9 @@ import {
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
+import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
+import { foldSourceTag } from "./sources/refs.js";
+import type { FanOutProfile } from "./sources/types.js";
 
 // ---------------------------------------------------------------------------
 // The call's shape
@@ -283,13 +282,16 @@ export const SEARCHED_FOLD_LISTED = 8;
 /**
  * The line that says what was searched and how many shown rows each source
  * gave (operator ruling): every Fold source that ran, one that showed nothing
- * included, so the agent does not search it again; full text as one entry;
+ * included, so the agent does not search it again; full text as one entry,
+ * naming the one project whose chats it read when it was limited to one;
  * the built-in catalogues as one. Past eight Fold sources, those with hits and
  * a count of the rest.
  */
 export function searchedNote(params: {
   fold: ReadonlyArray<{ id: string; shown: number }>;
   fullText?: number;
+  /** The project full text's chats came from, when the search ran in one. */
+  chatsProject?: string;
   catalogues?: number;
 }): string | null {
   const fold =
@@ -301,7 +303,9 @@ export function searchedNote(params: {
       : params.fold.map(({ id, shown }) => `${id} ${shown}`);
   const parts = [
     ...fold,
-    ...(params.fullText !== undefined ? [`full-text ${params.fullText}`] : []),
+    ...(params.fullText !== undefined
+      ? [`full-text ${params.fullText}${params.chatsProject ? ` (chats: ${params.chatsProject} only)` : ""}`]
+      : []),
     ...(params.catalogues !== undefined ? [`catalogues ${params.catalogues}`] : []),
   ];
   return parts.length > 0 ? `Searched: ${parts.join(", ")}.` : null;
@@ -315,7 +319,7 @@ export function searchedNote(params: {
 export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): string | null {
   const failed = new Set(fan.rejectedLabels);
   const ran = (label: string) => fan.strandRan.has(label) && !failed.has(label);
-  const sourceIdByTag = new Map(fan.foldSources.map((source) => [`fold:${foldSourceSlug(source)}`, source.id]));
+  const sourceIdByTag = new Map(fan.foldSources.map((source) => [foldSourceTag(source), source.id]));
   const counts = new Map<string, number>();
   for (const { candidate } of shown) {
     const groups = new Set(
@@ -335,8 +339,10 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
   return searchedNote({
     fold: fan.foldSources
       .filter((source) => ran(source.id))
-      .map((source) => ({ id: source.id, shown: counts.get(source.id) ?? 0 })),
-    ...(ran("fts5") ? { fullText: counts.get("full-text") ?? 0 } : {}),
+      .map((source) => ({ id: fan.sourceRefs.get(source.id) ?? source.id, shown: counts.get(source.id) ?? 0 })),
+    ...(ran("fts5")
+      ? { fullText: counts.get("full-text") ?? 0, ...(fan.chatsProject ? { chatsProject: fan.chatsProject } : {}) }
+      : {}),
     ...(catalogueRan ? { catalogues: counts.get("catalogues") ?? 0 } : {}),
   });
 }
@@ -346,12 +352,14 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
  * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
  * rather than the reason once per source.
  */
-export function notSearchedNote(fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources">): string | null {
+export function notSearchedNote(
+  fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources"> & Partial<Pick<FanOutRan, "sourceRefs">>,
+): string | null {
   const items = [
     ...new Set([
       ...fan.buckets.flatMap((bucket) => bucket.errors),
       ...fan.skipped,
-      ...fan.trimmedSources.map((id) => `${id} (past the source limit)`),
+      ...fan.trimmedSources.map((id) => `${fan.sourceRefs?.get(id) ?? id} (past the source limit)`),
     ]),
   ];
   const grouped: Array<{ names: string[]; reason?: string }> = [];
@@ -525,7 +533,7 @@ export async function gatherRankedCandidates(
   if (fan.kind === "refused") {
     return { kind: "refused", text: fan.text };
   }
-  const results = applyCatalogueGates(mergeRankedBuckets(fan.buckets.map((bucket) => bucket.results)));
+  const results = applyCatalogueGates(mergeQueryAngles(fan.buckets.map((bucket) => bucket.results)));
   const workspaceIds = [
     ...new Set(
       results.flatMap((result) =>
@@ -554,8 +562,14 @@ export async function gatherRankedCandidates(
     memorySpaceRoots: workspaceIds.length > 0 ? deps.memorySpaceRoots() : [],
     memorySpaceSlugs: new Set(fan.resourceSnapshot.memoryProvenanceByFoldSlug.keys()),
   });
+  // A candidate a named source found takes the budget first, and is shown
+  // before the rest of what the ranker keeps.
+  const named = namedSourceTags(fan);
   const budgeted = fillBucketBudget(
-    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query),
+    prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query).map(
+      (candidate): Candidate =>
+        candidate.sources.some((tag) => named.has(tag)) ? { ...candidate, named: true } : candidate,
+    ),
     { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
   );
   const overBudget = budgeted.overBudget;
@@ -650,7 +664,8 @@ async function finishRankedSearch(input: {
           : candidate.kind
     }${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
-    label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
+    label: `${candidate.untrusted && candidate.bareLabel ? candidate.bareLabel : candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
+    ...(candidate.untrusted && candidate.bareLabel ? { untrusted: true as const } : {}),
   }));
 
   // No "Fold hits are index summaries" line here, unlike raw mode: a ranked

@@ -11,7 +11,7 @@
  * the agent "check the key" there sends the operator after the wrong thing.
  */
 
-/** ElevenLabs' API host; every path below starts with `/v1`, and a voice key's own `baseUrl` replaces it. */
+/** ElevenLabs' API host; every path below starts with `/v1`, and ElevenLabs' connection's endpoint replaces it. */
 export const ELEVENLABS_DEFAULT_BASE_URL = "https://api.elevenlabs.io";
 const READ_TIMEOUT_MS = 15_000;
 

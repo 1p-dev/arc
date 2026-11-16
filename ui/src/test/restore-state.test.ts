@@ -390,6 +390,7 @@ describe("restore-state: after the parts arrive", () => {
       "teamChat",
       "modelRouting",
       "providerConnections",
+      "teams",
     ];
     const findings = stores.map((store, index) => ({
       area: { kind: "store" as const, censusKey: `test:${store}`, store },
@@ -413,6 +414,8 @@ describe("restore-state: after the parts arrive", () => {
     expect(text).toContain("1 messaging channel account");
     expect(text).toContain("4 items in the vault");
     expect(text).toContain("8 installed plugins");
+    // Teams are the operator's own work, beside the projects.
+    expect(lines[0]).toEqual({ group: "work", heading: "Your work", words: "2 projects and 15 teams" });
     // Every store has its own words: as many distinct counted phrases as findings.
     const phrases = text.split(/ \| |, | and /);
     expect(phrases).toHaveLength(findings.length + 1);

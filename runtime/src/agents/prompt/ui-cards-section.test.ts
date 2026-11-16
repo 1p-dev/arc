@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProject } from "../../projects/store.js";
+import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import {
   listRecipes,
   RECIPE_SHAPE_GROUPS,
@@ -30,6 +31,7 @@ import {
   renderRecipeList,
   renderUiCardsSection,
   SAVED_LEAD,
+  turnShowsCards,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -62,12 +64,14 @@ const namesIn = (line: string) => [...line.matchAll(/([a-z][a-z-]*) \(([^)]*)\)/
 
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
+const WEB_TURN = { promptSource: "webchat", gatewayChannel: "webchat", chatSource: "webchat" } as const;
 const build = (overrides: Partial<Parameters<typeof buildUiCardsSection>[0]> = {}) =>
   buildUiCardsSection({
     agentId: "assistant",
     sessionKey: "agent:assistant:aa:cards",
     sandboxed: false,
     tools: HOLDS,
+    surface: WEB_TURN,
     ...overrides,
   });
 
@@ -291,6 +295,73 @@ describe("who holds ui_show", () => {
       expect(holdsUiShow({ ...NO_TOOLS, [tier]: [{ name: "ui_show" }] }), tier).toBe(true);
     }
     expect(holdsUiShow({ ...NO_TOOLS, hinted: [{ name: "ui_update" }] })).toBe(false);
+  });
+});
+
+describe("which turns carry the Cards section: those a card can be seen on", () => {
+  const HELPER = "agent:coder:subagent:a2a-0f2b6c1d-8e4a-4f7b-9c3d-5a6e7b8c9d0e";
+  const JOB = "agent:general:subagent:job-9d6100cf-a1b2-c3d4";
+  // The surface the prompt build resolves for the turn, as the gate receives it.
+  const shows = (sessionKey: string, turn: Omit<Parameters<typeof resolveTurnSurface>[0], "sessionKey"> = {}) =>
+    turnShowsCards(sessionKey, resolveTurnSurface({ sessionKey, personHasWritten: () => false, ...turn }));
+
+  it("shows on a web chat turn, including a live call or a timer in a web chat", () => {
+    expect(shows("agent:main:aa:cards", { messageProvider: "webchat" })).toBe(true);
+    expect(shows("agent:main:aa:cards", { messageProvider: "voice-call" })).toBe(true);
+    expect(shows("agent:main:aa:cards")).toBe(true);
+  });
+
+  it("shows on every turn of the main chat: a web turn, a timer, a Telegram turn and a phone call", () => {
+    for (const sessionKey of ["agent:main:main", "agent:assistant:main"]) {
+      for (const turn of [{ messageProvider: "webchat" }, {}, { channelId: "telegram" }, { channelId: "voice-call" }]) {
+        expect(
+          shows(sessionKey, { defaultAgentId: "assistant", ...turn }),
+          `${sessionKey} ${JSON.stringify(turn)}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("shows on a Telegram turn, where cards are projected, and on a Telegram chat's web turn", () => {
+    const telegram = "agent:main:telegram:direct:123456789";
+    expect(shows(telegram, { channelId: "telegram" })).toBe(true);
+    expect(shows(telegram, { messageProvider: "webchat", inputProvenanceKind: "external_user" })).toBe(true);
+  });
+
+  it("is absent from a helper's or a job's relayed turn, and from a channel that cannot draw a card", () => {
+    expect(shows(HELPER, { channelId: "webchat", inputProvenanceKind: "inter_session" })).toBe(false);
+    expect(shows(JOB, { channelId: "webchat", inputProvenanceKind: "internal_system" })).toBe(false);
+    for (const channel of ["email", "slack", "whatsapp", "discord"]) {
+      expect(shows(`agent:main:${channel}:direct:x`, { channelId: channel }), channel).toBe(false);
+    }
+  });
+
+  it("shows on every turn of a helper's chat a person has written in, the relayed ones included", () => {
+    const engaged = (inputProvenanceKind: string) =>
+      turnShowsCards(
+        HELPER,
+        resolveTurnSurface({
+          sessionKey: HELPER,
+          channelId: "webchat",
+          inputProvenanceKind,
+          personHasWritten: () => true,
+        }),
+      );
+    expect(engaged("external_user")).toBe(true);
+    expect(engaged("inter_session")).toBe(true);
+    expect(engaged("internal_system")).toBe(true);
+  });
+
+  it("keeps it on a chat another instance opened, as before", () => {
+    expect(shows("agent:support:a2a:3f9c0d1e2b")).toBe(true);
+  });
+
+  it("leaves a helper's relayed turn with no section and a person's web turn in the same chat with it", async () => {
+    const HELPER_KEY = "agent:assistant:subagent:a2a-cards";
+    expect(await build({ sessionKey: HELPER_KEY, surface: { promptSource: "subagent", chatSource: "subagent" } })).toBe(
+      "",
+    );
+    expect(await build({ sessionKey: HELPER_KEY, surface: WEB_TURN })).not.toBe("");
   });
 });
 

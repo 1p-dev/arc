@@ -55,6 +55,10 @@ export const PROJECT_ENTITY_TYPES = [
   "flow",
   "scheduled_task",
   "contact_list",
+  // A team (`runtime/src/teams/`, private-repo/1p/plans/teams/PLAN.md):
+  // many-to-many, like a contact list. Its presence check is registered by
+  // `teams/project-links.ts`.
+  "team",
 ] as const;
 
 export type ProjectEntityType = (typeof PROJECT_ENTITY_TYPES)[number];

@@ -25,6 +25,7 @@
 export type AbortReason =
   | "user_stop" // user clicked Stop (chat.abort RPC)
   | "stop_command" // user sent a /stop style text command
+  | "manager_stop" // a session above it stopped it (subagent kill, branch stop)
   | "superseded" // a newer message/run replaced this one
   | "request_timeout" // the per-run wall-clock timeout fired
   | "candidate_timeout" // a non-primary fallback model was bounded (#43)
@@ -36,9 +37,11 @@ export type AbortReason =
   | "voice_call_ended" // a live call ended while its prime turn still ran
   | "unknown"; // anything we did not tag
 
-const ALL_REASONS: readonly AbortReason[] = [
+/** Every reason, for the UI's copy of the descriptions to be pinned against. */
+export const ABORT_REASONS: readonly AbortReason[] = [
   "user_stop",
   "stop_command",
+  "manager_stop",
   "superseded",
   "request_timeout",
   "candidate_timeout",
@@ -51,7 +54,7 @@ const ALL_REASONS: readonly AbortReason[] = [
   "unknown",
 ];
 
-const KNOWN_REASONS: ReadonlySet<string> = new Set(ALL_REASONS);
+const KNOWN_REASONS: ReadonlySet<string> = new Set(ABORT_REASONS);
 
 /** Reasons that should be treated as a timeout by the SDK/failover heuristics. */
 const TIMEOUT_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
@@ -64,6 +67,24 @@ const TIMEOUT_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
 export interface AbortReasonError extends Error {
   abortReason: AbortReason;
   abortDetail?: string;
+}
+
+/**
+ * Was the run stopped by someone, not timed out: the operator's Stop or /stop,
+ * or a manager above it. Such an end is recorded as a stop on the session's row
+ * and its run, never as a timeout (arc runs 1 and 5).
+ */
+export function isStopAbortReason(reason: AbortReason): boolean {
+  return reason === "user_stop" || reason === "stop_command" || reason === "manager_stop";
+}
+
+/**
+ * The operator's own stop: the Stop button or a /stop command in the chat. The
+ * one place that says which reasons are a person's; the Jobs release and the
+ * operator-engagement read share it. Takes any string, as a stored reason is.
+ */
+export function isOperatorStopAbortReason(reason: string): boolean {
+  return reason === "user_stop" || reason === "stop_command";
 }
 
 export function isAbortReason(value: unknown): value is AbortReason {
@@ -162,6 +183,8 @@ export function describeAbortReason(reason: AbortReason): string {
       return "You stopped this response.";
     case "stop_command":
       return "Stopped by command.";
+    case "manager_stop":
+      return "Stopped by the session that manages it.";
     case "superseded":
       return "Replaced by a newer message.";
     case "request_timeout":

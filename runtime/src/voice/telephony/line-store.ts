@@ -15,8 +15,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.js";
 
 const log = createSubsystemLogger("phone-lines-store");
@@ -25,6 +26,7 @@ const log = createSubsystemLogger("phone-lines-store");
 // 3 adds the flush token. 4 adds the caller-chat policy and the number bindings. 5 adds the provider's end reason on a call.
 // 6 adds `held_at`: a line a full restore brought, paused until Go live.
 const SCHEMA_VERSION = 6;
+const readPhoneLinesSchema = readSettingsSchema("phone_lines_settings", "value_json");
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -260,6 +262,15 @@ function open(): StoreState | null {
     // Same order and value as the providers store (#563): busy_timeout first,
     // because the WAL pragma is itself a write on a database not yet in WAL.
     db.exec("PRAGMA busy_timeout = 5000;");
+    // A file this build would migrate is copied first, before the WAL pragma
+    // writes to it; a copy that cannot be made leaves it unmigrated and the
+    // store unavailable, as any failed open does.
+    try {
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readPhoneLinesSchema });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, statements: new Map() };

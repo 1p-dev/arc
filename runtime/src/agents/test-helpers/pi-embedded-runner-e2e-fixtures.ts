@@ -18,6 +18,25 @@ export async function createEmbeddedPiRunnerTestWorkspace(prefix: string): Promi
   return { tempRoot, agentDir, workspaceDir };
 }
 
+/**
+ * Connect the openai provider the way the Accounts page does: a run takes its
+ * key from the agent's auth store and from nowhere else (one-provider-connection,
+ * phase 7). The store saves where the runtime reads it, which is the canonical
+ * store rather than `agentDir` when the single store is on.
+ */
+export async function connectEmbeddedPiRunnerOpenAi(agentDir: string): Promise<void> {
+  const { saveAuthProfileStore } = await import("../auth-profiles/store.js");
+  saveAuthProfileStore(
+    {
+      version: 1,
+      profiles: {
+        "openai:default": { type: "api_key", provider: "openai", key: "openai-connection-key" }, // secret-scan-ok: inert fixture
+      },
+    },
+    agentDir,
+  );
+}
+
 export async function cleanupEmbeddedPiRunnerTestWorkspace(
   workspace: EmbeddedPiRunnerTestWorkspace | undefined,
 ): Promise<void> {
@@ -33,7 +52,6 @@ export function createEmbeddedPiRunnerOpenAiConfig(modelIds: string[]): PlayerOn
       providers: {
         openai: {
           api: "openai-responses",
-          apiKey: "sk-test",
           baseUrl: "https://example.com",
           models: modelIds.map((id) => ({
             id,

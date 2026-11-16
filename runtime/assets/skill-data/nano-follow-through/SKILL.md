@@ -25,7 +25,7 @@ Three valid paths. Pick one. Do not improvise a fourth that starts with "I'll ju
 
 ### 1. Ask
 
-If the gap is about **a decision, preference, access, or domain knowledge only the operator can supply**, ask. Use a card (`ui_show`, starting from the `question`, `options`, `confirm` or `form` recipe) for structured choices or secrets; ask directly in chat for open questions. Ambiguity becomes information the moment you ask.
+If the gap is about **a decision, preference, access, or domain knowledge only the operator can supply**, ask. Ambiguity becomes information the moment you ask.
 
 ### 2. Get it handled -- the mechanism depends on your role
 
@@ -37,7 +37,7 @@ Inside an active job task, report the unknown to the parent coordinator through 
 
 If neither asking nor scheduling is the right move (truly out of scope, or the question has no answer), say so. "I don't know and I'd be guessing if I tried" is a complete reply. Don't dress it up as "I'll look into it" to soften the admission.
 
-**Be resourceful before asking.** Try to figure it out. Read the file. Check the context. Search for it. _Then_ ask if you're stuck. The goal is to come back with answers, not questions.
+**Be resourceful before asking** what you can find yourself (read the file, check the context, search), and ask if stuck. A decision only the operator can make is asked the moment you see it, never after a long stretch of work. The goal is to come back with answers, not questions.
 
 ## What NOT to do
 

@@ -30,7 +30,7 @@ function setMockFetch(impl: FetchMock = async (_input: RequestInfo | URL, _init?
   return fetchSpy;
 }
 
-async function createWebFetchToolForTest(params?: { firecrawl?: { enabled?: boolean; apiKey?: string } }) {
+async function createWebFetchToolForTest(params?: { firecrawl?: { enabled?: boolean } }) {
   const { createWebFetchTool } = await import("./web-tools.js");
   return createWebFetchTool({
     config: {
@@ -72,7 +72,7 @@ describe("web_fetch SSRF protection", () => {
   it("blocks localhost hostnames before fetch/firecrawl", async () => {
     const fetchSpy = setMockFetch();
     const tool = await createWebFetchToolForTest({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
+      firecrawl: { enabled: true },
     });
 
     await expectBlockedUrl(tool, "http://localhost/test", /Blocked hostname/i);
@@ -112,7 +112,7 @@ describe("web_fetch SSRF protection", () => {
 
     const fetchSpy = setMockFetch().mockResolvedValueOnce(redirectResponse("http://127.0.0.1/secret"));
     const tool = await createWebFetchToolForTest({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
+      firecrawl: { enabled: true },
     });
 
     await expectBlockedUrl(tool, "https://example.com", /private|internal|blocked/i);

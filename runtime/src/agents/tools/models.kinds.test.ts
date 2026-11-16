@@ -13,7 +13,6 @@ import type { ModelPurposesPayload } from "../../gateway/server-methods/model-pu
 const state = vi.hoisted(() => ({
   purposes: {} as Record<string, unknown>,
   catalog: [] as Record<string, unknown>[],
-  imageGenerationModel: undefined as string | undefined,
 }));
 
 const loopbackRequest = vi.fn(async (method: string): Promise<unknown> => {
@@ -35,12 +34,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
-  loadConfig: () => ({
-    agents: {
-      list: [{ id: "main", default: true }],
-      defaults: state.imageGenerationModel ? { imageGenerationModel: state.imageGenerationModel } : {},
-    },
-  }),
+  loadConfig: () => ({ agents: { list: [{ id: "main", default: true }], defaults: {} } }),
 }));
 
 useFixtureCatalogue();
@@ -73,7 +67,6 @@ const fullRows = (result: ToolResult) => (groups(result)[0]?.models ?? []) as Re
 
 beforeEach(() => {
   loopbackRequest.mockClear();
-  state.imageGenerationModel = undefined;
   state.catalog = [];
   state.purposes = {
     speech: {
@@ -97,7 +90,7 @@ beforeEach(() => {
           rows: [{ id: "am-speech-fast", name: "Fixture AM Speech Fast" }],
           default: "am-speech-fast",
           usable: false,
-          reason: "no-key",
+          reason: "needs-api-key",
         },
       ],
     },
@@ -131,7 +124,45 @@ beforeEach(() => {
         },
       ],
     },
-    "web-search": { providers: [], active: "fixture-search" },
+    "web-search": {
+      providers: [],
+      active: "fixture-search",
+      lists: {
+        routable: [
+          {
+            key: "fixture-search",
+            provider: "fixture-search",
+            name: "Fixture Search",
+            billing: "free",
+            decidedBy: "nothing",
+            usable: true,
+            placed: false,
+          },
+          {
+            key: "brave",
+            provider: "brave",
+            name: "Brave",
+            billing: "pay_per_use",
+            decidedBy: "off",
+            usable: false,
+            placed: true,
+          },
+        ],
+        notRoutable: [
+          {
+            key: "exa",
+            provider: "exa",
+            name: "Exa",
+            billing: "pay_per_use",
+            decidedBy: "blocked",
+            usable: true,
+            placed: true,
+          },
+        ],
+        off: [],
+        customised: true,
+      },
+    },
     embedding: { providers: [], custom: true },
   } satisfies Partial<ModelPurposesPayload["purposes"]> as Record<string, unknown>;
 });
@@ -155,7 +186,7 @@ describe("models list by kind", () => {
       "l8-speech (Fixture Speech) · $1/1M characters · 3 voices (1 female) · default current",
     );
     expect(other).toMatchObject({ provider: OTHER_VOICE, usable: false });
-    expect(other?.why).toContain("a key of its own");
+    expect(other?.why).toContain("needs an API key on the same provider");
     expect(String(result.legend)).toContain("current = what this instance uses");
   });
 
@@ -193,32 +224,58 @@ describe("models list by kind", () => {
     expect(groups(await run({ kind: "image-description", minPower: (g?.power ?? 0) + 1 }))).toEqual([]);
   });
 
-  it("builds image generation from the rows that generate images, with the catalogue's default and the saved choice", async () => {
-    state.catalog = [
-      {
-        id: IMAGE.id,
-        name: IMAGE.row.name,
-        provider: IMAGE.provider,
-        capabilities: { image: "native" },
-        connected: false,
+  it("answers image generation as every purpose is answered: from models.purposes, with the two lists", async () => {
+    state.purposes["image-generation"] = {
+      providers: [
+        {
+          provider: IMAGE.provider,
+          rows: [{ id: IMAGE.id, name: IMAGE.row.name }],
+          default: IMAGE.id,
+          usable: false,
+          reason: "needs-api-key",
+          current: { saved: IMAGE.id, row: IMAGE.id, status: "current" },
+        },
+      ],
+      lists: {
+        routable: [
+          { key: IMAGE.ref, usable: false },
+          { key: "openai-codex/gpt-image-2", usable: true },
+        ],
+        notRoutable: [{ key: "openai/gpt-image-2", usable: true, billing: "pay_per_use", decidedBy: "account" }],
+        off: [],
+        customised: true,
       },
-      { id: FLAGSHIP.id, provider: FLAGSHIP.provider, capabilities: { agentic: "native" }, connected: true },
-    ];
-    state.imageGenerationModel = IMAGE.ref;
+    };
     const result = await run({ kind: "image-generation", format: "full" });
-    expect(result).toMatchObject({ kind: "image-generation", setting: "agents.defaults.imageGenerationModel" });
+    expect(result).toMatchObject({
+      kind: "image-generation",
+      setting: "the Image Models, Generation lists (routing store)",
+      routable: [`${IMAGE.ref} (cannot serve now)`, "openai-codex/gpt-image-2"],
+      notRoutable: ["openai/gpt-image-2 · Pay per use · not-routable:account"],
+    });
     const [group] = groups(result) as (Group & { default?: string; current?: unknown })[];
-    expect(groups(result)).toHaveLength(1);
-    expect(group).toMatchObject({ provider: IMAGE.provider, usable: false, default: IMAGE.id });
-    expect(group?.current).toEqual({ saved: IMAGE.id, row: IMAGE.id, status: "current" });
+    expect(group).toMatchObject({
+      provider: IMAGE.provider,
+      usable: false,
+      reason: "needs-api-key",
+      default: IMAGE.id,
+    });
     expect(group?.models[0]).toMatchObject({ id: IMAGE.id, current: true });
   });
 
-  it("says when the setting holds what the list cannot show, and which web-search provider is in effect", async () => {
-    expect(String((await run({ kind: "embedding" })).note)).toContain("hand-made list or a local model");
+  it("says when the config holds command-line entries that run first, and which web-search provider is in effect", async () => {
+    expect(String((await run({ kind: "embedding" })).note)).toContain("command-line entries");
     const search = await run({ kind: "web-search" });
     expect(search).toMatchObject({ active: "fixture-search" });
     expect(String(search.note)).toContain("(fixture-search)");
+  });
+
+  it("shows the two lists of a kind that has them: the order a call picks in, what cannot serve marked, and what is kept out, each row with how it bills and the level that decided it", async () => {
+    expect(await run({ kind: "web-search" })).toMatchObject({
+      routable: ["fixture-search · Free", "brave · Pay per use (cannot serve now)"],
+      notRoutable: ["exa · Pay per use · not-routable:blocked"],
+      setting: "the Web Search lists (routing store)",
+    });
   });
 
   it("refuses filters that do not fit the kind, and a kind it does not know", async () => {

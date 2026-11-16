@@ -159,17 +159,32 @@ function scoreToken(token: string, field: VaultSearchField): number | null {
   return null;
 }
 
+/**
+ * How a query's words must match one item: `all` (each word matches something
+ * on the item) or `any` (at least one does; an item matching more words ranks
+ * higher). `any` lets one query name several providers ("brave elevenlabs xai").
+ */
+export const VAULT_SEARCH_MATCH_MODES = ["any", "all"] as const;
+
+/** The most query words a search scores; the tool caps the query's length too. */
+export const VAULT_SEARCH_MAX_QUERY_WORDS = 16;
+export const VAULT_SEARCH_QUERY_MAX_LENGTH = 300;
+export type VaultSearchMatchMode = (typeof VAULT_SEARCH_MATCH_MODES)[number];
+
 export function rankVaultMetadataSearch(
   index: VaultMetadataSearchIndex,
   query: string,
+  mode: VaultSearchMatchMode = "all",
 ): VaultMetadataSearchMatch | null {
   const normalizedQuery = normalizeVaultSearchText(query);
-  const tokens = [...new Set(searchWords(normalizedQuery))];
+  // Bounded: each word is typo-scored against every field of every item.
+  const tokens = [...new Set(searchWords(normalizedQuery))].slice(0, VAULT_SEARCH_MAX_QUERY_WORDS);
   if (tokens.length === 0) {
     return { score: 0, fields: [] };
   }
 
   let score = 0;
+  let matchedWords = 0;
   const matchedFields = new Set<VaultSearchMatchField>();
   for (const token of tokens) {
     let best: { score: number; field: VaultSearchMatchField } | undefined;
@@ -184,10 +199,17 @@ export function rankVaultMetadataSearch(
       }
     }
     if (!best) {
-      return null;
+      if (mode === "all") {
+        return null;
+      }
+      continue;
     }
+    matchedWords += 1;
     score += best.score;
     matchedFields.add(best.field);
+  }
+  if (matchedWords === 0) {
+    return null;
   }
 
   for (const field of index.fields) {

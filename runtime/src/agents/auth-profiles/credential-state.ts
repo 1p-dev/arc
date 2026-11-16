@@ -36,12 +36,44 @@ function hasConfiguredSecretString(value: unknown): boolean {
   return normalizeSecretInputString(value) !== undefined;
 }
 
+/**
+ * The environment variable an API-key or token profile's secret only points
+ * at: a reference whose source is the environment (the CLI's
+ * `--secret-input-mode ref` wrote one), explicit or as a `${NAME}` value, the
+ * way the secrets layer reads it (the reference wins over a plain value).
+ * Such a profile is not a provider connection (operator, 2026-11-13): a key in
+ * the environment is only ever imported, never used to call a provider. The
+ * store drops it on load and the re-add notice names the variable. A
+ * reference to a file or a command is left as it is. Reads a raw stored entry
+ * too, so the boot can name one the store has not dropped from its file yet.
+ */
+export function environmentReferenceOf(credential: unknown): string | undefined {
+  if (!credential || typeof credential !== "object") {
+    return undefined;
+  }
+  const entry = credential as Record<string, unknown>;
+  const [value, refValue] =
+    entry.type === "api_key"
+      ? [entry.key, entry.keyRef]
+      : entry.type === "token"
+        ? [entry.token, entry.tokenRef]
+        : [undefined, undefined];
+  const ref = coerceSecretRef(refValue) ?? coerceSecretRef(value);
+  return ref?.source === "env" && ref.id.trim() ? ref.id.trim() : undefined;
+}
+
 export function evaluateStoredCredentialEligibility(params: { credential: AuthProfileCredential; now?: number }): {
   eligible: boolean;
   reasonCode: AuthCredentialReasonCode;
 } {
   const now = params.now ?? Date.now();
   const credential = params.credential;
+
+  // An environment reference holds no credential of its own: it is not a
+  // connection (environmentReferenceOf).
+  if (environmentReferenceOf(credential)) {
+    return { eligible: false, reasonCode: "missing_credential" };
+  }
 
   if (credential.type === "api_key") {
     const hasKey = hasConfiguredSecretString(credential.key);

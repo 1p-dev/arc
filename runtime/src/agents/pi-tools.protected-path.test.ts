@@ -90,6 +90,33 @@ describe("core file tools protected paths", () => {
     await expect(fs.readFile(vaultPath, "utf8")).resolves.toBe("before");
   });
 
+  // A job's writtenBy, payload.origin and createdBy are the gateway's to stamp
+  // (cron/written-by.ts): an agent that could write the store could forge them.
+  it("blocks read, write and edit of the scheduled jobs store and its run logs", async () => {
+    const storePath = path.join(stateDir, "cron", "jobs.json");
+    const runLogPath = path.join(stateDir, "cron", "runs", "nightly.jsonl");
+    const store = JSON.stringify({ version: 1, jobs: [{ id: "nightly", payload: { kind: "agentTurn" } }] });
+    await fs.mkdir(path.dirname(runLogPath), { recursive: true });
+    await Promise.all([fs.writeFile(storePath, store), fs.writeFile(runLogPath, "{}\n")]);
+    const forged = store.replace('"kind":"agentTurn"', '"kind":"agentTurn","origin":"operator"');
+
+    for (const target of [storePath, runLogPath, `${storePath}.bak`]) {
+      await expect(tool("read").execute("read-cron", { path: target })).rejects.toThrow(/protected/i);
+      await expect(tool("write").execute("write-cron", { path: target, content: forged })).rejects.toThrow(
+        /protected/i,
+      );
+    }
+    await expect(
+      tool("edit").execute("edit-cron", {
+        path: storePath,
+        oldText: '"kind":"agentTurn"',
+        newText: '"kind":"agentTurn","writtenBy":"operator"',
+      }),
+    ).rejects.toThrow(/protected/i);
+    await expect(fs.readFile(storePath, "utf8")).resolves.toBe(store);
+    await expect(fs.stat(`${storePath}.bak`)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("keeps the explicit workspace capability usable under state", async () => {
     const target = path.join(workspaceDir, "allowed.txt");
 

@@ -34,7 +34,7 @@ Do not speculate about internals. If `player-one-system` or a child skill does n
 | Big picture | `player-one-architecture` | What Player One is at a glance, what pieces the user sees, and creative ways features compose |
 | UI tour | `player-one-ui` | Every page in the UI, what the user does on each, how to guide them to the right surface |
 | Agents | `player-one-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
-| Teams | `team-management` | Operator-defined teams: the `team-skill` org chart, sub-team pages, rosters, who works for whom, adding/removing agents from teams |
+| Teams | `team-router` | Teams of agents with a role each: who works for whom, placing work with a team, building a team and adding or removing members (`team-manage`) |
 | Jobs & orchestration | `player-one-orchestration` | Jobs, tasks, runs, coordinator, planning, approval gates, job vs. flow |
 | Workspaces & tabs | `player-one-workspaces` | Workspaces, showing files and sites in tabs beside the chat, Fold attachment, cloud sync |
 | Tabs beside the chat | `panels` | The `panels` tool: which kind of tab to open, naming, reusing and closing tabs, what the person did with them |

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import {
   abortEmbeddedPiRun,
@@ -18,12 +19,11 @@ import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
-import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
+import { createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
   getManySessionEntries,
   createConservativeSessionTokenUsage,
-  hasKnownSessionProjectedInputTokens,
   resolveMainSessionKey,
   resolveSessionProjectedInputTokens,
   resetSessionConversationAccounting,
@@ -34,6 +34,7 @@ import {
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getQueueSize } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { getProject } from "../../projects/store.js";
 import {
@@ -55,7 +56,6 @@ import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
-import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
@@ -72,6 +72,8 @@ import {
 } from "../chat-trash-permanent-delete.js";
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
+import { rearmIdleCompactionCheck } from "../idle-compaction-running.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -79,7 +81,6 @@ import {
   validateQueuePauseParams,
   validateSessionsActiveParams,
   validateSessionsAbortParams,
-  validateSessionsCompactParams,
   validateSessionsCreateParams,
   validateSessionsDeleteParams,
   validateSessionsListParams,
@@ -99,6 +100,7 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
+import { sessionExistsRefusal } from "../session-create-only.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
@@ -109,7 +111,6 @@ import {
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";
 import {
-  archiveFileOnDisk,
   findStoreKeysIgnoreCase,
   listSessionsPageCooperatively,
   loadGatewaySessionRow,
@@ -908,7 +909,9 @@ function loadPermanentDeleteLinkedChildren(
   sessionKey: string,
   options: { omitAbsentChildren?: boolean } = {},
 ): string[] {
-  const group = loadSessionGroup(sessionKey);
+  // Every child that still exists, the ones in the Trash included: a parent
+  // deleted for good under a trashed child would leave it nothing to restore to.
+  const group = loadSessionGroup(sessionKey, { includeTrashed: true });
   const activeMember = group?.members.find((member) => member.key === group.activeKey);
   const childKeys = activeMember?.childKeys ?? [];
   if (!options.omitAbsentChildren) {
@@ -1345,6 +1348,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // caller, never from a parameter.
     const callerIdentity = resolveCallerIdentity(client);
     const startedBy = callerIdentity.kind === "api-key" ? mcpHarnessPeerId(callerIdentity.caller.keyId) : undefined;
+    const label = typeof p.label === "string" ? p.label.trim() : undefined;
+    const model = typeof p.model === "string" ? p.model.trim() : undefined;
+    // A chat that exists is renamed or moved to another model by
+    // sessions.patch, at its scope; this method names and places only the chat
+    // it makes. `sessions.patch`'s scope lets a caller do either here too.
+    const holdsPatchScope = (Array.isArray(client?.connect?.scopes) ? client.connect.scopes : []).includes(ADMIN_SCOPE);
+    const patchOnlyFields = [...(label !== undefined ? ["label"] : []), ...(model !== undefined ? ["model"] : [])];
     // Bounded, not whole-map (#735). The patch applier's only whole-map need was
     // the label-uniqueness scan, and it answers that from `idx_sessions_label`
     // when it is told which store it is patching.
@@ -1354,9 +1364,28 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       sessionKeys: target.storeKeys,
       mutate: async (store) => {
         if (p.failIfExists === true && store[target.canonicalKey]) {
+          return { ok: false as const, error: sessionExistsRefusal(target.canonicalKey) };
+        }
+        if (store[target.canonicalKey] && patchOnlyFields.length > 0 && !holdsPatchScope) {
           return {
             ok: false as const,
-            error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
+            error: errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `${patchOnlyFields.join(" and ")} ${patchOnlyFields.length === 1 ? "is" : "are"} only for a new session: ` +
+                `${target.canonicalKey} already exists. Change ${patchOnlyFields.length === 1 ? "it" : "them"} with sessions.patch.`,
+            ),
+          };
+        }
+        // A chat's parent is named when the chat is made. Naming one for a
+        // chat that exists would place it under another lead at this
+        // method's scope, which sessions.patch does not allow without admin.
+        if (canonicalParentSessionKey && store[target.canonicalKey]) {
+          return {
+            ok: false as const,
+            error: errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `parentSessionKey is only for a new session: ${target.canonicalKey} already exists`,
+            ),
           };
         }
         // Parentage goes THROUGH the applier, not merged in after it. Merging
@@ -1372,8 +1401,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           storeKey: target.canonicalKey,
           patch: {
             key: target.canonicalKey,
-            label: typeof p.label === "string" ? p.label.trim() : undefined,
-            model: typeof p.model === "string" ? p.model.trim() : undefined,
+            label,
+            model,
           },
           ...(canonicalParentSessionKey ? { parentSessionKey: canonicalParentSessionKey } : {}),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
@@ -1480,13 +1509,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         cached: runMeta?.cached === true,
       });
 
+    // The row without the record of its last turn, which holds the run's
+    // sender, prompt additions and exec settings and is the runtime's own.
+    const { lastTurn: _lastTurn, ...entry } = created.entry;
     respond(
       true,
       {
         ok: true,
         key: target.canonicalKey,
         sessionId: created.entry.sessionId,
-        entry: created.entry,
+        entry,
         runStarted,
         ...(runPayload ? runPayload : {}),
         ...(runError ? { runError } : {}),
@@ -1712,23 +1744,46 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         : {}),
     };
     if (applied.modelRefused) {
-      const appended = await appendModelFitRefusalSystemEntry({
+      // Read before the entry is queued: once it is, the lane is never empty.
+      const laneBusy = getQueueSize(resolveSessionLane(target.canonicalKey)) > 0;
+      const appending = appendModelFitRefusalSystemEntry({
         sessionKey: target.canonicalKey,
         refusal: applied.modelRefused,
         sessionEntry: applied.entry,
         storePath,
         agentId,
       });
-      if (!appended.ok) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
-          ),
-        );
-        return;
+      // The entry is written in the chat's own lane, behind the turn that is
+      // running in it. An agent's own `models switch` calls this from INSIDE
+      // that turn and waits for the answer, so waiting for the entry here waits
+      // for the turn that waits for us: the call timed out at 30 s and the agent
+      // met its refusal only as a later system entry (mai roll 44). With the
+      // lane busy the entry stays queued in lane order (behind any turn already
+      // queued) and the answer, which carries the same refusal, goes out at
+      // once; an idle lane keeps the write-before-answer order.
+      if (laneBusy) {
+        const failed = (error: string) =>
+          sessionGroupLog.warn(`evt=model_refusal_entry_failed key=${target.canonicalKey ?? key} error=${error}`);
+        void appending
+          .then((appended) => {
+            if (!appended.ok) {
+              failed(appended.error ?? "unknown error");
+            }
+          })
+          .catch((error: unknown) => failed(error instanceof Error ? error.message : String(error)));
+      } else {
+        const appended = await appending;
+        if (!appended.ok) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.UNAVAILABLE,
+              `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
+            ),
+          );
+          return;
+        }
       }
     }
     respond(true, result, undefined);
@@ -1759,6 +1814,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         delta: applied.changes,
         ...(p.initiatedBy ? { initiatedBy: p.initiatedBy } : {}),
       });
+      // Idle's check follows the new settings now, not at the chat's next turn.
+      if (applied.changes.compaction) {
+        rearmIdleCompactionCheck(target.canonicalKey);
+      }
     }
     emitSessionsChanged(context, {
       sessionKey: target.canonicalKey,
@@ -3109,6 +3168,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     slowLog.unref?.();
     try {
       const group = await loadSessionGroupCooperatively(key, {
+        includeTrashed: p.includeTrashed === true,
         timeoutMs: 10_000,
         onProgress: (nextProgress) => {
           progress = nextProgress;
@@ -3135,147 +3195,5 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     } finally {
       clearTimeout(slowLog);
     }
-  },
-  "sessions.compact": async ({ params, respond, context }) => {
-    if (!assertValidParams(params, validateSessionsCompactParams, "sessions.compact", respond)) {
-      return;
-    }
-    const p = params;
-    const key = requireSessionKey(p.key, respond);
-    if (!key) {
-      return;
-    }
-    if (
-      rejectReservedEngramSessionMutation({
-        sessionKey: key,
-        config: loadConfig(),
-        respond,
-      })
-    ) {
-      return;
-    }
-
-    const maxLines =
-      typeof p.maxLines === "number" && Number.isFinite(p.maxLines) ? Math.max(1, Math.floor(p.maxLines)) : 400;
-
-    const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
-    // Lock + read in a short critical section; transcript work happens outside.
-    // Bounded, not whole-map (#735). Multi-key: the migrate-and-prune deletes
-    // legacy spellings as well as reading the survivor.
-    const compactTarget = await updateSessionStoreKeys({
-      storePath,
-      caller: "gateway:sessions-rpc",
-      sessionKeys: target.storeKeys,
-      mutate: (store) => {
-        const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store,
-        });
-        return { entry, primaryKey };
-      },
-    });
-    const entry = compactTarget.entry;
-    const sessionId = entry?.sessionId;
-    if (!sessionId) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          reason: "no sessionId",
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile, target.agentId).find(
-      (candidate) => fs.existsSync(candidate),
-    );
-    if (!filePath) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          reason: "no transcript",
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const raw = fs.readFileSync(filePath, "utf-8");
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length <= maxLines) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          kept: lines.length,
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const archived = archiveFileOnDisk(filePath, "bak");
-    // The pi session header survives the truncation. Dropping it left a file the
-    // runtime refuses to open ("Session file is not a valid pi session"), which
-    // is what a small maxLines did on mai, 2026-09-16.
-    const keptLines = selectCompactedTranscriptLines({ lines, maxLines });
-    fs.writeFileSync(filePath, `${keptLines.join("\n")}\n`, "utf-8");
-
-    // The legacy compactor does not return an estimate. Preserve the previous
-    // projection as a safe upper bound for the shortened transcript.
-    const compactedEntry = await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
-      if (!entry) {
-        return undefined;
-      }
-      let transcriptBytes = 0;
-      if (!hasKnownSessionProjectedInputTokens(entry)) {
-        try {
-          transcriptBytes = fs.statSync(filePath).size;
-        } catch {
-          transcriptBytes = Number.MAX_SAFE_INTEGER;
-        }
-      }
-      return {
-        ...entry,
-        ...createConservativeSessionTokenUsage(entry, transcriptBytes),
-        // A compaction like any other: whatever counts them (context_search
-        // tells a session how to read its results again after one) sees it.
-        compactionCount: (entry.compactionCount ?? 0) + 1,
-        updatedAt: Date.now(),
-      };
-    });
-    if (compactedEntry) {
-      updateChat(target.canonicalKey, {
-        ...createChatCompactionUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
-        updatedAt: new Date().toISOString(),
-      });
-    }
-
-    respond(
-      true,
-      {
-        ok: true,
-        key: target.canonicalKey,
-        compacted: true,
-        archived,
-        kept: keptLines.length,
-      },
-      undefined,
-    );
-    emitSessionsChanged(context, {
-      sessionKey: target.canonicalKey,
-      reason: "compact",
-      compacted: true,
-    });
   },
 };

@@ -1,8 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
+import { curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
+import { imageGenerationRefusal } from "./refusal.js";
+
+// The provider access seam, as each case connects a provider: image generation
+// takes a provider's key from its connection only (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
 
 let generateImage: typeof import("./runtime.js").generateImage;
 let listRuntimeImageGenerationProviders: typeof import("./runtime.js").listRuntimeImageGenerationProviders;
@@ -15,10 +29,18 @@ describe("image-generation runtime helpers", () => {
   });
 
   beforeEach(async () => {
+    access.state.clear();
+    access.calls.length = 0;
     vi.resetModules();
-    ({ generateImage, listRuntimeImageGenerationProviders } = await import("./runtime.js"));
-    // Candidate planning is auth-aware; blank the image-provider keys so a dev
-    // machine's real env cannot change which providers count as connected.
+    const runtime = await import("./runtime.js");
+    listRuntimeImageGenerationProviders = runtime.listRuntimeImageGenerationProviders;
+    // The old one-pick settings a case names are read into the Image Models lists, as the upgrade seed does.
+    generateImage = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await runtime.generateImage(params);
+    };
+    // Candidate planning is connection-aware, and an environment key is never a
+    // connection; the keys are blanked so a dev machine's env plays no part either way.
     for (const envVar of [
       "OPENAI_API_KEY",
       "OPENAI_API_KEYS",
@@ -74,6 +96,7 @@ describe("image-generation runtime helpers", () => {
       },
     } as PlayerOneConfig;
 
+    access.state.set("image-plugin", "ok");
     const result = await generateImage({
       cfg,
       prompt: "draw a cat",
@@ -185,14 +208,17 @@ describe("image-generation runtime helpers", () => {
     // Sample provider is whatever lists first (the fal built-in now), so assert
     // the stable prefix rather than a specific provider/model.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "Set agents.defaults.imageGenerationModel.primary to a provider/model like",
+      "No image-generation provider is connected",
     );
+    // The way to a provider is its connection, never a key in the environment.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "google: GEMINI_API_KEY / GOOGLE_API_KEY",
+      "Connect one on the Accounts page",
     );
-    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "openai: OPENAI_API_KEY",
+
+    const failure = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" }).catch(
+      (error: unknown) => error,
     );
+    expect(String(failure)).not.toMatch(/_API_KEY|FAL_KEY/);
   });
 
   it("does not crash on prototype-like provider ids in auth hints", async () => {
@@ -216,7 +242,7 @@ describe("image-generation runtime helpers", () => {
     setActivePluginRegistry(pluginRegistry);
 
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "No image-generation model configured.",
+      "No image-generation provider is connected",
     );
   });
 
@@ -243,6 +269,7 @@ describe("image-generation runtime helpers", () => {
       },
     } as PlayerOneConfig;
 
+    access.state.set("google", "ok");
     // Pinned to an unavailable provider with no opt-in: the failure is reported,
     // NOT silently swapped for the configured google default.
     await expect(generateImage({ cfg, prompt: "draw a cat", modelOverride: "madeup/model-x" })).rejects.toThrow(
@@ -293,10 +320,10 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
 
-    // The configured default has no key; only google is connected. The bare
-    // request must still succeed instead of dying on openai's missing key.
+    // The configured default is not connected; only google is. The bare
+    // request must still succeed instead of dying on openai's missing connection.
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
     } as PlayerOneConfig;
@@ -304,11 +331,11 @@ describe("image-generation runtime helpers", () => {
     const result = await generateImage({ cfg, prompt: "draw a cat" });
     expect(result.provider).toBe("google");
     expect(googleGenerate).toHaveBeenCalledOnce();
-    // The unkeyed configured default was attempted and its credential failure
-    // recorded, so the substitution is visible, not silent.
-    expect(result.attempts).toHaveLength(1);
-    expect(result.attempts[0]).toMatchObject({ provider: "openai" });
-    expect(result.attempts[0]?.error).toMatch(/API key/i);
+    // The placed row's provider is not connected, so the list passes it over: nothing is attempted on it.
+    expect(openaiGenerate).not.toHaveBeenCalled();
+    expect(result.attempts).toEqual([]);
+    // The runtime refuses a candidate whose connection cannot serve before it calls the adapter.
+    expect(openaiGenerate).not.toHaveBeenCalled();
   });
 
   it("skips providers that cannot honor requested parameters instead of generating wrong geometry", async () => {
@@ -352,8 +379,8 @@ describe("image-generation runtime helpers", () => {
     );
     setActivePluginRegistry(pluginRegistry);
     // BOTH providers are keyed: the exclusion under test is capability, not auth.
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
@@ -414,8 +441,8 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
 
     const cfg = {
       agents: {
@@ -461,7 +488,7 @@ describe("image-generation runtime helpers", () => {
     // problem must lead; the caller should never have to fix a parameter to
     // discover a missing credential.
     await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
-      /no image-generation provider has a usable api key/i,
+      /no image-generation provider is connected/i,
     );
   });
 
@@ -498,7 +525,7 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
 
     await expect(
       generateImage({
@@ -506,7 +533,8 @@ describe("image-generation runtime helpers", () => {
         prompt: "draw a cat",
         modelOverride: "openai/gpt-image-1",
       }),
-    ).rejects.toThrow('No API key found for provider "openai".');
+    ).rejects.toThrow("OpenAI is not connected. Connect OpenAI on the Accounts page");
+    expect(openaiGenerate).not.toHaveBeenCalled();
     expect(googleGenerate).not.toHaveBeenCalled();
   });
 
@@ -531,7 +559,7 @@ describe("image-generation runtime helpers", () => {
       },
     });
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
@@ -543,7 +571,7 @@ describe("image-generation runtime helpers", () => {
     expect(result.attempts).toEqual([]);
   });
 
-  it("does not widen a keyed configured chain: a primary failure surfaces instead of re-submitting elsewhere", async () => {
+  it("a failure on the first row goes to the next row of the list: the list is the failover", async () => {
     const pluginRegistry = createEmptyPluginRegistry();
     const googleGenerate = vi.fn(async () => {
       throw new Error("google refused this prompt (content policy)");
@@ -576,19 +604,21 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    // BOTH providers keyed; only google is configured. The operator's chain
-    // must keep its failure semantics -- no silent re-submission to openai.
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    // BOTH providers keyed; only google is placed. Its refusal is the provider's, and the list's next row serves.
+    access.state.set("google", "ok");
+    access.state.set("openai", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "google/gemini-test-1" } } },
     } as PlayerOneConfig;
 
-    await expect(generateImage({ cfg, prompt: "draw a cat" })).rejects.toThrow(
-      "google refused this prompt (content policy)",
-    );
-    expect(openaiGenerate).not.toHaveBeenCalled();
+    const result = await generateImage({ cfg, prompt: "draw a cat" });
+    expect(result.provider).toBe("openai");
+    expect(result.attempts[0]).toMatchObject({
+      provider: "google",
+      error: "google refused this prompt (content policy)",
+    });
+    expect(openaiGenerate).toHaveBeenCalledOnce();
   });
 
   it("reports the parameter issue, not a credential problem, for a keyed custom connection", async () => {
@@ -607,8 +637,9 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "myhost/img-x" } } },
     } as PlayerOneConfig;
 
-    // The custom connection IS keyed; only the parameter is wrong. The error
-    // must lead with the capability issue, never "no provider has a key".
+    // The custom connection IS connected; only the parameter is wrong. The error
+    // must lead with the capability issue, never "no provider is connected".
+    access.state.set("myhost", "ok");
     await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
       "myhost generate does not support aspectRatio overrides.",
     );
@@ -635,8 +666,8 @@ describe("image-generation runtime helpers", () => {
     setActivePluginRegistry(pluginRegistry);
 
     const cfg = {
-      // Inline key makes plugin-img "connected", so the explicit-resolution
-      // control below yields the parameter error, not the credential one.
+      // plugin-img is connected (below), so the explicit-resolution control
+      // yields the parameter error, not the credential one.
       models: {
         providers: {
           "plugin-img": { baseUrl: "https://plugin-img.example/v1", models: [], apiKey: "k" },
@@ -645,6 +676,7 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-v1" } } },
     } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+    access.state.set("plugin-img", "ok");
 
     const result = await generateImage({
       cfg,
@@ -699,6 +731,7 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-lite" } } },
     } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+    access.state.set("plugin-img", "ok");
 
     await generateImage({
       cfg,
@@ -724,5 +757,144 @@ describe("image-generation runtime helpers", () => {
     await expect(generateImage({ cfg, prompt: "edit this", resolution: "2K", inputImages })).rejects.toThrow(
       "plugin-img edit resolution must be one of 1K.",
     );
+  });
+
+  describe("a prompt the model declined to draw", () => {
+    /** Registers a Google image provider whose `refuses` models decline every prompt, and gives it a key. */
+    function googleRefusing(refuses: ReadonlySet<string>) {
+      const calls: string[] = [];
+      const pluginRegistry = createEmptyPluginRegistry();
+      pluginRegistry.imageGenerationProviders.push({
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: async (req) => {
+            const model = req.model ?? "";
+            calls.push(model);
+            if (refuses.has(model)) {
+              throw imageGenerationRefusal(
+                `Google declined to draw this prompt with ${model} (IMAGE_RECITATION).`,
+                "IMAGE_RECITATION",
+              );
+            }
+            return { images: [{ buffer: Buffer.from("img"), mimeType: "image/png" }], model };
+          },
+        },
+      });
+      setActivePluginRegistry(pluginRegistry);
+      access.state.set("google", "ok");
+      return calls;
+    }
+
+    /** The Images list with `allowed` switched on (used automatically), and nothing else placed. */
+    const allowing = (allowed: string[]) => ({
+      sources: {
+        stored: () => ({ routable: [], notRoutable: [], allowed }),
+        providerOrder: () => [],
+        ignored: () => new Set<string>(),
+      },
+    });
+
+    it("tries the provider's next row above the line when its lead was our own suggestion", async () => {
+      const [lead, next] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      const result = await generateImage({
+        cfg: {} as PlayerOneConfig,
+        prompt: "a small plain red circle",
+        kind: allowing([`google/${next}`]),
+      });
+
+      expect(calls).toEqual([lead, next]);
+      expect(result).toMatchObject({ provider: "google", model: next });
+      // The refusal is recorded, so the swap is visible.
+      expect(result.attempts).toEqual([
+        expect.objectContaining({ provider: "google", model: lead, error: expect.stringContaining("declined") }),
+      ]);
+    });
+
+    it("never retries on a row below the line: the provider's other rows are offered, not picked by themselves", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      await expect(
+        generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle", kind: allowing([]) }),
+      ).rejects.toThrow(/declined/);
+      expect(calls).toEqual([lead]);
+    });
+
+    it("tries each next row above the line at most once, and reports the refusal when every row declines", async () => {
+      const rows = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set(rows));
+
+      await expect(
+        generateImage({
+          cfg: {} as PlayerOneConfig,
+          prompt: "a red circle",
+          kind: allowing(rows.map((row) => `google/${row}`)),
+        }),
+      ).rejects.toThrow(/declined/);
+      expect(calls).toEqual(rows);
+    });
+
+    it("never swaps a pinned model: its refusal reaches the caller", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      await expect(
+        generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle", modelOverride: `google/${lead}` }),
+      ).rejects.toThrow(`Google declined to draw this prompt with ${lead} (IMAGE_RECITATION).`);
+      expect(calls).toEqual([lead]);
+    });
+
+    it("never swaps a model the operator chose for another of the same provider", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+      const cfg = { agents: { defaults: { imageGenerationModel: { primary: `google/${lead}` } } } } as PlayerOneConfig;
+
+      await expect(generateImage({ cfg, prompt: "a red circle" })).rejects.toThrow(/declined/);
+      expect(calls).toEqual([lead]);
+    });
+
+    // Frank, 2026-11-15: a model turned off for making images serves nothing there, named or not.
+    const turningOff = (off: string[], allowed: string[] = []) => ({
+      sources: {
+        stored: () => ({ routable: [], notRoutable: [], allowed, off }),
+        providerOrder: () => [],
+        ignored: () => new Set<string>(),
+      },
+    });
+
+    it("refuses a model turned off for making images when a call names it, and calls nothing", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set());
+
+      await expect(
+        generateImage({
+          cfg: {} as PlayerOneConfig,
+          prompt: "a red circle",
+          modelOverride: `google/${lead}`,
+          kind: turningOff([`google/${lead}`]),
+        }),
+      ).rejects.toThrow(`google/${lead} is turned off for making images`);
+      expect(calls).toEqual([]);
+    });
+
+    it("never picks a model turned off for making images by itself: the next row draws", async () => {
+      const [lead, next] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set());
+
+      const result = await generateImage({
+        cfg: {} as PlayerOneConfig,
+        prompt: "a red circle",
+        kind: turningOff([`google/${lead}`], [`google/${next}`]),
+      });
+      expect(calls).toEqual([next]);
+      expect(result).toMatchObject({ provider: "google", model: next });
+    });
   });
 });

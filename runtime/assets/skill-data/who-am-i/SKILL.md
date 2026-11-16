@@ -30,7 +30,7 @@ Returns, for THIS session:
 - `note` — set when there is no account to show (API-key provider, or the
   account has not been captured yet).
 
-`whoami` reports the run's live identity only. Whether the operator has switched an account off is read from the `providers` tool's account rows, and switching one on or off is the operator's, on the Providers page.
+`whoami` reports the run's live identity only. Whether the operator has switched an account off is read from the `providers` tool's account rows, and switching one on or off is the operator's, on the Accounts page.
 
 Every active agent has `whoami`: it reads your own session and the account serving it, so a worker or a teammate can check what it is running on before deciding whether to switch. `providers_info` is the main agent's, because it reads every provider and account on the instance.
 

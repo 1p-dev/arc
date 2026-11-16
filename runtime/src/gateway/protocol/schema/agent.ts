@@ -1,5 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
-import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
+import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
 import {
   InputProvenanceSchema,
   NonEmptyString,
@@ -16,7 +16,9 @@ export const AgentInternalEventSchema = Type.Object(
     childSessionId: Type.Optional(Type.String()),
     announceType: Type.String(),
     taskLabel: Type.String(),
-    status: Type.String({ enum: ["ok", "timeout", "error", "unknown"] }),
+    // `stopped`: the operator stopped the child (arc run 5). The relay that
+    // says so was refused here when this list lacked it.
+    status: Type.String({ enum: ["ok", "timeout", "stopped", "error", "unknown"] }),
     statusLabel: Type.String(),
     result: Type.String(),
     statsLine: Type.Optional(Type.String()),
@@ -107,6 +109,13 @@ export const SessionOverridesSchema = Type.Object(
      * has no such key, so a running chat's skills are the agent's to load.
      */
     skills: Type.Optional(Type.Array(NonEmptyString, { minItems: 1, maxItems: 8 })),
+    /**
+     * Start the chat on Auto: before its first turn the decision model picks
+     * its model and effort, and the pin is marked as Auto's choice
+     * (agents/auto-model). Gated as `model` is, refused beside `model`, and
+     * start-time only, like `skills`.
+     */
+    autoModel: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );
@@ -115,7 +124,7 @@ export type SessionOverrides = Static<typeof SessionOverridesSchema>;
 
 export const InputSystemEntrySchema = Type.Object(
   {
-    type: Type.Union(SYSTEM_ENTRY_TYPE_VALUES.map((value) => Type.Literal(value))),
+    type: Type.Union(INBOUND_SYSTEM_ENTRY_TYPE_VALUES.map((value) => Type.Literal(value))),
     text: NonEmptyString,
     severity: Type.Optional(Type.Union(SYSTEM_SEVERITY_VALUES.map((value) => Type.Literal(value)))),
     rollupKey: Type.Optional(NonEmptyString),

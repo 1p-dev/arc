@@ -1,7 +1,14 @@
 import { analyzeShellCommand, resolvePlannedSegmentArgv } from "./exec-approvals-analysis.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
 
-export type ExecMemoryClass = "standard" | "lightweight";
+/**
+ * The resolved class of a command. `explicit` is never asked for by name: it
+ * is what a caller-supplied `memoryMiB` cap resolves to.
+ */
+export type ExecMemoryClass = "standard" | "lightweight" | "explicit";
+
+/** The classes a caller may name in `memoryClass`. */
+export type RequestableExecMemoryClass = Exclude<ExecMemoryClass, "explicit">;
 
 const AUTO_LIGHTWEIGHT_EXECUTABLES = new Set([
   "[",
@@ -112,8 +119,23 @@ export function isAutoLightweightExecCommand(params: {
   });
 }
 
+/**
+ * The caller's `memoryMiB` cap, validated once at the tool boundary: a whole
+ * number of MiB of at least 1, or undefined (no explicit cap) for anything
+ * else, including a number too large to be a byte count. Admission owns the
+ * real bounds: it raises a cap to the lightweight class's 128 MiB and refuses
+ * one above the per-command limit.
+ */
+export function resolveExplicitExecMemoryMiB(value: unknown): number | undefined {
+  if (typeof value !== "number") {
+    return undefined;
+  }
+  const mib = Math.floor(value);
+  return Number.isSafeInteger(mib * 1024 * 1024) && mib >= 1 ? mib : undefined;
+}
+
 export function resolveExecMemoryClass(params: {
-  requested?: ExecMemoryClass;
+  requested?: RequestableExecMemoryClass;
   command: string;
   cwd?: string;
   env?: NodeJS.ProcessEnv;

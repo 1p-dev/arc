@@ -26,6 +26,8 @@ export type ScrubResult = {
   text: string;
   /** How many exact occurrences were replaced. */
   matches: number;
+  /** Each distinct value that was found, so a caller can name what it removed. */
+  found: string[];
 };
 
 /** Deduplicate, drop empties, and order longest first. */
@@ -35,42 +37,58 @@ export function orderScrubValues(values: Iterable<string>): string[] {
   );
 }
 
-/** Replace every exact occurrence of each value with `[REDACTED]`, longest first. */
-export function scrubExactValues(text: string, values: readonly string[]): ScrubResult {
+/**
+ * Replace every exact occurrence of each value with `replacement` (`[REDACTED]`
+ * unless a caller has its own surface's wording), longest first.
+ */
+export function scrubExactValues(
+  text: string,
+  values: readonly string[],
+  replacement: string = SCRUB_REPLACEMENT,
+): ScrubResult {
   if (!text) {
-    return { text, matches: 0 };
+    return { text, matches: 0, found: [] };
   }
   const patterns = orderScrubValues(values);
   if (patterns.length === 0) {
-    return { text, matches: 0 };
+    return { text, matches: 0, found: [] };
   }
   const segments: string[] = [];
+  const found = new Set<string>();
+  // Each value's next occurrence, searched again only once the scan has passed
+  // it: a long output with many hits costs one pass per value, not one per hit.
+  const nextAt = patterns.map((pattern) => text.indexOf(pattern));
   let index = 0;
   let matches = 0;
   while (index < text.length) {
     // The earliest match wins; at the same position the longest does, which is
     // what the ordering above already guarantees.
     let hitAt = -1;
-    let hitLength = 0;
-    for (const pattern of patterns) {
-      const at = text.indexOf(pattern, index);
+    let hit = "";
+    for (const [slot, pattern] of patterns.entries()) {
+      let at = nextAt[slot] ?? -1;
+      if (at !== -1 && at < index) {
+        at = text.indexOf(pattern, index);
+        nextAt[slot] = at;
+      }
       if (at === -1) {
         continue;
       }
-      if (hitAt === -1 || at < hitAt || (at === hitAt && pattern.length > hitLength)) {
+      if (hitAt === -1 || at < hitAt || (at === hitAt && pattern.length > hit.length)) {
         hitAt = at;
-        hitLength = pattern.length;
+        hit = pattern;
       }
     }
     if (hitAt === -1) {
       segments.push(text.slice(index));
       break;
     }
-    segments.push(text.slice(index, hitAt), SCRUB_REPLACEMENT);
-    index = hitAt + hitLength;
+    segments.push(text.slice(index, hitAt), replacement);
+    index = hitAt + hit.length;
     matches += 1;
+    found.add(hit);
   }
-  return { text: segments.join(""), matches };
+  return { text: segments.join(""), matches, found: [...found] };
 }
 
 export type StreamScrubber = {

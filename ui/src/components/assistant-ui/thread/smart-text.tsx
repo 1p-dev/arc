@@ -73,9 +73,15 @@ interface SmartTextProps {
   /** Words another instance wrote: no raw HTML and no picture fetched from
    *  elsewhere (`MarkdownText`'s `untrustedMedia`). */
   untrustedMedia?: boolean;
+  /**
+   * The message's own text, an agent's reply or the operator's, which the chat's text size sizes
+   * (`lib/chat-text-size.ts`, the `[data-chat-text-part]` rules in index.css). Left out where the same words sit in
+   * a card (a teammate's message), and never on the cards this renders in place of text, which keep their sizes.
+   */
+  textPart?: "reply" | "operator";
 }
 
-const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false }: SmartTextProps) => {
+const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false, textPart }: SmartTextProps) => {
   const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   // A chat that has carried a telephone call marks spoken against chat-only
   // text (see VoiceQuote). Read before any early return: hooks are unconditional.
@@ -129,7 +135,14 @@ const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false }: Smar
 
   return (
     <>
-      {body}
+      {textPart ? (
+        // No box of its own (display: contents): only the mark the text size's rules read.
+        <div data-chat-text-part={textPart} className="contents">
+          {body}
+        </div>
+      ) : (
+        body
+      )}
       {hasHangup && (
         <span className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
           <PhoneOff className="h-3 w-3" strokeWidth={2.5} />
@@ -145,12 +158,15 @@ const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false }: Smar
 export const SmartText = memo(
   SmartTextInner,
   (prev, next) =>
-    prev.text === next.text && prev.allowHtml === next.allowHtml && prev.untrustedMedia === next.untrustedMedia,
+    prev.text === next.text &&
+    prev.allowHtml === next.allowHtml &&
+    prev.untrustedMedia === next.untrustedMedia &&
+    prev.textPart === next.textPart,
 );
 
 /** Operator-authored markdown keeps formatting but displays raw HTML literally. */
 export function OperatorText({ text }: { text: string }) {
-  return <SmartText text={text} allowHtml={false} />;
+  return <SmartText text={text} allowHtml={false} textPart="operator" />;
 }
 
 /** Check if message content is a system-originated message (subagent/internal/system-event). */
@@ -168,6 +184,11 @@ export function isSystemOriginatedMessage(content: MessageState["content"]): boo
     }
   }
   return false;
+}
+
+/** A message read as a reply though no agent of the chat wrote it (a flow's, a connector's): the text size sizes it. */
+export function ReplyText({ text }: { text: string }) {
+  return <SmartText text={text} textPart="reply" />;
 }
 
 /** Stable component refs for MessagePrimitive.Content -- no inline arrows. */

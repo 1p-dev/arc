@@ -59,6 +59,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { PLUGIN_STATE_BASENAME } from "../agents/agent-record/plugin-state-file.js";
 import { agentProfilePath } from "../agents/agent-registry.js";
 import { listAgentEntries, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import {
@@ -67,7 +68,6 @@ import {
   PROMPT_CONFIG_FILENAME,
   RETIRED_HINTED_SKILLS,
 } from "../agents/prompt-config/config.js";
-import { PLUGIN_STATE_BASENAME } from "../agents/registry/preload-skills.js";
 import { AGENT_SKILL_ROLES } from "../agents/skills/agent-skill-role.js";
 import { dedupeSkillNames, isJobWorkerVariant, JOB_WORKER_SKILL } from "../agents/skills/declared-skills.js";
 import { parseFrontmatter } from "../agents/skills/frontmatter.js";

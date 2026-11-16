@@ -1,4 +1,5 @@
 import { getFoldSourcesService } from "./default-service.js";
+import { cleanFoldSourceBackend } from "./fold-space.js";
 import { type FoldSourcesService } from "./service.js";
 import { FoldSourcesError, optionalFoldSourceCredentialRef, rejectLegacyFoldSourceCredentialInput } from "./types.js";
 
@@ -62,7 +63,7 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage explicitly added custom Fold sources for a Player One project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
+      "List and manage explicitly added custom Fold sources for a Player One project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default. To connect a Fold Space (hosted Fold), create with backend \"fold-spaces\", endpoint_url set to the space's query address, fold_project_id set to its space id, optional control_url, and a credential_ref holding a personal access token with the fold area; the space is then searched and read as fold:<space id>. A refusal names what Fold Spaces said and why, so report it as given.",
     parameters: {
       type: "object",
       properties: {
@@ -80,11 +81,24 @@ export function createFoldSourcesTool(
         limit: { type: "integer", minimum: 1, maximum: 100 },
         id: { type: "string", description: "Player One Fold Source id. Required for update and delete." },
         display_name: { type: "string", description: "Human-readable name. Required for create." },
-        endpoint_url: { type: "string", description: "Fold endpoint URL. HTTPS is required except for localhost." },
+        backend: {
+          type: "string",
+          enum: ["fold", "fold-spaces"],
+          description:
+            "Create only. fold (Fold Opensource, the default) or fold-spaces (a Fold Space). A source keeps its backend.",
+        },
+        endpoint_url: {
+          type: "string",
+          description: "Fold endpoint URL, or a Fold Space's query address. HTTPS is required except for localhost.",
+        },
         fold_project_id: {
           type: "string",
           description:
-            "Durable Fold project UUID. On a Fold endpoint this instance registers, its slug is accepted and stored as the UUID it resolves to.",
+            "Durable Fold project UUID. On a Fold endpoint this instance registers, its slug is accepted and stored as the UUID it resolves to. For a Fold Space, its space id.",
+        },
+        control_url: {
+          type: "string",
+          description: "Fold Spaces only. The space's control address, where changes go. HTTPS.",
         },
         credential_ref: {
           ...NativeVaultRefSchema,
@@ -153,8 +167,10 @@ export function createFoldSourcesTool(
               {
                 project,
                 displayName: typeof raw.display_name === "string" ? raw.display_name : "",
+                backend: cleanFoldSourceBackend(raw.backend),
                 endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : "",
                 foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : "",
+                controlUrl: typeof raw.control_url === "string" ? raw.control_url : undefined,
                 credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
                 linkToProject: raw.link_to_project !== false,
               },
@@ -172,6 +188,7 @@ export function createFoldSourcesTool(
                 displayName: typeof raw.display_name === "string" ? raw.display_name : undefined,
                 endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : undefined,
                 foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : undefined,
+                controlUrl: typeof raw.control_url === "string" ? raw.control_url : undefined,
                 credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
                 linkToProject: typeof raw.link_to_project === "boolean" ? raw.link_to_project : undefined,
               },

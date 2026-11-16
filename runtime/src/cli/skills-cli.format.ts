@@ -84,6 +84,9 @@ function formatSkillMissingSummary(skill: SkillStatusEntry): string {
   if (skill.missing.os.length > 0) {
     missing.push(`os: ${skill.missing.os.join(", ")}`);
   }
+  if (skill.missing.providers?.length) {
+    missing.push(`providers (connect on the Accounts page): ${skill.missing.providers.join(", ")}`);
+  }
   return missing.join("; ");
 }
 

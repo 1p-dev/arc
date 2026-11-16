@@ -124,6 +124,77 @@ describe("gateway session document mapping", () => {
     }
   });
 
+  it("leaves out a row the gateway marks unsearchable, and keeps a system row it does not", () => {
+    // The per-turn context block: model-only, so the gateway marks it, and a
+    // search hit on it opened a chat that cannot show it ("Message not indexed").
+    expect(
+      buildSessionMessageDocuments({
+        catalog: catalog(),
+        lineage: "lineage-a",
+        item: {
+          role: "user",
+          content: "[system] ## Component versions\n- Gateway: v11.13.1234",
+          __playerOne: { id: "ctx", seq: 6, ts: 6, speaker: "system", searchable: false },
+        },
+      }),
+    ).toEqual([]);
+    // A system entry a memory keeps, such as a worker's task, is unmarked and stays findable.
+    const [kept] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: {
+        role: "user",
+        content: "Compare Player One with Hermes Agent",
+        __playerOne: { id: "task", seq: 7, ts: 7, speaker: "system" },
+      },
+    });
+    expect(kept).toEqual(expect.objectContaining({ message_speaker: "system", seq: 7 }));
+    // Only an explicit false drops a row: anything else is not the mark.
+    for (const searchable of [true, "false", 0, null]) {
+      expect(
+        buildSessionMessageDocuments({
+          catalog: catalog(),
+          lineage: "lineage-a",
+          item: { role: "user", content: "hello there", __playerOne: { id: "m", seq: 8, ts: 8, searchable } },
+        }),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("leaves an agent's progress notes out of its reply's indexed text, and a reply of only notes out of the index", () => {
+    // Frank saw "[*] Checking whether..." lines as search results of their own.
+    const [reply] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: {
+        role: "assistant",
+        content: "[*] Checking whether the studio is free\nThe studio is free on Tuesday.\n\n[*] Looking at Wednesday\n\nWednesday is full.",
+        __playerOne: { id: "r", seq: 9, ts: 9 },
+      },
+    });
+    expect(reply?.body).toBe("The studio is free on Tuesday.\n\nWednesday is full.");
+    expect(
+      buildSessionMessageDocuments({
+        catalog: catalog(),
+        lineage: "lineage-a",
+        item: { role: "assistant", content: "[*] Reading the file", __playerOne: { id: "n", seq: 10, ts: 10 } },
+      }),
+    ).toEqual([]);
+    // The marker inside a sentence, a fenced block, and anyone else's words are kept as written.
+    const [code] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: { role: "assistant", content: "The marker is [*] in a sentence.\n```\n[*] in code\n```", __playerOne: { id: "c", seq: 11, ts: 11 } },
+    });
+    expect(code?.body).toBe("The marker is [*] in a sentence.\n```\n[*] in code\n```");
+    const [operator] = buildSessionMessageDocuments({
+      catalog: catalog(),
+      lineage: "lineage-a",
+      item: { role: "user", content: "[*] my own list item", __playerOne: { id: "u", seq: 12, ts: 12 } },
+    });
+    expect(operator?.body).toBe("[*] my own list item");
+  });
+
   it("strips injected untrusted-metadata blocks but preserves the message", () => {
     const raw = [
       "Conversation info (untrusted metadata):",

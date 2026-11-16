@@ -2,22 +2,42 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import {
+  providerAccessStatus,
+  providerEndpoint,
+  resolveProviderAccess,
+  rowUse,
+} from "../agents/providers/provider-access.js";
+import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
+import { readKindLists, writeKindLists } from "../agents/routing/store.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE } from "../plugins/provider-model-defaults.js";
+import type { SpeechProviderPlugin } from "../plugins/types.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
+import { getAgentVoiceConfig } from "../voice/config.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
-import type { SpeechVoiceOption } from "./provider-types.js";
+import type { SpeechConnection, SpeechVoiceOption } from "./provider-types.js";
 import {
-  DEFAULT_OPENAI_BASE_URL,
+  speechCandidates,
+  speechDropWords,
+  speechFallbackNotice,
+  speechKindOrder,
+  speechProviderName,
+  speechRowKey,
+  type SpeechAttemptFailure,
+  type SpeechKindDeps,
+} from "./speech-kind.js";
+import {
   isValidOpenAIModel,
   isValidOpenAIVoice,
   isValidVoiceId,
@@ -36,7 +56,6 @@ const DEFAULT_TTS_MAX_LENGTH = 1500;
 const DEFAULT_TTS_SUMMARIZE = true;
 const DEFAULT_MAX_TEXT_LENGTH = 4096;
 
-const DEFAULT_ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 const DEFAULT_ELEVENLABS_VOICE_ID = "pMsXgVXv3BLzUgSXRplE";
 const DEFAULT_EDGE_VOICE = "en-US-MichelleNeural";
 const DEFAULT_EDGE_LANG = "en-US";
@@ -76,8 +95,6 @@ export type ResolvedTtsConfig = {
   summaryModel?: string;
   modelOverrides: ResolvedTtsModelOverrides;
   elevenlabs: {
-    apiKey?: string;
-    baseUrl: string;
     voiceId: string;
     modelId: string;
     seed?: number;
@@ -92,8 +109,6 @@ export type ResolvedTtsConfig = {
     };
   };
   openai: {
-    apiKey?: string;
-    baseUrl: string;
     model: string;
     voice: string;
     speed?: number;
@@ -177,6 +192,10 @@ export type TtsResult = {
   provider?: string;
   outputFormat?: string;
   voiceCompatible?: boolean;
+  /** Said when the reply was spoken on a later row of the Spoken replies list than the first. */
+  notice?: string;
+  /** Said when the reply was not spoken because the agent's own voice cannot speak. */
+  notSpokenNotice?: string;
 };
 
 export type TtsSynthesisResult = {
@@ -188,6 +207,8 @@ export type TtsSynthesisResult = {
   outputFormat?: string;
   voiceCompatible?: boolean;
   fileExtension?: string;
+  notice?: string;
+  notSpokenNotice?: string;
 };
 
 export type TtsTelephonyResult = {
@@ -264,12 +285,11 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
     providerSource,
     summaryModel: raw.summaryModel?.trim() || undefined,
     modelOverrides: resolveModelOverridePolicy(raw.modelOverrides),
+    // ElevenLabs and OpenAI speak on their provider's connection: its key and
+    // endpoint, through the provider access seam (resolveSpeechConnection), never
+    // a key or endpoint of the speech settings' own (retired, plan
+    // one-provider-connection, phase 6) or the environment.
     elevenlabs: {
-      apiKey: normalizeResolvedSecretInputString({
-        value: raw.elevenlabs?.apiKey,
-        path: "messages.tts.elevenlabs.apiKey",
-      }),
-      baseUrl: raw.elevenlabs?.baseUrl?.trim() || DEFAULT_ELEVENLABS_BASE_URL,
       voiceId: raw.elevenlabs?.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID,
       // Empty when nothing is configured and the catalogue has no default; the
       // request then refuses, naming this setting.
@@ -288,16 +308,6 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
       },
     },
     openai: {
-      apiKey: normalizeResolvedSecretInputString({
-        value: raw.openai?.apiKey,
-        path: "messages.tts.openai.apiKey",
-      }),
-      // Config > env var > default; strip trailing slashes for consistency.
-      baseUrl: (
-        raw.openai?.baseUrl?.trim() ||
-        process.env.OPENAI_TTS_BASE_URL?.trim() ||
-        DEFAULT_OPENAI_BASE_URL
-      ).replace(/\/+$/, ""),
       model: raw.openai?.model ?? curatedDefaultFor("openai", "speech") ?? "",
       voice: raw.openai?.voice ?? DEFAULT_OPENAI_VOICE,
       speed: raw.openai?.speed,
@@ -411,6 +421,15 @@ function atomicWriteFileSync(filePath: string, content: string): void {
   }
 }
 
+/**
+ * The speech provider the preferences file holds (`/tts provider` used to write
+ * it), the old one-pick setting the upgrade seed reads into the Spoken replies
+ * list (gateway/kind-lists-seed.ts). Nothing else reads it.
+ */
+export function readTtsPrefsProvider(prefsPath: string): string | undefined {
+  return normalizeSpeechProviderId(readPrefs(prefsPath).tts?.provider);
+}
+
 function updatePrefs(prefsPath: string, update: (prefs: TtsUserPrefs) => void): void {
   const prefs = readPrefs(prefsPath);
   update(prefs);
@@ -435,29 +454,69 @@ export function setTtsEnabled(prefsPath: string, enabled: boolean): void {
   setTtsAutoMode(prefsPath, enabled ? "always" : "off");
 }
 
-export function getTtsProvider(config: ResolvedTtsConfig, prefsPath: string): TtsProvider {
-  const prefs = readPrefs(prefsPath);
-  const prefsProvider = normalizeSpeechProviderId(prefs.tts?.provider);
-  if (prefsProvider) {
-    return prefsProvider;
-  }
-  if (config.providerSource === "config") {
-    return normalizeSpeechProviderId(config.provider) ?? config.provider;
-  }
-
-  if (resolveTtsApiKey(config, "openai")) {
-    return "openai";
-  }
-  if (resolveTtsApiKey(config, "elevenlabs")) {
-    return "elevenlabs";
-  }
-  return "microsoft";
+/**
+ * The speech providers in the order a reply is spoken in, as the Spoken replies
+ * list gives it (speech-kind.ts): the list as the Voice Models page draws it,
+ * and the providers that can serve now, first to last.
+ */
+export function readSpeechOrder(
+  cfg: PlayerOneConfig,
+  /** Who can serve, when the caller holds that answer already (the voice connection's, for `audio_say`). Absent: the provider access seam. */
+  deps: Pick<SpeechKindDeps, "blockOf"> = {},
+): {
+  order: KindOrder;
+  providers: SpeechProviderPlugin[];
+  candidates: TtsProvider[];
+} {
+  const providers = listSpeechProviders(cfg);
+  const order = speechKindOrder({ cfg, config: resolveTtsConfig(cfg), providers, ...deps });
+  return { order, providers, candidates: speechCandidates(order, providers).map(speechRowKey) };
 }
 
-export function setTtsProvider(prefsPath: string, provider: TtsProvider): void {
-  updatePrefs(prefsPath, (prefs) => {
-    prefs.tts = { ...prefs.tts, provider: normalizeSpeechProviderId(provider) ?? provider };
+/**
+ * The provider a reply is spoken on now: the first of the Spoken replies list
+ * that can serve. When none can, the list's first row, so a status line names
+ * the provider that is missing rather than another.
+ */
+export function getTtsProvider(cfg: PlayerOneConfig): TtsProvider {
+  const { order, candidates } = readSpeechOrder(cfg);
+  return candidates[0] ?? order.routable[0]?.row.key ?? "microsoft";
+}
+
+/**
+ * Put a speech provider first in the Spoken replies list (`/tts provider`,
+ * `tts.setProvider`): what choosing a provider is now. The rows already placed
+ * keep their order behind it. It refuses what `models set` refuses: a row in
+ * the Not routable list (blocked, or on an account kept out of spoken replies)
+ * is never made first this way, since that would make per-use billing
+ * automatic; only the operator moves it up, on the Voice Models page. Nor is
+ * a provider turned off for spoken replies: it serves nothing there until the
+ * operator turns it back on.
+ */
+export async function placeSpeechProviderFirst(
+  provider: TtsProvider,
+  cfg?: PlayerOneConfig,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // The row's own id: a plugin's alias for a provider is not a row.
+  const registered = getSpeechProvider(provider, cfg);
+  const key = registered ? speechRowKey(registered) : (normalizeSpeechProviderId(provider) ?? provider);
+  if (isTurnedOffForKind("spoken-replies", key)) {
+    return { ok: false, reason: turnedOffRefusal("spoken-replies", key) };
+  }
+  const below = readSpeechOrder(cfg ?? {}).order.notRoutable.find((state) => state.row.key === key);
+  if (below) {
+    const name = registered ? speechProviderName(registered) : key;
+    return {
+      ok: false,
+      reason: `${name} is used for spoken replies only when it is picked (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never chosen by itself. Only the operator moves it above the line, on Voice Models > Speech.`,
+    };
+  }
+  const placed = readKindLists("spoken-replies");
+  await writeKindLists("spoken-replies", {
+    routable: [key, ...placed.routable.filter((other) => other !== key)],
+    notRoutable: placed.notRoutable,
   });
+  return { ok: true };
 }
 
 export function getTtsMaxLength(prefsPath: string): number {
@@ -508,34 +567,32 @@ function resolveEdgeOutputFormat(config: ResolvedTtsConfig): string {
   return config.edge.outputFormat;
 }
 
-export function resolveTtsApiKey(config: ResolvedTtsConfig, provider: TtsProvider): string | undefined {
-  const normalizedProvider = normalizeSpeechProviderId(provider);
-  if (normalizedProvider === "elevenlabs") {
-    return config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
+/**
+ * Whether a speech provider that speaks on a connection (`connection` in its
+ * registration) can serve now, and if not, the seam's reason and the sentence
+ * naming the Accounts page: what speech status shows. Undefined for a
+ * provider that needs no connection (Microsoft's voice) or is not registered.
+ */
+export function speechProviderConnectionStatus(
+  provider: TtsProvider,
+  cfg?: PlayerOneConfig,
+):
+  | { connection: string; connected: true }
+  | { connection: string; connected: false; reason: string; message: string }
+  | undefined {
+  const connection = getSpeechProvider(provider, cfg)?.connection;
+  if (!connection) {
+    return undefined;
   }
-  if (normalizedProvider === "openai") {
-    return config.openai.apiKey || process.env.OPENAI_API_KEY;
-  }
-  return undefined;
-}
-
-export const TTS_PROVIDERS = ["openai", "elevenlabs", "microsoft"] as const;
-
-export function resolveTtsProviderOrder(primary: TtsProvider, cfg?: PlayerOneConfig): TtsProvider[] {
-  const normalizedPrimary = normalizeSpeechProviderId(primary) ?? primary;
-  const ordered = new Set<TtsProvider>([normalizedPrimary]);
-  for (const provider of TTS_PROVIDERS) {
-    if (provider !== normalizedPrimary) {
-      ordered.add(provider);
-    }
-  }
-  for (const provider of listSpeechProviders(cfg)) {
-    const normalized = normalizeSpeechProviderId(provider.id) ?? provider.id;
-    if (normalized !== normalizedPrimary) {
-      ordered.add(normalized);
-    }
-  }
-  return [...ordered];
+  const status = providerAccessStatus({ provider: connection, cfg });
+  return status.ok
+    ? { connection, connected: true }
+    : {
+        connection,
+        connected: false,
+        reason: status.reason,
+        message: describeConnectionUnavailable(connection, status.reason),
+      };
 }
 
 export function isTtsProviderConfigured(
@@ -544,7 +601,13 @@ export function isTtsProviderConfigured(
   cfg?: PlayerOneConfig,
 ): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
-  return resolvedProvider?.isConfigured({ cfg, config }) ?? false;
+  if (!resolvedProvider) {
+    return false;
+  }
+  if (resolvedProvider.connection) {
+    return providerAccessStatus({ provider: resolvedProvider.connection, cfg }).ok;
+  }
+  return resolvedProvider.isConfigured?.({ cfg, config }) ?? true;
 }
 
 function formatTtsProviderError(provider: TtsProvider, err: unknown): string {
@@ -562,57 +625,146 @@ function buildTtsFailureResult(errors: string[]): { success: false; error: strin
   };
 }
 
-function resolveReadySpeechProvider(params: {
+/**
+ * The key and endpoint a speech provider that names a `connection` speaks on:
+ * that provider's connection, through the provider access seam, and nothing
+ * else. Undefined for a provider that needs none.
+ */
+async function resolveSpeechConnection(
+  connection: string | undefined,
+  cfg?: PlayerOneConfig,
+  /**
+   * The call or the agent's own voice named the provider (`named`: a kept-out account may speak), or the operator
+   * allowed its row (`allowed`: a kept-out account speaks only if it cannot bill).
+   */
+  row: { named: boolean; allowed?: boolean } = { named: true },
+): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
+  if (!connection) {
+    return { ok: true };
+  }
+  // The account is chosen for spoken replies: one kept out of the kind never speaks a row the list chose by itself.
+  const access = await resolveProviderAccess({
+    provider: connection,
+    cfg,
+    ...rowUse("spoken-replies", row),
+  });
+  if (!access.ok) {
+    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+  }
+  return {
+    ok: true,
+    connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }, // secret-scan-ok: the seam's key passed on
+  };
+}
+
+type ReadySpeechProvider = {
+  provider: NonNullable<ReturnType<typeof getSpeechProvider>>;
+  connection?: SpeechConnection;
+};
+
+async function resolveReadySpeechProvider(params: {
   provider: TtsProvider;
   cfg: PlayerOneConfig;
   config: ResolvedTtsConfig;
   errors: string[];
   requireTelephony?: boolean;
-}): NonNullable<ReturnType<typeof getSpeechProvider>> | null {
+  /** The provider was chosen on purpose (named, the agent's own voice), not by the list by itself. */
+  onPurpose: boolean;
+  /** The list chose a row the operator allowed. */
+  allowed?: boolean;
+}): Promise<ReadySpeechProvider | { unavailable: true } | null> {
   const resolvedProvider = getSpeechProvider(params.provider, params.cfg);
   if (!resolvedProvider) {
     params.errors.push(`${params.provider}: no provider registered`);
-    return null;
-  }
-  if (!resolvedProvider.isConfigured({ cfg: params.cfg, config: params.config })) {
-    params.errors.push(`${params.provider}: not configured`);
     return null;
   }
   if (params.requireTelephony && !resolvedProvider.synthesizeTelephony) {
     params.errors.push(`${params.provider}: unsupported for telephony`);
     return null;
   }
-  return resolvedProvider;
+  const configured = resolvedProvider.isConfigured?.({ cfg: params.cfg, config: params.config }) ?? true;
+  if (!resolvedProvider.connection && !configured) {
+    params.errors.push(`${params.provider}: not configured`);
+    return null;
+  }
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg, {
+    named: params.onPurpose,
+    allowed: params.allowed,
+  });
+  if (!connection.ok) {
+    params.errors.push(`${params.provider}: ${connection.error}`);
+    return { unavailable: true };
+  }
+  return { provider: resolvedProvider, ...(connection.connection ? { connection: connection.connection } : {}) };
 }
 
-function resolveTtsRequestSetup(params: {
-  text: string;
-  cfg: PlayerOneConfig;
-  prefsPath?: string;
-  providerOverride?: TtsProvider;
-  disableFallback?: boolean;
-}):
+type SpeechPlan =
   | {
       config: ResolvedTtsConfig;
+      /** The providers to try, first to last. */
       providers: TtsProvider[];
+      /** The call named the provider, or the agent speaks in its own voice: it is never moved to another. */
+      bound?: { why: "named" | "agent-voice"; provider: TtsProvider };
+      /** The list the providers came from, when the plan is not bound. */
+      list?: ReturnType<typeof readSpeechOrder>;
     }
-  | {
-      error: string;
-    } {
-  const config = resolveTtsConfig(params.cfg);
-  const prefsPath = params.prefsPath ?? resolveTtsPrefsPath(config);
-  if (params.text.length > config.maxTextLength) {
-    return {
-      error: `Text too long (${params.text.length} chars, max ${config.maxTextLength})`,
-    };
-  }
+  | { error: string };
 
-  const userProvider = getTtsProvider(config, prefsPath);
-  const provider = normalizeSpeechProviderId(params.providerOverride) ?? userProvider;
-  return {
-    config,
-    providers: params.disableFallback ? [provider] : resolveTtsProviderOrder(provider, params.cfg),
-  };
+/**
+ * Who speaks a request, by the one Spoken replies list (speech-kind.ts). A
+ * provider the call names speaks it or nothing does; so does the provider of
+ * the agent's own voice (voice config `ttsProvider`: a voice belongs to its
+ * provider, so another provider would be another voice). Anything else takes
+ * the list's candidates in order, and the next row serves when one cannot. A
+ * provider the operator turned off for spoken replies speaks nothing, named,
+ * the agent's own or the list's.
+ */
+function planSpeech(params: {
+  text: string;
+  cfg: PlayerOneConfig;
+  providerOverride?: TtsProvider;
+  agentId?: string;
+  disableFallback?: boolean;
+}): SpeechPlan {
+  const config = resolveTtsConfig(params.cfg);
+  if (params.text.length > config.maxTextLength) {
+    return { error: `Text too long (${params.text.length} chars, max ${config.maxTextLength})` };
+  }
+  const turnedOff = (provider: TtsProvider) => isTurnedOffForKind("spoken-replies", provider);
+  const named = normalizeSpeechProviderId(params.providerOverride);
+  if (named) {
+    return turnedOff(named)
+      ? { error: turnedOffRefusal("spoken-replies", named) }
+      : { config, providers: [named], bound: { why: "named", provider: named } };
+  }
+  const own = params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined;
+  if (own) {
+    return turnedOff(own)
+      ? { error: turnedOffRefusal("spoken-replies", own) }
+      : { config, providers: [own], bound: { why: "agent-voice", provider: own } };
+  }
+  const list = readSpeechOrder(params.cfg);
+  return { config, providers: params.disableFallback ? list.candidates.slice(0, 1) : list.candidates, list };
+}
+
+/** The operator allowed this row of the Spoken replies list: it speaks by itself whatever its account's place. */
+function speechRowAllowed(list: ReturnType<typeof readSpeechOrder> | undefined, provider: TtsProvider): boolean {
+  return list?.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed") ?? false;
+}
+
+/** Why the list has no provider that can serve, one entry for each row. */
+function describeNoSpeechProvider(list: ReturnType<typeof readSpeechOrder> | undefined): string[] {
+  return (list?.order.passedOver ?? []).map((entry) => `${entry.row.key}: ${speechDropWords(entry)}`);
+}
+
+/** What an agent with a voice of its own is told when that voice's provider cannot speak: the reply goes unspoken, and why. */
+function notSpokenNotice(provider: TtsProvider, cfg: PlayerOneConfig, reason: string | undefined): string {
+  const name = speechProviderName(
+    getSpeechProvider(provider, cfg) ?? { id: provider, label: provider, connection: undefined },
+  );
+  return `This reply was not spoken: this agent's own voice is on ${name}, which cannot speak now${
+    reason ? ` (${reason})` : ""
+  }, and a voice is never moved to another provider.`;
 }
 
 export async function textToSpeech(params: {
@@ -622,10 +774,14 @@ export async function textToSpeech(params: {
   channel?: string;
   overrides?: TtsDirectiveOverrides;
   disableFallback?: boolean;
+  agentId?: string;
 }): Promise<TtsResult> {
   const synthesis = await synthesizeSpeech(params);
   if (!synthesis.success || !synthesis.audioBuffer || !synthesis.fileExtension) {
-    return buildTtsFailureResult([synthesis.error ?? "TTS conversion failed"]);
+    return {
+      ...buildTtsFailureResult([synthesis.error ?? "TTS conversion failed"]),
+      ...(synthesis.notSpokenNotice ? { notSpokenNotice: synthesis.notSpokenNotice } : {}),
+    };
   }
 
   const tempDir = createManagedTempDirSync("tts");
@@ -640,7 +796,17 @@ export async function textToSpeech(params: {
     provider: synthesis.provider,
     outputFormat: synthesis.outputFormat,
     voiceCompatible: synthesis.voiceCompatible,
+    ...(synthesis.notice ? { notice: synthesis.notice } : {}),
   };
+}
+
+/**
+ * A few fixed words of why a provider's try failed, for the notice a reply carries. The provider's own message stays
+ * in the log: it can name an endpoint or a key's prefix, which a chat or a channel must never be shown.
+ */
+function failureWords(err: unknown): string {
+  const message = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /abort|timed? ?out/i.test(message) ? "timed out" : "its request failed";
 }
 
 export async function synthesizeSpeech(params: {
@@ -650,43 +816,60 @@ export async function synthesizeSpeech(params: {
   channel?: string;
   overrides?: TtsDirectiveOverrides;
   disableFallback?: boolean;
+  /** The agent speaking: one with a voice of its own is spoken on that voice's provider or not at all. */
+  agentId?: string;
 }): Promise<TtsSynthesisResult> {
-  const setup = resolveTtsRequestSetup({
+  const plan = planSpeech({
     text: params.text,
     cfg: params.cfg,
-    prefsPath: params.prefsPath,
     providerOverride: params.overrides?.provider,
+    agentId: params.agentId,
     disableFallback: params.disableFallback,
   });
-  if ("error" in setup) {
-    return { success: false, error: setup.error };
+  if ("error" in plan) {
+    return { success: false, error: plan.error };
   }
 
-  const { config, providers } = setup;
+  const { config, providers, bound, list } = plan;
   const channelId = resolveChannelId(params.channel);
   const target = channelId && VOICE_BUBBLE_CHANNELS.has(channelId) ? "voice-note" : "audio-file";
 
   const errors: string[] = [];
+  const failed: SpeechAttemptFailure[] = [];
+  if (providers.length === 0) {
+    errors.push(...describeNoSpeechProvider(list));
+  }
 
   for (const provider of providers) {
     const providerStart = Date.now();
     try {
-      const resolvedProvider = resolveReadySpeechProvider({
+      const ready = await resolveReadySpeechProvider({
         provider,
         cfg: params.cfg,
         config,
         errors,
+        onPurpose: bound !== undefined,
+        allowed: bound === undefined && speechRowAllowed(list, provider),
       });
-      if (!resolvedProvider) {
+      if (!ready || "unavailable" in ready) {
+        failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
         continue;
       }
-      const synthesis = await resolvedProvider.synthesize({
+      const synthesis = await ready.provider.synthesize({
         text: params.text,
         cfg: params.cfg,
         config,
         target,
         overrides: params.overrides,
+        ...(ready.connection ? { connection: ready.connection } : {}),
       });
+      // Spoken on a later row than the list's first: say so, with why each row ahead did not.
+      const notice = list
+        ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
+        : undefined;
+      if (notice) {
+        logVerbose(`TTS: ${notice}`);
+      }
       return {
         success: true,
         audioBuffer: synthesis.audioBuffer,
@@ -695,13 +878,20 @@ export async function synthesizeSpeech(params: {
         outputFormat: synthesis.outputFormat,
         voiceCompatible: synthesis.voiceCompatible,
         fileExtension: synthesis.fileExtension,
+        ...(notice ? { notice } : {}),
       };
     } catch (err) {
       errors.push(formatTtsProviderError(provider, err));
+      failed.push({ provider, why: failureWords(err) });
     }
   }
 
-  return buildTtsFailureResult(errors);
+  return {
+    ...buildTtsFailureResult(errors),
+    ...(bound?.why === "agent-voice"
+      ? { notSpokenNotice: notSpokenNotice(bound.provider, params.cfg, failed[0]?.detail ?? failed[0]?.why) }
+      : {}),
+  };
 }
 
 export async function textToSpeechTelephony(params: {
@@ -709,37 +899,48 @@ export async function textToSpeechTelephony(params: {
   cfg: PlayerOneConfig;
   prefsPath?: string;
 }): Promise<TtsTelephonyResult> {
-  const setup = resolveTtsRequestSetup({
-    text: params.text,
-    cfg: params.cfg,
-    prefsPath: params.prefsPath,
-  });
-  if ("error" in setup) {
-    return { success: false, error: setup.error };
+  const plan = planSpeech({ text: params.text, cfg: params.cfg });
+  if ("error" in plan) {
+    return { success: false, error: plan.error };
   }
 
-  const { config, providers } = setup;
+  const { config, providers, list } = plan;
 
   const errors: string[] = [];
+  const failed: SpeechAttemptFailure[] = [];
+  if (providers.length === 0) {
+    errors.push(...describeNoSpeechProvider(list));
+  }
 
   for (const provider of providers) {
     const providerStart = Date.now();
     try {
-      const resolvedProvider = resolveReadySpeechProvider({
+      const ready = await resolveReadySpeechProvider({
         provider,
         cfg: params.cfg,
         config,
         errors,
         requireTelephony: true,
+        onPurpose: false,
+        allowed: speechRowAllowed(list, provider),
       });
-      if (!resolvedProvider?.synthesizeTelephony) {
+      if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
+        failed.push({ provider, why: "it cannot serve now" });
         continue;
       }
-      const synthesis = await resolvedProvider.synthesizeTelephony({
+      const synthesis = await ready.provider.synthesizeTelephony({
         text: params.text,
         cfg: params.cfg,
         config,
+        ...(ready.connection ? { connection: ready.connection } : {}),
       });
+      const notice = list
+        ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
+        : undefined;
+      if (notice) {
+        // A call has no text to carry it: the log says so.
+        logVerbose(`TTS (telephony): ${notice}`);
+      }
 
       return {
         success: true,
@@ -751,6 +952,7 @@ export async function textToSpeechTelephony(params: {
       };
     } catch (err) {
       errors.push(formatTtsProviderError(provider, err));
+      failed.push({ provider, why: failureWords(err) });
     }
   }
 
@@ -761,8 +963,6 @@ export async function listSpeechVoices(params: {
   provider: string;
   cfg?: PlayerOneConfig;
   config?: ResolvedTtsConfig;
-  apiKey?: string;
-  baseUrl?: string;
 }): Promise<SpeechVoiceOption[]> {
   const provider = normalizeSpeechProviderId(params.provider);
   if (!provider) {
@@ -779,13 +979,24 @@ export async function listSpeechVoices(params: {
   if (!resolvedProvider.listVoices) {
     throw new Error(`speech provider ${provider} does not support voice listing`);
   }
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg);
+  if (!connection.ok) {
+    throw new Error(connection.error);
+  }
   return await resolvedProvider.listVoices({
     cfg: params.cfg,
     config,
-    apiKey: params.apiKey,
-    baseUrl: params.baseUrl,
+    ...(connection.connection ? { connection: connection.connection } : {}),
   });
 }
+
+/** A reply's text with a line under it that says something about how it was spoken. */
+function withNotice(text: string | undefined, notice: string): string {
+  return text?.trim() ? `${text.trimEnd()}\n\n${notice}` : notice;
+}
+
+/** A reply after its audio was made, with the line that was added to its text, when one was (a later provider spoke, or an own voice could not). */
+export type SpokenReplyPayload = ReplyPayload & { ttsNotice?: string };
 
 export async function maybeApplyTtsToPayload(params: {
   payload: ReplyPayload;
@@ -796,7 +1007,7 @@ export async function maybeApplyTtsToPayload(params: {
   ttsAuto?: string;
   /** The chat this reply answers: a long reply's summary runs on that chat's account. */
   session?: TtsSummarySession;
-}): Promise<ReplyPayload> {
+}): Promise<SpokenReplyPayload> {
   // Compaction notices are informational UI signals — never synthesise them as speech.
   if (params.payload.isCompactionNotice) {
     return params.payload;
@@ -814,7 +1025,8 @@ export async function maybeApplyTtsToPayload(params: {
 
   const reply = resolveSendableOutboundReplyParts(params.payload);
   const text = reply.text;
-  const directives = parseTtsDirectives(text, config.modelOverrides, config.openai.baseUrl);
+  // A custom OpenAI endpoint takes any voice and model: the connection's own endpoint says whether it is one.
+  const directives = parseTtsDirectives(text, config.modelOverrides, providerEndpoint("openai"));
   if (directives.warnings.length > 0) {
     logVerbose(`TTS: ignored directive overrides (${directives.warnings.join("; ")})`);
   }
@@ -896,6 +1108,8 @@ export async function maybeApplyTtsToPayload(params: {
     return nextPayload;
   }
 
+  // The notice goes under the final reply only: a block or tool payload that is spoken would repeat it for every one.
+  const saysNotice = !params.kind || params.kind === "final";
   const ttsStart = Date.now();
   const result = await textToSpeech({
     text: textForAudio,
@@ -903,9 +1117,11 @@ export async function maybeApplyTtsToPayload(params: {
     prefsPath,
     channel: params.channel,
     overrides: directives.overrides,
+    ...(params.session?.agentId ? { agentId: params.session.agentId } : {}),
   });
 
   if (result.success && result.audioPath) {
+    const notice = saysNotice ? result.notice : undefined;
     lastTtsAttempt = {
       timestamp: Date.now(),
       success: true,
@@ -919,6 +1135,8 @@ export async function maybeApplyTtsToPayload(params: {
     const shouldVoice = channelId !== null && VOICE_BUBBLE_CHANNELS.has(channelId) && result.voiceCompatible === true;
     const finalPayload = {
       ...nextPayload,
+      // Spoken on a later row than the first: the reply says so (once, on the final reply, not on every block).
+      ...(notice ? { text: withNotice(nextPayload.text, notice), ttsNotice: notice } : {}),
       mediaUrl: result.audioPath,
       audioAsVoice: shouldVoice || params.payload.audioAsVoice,
     };
@@ -935,7 +1153,10 @@ export async function maybeApplyTtsToPayload(params: {
 
   const latency = Date.now() - ttsStart;
   logVerbose(`TTS: conversion failed after ${latency}ms (${result.error ?? "unknown"}).`);
-  return nextPayload;
+  // An agent with a voice of its own is never moved to another provider's: the reply stays unspoken, and says why.
+  return result.notSpokenNotice && saysNotice
+    ? { ...nextPayload, text: withNotice(nextPayload.text, result.notSpokenNotice), ttsNotice: result.notSpokenNotice }
+    : nextPayload;
 }
 
 export const _test = {

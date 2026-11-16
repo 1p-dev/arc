@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
@@ -832,21 +833,68 @@ export async function requestDevicePairing(
  * This changes what an APPROVAL does and nothing else. A machine id never
  * approves anything by itself: an operator still says yes to every request,
  * exactly as before.
+ *
+ * `connectedDeviceIds` names the devices with a live connection right now, and
+ * a replacement leaves their rows alone. A live device with the same machine
+ * id is not a reinstall's dead key but a second computer: servers cloned from
+ * one image share `/etc/machine-id`, and without this the second clone to sign
+ * in would revoke the first (Sidekick plan, decided 2026-11-12). Both the
+ * operator's approval and the automatic one pass it; a row whose device is not
+ * connected is replaced as before.
+ *
+ * `forgetReplaced` retires the rows a replacement removes by FORGETTING them
+ * instead of denylisting them. The operator's approval keeps the denylist: a
+ * person looked at the Devices page and said these keys are dead. The automatic
+ * approval has no one looking, and "not connected right now" is also a clone
+ * that is rebooting, so burning its device id would lock it out for good
+ * (`isDeviceRevoked` refuses it at every later sign-in). Forgotten, it signs in
+ * again and pairs afresh.
  */
 export type ApproveDevicePairingOptions = {
   callerScopes?: readonly string[];
   replace?: boolean;
+  connectedDeviceIds?: ReadonlySet<string>;
+  forgetReplaced?: boolean;
 };
+
+/**
+ * Does the name on a retired row belong to the device that replaces it?
+ *
+ * Only when both are the same role on the same platform, and never on Linux.
+ * A reinstall of a Windows or Mac companion is one computer with a new keypair,
+ * so the operator's name for it carries. But a machine id is the device's own
+ * claim, so a claim of a different role or platform is not the computer the name
+ * was given to, and servers cloned from one image share `/etc/machine-id`: the
+ * name of one is not the name of the next, and a Linux server keeps its own,
+ * which defaults to its hostname (Sidekick plan, decided 2026-11-12). Platforms
+ * are compared as the node command policy reads them, so `win32` and `windows`
+ * are one. A device that says nothing about either is compared as saying the
+ * same nothing, which is how reinstalls were always treated.
+ */
+function carriesNameTo(retired: PairedDevice, replacement: PairedDevice): boolean {
+  const platform = normalizePlatformId(replacement.platform, replacement.deviceFamily);
+  if (platform === "linux") {
+    return false;
+  }
+  // A row's `role` is the last one approved and `roles` every one it holds, so
+  // the replacement's role is the same if the row ever held it.
+  const rolesHeld = new Set([...(retired.roles ?? []), retired.role].map((role) => normalizeRole(role)));
+  return (
+    platform === normalizePlatformId(retired.platform, retired.deviceFamily) &&
+    rolesHeld.has(normalizeRole(replacement.role))
+  );
+}
 
 /**
  * Retire the dead keys of the machine that just re-paired.
  *
  * Each target loses its row, its tokens (they live on the row), any pending
- * request it still has open, and joins the revocation denylist -- `revoke: true`,
- * because these are a computer's OLD keys after a reinstall: nothing can ever
- * legitimately present them again, and a still-open browser holding one must
- * not walk back in. That is the opposite of forgetting, which exists so a
- * LIVING computer can pair again under the identity it still has.
+ * request it still has open, and, unless `forget` is set, joins the revocation
+ * denylist -- `revoke: true`, because these are a computer's OLD keys after a
+ * reinstall: nothing can ever legitimately present them again, and a still-open
+ * browser holding one must not walk back in. That is the opposite of forgetting,
+ * which exists so a LIVING computer can pair again under the identity it still
+ * has.
  *
  * The reserved internal identity cannot appear here: it is stored with no
  * machine id at all, so nothing ever matches it as the same machine.
@@ -855,6 +903,8 @@ function replaceSameMachineDevices(params: {
   state: DevicePairingStateFile;
   device: PairedDevice;
   targets: readonly string[];
+  connectedDeviceIds?: ReadonlySet<string>;
+  forget?: boolean;
 }): { replaced: string[]; carriedLabel?: string } {
   const replaced: string[] = [];
   let carriedLabel: string | undefined;
@@ -863,20 +913,28 @@ function replaceSameMachineDevices(params: {
     if (!targetId || targetId === normalizeDeviceId(params.device.deviceId)) {
       continue;
     }
+    if (params.connectedDeviceIds?.has(targetId)) {
+      // Connected right now, so its key is alive: a clone, not a reinstall.
+      continue;
+    }
     const target = params.state.pairedByDeviceId[targetId];
     if (!target) {
       continue;
     }
     // The name the operator gave the computer belongs to the computer, not to
-    // the keypair that died with the reinstall.
-    carriedLabel ??= target.label;
+    // the keypair that died with the reinstall, when it is the same computer.
+    if (carriesNameTo(target, params.device)) {
+      carriedLabel ??= target.label;
+    }
     delete params.state.pairedByDeviceId[targetId];
     for (const [pendingId, pending] of Object.entries(params.state.pendingById)) {
       if (normalizeDeviceId(pending.deviceId) === targetId) {
         delete params.state.pendingById[pendingId];
       }
     }
-    params.state.revokedDeviceIds.add(targetId);
+    if (!params.forget) {
+      params.state.revokedDeviceIds.add(targetId);
+    }
     replaced.push(targetId);
   }
   return { replaced, carriedLabel };
@@ -972,7 +1030,13 @@ export async function approveDevicePairing(
     const { replaced, carriedLabel } =
       options?.replace === false || !pending.sameMachineAs?.length
         ? { replaced: [] as string[], carriedLabel: undefined }
-        : replaceSameMachineDevices({ state, device, targets: pending.sameMachineAs });
+        : replaceSameMachineDevices({
+            state,
+            device,
+            targets: pending.sameMachineAs,
+            connectedDeviceIds: options?.connectedDeviceIds,
+            forget: options?.forgetReplaced === true,
+          });
     device.label ??= carriedLabel;
     state.pairedByDeviceId[device.deviceId] = device;
     await persistState(state, baseDir);

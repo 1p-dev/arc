@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { teamChatReplyTool } from "../team-chat/reply-tool.js";
 
 /**
  * Queue the typed guidance before AgentSession starts the prompt. Pi emits the
@@ -14,7 +15,7 @@ export function queueTrailingTeamChatGuidance(
     now?: number;
   },
 ): AgentMessage | undefined {
-  const guidance = buildTeamChatGuidanceSystemEntry(params);
+  const guidance = buildTeamChatGuidanceSystemEntry({ ...params, replyTool: teamChatReplyTool(params.teamChat) });
   if (!guidance) {
     return undefined;
   }

@@ -230,9 +230,9 @@ describe("modelsStatusCommand auth overview", () => {
     expect(anthropic?.profiles.labels.join(" ")).toContain("OAuth");
     expect(anthropic?.profiles.labels.join(" ")).toContain("...");
 
+    // A key in the environment is no auth source: it never calls a provider (one-provider-connection, phase 7).
     const openai = providers.find((p) => p.provider === "openai");
-    expect(openai?.env?.source).toContain("OPENAI_API_KEY");
-    expect(openai?.env?.value).toContain("...");
+    expect(openai?.env).toBeUndefined();
 
     expect((payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("anthropic"))).toBe(true);
     expect((payload.auth.providersWithOAuth as string[]).some((e) => e.startsWith("openai-codex"))).toBe(true);

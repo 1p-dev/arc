@@ -7,14 +7,16 @@
  * notes from everything it sends to a channel (`infra/outbound/progress-notes.ts`
  * and the voice paths), so a channel never receives one.
  *
- * Two places carry the rule. `nano-narration` is in every agent's base prompt
- * on every turn; each channel skill says it again where the agent reads that
- * channel's rules, because the older rule there ("no `[*]` lines on this
- * channel") is what the agent would otherwise follow. A channel skill added
- * later is held to the same.
+ * The channel skills carry the rule, each loaded by the surface the turn is
+ * read on (`routing/turn-surface.ts`): `channel-webchat` holds the narration
+ * rules in full, and every other channel skill says to narrate in notes there
+ * too, because the older rule there ("no `[*]` lines on this channel") is what
+ * the agent would otherwise follow. A channel skill added later is held to the
+ * same. No nano skill carries them (Frank, 2026-11-10), so a helper's chat
+ * that nobody reads pays for none of it.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -31,12 +33,13 @@ const NOT_A_REPLY_CHANNEL = new Set([
 ]);
 
 describe("progress notes on every channel", () => {
-  it("nano-narration writes narration as notes on every channel and says Player One keeps them off channels", () => {
-    const narration = read("runtime/assets/skill-data/nano-narration/SKILL.md");
-    expect(narration).toContain("Put each narration sentence on its own line starting with `[*]`, on every channel.");
-    expect(narration).toContain("Player One removes them from everything it sends to a channel");
-    expect(narration).not.toContain("never start a line with `[*]`");
-    expect(narration).not.toContain("belongs to the Player One web chat alone");
+  it("the web chat's skill holds the narration rules, and no base-prompt skill does", () => {
+    const webchat = read("runtime/assets/skills/channel-webchat/SKILL.md");
+    expect(webchat).toContain("**Open each turn the operator sends with one note**");
+    expect(webchat).toContain("**At most four tool calls in a row without a note,**");
+    expect(webchat).toContain("**Leave private pre-flights without a note,**");
+    expect(webchat).not.toContain("never start a line with `[*]`");
+    expect(existsSync(join(root, "runtime/assets/skill-data/nano-narration"))).toBe(false);
   });
 
   it("the skill for every channel the agent replies through says to narrate in notes there too", () => {

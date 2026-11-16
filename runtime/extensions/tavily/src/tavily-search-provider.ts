@@ -1,12 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import {
-  enablePluginInConfig,
-  getScopedCredentialValue,
-  resolveProviderWebSearchPluginConfig,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
-  type WebSearchProviderPlugin,
-} from "player-one/plugin-sdk/provider-web-search";
+import { enablePluginInConfig, type WebSearchProviderPlugin } from "player-one/plugin-sdk/provider-web-search";
+import { testTavilyAccount } from "./tavily-account-test.js";
 import { runTavilySearch } from "./tavily-client.js";
 
 const GenericTavilySearchSchema = Type.Object(
@@ -28,30 +22,24 @@ export function createTavilyWebSearchProvider(): WebSearchProviderPlugin {
     id: "tavily",
     label: "Tavily Search",
     hint: "Structured results with domain filters and AI answer summaries",
-    credentialLabel: "Tavily API key",
-    envVars: ["TAVILY_API_KEY"],
-    placeholder: "tvly-...",
-    signupUrl: "https://tavily.com/",
+    connection: "tavily",
     autoDetectOrder: 70,
-    credentialPath: "plugins.entries.tavily.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.tavily.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "tavily"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "tavily", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "tavily")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "tavily", "apiKey", value);
-    },
+    testAccount: testTavilyAccount,
     applySelectionConfig: (config) => enablePluginInConfig(config, "tavily").config,
-    createTool: (ctx) => ({
+    createTool: () => ({
       description:
         "Search the web using Tavily. Returns structured results with snippets. Use tavily_search for Tavily-specific options like search depth, topic filtering, or AI answers.",
       parameters: GenericTavilySearchSchema,
-      execute: async (args) =>
-        await runTavilySearch({
-          cfg: ctx.config,
+      execute: async (args, connection) => {
+        if (!connection) {
+          throw new Error("web_search (tavily) ran without its connection");
+        }
+        return await runTavilySearch({
+          connection,
           query: typeof args.query === "string" ? args.query : "",
           maxResults: typeof args.count === "number" ? args.count : undefined,
-        }),
+        });
+      },
     }),
   };
 }

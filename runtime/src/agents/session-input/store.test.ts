@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import { createSessionInputQueueStore, dropQueuedSessionInputsForJob, hasQueuedSessionInput } from "./store.js";
+import {
+  createSessionInputQueueStore,
+  dropQueuedSessionInputsForJob,
+  dropQueuedSessionInputsForSession,
+  hasQueuedSessionInput,
+  stampQueuedSessionInputOrigins,
+} from "./store.js";
 
 function createStore() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -18,6 +24,54 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
+  it("stamps the messages an older build queued with their source's origin, and nothing else", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const from = (sourceSessionKey: string, origin?: "contact") => ({
+      kind: "inter_session" as const,
+      sourceSessionKey,
+      sourceTool: "teammate",
+      ...(origin ? { origin } : {}),
+    });
+    store.enqueue({
+      sessionKey: "agent:main:a",
+      idempotencyKey: "from-helper",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:subagent:helper") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:b",
+      idempotencyKey: "from-root",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:main") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:c",
+      idempotencyKey: "stamped",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:subagent:helper", "contact") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:d",
+      idempotencyKey: "system",
+      input: { kind: "system", type: "tool-call-recovery", text: "Recover." },
+    });
+    const sources = new Map([["agent:main:subagent:helper", "operator" as const]]);
+    const inputOf = (sessionKey: string) => {
+      const row = db.prepare("SELECT payload_json FROM session_input_queue WHERE session_key = ?").get(sessionKey) as {
+        payload_json: string;
+      };
+      return (JSON.parse(row.payload_json) as { input: { inputProvenance?: { origin?: string } } }).input;
+    };
+
+    expect(stampQueuedSessionInputOrigins(db, (key) => sources.get(key))).toBe(1);
+    expect(inputOf("agent:main:a").inputProvenance?.origin).toBe("operator");
+    // A source that shows no origin leaves its message outside, for its own turn.
+    expect(inputOf("agent:main:b").inputProvenance).not.toHaveProperty("origin");
+    expect(inputOf("agent:main:c").inputProvenance?.origin).toBe("contact");
+    expect(inputOf("agent:main:d")).not.toHaveProperty("inputProvenance");
+
+    // A second pass has nothing left to stamp (the migration runs it once).
+    expect(stampQueuedSessionInputOrigins(db, (key) => sources.get(key))).toBe(0);
+  });
+
   it("reports pending work by exact session key for chat activity", () => {
     const { db, store } = createStore();
     openDatabases.push(db);
@@ -345,6 +399,56 @@ describe("session input queue store", () => {
     ).toThrow("run authority requires a deferred system input");
   });
 
+  // The restart continuation is queued at boot, after whatever the last
+  // process left in the chat's queue, and still runs first.
+  it("queues an at-most-once input ahead of what its chat already holds", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const sessionKey = "agent:main:restart-order";
+    for (const [chat, idempotencyKey] of [
+      ["agent:main:another-chat", "another-chat-1"],
+      [sessionKey, "held-through-the-restart-1"],
+      [sessionKey, "held-through-the-restart-2"],
+    ] as const) {
+      store.enqueue({ sessionKey: chat, idempotencyKey, input: { kind: "user", text: "Held" } }, { now: 1 });
+    }
+    store.enqueue(
+      {
+        sessionKey,
+        idempotencyKey: "interrupted-run:gateway-restart",
+        input: { kind: "system", type: "gateway-restart", text: "Resume after restart" },
+        consumeOnClaim: true,
+      },
+      { now: 2 },
+    );
+
+    const claimOrder: string[] = [];
+    for (let now = 3; store.countQueued() > 0; now += 1) {
+      const claimed = store.claimReadyHeads({ owner: "worker", now, leaseMs: 50, limit: 1 });
+      expect(claimed).toHaveLength(1);
+      for (const item of claimed) {
+        claimOrder.push(item.idempotencyKey);
+        if (!item.consumedOnClaim) {
+          store.finish({
+            deliveryId: item.deliveryId,
+            owner: "worker",
+            sessionKey: item.sessionKey,
+            idempotencyKey: item.idempotencyKey,
+            outcome: "processed",
+            now,
+          });
+        }
+      }
+    }
+
+    expect(claimOrder).toEqual([
+      "interrupted-run:gateway-restart",
+      "another-chat-1",
+      "held-through-the-restart-1",
+      "held-through-the-restart-2",
+    ]);
+  });
+
   it("atomically receipts and removes at-most-once input in its claim transaction", () => {
     const { db, store } = createStore();
     openDatabases.push(db);
@@ -484,5 +588,55 @@ describe("dropping a job's queued deliveries", () => {
 
     expect(dropQueuedSessionInputsForJob(db, "job-e", { now: 2 })).toEqual({ dropped: 0, leased: 0 });
     expect(store.countQueued()).toBe(1);
+  });
+});
+
+// Arc lane F review, finding 3: what was queued for a halted session before
+// its manager stopped it would arrive after the stop notice and read as fresh
+// work. It is dropped; what its manager sends after the halt is kept.
+describe("dropping a halted session's queued inputs", () => {
+  const HALTED = "agent:main:subagent:a2a-halted";
+  const input = (text: string) => ({ kind: "user" as const, text });
+
+  it("drops what was queued before the halt, and keeps what came after and every other session's", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      { sessionKey: HALTED, idempotencyKey: "fired-timer", input: input("Check on the worker") },
+      { now: 1 },
+    );
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "exec-exit", input: input("Exec completed") }, { now: 2 });
+    store.enqueue(
+      { sessionKey: "agent:main:subagent:a2a-other", idempotencyKey: "other", input: input("Hi") },
+      { now: 1 },
+    );
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "resume", input: input("Carry on") }, { now: 10 });
+
+    expect(dropQueuedSessionInputsForSession(db, HALTED, { queuedBefore: 5, now: 6 })).toEqual({
+      dropped: 2,
+      leased: 0,
+    });
+
+    expect(
+      (
+        db.prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
+          idempotency_key: string;
+        }>
+      ).map((row) => row.idempotency_key),
+    ).toEqual(["other", "resume"]);
+    expect(store.deliveryStatus({ sessionKey: HALTED, idempotencyKey: "fired-timer" }, { now: 7 })).toMatchObject({
+      status: "dropped",
+    });
+  });
+
+  it("leaves a delivery a drainer holds a live lease on", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HALTED, idempotencyKey: "held", input: input("In hand") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 });
+    expect(dropQueuedSessionInputsForSession(db, HALTED, { queuedBefore: 5, now: 6 })).toEqual({
+      dropped: 0,
+      leased: 1,
+    });
   });
 });

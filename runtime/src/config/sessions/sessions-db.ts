@@ -3,8 +3,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { recordLoopHolder } from "../../infra/loop-holders.js";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
 import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
@@ -34,7 +35,8 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
+const readSessionsSchema = readSettingsSchema("sessions_meta", "value_json");
 
 /**
  * A single whole-store read above this many milliseconds is logged with its
@@ -204,6 +206,63 @@ function quarantineMalformedSessionRows(db: DatabaseSync): number {
     | undefined;
   db.exec(`DELETE FROM sessions WHERE json_valid(data_json) = 0;`);
   return Number(moved?.n ?? 0);
+}
+
+/** Set once the rows' `arcRole` has been renamed to `role`. */
+const ARC_ROLE_RENAMED_MARKER = "arc_role_renamed_to_role";
+
+/**
+ * The one-time rename of a row's `arcRole` to `role` (2026-11-11, the unified
+ * role: a session's role is a core field, free text, and the stored Arc role
+ * is renamed to it with no alias, so nothing reads the old name after this).
+ *
+ * Gated on its own marker in `sessions_meta`, not on the schema version, for
+ * the reason the v6 block gives: another lane's step in the same round would
+ * number itself past or below this one. `SCHEMA_VERSION` still moves to 8,
+ * for the record and so that the store is copied before this rewrite
+ * (`copyStoreBeforeMigration`, taken only when the stored version is behind). One UPDATE in one transaction with the
+ * marker, so a crash leaves either both or neither, and a rerun finds nothing
+ * to move. A row that already has a `role` keeps it (`json_insert` never
+ * overwrites); its `arcRole` is dropped all the same. A malformed blob is left
+ * alone: the CASE keeps `json_type` from running on it, and the `instr`
+ * prefilter keeps the JSON parse off every row that never had the key.
+ */
+function renameArcRoleToRoleOnce(db: DatabaseSync): void {
+  const done = db.prepare(`SELECT 1 FROM sessions_meta WHERE key = ?`).get(ARC_ROLE_RENAMED_MARKER);
+  if (done) {
+    return;
+  }
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const result = db
+      .prepare(
+        `UPDATE sessions
+            SET data_json = json_remove(
+                  json_insert(data_json, '$.role', json_extract(data_json, '$.arcRole')),
+                  '$.arcRole')
+          WHERE instr(data_json, '"arcRole"') > 0
+            AND CASE WHEN json_valid(data_json) THEN json_type(data_json, '$.arcRole') IS NOT NULL ELSE 0 END`,
+      )
+      .run();
+    db.prepare(
+      `INSERT INTO sessions_meta (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(ARC_ROLE_RENAMED_MARKER, JSON.stringify(Date.now()));
+    db.exec("COMMIT");
+    const moved = Number(result.changes ?? 0);
+    if (moved > 0) {
+      log.info(`renamed arcRole to role on ${moved} session row(s)`);
+    }
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open: BEGIN itself failed (the write lock was busy).
+    }
+    // Degrade, do not crash-loop: the store opens, the rows keep `arcRole`,
+    // and the next open tries again.
+    log.warn(`arcRole rename not applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 function migrate(db: DatabaseSync): void {
@@ -507,6 +566,7 @@ function migrate(db: DatabaseSync): void {
       }
     }
   }
+  renameArcRoleToRoleOnce(db);
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)
@@ -588,6 +648,12 @@ function open(): StoreState | null {
         fs.mkdirSync(path.dirname(file), { recursive: true });
       }
       db = new sqlite.DatabaseSync(file);
+      // A file this build would migrate is copied first, before the WAL pragma
+      // writes to it. The copy is synchronous and this open is lazy, so it can
+      // land on the first session call of a serving gateway, once per schema
+      // change (its log line carries the time it took). A copy that cannot be
+      // made leaves the file unmigrated and the store unavailable, below.
+      copyStoreBeforeMigration({ db, file, codeVersion: SCHEMA_VERSION, readStoredVersion: readSessionsSchema });
       db.exec("PRAGMA journal_mode = WAL;");
       db.exec(`PRAGMA busy_timeout = ${SESSIONS_DB_BUSY_TIMEOUT_MS};`);
       // NORMAL preserves database consistency in WAL mode while avoiding an

@@ -62,9 +62,7 @@ export default definePluginEntry({
       },
       normalizeResolvedModel: ({ model }) => applyMimoThinkingCompat(model),
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKeyFromConfigAndStore({
-          envDirect: [ctx.env.XIAOMI_API_KEY],
-        });
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async () => ({

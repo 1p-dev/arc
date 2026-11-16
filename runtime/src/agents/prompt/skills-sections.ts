@@ -47,7 +47,14 @@ export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLo
     return "";
   }
 
-  return joinPromptFileBlocks(skills.map((s) => renderPromptFileBlock(skillFileLabel(s), stripFrontmatter(s.content))));
+  return joinPromptFileBlocks(skills.map(renderForceLoadedSkill));
+}
+
+type ForceLoadedSkill = Pick<ResolvedSkillVisibility["forceLoaded"][number], "name" | "content" | "path">;
+
+/** One force-loaded skill exactly as the prompt gives it; `pins` weighs a pinned skill by it. */
+export function renderForceLoadedSkill(skill: ForceLoadedSkill): string {
+  return renderPromptFileBlock(skillFileLabel(skill), stripFrontmatter(skill.content));
 }
 
 /**
@@ -57,7 +64,7 @@ export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLo
  * leak the layout and differ between a k8s tenant and bare metal for byte
  * identical content.
  */
-function skillFileLabel(skill: ResolvedSkillVisibility["forceLoaded"][number]): string {
+function skillFileLabel(skill: ForceLoadedSkill): string {
   const file = skill.path ? nodePath.basename(skill.path) : "SKILL.md";
   return `${skill.name}/${file}`;
 }

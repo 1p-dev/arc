@@ -104,6 +104,7 @@ import { installWorkerLedgerHooks } from "../../jobs/orchestrator/worker-ledger-
 import { startResourcePressureWatcher } from "../../jobs/resource/pressure-watcher.js";
 // RPC groups (one module per `<namespace>.*`)
 import { registerJobRpcs } from "../../jobs/rpc-job.js";
+import { startJournalPrune } from "../../journal/prune.js";
 import { createMemorySpaceProviderService } from "../../knowledge/memory-space-provider.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 // Glue: each helper owns its block end-to-end. The slim register() below is
@@ -130,6 +131,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installPublicChatMarkHooks } from "../../sessions/public-chat-mark-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
+import { hasSessionBelow } from "../../sessions/session-subtree.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
@@ -360,7 +362,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (platform-tests/unit/agent-tool-reachability-inventory.test.ts).
   const tools: { registerTool: (factory: CoreToolFactory) => void } = api;
 
-  bootTimeSync("vault:reference-sources", () => registerPlayerOneVaultReferenceSources(stateDir));
+  bootTimeSync("vault:reference-sources", () => registerPlayerOneVaultReferenceSources());
   // Wire the global tagged-logger sink so tools executed via the tool
   // registry (which don't receive `api` per call) can emit structured
   // [orch]/[task-claim]/etc. log lines without threading the logger
@@ -379,8 +381,11 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (runtime/src/gateway/player-one-http/, chunk 23, ruling R1).
 
   // Keep user-facing background-work claims tied to a coordinator or helper
-  // turn that the runtime durably accepted during this conversation turn.
-  installUnattendedPromiseGuard(api);
+  // turn that the runtime durably accepted during this conversation turn. A
+  // sentence that only reports a start is held against the sessions the
+  // runtime holds below the speaker, so a report about an earlier turn's
+  // worker is not struck.
+  installUnattendedPromiseGuard(api, { hasSessionBelow });
 
   // subagent_ended hook: nudge a worker that ended its run without
   // closing a claimed task (silent-exit recovery). Reuses the
@@ -793,6 +798,17 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
     } catch (err) {
       api.logger?.error?.(
         `[vault] audit trim start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+      );
+    }
+  });
+  // Only a timer: the arc journal's prune, every 10 minutes on the maintenance
+  // scheduler, its first pass 10 minutes after the scheduler starts (journal/prune.ts).
+  void bootRun("journal:prune", async () => {
+    try {
+      startJournalPrune();
+    } catch (err) {
+      api.logger?.error?.(
+        `[journal] prune start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       );
     }
   });

@@ -23,6 +23,7 @@ import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
@@ -48,9 +49,18 @@ import {
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
+import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
-import { createPlayerOneCompactionContinuationGate } from "../compaction-scheduler.js";
+import type { CompactionRoute } from "../compaction-request.js";
+import {
+  askedCompactionSource,
+  type AskedCompactionCause,
+  createPlayerOneCompactionContinuationGate,
+  isAskedCompactionCause,
+  type PlayerOneCompactionRequest,
+} from "../compaction-scheduler.js";
 import { recordCompactionEdge } from "../compaction-service.js";
+import { emitCompactionActivity } from "../compaction-status.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
@@ -100,7 +110,9 @@ import {
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
+import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -110,10 +122,16 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
+import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
+import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
+import { isEndOfTurnTrigger } from "./run/compaction-trigger.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { persistSessionLastTurn } from "./run/session-last-turn-store.js";
+import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
@@ -399,11 +417,28 @@ function buildCompactionImpossibleFitRunResult(params: {
   };
 }
 
-export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
+export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
   assertEngramExecutionAdmission({
-    agentId: params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
-    sessionKey: params.sessionKey,
+    agentId: input.agentId ?? (input.sessionKey ? resolveAgentIdFromSessionKey(input.sessionKey) : undefined),
+    sessionKey: input.sessionKey,
   });
+  // Where this turn came from, read once and held for the run
+  // (agents/turn-origin.ts). The message that starts it carries its own
+  // origin from here on, persisted with it, unless it already had one. A turn
+  // with no provenance keeps it as its run's `messageOrigin`, so the session's
+  // last turn records it for the runtime's own entries that continue it.
+  const turnOrigin = readTurnOrigin(input);
+  const params: RunEmbeddedPiAgentParams = input.inputProvenance
+    ? { ...input, inputProvenance: stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin) }
+    : turnOrigin.messageOrigin && !input.messageOrigin
+      ? { ...input, messageOrigin: turnOrigin.messageOrigin }
+      : input;
+  // What shaped this turn's request, for a run that only compacts to repeat
+  // (run/session-last-turn.ts).
+  recordSessionLastTurn(params);
+  // A turn queued cancels the session's idle check; its end arms it again
+  // from the row (agents/compaction-idle-turns.ts).
+  noteIdleTurnQueued(params);
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
@@ -439,6 +474,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
+  // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
+  const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.
@@ -689,6 +727,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               cfg: params.config,
               store: authStore,
               provider,
+              // Chat picks an account by itself, so one kept out of automatic
+              // use leaves the order, unless the user named it for this chat.
+              routableFor: "chat",
+              ...(preferredProfileId && preferredSource === "user" ? { named: [preferredProfileId] } : {}),
             });
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
@@ -1227,6 +1269,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
+                  routableFor: "chat",
                 });
                 announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {
@@ -1432,7 +1475,97 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               stopRuntimeAuthRefreshTimer();
               throw error;
             }
+            // A compaction the operator or the agent asked for while this turn
+            // ran, not yet served: set when an attempt ends with it pending and
+            // cleared when the run compacts. Still set when the run ends (it
+            // aborted, failed or retried past it), it is queued after the turn,
+            // so a press is never lost.
+            let unservedAskedCompaction: AskedCompactionCause | undefined;
+            // A run that only compacts, queued on the session's lane behind
+            // this one (run/end-of-turn-compaction.ts): the trigger crossed on
+            // the last reply, or an asked-for compaction the turn did not
+            // serve. Not awaited beyond the module's load: it waits for the
+            // lane this run holds.
+            const queueCompactionAfterTurn = async (queued: {
+              route: CompactionRoute;
+              askedBy?: "user" | "agent";
+              request?: PlayerOneCompactionRequest;
+            }) => {
+              const sessionKey = params.sessionKey?.trim();
+              if (!sessionKey) {
+                return;
+              }
+              const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
+              void queueEndOfTurnCompaction({
+                sessionKey,
+                sessionId: params.sessionId,
+                route: queued.route,
+                ...(queued.askedBy ? { askedBy: queued.askedBy } : {}),
+                compactor: {
+                  ...buildEmbeddedCompactionRuntimeContext({
+                    sessionKey: params.sessionKey,
+                    messageChannel: params.messageChannel,
+                    messageProvider: params.messageProvider,
+                    agentAccountId: params.agentAccountId,
+                    currentChannelId: params.currentChannelId,
+                    currentThreadTs: params.currentThreadTs,
+                    currentMessageId: params.currentMessageId,
+                    authProfileId: lastProfileId,
+                    workspaceDir: resolvedWorkspace,
+                    agentDir,
+                    config: params.config,
+                    skillsSnapshot: params.skillsSnapshot,
+                    senderIsOwner: params.senderIsOwner,
+                    ownerAuthoritySource: params.ownerAuthoritySource,
+                    senderId: params.senderId,
+                    provider,
+                    modelId,
+                    thinkLevel,
+                    reasoningLevel: params.reasoningLevel,
+                    bashElevated: params.bashElevated,
+                    extraSystemPrompt: params.extraSystemPrompt,
+                    ownerNumbers: params.ownerNumbers,
+                  }),
+                  sessionId: params.sessionId,
+                  sessionFile: params.sessionFile,
+                  groupId: params.groupId,
+                  groupChannel: params.groupChannel,
+                  groupSpace: params.groupSpace,
+                  spawnedBy: params.spawnedBy,
+                  allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                  tokenBudget: ctxInfo.tokens,
+                  ...(queued.request?.measuredPromptTokens !== undefined
+                    ? { currentTokenCount: queued.request.measuredPromptTokens }
+                    : {}),
+                  trigger: "local_player_one",
+                  ...(queued.request ? { triggerPolicy: queued.request.boundaries.diagnostics } : {}),
+                },
+              });
+            };
             try {
+              // A run that only compacts stops here when it cannot compact on the
+              // route it was asked for, before any request leaves.
+              const compactOnlyRefusal = params.compactOnly
+                ? decideCompactOnlyRoute({
+                    onlyRoute: params.compactOnly.onlyRoute === true,
+                    asked: { provider: params.provider, model: params.model, authProfileId: params.authProfileId },
+                    resolved: { provider, model: modelId, authProfileId: lastProfileId },
+                    engineOwnsCompaction: contextEngine.info.ownsCompaction === true,
+                  })
+                : undefined;
+              if (compactOnlyRefusal) {
+                log.info(
+                  `evt=compact_only_refused reason=${compactOnlyRefusal.compacted ? "none" : compactOnlyRefusal.reason} ` +
+                    `runId=${params.runId} model=${provider}/${modelId}`,
+                );
+                return {
+                  meta: {
+                    durationMs: Date.now() - started,
+                    agentMeta: { sessionId: params.sessionId, provider, model: modelId },
+                  },
+                  compactOnly: compactOnlyRefusal,
+                };
+              }
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
@@ -1578,6 +1711,13 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   activeRunContext.activeProvider = provider;
                   activeRunContext.activeModel = modelId;
                 }
+                // A compaction signal an earlier attempt of this run opened, and
+                // no compaction ended, ends before the next attempt starts.
+                closeCompactionCallSignalIfOpen({
+                  sessionKey: params.sessionKey,
+                  runId: params.runId,
+                  aborted: params.abortSignal?.aborted === true,
+                });
                 const attempt = await runEmbeddedAttempt({
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
@@ -1625,7 +1765,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
-                  suppressPlayerOneCompaction: playerOneCompactionContinuationGate.consumeThresholdSuppression(),
+                  compactionTriggerDisarmed: playerOneCompactionContinuationGate.consumeTriggerDisarm(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
                   inputSystemEntry: params.inputSystemEntry,
@@ -1689,6 +1829,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   bootstrapPromptWarningSignature:
                     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                   promptDryRun: params.promptDryRun,
+                  compactOnly: params.compactOnly,
                 });
                 // A dry run (`run/prompt-dry-run.ts`) answered itself: nothing
                 // was dispatched, so there is no result to assess, no account
@@ -1703,6 +1844,74 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       agentMeta: { sessionId: attempt.sessionIdUsed, provider, model: modelId },
                     },
                     ...(attempt.promptDryRun ? { promptDryRun: attempt.promptDryRun } : {}),
+                  };
+                }
+                // A run that only compacts (`run/compact-only.ts`) made its one
+                // request, the compaction call, and stores what it made. It
+                // never retries, rotates or falls back: whoever started it
+                // decides what a skip means.
+                if (params.compactOnly) {
+                  const compactOnly: CompactOnlyOutcome = attempt.compactionCacheCallCheckpoint
+                    ? await storeCompactOnlyCheckpoint({
+                        contextEngine,
+                        runtimeContext: buildEmbeddedCompactionRuntimeContext({
+                          sessionKey: params.sessionKey,
+                          messageChannel: params.messageChannel,
+                          messageProvider: params.messageProvider,
+                          agentAccountId: params.agentAccountId,
+                          currentChannelId: params.currentChannelId,
+                          currentThreadTs: params.currentThreadTs,
+                          currentMessageId: params.currentMessageId,
+                          authProfileId: lastProfileId,
+                          workspaceDir: resolvedWorkspace,
+                          agentDir,
+                          config: params.config,
+                          skillsSnapshot: params.skillsSnapshot,
+                          senderIsOwner: params.senderIsOwner,
+                          ownerAuthoritySource: params.ownerAuthoritySource,
+                          senderId: params.senderId,
+                          provider,
+                          modelId,
+                          thinkLevel,
+                          reasoningLevel: params.reasoningLevel,
+                          bashElevated: params.bashElevated,
+                          extraSystemPrompt: params.extraSystemPrompt,
+                          ownerNumbers: params.ownerNumbers,
+                        }),
+                        request: params.compactOnly,
+                        checkpoint: attempt.compactionCacheCallCheckpoint,
+                        runId: params.runId,
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                        sessionFile: params.sessionFile,
+                        tokenBudget: ctxInfo.tokens,
+                      })
+                    : {
+                        compacted: false,
+                        reason: attempt.compactOnlySkipReason ?? "call_not_made",
+                        ...(attempt.promptError ? { detail: "attempt_failed" } : {}),
+                      };
+                  if (!compactOnly.compacted) {
+                    // The call's live signal opened under the service's latch,
+                    // which no compaction edge closes when nothing was stored.
+                    emitCompactionActivity({
+                      runId: params.runId,
+                      phase: "end",
+                      completed: false,
+                      episodeId: params.compactOnly.operationId,
+                    });
+                  }
+                  log.info(
+                    `evt=compact_only_end compacted=${compactOnly.compacted}` +
+                      `${compactOnly.compacted ? "" : ` reason=${compactOnly.reason}`} ` +
+                      `runId=${params.runId} model=${provider}/${modelId}`,
+                  );
+                  return {
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta: { sessionId: attempt.sessionIdUsed, provider, model: modelId },
+                    },
+                    compactOnly,
                   };
                 }
 
@@ -1729,6 +1938,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 // reflects current context usage, not accumulated tool-loop usage.
                 lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
                 lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                // Asked for while the turn ran and still pending: served below
+                // if the run compacts, else queued after the turn when it ends.
+                const pendingCause = attempt.playerOneCompactionRequest?.cause;
+                if (isAskedCompactionCause(pendingCause)) {
+                  unservedAskedCompaction = pendingCause;
+                }
                 const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
                 autoCompactionCount += attemptCompactionCount;
                 // The agent switched its own model and the turn stopped at a
@@ -1880,7 +2095,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     // notified even on overflow-recovery compactions.
                     const overflowEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
                     const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
-                    const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
+                    // The episode the attempt's compaction call opened, when it made
+                    // one: this compaction is that call's, and one id names it to the
+                    // chat and on every entry (run/compaction-call-signal.ts).
+                    const overflowCompactionOperationId =
+                      readCompactionCallSignalEpisodeId({ sessionKey: params.sessionKey, runId: params.runId }) ??
+                      `${params.runId}:${overflowDiagId}`;
                     let durableOverflowCompactionStarted = false;
                     // Named on the live push, so the listeners do not walk the
                     // session index to find the session from the file path.
@@ -1953,11 +2173,16 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                           ownerNumbers: params.ownerNumbers,
                         }),
                         runId: params.runId,
+                        operationId: overflowCompactionOperationId,
                         trigger: "overflow",
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         diagId: overflowDiagId,
                         attempt: overflowCompactionAttempts,
                         maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
+                        // The attempt already made the summary from the turn's own request.
+                        ...(attempt.compactionCacheCallCheckpoint
+                          ? { cacheCallCheckpoint: attempt.compactionCacheCallCheckpoint }
+                          : {}),
                       };
                       compactResult = await contextEngine.compact({
                         sessionId: params.sessionId,
@@ -2445,15 +2670,58 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   logAssistantFailoverDecision("surface_error");
                 }
 
+                // The session's trigger crossed on the turn's last reply: a run
+                // that only compacts is queued behind this one on the session's
+                // lane, and this run returns its reply without waiting for it
+                // (run/end-of-turn-compaction.ts). Not awaited: it waits for
+                // the lane this run holds.
+                const compactAfterTurn =
+                  isEndOfTurnTrigger({
+                    request: attempt.playerOneCompactionRequest,
+                    paused: attempt.playerOneCompactionPaused === true,
+                    sessionKey: params.sessionKey,
+                  }) &&
+                  !aborted &&
+                  !promptError &&
+                  lastAssistant?.stopReason !== "error";
+                if (compactAfterTurn) {
+                  // A compaction after the turn serves whatever was asked of it too.
+                  unservedAskedCompaction = undefined;
+                  await queueCompactionAfterTurn({
+                    route: {
+                      provider: lastAssistant?.provider ?? provider,
+                      model: lastAssistant?.model ?? modelId,
+                      ...(lastProfileId ? { authProfileId: lastProfileId } : {}),
+                    },
+                    ...(attempt.playerOneCompactionRequest ? { request: attempt.playerOneCompactionRequest } : {}),
+                  });
+                }
+
                 if (
+                  !compactAfterTurn &&
                   attempt.playerOneCompactionRequest &&
                   !aborted &&
                   !promptError &&
                   (attempt.playerOneCompactionPaused || lastAssistant?.stopReason !== "error")
                 ) {
                   const request = attempt.playerOneCompactionRequest;
-                  const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
+                  // The run compacts now: whatever was asked of this turn is served.
+                  unservedAskedCompaction = undefined;
+                  // Asked for by the agent or by the operator while the turn ran.
+                  const askedFor = isAskedCompactionCause(request.cause);
+                  // The output floor and an asked-for compaction compact now,
+                  // below any threshold, as a manual /compact does. The
+                  // session's trigger compacts to its threshold, mid-turn at the
+                  // seam or, crossed on the last reply, as the turn ends.
+                  const forcedCompaction = request.cause === "output_allowance_exhausted" || askedFor;
                   const localCompactionDiagId = createCompactionDiagId();
+                  // The episode the attempt's compaction call opened, when it made
+                  // one: this compaction is that call's, so the run's edges and the
+                  // compactor under it write under the id the chat was told
+                  // (run/compaction-call-signal.ts).
+                  const localCompactionOperationId =
+                    readCompactionCallSignalEpisodeId({ sessionKey: params.sessionKey, runId: params.runId }) ??
+                    `${params.runId}:${localCompactionDiagId}`;
                   const localRuntimeContext = {
                     ...buildEmbeddedCompactionRuntimeContext({
                       sessionKey: params.sessionKey,
@@ -2481,12 +2749,25 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }),
                     runId: params.runId,
                     diagId: localCompactionDiagId,
+                    operationId: localCompactionOperationId,
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
-                    ...(request.projectedInputTokens !== undefined
-                      ? { currentTokenCount: request.projectedInputTokens }
+                    // Recorded on the episode's `requested` entry (compaction-status.ts):
+                    // who asked, or why the runtime did.
+                    ...(isAskedCompactionCause(request.cause)
+                      ? { requestSource: askedCompactionSource(request.cause) }
+                      : {
+                          autoCause:
+                            request.cause === "measured_threshold" ? ("trigger" as const) : ("overflow" as const),
+                        }),
+                    ...(request.measuredPromptTokens !== undefined
+                      ? { currentTokenCount: request.measuredPromptTokens }
                       : {}),
                     triggerPolicy: request.boundaries.diagnostics,
+                    // The attempt already made the summary from the turn's own request.
+                    ...(attempt.compactionCacheCallCheckpoint
+                      ? { cacheCallCheckpoint: attempt.compactionCacheCallCheckpoint }
+                      : {}),
                   };
                   log.info(
                     `[compaction] mechanism=local_player_one provider=${provider}/${modelId} ` +
@@ -2494,10 +2775,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       `contextWindow=${request.boundaries.contextWindowTokens} ` +
                       `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
                       `trigger=${request.boundaries.compactionTriggerTokens} ` +
-                      `observedContext=${request.projectedInputTokens ?? "provider_output_floor"}`,
+                      `observedContext=${request.measuredPromptTokens ?? "provider_output_floor"}`,
                   );
                   const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
-                  const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
                   let durableLocalCompactionStarted = false;
                   // Named on the live push, so the listeners do not walk the
                   // session index to find the session from the file path.
@@ -2557,11 +2837,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       sessionKey: params.sessionKey,
                       sessionFile: params.sessionFile,
                       tokenBudget: ctxInfo.tokens,
-                      ...(request.projectedInputTokens !== undefined
-                        ? { currentTokenCount: request.projectedInputTokens }
+                      ...(request.measuredPromptTokens !== undefined
+                        ? { currentTokenCount: request.measuredPromptTokens }
                         : {}),
-                      force: outputAllowanceExhausted,
-                      compactionTarget: outputAllowanceExhausted ? "budget" : "threshold",
+                      force: forcedCompaction,
+                      compactionTarget: forcedCompaction ? "budget" : "threshold",
                       runtimeContext: localRuntimeContext,
                     });
                     if (compactResult.ok && compactResult.compacted) {
@@ -2624,13 +2904,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       // Reload it and continue before the provider subcall we paused.
                       continue;
                     }
-                    if (pausedResolution.action === "retry_once_without_threshold") {
-                      log.info(
-                        `[compaction] mechanism=local_player_one outcome=${pausedResolution.reason} ` +
-                          "continuing once without the Player One threshold scheduler",
-                      );
-                      continue;
-                    }
                     if (pausedResolution.action === "impossible_fit") {
                       return buildCompactionImpossibleFitRunResult({
                         reason: pausedResolution.reason,
@@ -2676,6 +2949,15 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     ? { accountPlan: true as const }
                     : {}),
                 };
+                // The turn's shape and its last measured request on the
+                // session's row, so a compaction after a restart repeats it and
+                // idle can be timed from it (run/session-last-turn-store.ts).
+                await persistSessionLastTurn({
+                  run: params,
+                  sessionIdUsed,
+                  reply: lastAssistant,
+                  authProfileId: lastProfileId,
+                });
 
                 const payloads = params.suppressAssistantDisplay
                   ? []
@@ -2793,6 +3075,29 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 };
               }
             } finally {
+              // Whatever ended the run, no compaction signal is left showing.
+              closeCompactionCallSignalIfOpen({
+                sessionKey: params.sessionKey,
+                runId: params.runId,
+                aborted: params.abortSignal?.aborted === true,
+              });
+              // The turn ended or aborted before serving a compaction someone
+              // asked of it: it runs straight after, as theirs.
+              if (unservedAskedCompaction && !params.compactOnly) {
+                const askedBy = askedCompactionSource(unservedAskedCompaction);
+                unservedAskedCompaction = undefined;
+                try {
+                  await queueCompactionAfterTurn({
+                    route: { provider, model: modelId, ...(lastProfileId ? { authProfileId: lastProfileId } : {}) },
+                    askedBy,
+                  });
+                } catch (error) {
+                  log.warn(
+                    `evt=compaction_asked_after_turn_failed runId=${params.runId} ` +
+                      `error=${error instanceof Error ? error.name : typeof error}`,
+                  );
+                }
+              }
               unsubscribeCredentialUpdates();
               stopRuntimeAuthRefreshTimer();
               await contextEngine.dispose?.();
@@ -2838,6 +3143,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
     },
-  );
+  ).finally(() => {
+    noteIdleTurnEnded(params);
+    releaseTurnOrigin();
+    releaseOperatorText();
+  });
   return result;
 }

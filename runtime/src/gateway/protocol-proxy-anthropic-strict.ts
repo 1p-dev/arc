@@ -19,6 +19,7 @@ import {
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
+  createIdleAbortScope,
   DEFAULT_MAX_BODY_BYTES,
   isObject,
   ProtocolRequestError,
@@ -310,38 +311,12 @@ class UsageScanner {
  * turns this endpoint exists to carry.
  */
 function createForwardScope(req: IncomingMessage, res: ServerResponse) {
-  const controller = new AbortController();
-  let timer: NodeJS.Timeout | undefined;
-  const arm = (ms: number) => {
-    if (timer) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(() => controller.abort(), ms);
-    timer.unref?.();
-  };
-  const onClose = () => {
-    if (!res.writableEnded) {
-      controller.abort();
-    }
-  };
-  const onAborted = () => controller.abort();
-  if (req.aborted || res.destroyed) {
-    controller.abort();
-  }
-  req.once("aborted", onAborted);
-  res.once("close", onClose);
-  arm(FIRST_BYTE_TIMEOUT_MS);
+  const scope = createIdleAbortScope(req, res, { initialMs: FIRST_BYTE_TIMEOUT_MS });
   return {
-    signal: controller.signal,
+    signal: scope.signal,
     /** Called on every relayed chunk: the upstream is alive. */
-    touch: () => arm(STREAM_IDLE_TIMEOUT_MS),
-    dispose: () => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      req.removeListener("aborted", onAborted);
-      res.removeListener("close", onClose);
-    },
+    touch: () => scope.arm(STREAM_IDLE_TIMEOUT_MS),
+    dispose: scope.dispose,
   };
 }
 

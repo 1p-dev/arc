@@ -17,14 +17,21 @@ import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import {
+  FAST_VOICE_PROVIDER,
   HOUSE_SPEECH_VOICES,
   isNarrationModelAlias,
   LIVE_CALL_SPEECH_SOCKET,
+  liveCallSocketFor,
   NARRATION_MODEL_ALIAS,
   realtimeVoiceDetailsFor,
   realtimeVoicesFor,
   speaksOnLiveCalls,
   speechVoiceSettingsToSend,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
+  VOICE_CALL_PROVIDERS,
+  VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,14 +54,15 @@ describe("the speech defaults", () => {
     // expressive one, which the live-call socket does not serve, so the two
     // are different rows there.
     expect(narration("elevenlabs").id).not.toBe(reply("elevenlabs").id);
-    for (const provider of ["elevenlabs", "openai"]) {
+    for (const provider of VOICE_CALL_PROVIDERS) {
+      expect(reply(provider).id, provider).toBeTruthy();
       expect(speaksOnLiveCalls(provider, reply(provider).row), provider).toBe(true);
     }
     expect(speaksOnLiveCalls("elevenlabs", narration("elevenlabs").row)).toBe(false);
   });
 
   it("gives each voice provider a live transcription model that streams", () => {
-    for (const provider of ["elevenlabs", "openai"]) {
+    for (const provider of VOICE_CALL_PROVIDERS) {
       expect(liveTranscription(provider).row.realtime, provider).toBe(true);
     }
   });
@@ -62,6 +70,13 @@ describe("the speech defaults", () => {
   it("names a provider's live-call voices from its realtime row, and none where voices are the account's", () => {
     expect(realtimeVoicesFor("openai")).toEqual(realtimeModel("openai").row.voices);
     expect(realtimeVoicesFor("elevenlabs")).toBeUndefined();
+  });
+
+  it("offers an xAI call only voices its speech model speaks: a call speaks them on Grok TTS, never on its realtime model", () => {
+    const voices = realtimeVoicesFor("xai") ?? [];
+    expect(voices.length).toBeGreaterThan(0);
+    const speaks = reply("xai").row.voices ?? [];
+    expect(voices.filter((voice) => !speaks.includes(voice))).toEqual([]);
   });
 
   it("reads the narration alias whatever its case or padding, and nothing else", () => {
@@ -73,13 +88,52 @@ describe("the speech defaults", () => {
   });
 });
 
+describe("the providers a live call is built on", () => {
+  const voiceBot = (file: string) => read("services", "voice-bot", "src", "voice_bot", file);
+  // The providers a voice-bot function builds: its `if provider == "<id>":` branches.
+  const builds = (source: string, fn: string) => {
+    const body = source.slice(source.indexOf(`def ${fn}(`));
+    const end = body.indexOf("\ndef ", 1);
+    return [...(end < 0 ? body : body.slice(0, end)).matchAll(/^ {4}if provider == "([a-z0-9-]+)":$/gm)]
+      .map((match) => match[1])
+      .toSorted();
+  };
+
+  it("are the ones the voice-bot listens and speaks with, and the ones its session check takes", () => {
+    // An older voice-bot refuses a provider it cannot build before the call starts ("not supported"), so a
+    // provider joins this list in the same commit as the voice-bot's service for it.
+    const providers = voiceBot("providers.py");
+    const expected = [...VOICE_CALL_PROVIDERS].toSorted();
+    expect(builds(providers, "build_stt_service")).toEqual(expected);
+    expect(builds(providers, "build_tts_service")).toEqual(expected);
+    const supported = voiceBot("failures.py").match(/^_SUPPORTED_PROVIDERS = frozenset\(\{([^}]*)\}\)$/m)?.[1];
+    expect(
+      supported
+        ?.split(",")
+        .map((item) => item.trim().replace(/^"|"$/g, ""))
+        .toSorted(),
+    ).toEqual(expected);
+  });
+
+  it("runs Fast voice on one of them, whose realtime model a call runs on", () => {
+    expect(VOICE_CALL_PROVIDERS).toContain(FAST_VOICE_PROVIDER);
+    expect(realtimeModel(FAST_VOICE_PROVIDER).id).toBeTruthy();
+  });
+});
+
 describe("the socket a live call speaks over", () => {
   const elevenlabs = () => realCatalogue.kindRows("speech", "elevenlabs");
+  const dialogue = (capability: string) => capability === VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE;
 
-  it("takes a row its provider's live socket serves, or one that does not say, or any where no socket bounds the call", () => {
-    const socket = LIVE_CALL_SPEECH_SOCKET.elevenlabs;
-    expect(socket).toBe("text-to-speech");
-    expect(speaksOnLiveCalls("elevenlabs", { sockets: [socket] })).toBe(true);
+  it("names ElevenLabs' two sockets, Text to Dialogue only for a voice-bot that announced it", () => {
+    expect(LIVE_CALL_SPEECH_SOCKET.elevenlabs).toEqual([
+      { socket: "text-to-speech" },
+      { socket: "text-to-dialogue", capability: VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE },
+    ]);
+  });
+
+  it("takes a row a socket the voice-bot speaks serves, or one that does not say, or any where no socket bounds the call", () => {
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-speech"] })).toBe(true);
     expect(speaksOnLiveCalls(" ElevenLabs ", { sockets: ["text-to-dialogue"] })).toBe(false);
     expect(speaksOnLiveCalls("elevenlabs", { sockets: [] })).toBe(false);
     // Unknown is sent as before.
@@ -87,28 +141,96 @@ describe("the socket a live call speaks over", () => {
     // OpenAI's live replies go to its HTTP speech endpoint: no socket bounds them.
     expect(speaksOnLiveCalls("openai", { sockets: [] })).toBe(true);
     expect(speaksOnLiveCalls("constructor", { sockets: [] })).toBe(true);
+    // Another capability opens nothing.
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-dialogue"] }, () => false)).toBe(false);
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-dialogue"] }, (c) => c === "preparation-ack-v1")).toBe(
+      false,
+    );
   });
 
-  it("knows every ElevenLabs speech row's sockets, and offers live calls at least the reply default", () => {
+  it("streams a row over the first socket the voice-bot speaks that serves it", () => {
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-speech"] }, dialogue)).toBe("text-to-speech");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue"] }, dialogue)).toBe("text-to-dialogue");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue", "text-to-speech"] }, dialogue)).toBe(
+      "text-to-speech",
+    );
+    expect(liveCallSocketFor("elevenlabs", {}, dialogue)).toBe("text-to-speech");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue"] })).toBeNull();
+    expect(liveCallSocketFor("elevenlabs", { sockets: [] }, dialogue)).toBeNull();
+    expect(liveCallSocketFor("openai", { sockets: [] }, dialogue)).toBeUndefined();
+  });
+
+  it("knows every ElevenLabs speech row's sockets; Eleven v4 and v4 Turbo reach calls only on a voice-bot that speaks Text to Dialogue", () => {
     expect(
       elevenlabs().every((row) => Array.isArray(row.row.sockets)),
       "every row states its sockets",
     ).toBe(true);
     const live = elevenlabs().filter((row) => speaksOnLiveCalls("elevenlabs", row.row));
     expect(live.map((row) => row.id)).toContain(reply("elevenlabs").id);
-    // The rows served only on the Text to Dialogue socket are off live calls.
-    expect(elevenlabs().some((row) => !speaksOnLiveCalls("elevenlabs", row.row))).toBe(true);
+    const dialogueOnly = elevenlabs().filter((row) => !speaksOnLiveCalls("elevenlabs", row.row));
+    expect(dialogueOnly.length).toBeGreaterThan(0);
+    for (const row of dialogueOnly) {
+      expect(liveCallSocketFor("elevenlabs", row.row, dialogue), row.id).toBe("text-to-dialogue");
+    }
+    expect(elevenlabs().every((row) => speaksOnLiveCalls("elevenlabs", row.row, dialogue))).toBe(true);
   });
 
-  it("is the socket the voice-bot's ElevenLabs speech service opens", () => {
+  it("is the sockets the voice-bot's ElevenLabs speech services open, and the capability its tunnel announces", () => {
     // pipecat's ElevenLabsTTSService opens /v1/text-to-speech/{voice}/multi-stream-input,
-    // the Text to Speech socket; its Text to Dialogue socket would need another
-    // service. When the voice-bot moves, LIVE_CALL_SPEECH_SOCKET moves with it.
-    const source = read("services", "voice-bot", "src", "voice_bot", "providers.py");
+    // the Text to Speech socket, and the voice-bot's own dialogue service the
+    // Text to Dialogue one, for a session the runtime names it in. When the
+    // voice-bot moves, LIVE_CALL_SPEECH_SOCKET moves with it.
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const source = voiceBot("providers.py");
     expect(source).toContain("class GuardedElevenLabsTTSService(ElevenLabsTTSService):");
     const build = source.slice(source.indexOf("def build_tts_service("));
-    expect(build.slice(0, build.indexOf('if provider == "openai"'))).toContain("return GuardedElevenLabsTTSService(");
-    expect(source).not.toMatch(/text-to-dialogue|ElevenLabsHttpTTSService/);
+    const elevenlabsBuild = build.slice(0, build.indexOf('if provider == "openai"'));
+    expect(elevenlabsBuild).toContain(
+      "if session.tts_socket == TEXT_TO_DIALOGUE_SOCKET:\n            return _build_dialogue_tts_service(session, config)",
+    );
+    expect(elevenlabsBuild).toContain("return GuardedElevenLabsTTSService(");
+    expect(source).not.toMatch(/ElevenLabsHttpTTSService/);
+    expect(voiceBot("elevenlabs_dialogue.py")).toContain(
+      "class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):",
+    );
+    expect(voiceBot("elevenlabs_dialogue.py")).toContain("/v1/text-to-dialogue/multi-stream-input?");
+    // The session's socket and the tunnel's capability, spelled as the runtime spells them.
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`TEXT_TO_DIALOGUE_SOCKET = "${LIVE_CALL_SPEECH_SOCKET.elevenlabs[1]?.socket}"`);
+    expect(wire).toContain(`CAPABILITY_TEXT_TO_DIALOGUE = "${VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_TEXT_TO_DIALOGUE[^)]*\)$/m);
+    expect(voiceBot("tunnel", "endpoint.py")).toContain('"capabilities": list(TUNNEL_CAPABILITIES),');
+  });
+
+  it("is the capability the voice-bot announces when it runs a Fast voice call's tools", () => {
+    // The runtime offers a Fast voice call its tools only to a voice-bot that
+    // announces this (voice/fast-voice-tools.ts), and the voice-bot runs each
+    // over control.tool (voice_bot/fast_voice_tools.py).
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_TOOLS = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_TOOLS[^)]*\)$/m);
+    expect(voiceBot("control", "player_one.py")).toContain('_tunnel_request(session, "tool", payload');
+  });
+
+  it("is the capability the voice-bot announces when it speaks the opening and replays the chat", () => {
+    // The runtime sends a Fast voice call its opening and the chat's recent part
+    // only to a voice-bot that announces this (voice/realtime-mode.ts), which
+    // speaks the one (bot.py startup_cues) and replays the other (providers.py).
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_CONTEXT = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_CONTEXT[^)]*\)$/m);
+    expect(voiceBot("bot.py")).toContain("session.realtime_opening");
+    expect(voiceBot("providers.py")).toContain("chat_context=session.realtime_context");
+  });
+
+  it("is the capability the voice-bot announces when it runs end_call itself", () => {
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_END_CALL = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_END_CALL[^)]*\)$/m);
+    expect(voiceBot("fast_voice_tools.py")).toContain('END_CALL = "end_call"');
   });
 });
 
@@ -249,26 +371,6 @@ describe("one owner", () => {
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_STT_MODEL", ELEVENLABS_STT)`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_PROVIDER", "elevenlabs")`);
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", ELEVENLABS_REPLY_TTS)`);
-  });
-
-  it("the bundled OpenAI transcription skill defaults to the catalogue's OpenAI file transcription model", () => {
-    // A shell script cannot read the catalogue, so its default is pinned
-    // here, and neither it nor its SKILL.md may name an id the catalogue has
-    // superseded: OpenAI removes those from the API (#819).
-    const skill = ["runtime", "assets", "skills", "openai-whisper-api"];
-    const script = read(...skill, "scripts", "transcribe.sh");
-    expect(script.match(/^model="([^"]+)"$/m)?.[1]).toBe(
-      realCatalogue.kindDefault("transcription", "openai", "transcription").id,
-    );
-    const superseded = Object.keys(
-      bundledCatalogue().providers.find((entry) => entry.id === "openai")?.kinds?.transcription?.superseded ?? {},
-    );
-    expect(superseded.length).toBeGreaterThan(0);
-    for (const source of [script, read(...skill, "SKILL.md")]) {
-      for (const id of superseded) {
-        expect(source).not.toContain(id);
-      }
-    }
   });
 
   it("the voice-bot's speech_models holds the catalogue's defaults, by purpose, and is its only home for them", () => {

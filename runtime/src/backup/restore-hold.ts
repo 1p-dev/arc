@@ -43,7 +43,7 @@ import { join } from "node:path";
 import { setAccountEnabledInConfigSection } from "../channels/plugins/config-helpers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
-import { requireNodeSqlite } from "../memory/sqlite.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 import { toSqlValue } from "./boot-restore.js";
 import { isSafeRelativePath, restoreStagingDir, type HeldItem } from "./full-contracts.js";

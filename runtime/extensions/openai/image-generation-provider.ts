@@ -1,6 +1,6 @@
 import { curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
 import type { ImageGenerationProvider } from "player-one/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { imageConnection } from "player-one/plugin-sdk/image-generation-core";
 import { openaiDefaultImageModel } from "player-one/plugin-sdk/provider-models";
 
 const DEFAULT_OPENAI_IMAGE_BASE_URL = "https://api.openai.com/v1";
@@ -14,11 +14,6 @@ type OpenAIImageApiResponse = {
     revised_prompt?: string;
   }>;
 };
-
-function resolveOpenAIBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
-  const direct = cfg?.models?.providers?.openai?.baseUrl?.trim();
-  return direct || DEFAULT_OPENAI_IMAGE_BASE_URL;
-}
 
 export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
   return {
@@ -54,15 +49,8 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       if ((req.inputImages?.length ?? 0) > 0) {
         throw new Error("OpenAI image generation provider does not support reference-image edits");
       }
-      const auth = await resolveApiKeyForProvider({
-        provider: "openai",
-        cfg: req.cfg,
-        agentDir: req.agentDir,
-        store: req.authStore,
-      });
-      if (!auth.apiKey) {
-        throw new Error("OpenAI API key missing");
-      }
+      // The OpenAI connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
+      const { apiKey, baseUrl } = imageConnection(req, DEFAULT_OPENAI_IMAGE_BASE_URL);
       // A requested image model has had no pin or config pass: a superseded id goes as its successor.
       const model = req.model ? curatedDispatchModelId("openai", req.model) : openaiDefaultImageModel();
       if (!model) {
@@ -76,10 +64,10 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
           ? setTimeout(() => controller.abort(), timeoutMs)
           : undefined;
 
-      const response = await fetch(`${resolveOpenAIBaseUrl(req.cfg)}/images/generations`, {
+      const response = await fetch(`${baseUrl}/images/generations`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${auth.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({

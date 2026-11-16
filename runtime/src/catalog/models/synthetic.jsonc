@@ -27,10 +27,10 @@
 // lists "none" for some models; no row offers "off" yet, because the wrapper sends no control for off and what
 // Synthetic then does is unverified (a follow-up, with a key).
 //
-// DEFAULT EFFORT: Synthetic documents no default level. Where the model's maker documents one at or above the platform
-// floor, the row takes it, as that maker's row in this catalogue records it; otherwise the row starts at the platform
-// floor: high, or the model's highest level where it has no high (platformEffortFloor in curated-models.ts, from the
-// operator's ruling of 2026-08-21 that starting effort sits a little above average). `native`, what Synthetic does when
+// DEFAULT EFFORT: Synthetic documents no default level. Every row starts at the platform floor: high where the row has
+// a level above high, otherwise the middle of its own ladder, never its top or bottom (platformEffortFloor in
+// curated-models.ts; operator, 2026-11-12: "avoid making the model default the max or min level - if not sure pick
+// the middle"). A maker's own default (Kimi K3's and GLM-5.3 Flash's max) is recorded in the row's note, not taken. `native`, what Synthetic does when
 // no level is sent, is unverified without a key; those rows record the middle level.
 //
 // TOKENISER: Synthetic-scoped families, one per model; nothing here shares a family with another provider.
@@ -99,7 +99,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max.",
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
@@ -131,7 +131,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, high or max, and GLM-5.3 Flash's own default is max.",
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
@@ -174,7 +174,7 @@
       "description": "DeepSeek V4.1 Flash on Synthetic, where it is a beta: DeepSeek's efficient reasoning model with vision, good for coding and agentic work, served with a 512K-token context and 64K output. $0.60/$1.20 per 1M tokens, $0.03 cache reads.",
     },
     // A small Qwen with vision. Graded as the same model is on Chutes (chutes.jsonc): a limited agentic driver.
-    // It has no high level, so it starts at its highest, xhigh (the platform floor).
+    // It has no high level, so it starts in the middle of its ladder, medium (the platform floor).
     {
       "id": "hf:Qwen/Qwen3.8-27B",
       "name": "Qwen 3.8 27B",
@@ -197,14 +197,14 @@
       "effort": {
         "levels": ["low", "medium", "xhigh"],
         "native": "medium",
-        "default": "xhigh",
-        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at xhigh.",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at medium.",
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads.",
     },
     // The small GLM, in the 30B class; a limited agentic driver, text only. No default effort is documented for it,
-    // so it starts at the platform floor, high.
+    // so it starts at the platform floor, medium, the middle of its ladder.
     {
       "id": "hf:zai-org/GLM-4.7-Flash",
       "name": "GLM 4.7 Flash",
@@ -228,15 +228,15 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium.",
       },
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads.",
     },
     // OpenAI's largest open-weight model, text only; a limited agentic driver here. The same id was in Player One's old
     // list, so its pins stay as they are. No default effort is documented on Synthetic, so it starts at the platform
-    // floor, high. No release date: OpenAI's announcement could not be read from this box.
+    // floor, medium. No release date: OpenAI's announcement could not be read from this box.
     {
       "id": "hf:openai/gpt-oss-120b",
       "name": "GPT-OSS 120B",
@@ -259,14 +259,14 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium.",
       },
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads.",
     },
     // NVIDIA's 120B mixture-of-experts model (12B active), text only. Graded limited, as NVIDIA's own endpoint row is
-    // (nvidia.jsonc). No default effort is documented on Synthetic, so it starts at the platform floor, high.
+    // (nvidia.jsonc). No default effort is documented on Synthetic, so it starts at the platform floor, medium.
     {
       "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
       "name": "Nemotron 3 Super 120B",
@@ -290,8 +290,8 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high.",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium.",
       },
       // Nemotron 3 Super's public release, as nvidia.jsonc records it.
       "releasedAt": "2026-03-11",

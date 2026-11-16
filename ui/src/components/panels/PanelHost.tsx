@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
@@ -6,7 +6,6 @@ import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 import { useFileTabSharing } from "@/components/sharing/useFileTabSharing";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
-import FlowdownPane from "@/components/right-panel/FlowdownPane";
 import ForgePane from "@/components/right-panel/ForgePane";
 import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane";
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
@@ -23,6 +22,11 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+
+// A flow tab's pane carries the Flowdown parser and the hand-drawn canvas (roughjs): it loads when a flow tab opens,
+// not with every chat that has tabs.
+const FlowdownPane = lazyWithRetry(() => import("@/components/right-panel/FlowdownPane"));
 
 /**
  * The tabs beside the chat (private-repo/1p/plans/panels/): the header band and the tabs
@@ -232,7 +236,11 @@ export default function PanelHost({
         {[
           // Every tab is a tab with its own close, a lone one too: the operator closes it where its name is, which
           // does what the band's close does (2026-10-13, amending ruling 4: one tab used to show a bare title).
-          ...state.tabs.map((tab) => {
+          // Newest first: a tab just opened stands at the left, and the oldest are pushed right and into the "More
+          // tabs" menu, so what just opened is never the one hidden there (operator, 2026-11-09). Only the band is
+          // reversed: both stores keep opening order, and the panes below keep theirs, since moving a frame in the
+          // DOM reloads it.
+          ...[...state.tabs].reverse().map((tab) => {
             const active = tab.id === state.activeTabId;
             return (
               // The pages' tab (underline, type, overflow) holding a title button and its close button side by
@@ -896,7 +904,11 @@ function FlowTab({
     if (visible && !showsThisFlow) openFlowdown({ workspaceId, path }, title);
   }, [visible, showsThisFlow, openFlowdown, workspaceId, path, title]);
   const frame = showsThisFlow ? flowdownTarget?.stack[flowdownTarget.stack.length - 1] : undefined;
-  return frame ? <FlowdownPane frame={frame} mode="wide" onClose={onClose} /> : null;
+  return frame ? (
+    <Suspense fallback={null}>
+      <FlowdownPane frame={frame} mode="wide" onClose={onClose} />
+    </Suspense>
+  ) : null;
 }
 
 /** The agent template catalogue. Opening it starts the forge session the catalogue's skills ride on. */

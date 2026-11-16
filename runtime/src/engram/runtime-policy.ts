@@ -40,6 +40,9 @@ export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
 const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "audio-transcript-ready",
   "timer-callback",
+  // A lock came to this chat, timed out, was broken or the wait ran out
+  // (`locks/notice.ts`): the turn exists to carry on, stop or claim again.
+  "lock",
   "browser-handback",
   "browser-control-request",
   "connection-status",
@@ -84,6 +87,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // D5): the person asked the agent to take in what members sent and act, so a
   // tool-free turn could only describe it.
   "share-wake",
+  // The operator asked for something on a Fast voice call and the voice model
+  // passed it on (`voice/fast-voice-tools.ts`): the turn is the agent doing it.
+  "voice-request",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

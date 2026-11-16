@@ -1,0 +1,125 @@
+---
+name: arc-coding
+parent: arc-manager
+description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, what is particular to inspecting a repository before its first coder (the rule for any space is in `arc-manager`), a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
+tier: deferred
+tags: [arc, coding, coder, code, repository, worktree, git, harness, claude-code, codex, fold, push, merge]
+metadata: { "player-one": { "emoji": "💻" } }
+disable-model-invocation: true
+---
+
+# Directing coders
+
+You don't code here, and your coders don't need telling how: one of Player One's agents on the coding profile knows the craft and carries the house rules for it (`coding-best-practices`), and a harness such as Claude Code knows the craft too. What neither can know is which repository, which working copy is its own, how its work will be checked, and what it may do without asking. Telling it that, briefly, is your job. This skill adds to `arc-hand-down`, which has the task, its brief, the start and the check.
+
+`coding-setup.md` says what is set up here, and `coders.md` is the operator's word to every coder; both sit at the arc's root, and the last section says what each holds. What you need and neither says goes up as a request, since only the operator and the main chat change them.
+
+## Two kinds of coder
+
+- **A coding worker** is one of Player One's own agents on the coding profile: a few file and shell tools and almost no prompt, so it is cheap to start and spends its context on the code. It is a worker like any other here: its task is pinned, it journals, it shows in the tree, you can message it while it works, and a stop or a halt reaches it.
+- **A harness** (Claude Code, Codex and the others `acp-router` lists) is a separate coding program on its own provider's models, built for long work across many files. It is trusted rather than managed: its permission prompts are approved for it, it keeps no status line, and you judge it by the result it sends back. Inside its part it may run agents of its own. Like any worker it is told who else is on what, journals its task and takes its locks itself (`journal` and `lock` on the Player One MCP), and its siblings message it by its label and get its answer back; the only message it can start goes to you (`manager_respond`), so you pass on what it needs from them.
+
+**Which to choose.** A piece you can describe and check in one sitting goes to a coding worker: a fix, a function to a spec, a change in a few files, a check, putting branches together. A large or open-ended piece, such as a feature across subsystems or a risky refactor, goes to a harness, when `coding-setup.md` says one is ready. `coding-router` has a user make this choice; in an arc it is yours. *Why: a harness holds a big codebase better, and a coding worker is the one you can watch and steer.*
+
+## Repositories and worktrees
+
+- **Before a repository is cloned or created, check whether it exists already.** `coding-setup.md` lists the ones the arc knows. For any other, `context_search({ action: "sources" })` lists what Fold indexes here (`action: "sync"` first when one was indexed just now). A repository indexed there is already known here: find out where its working copy is, through your manager if need be, and use that one, or clone it once into the one place when this machine has none. *Why: a second clone drifts from the first, and work lands in a copy nobody else reads.*
+- **Code repositories live in the one place `coding-setup.md` names,** apart from the arc-repos, which hold the record. A new one goes there, and your manager gets a line, so that the file and Fold learn of it. *Why: a repository cloned wherever a session happened to be is one the next session cannot find.*
+- **Each coder gets a worktree and a branch of its own.** Make it before the start, one `git worktree add` where `coding-setup.md` says worktrees go, or in the coder's space when it says nothing, and name it in the brief by absolute path. *Why: two sessions in one working copy overwrite each other's uncommitted files and commit each other's half-done work, and neither notices.*
+
+## Inspecting a repository before its first coder
+
+A repository is a space like any other, so `arc-manager`'s rule for a space comes first: inspect it, then write its workers' directive from the report. What code adds:
+
+- **Who inspects.** A `delegate` helper (`arc-hand-down`) started as the coding agent from the staffing note, with no task, pins or worktree; a harness is for long builds. *Why: nothing of the reading outlasts the directive, and the coding agent is cheap and already reads a repository's rules.*
+- **What it reports,** beside what the rule asks: where the starting files are (`CLAUDE.md`, `AGENTS.md`, READMEs, at the root and in the directories coders will work in), and any irregular file about coding practice, testing, publishing, releases or deploys, branches and pushes, or how reviews are done (`CONTRIBUTING`, `docs/`, dev skills, runbooks, CI workflows), each with what it governs.
+- **The directive** is `space-<repository>.md` in your division's folder (`arc-repository`), pinned to every coder on the repository beside `coders.md`, and a harness's directive names it. Another division may have written one already, in its own folder: pin that.
+
+For example:
+
+```
+# Coding in shop-api
+
+- Read CLAUDE.md first; it points into docs/dev/. Where this note and those files differ, they win.
+- Checks: docs/dev/testing.md. Reviews and pushes: CONTRIBUTING.md. Releases and deploys: docs/release.md; they are not yours, so report that a change needs one.
+- If any of this is wrong or out of date, say so in your report.
+```
+
+## What a coder's brief holds
+
+The task and its brief are the ones `arc-hand-down` describes. For code the brief also says, since paths and permissions are this arc's own:
+
+- **Repository and worktree:** the repository, the worktree's absolute path, its branch, and what the branch started from.
+- **Its rules:** where the repository's `AGENTS.md` and `CLAUDE.md` are. A coding worker's role tells it to read both. A harness loads by itself only the one its maker chose (Claude Code `CLAUDE.md`, Codex `AGENTS.md`), so name the other for it.
+- **How the work is checked:** the commands that must pass, taken from the repository's own rules, and that a session other than the author will check it.
+- **Which lock, when:** the shared things this work touches that `coding-setup.md` says take a lock, such as the test runner or a deploy target, named as `arc-hand-down` says. A harness takes, waits for and releases its own with `lock`, as any worker does; a grant or a time-out reaches it as a prompt tagged as Player One's system notice, after the turn it is in. *Why: two coders' test runs on one runner each fail for the other's reasons.*
+- **What it may do.** Inside its own worktree the brief is the confirmation, for deleting and resetting too. Say whether it pushes, as `coding-setup.md` allows; unless it does, the work stays as commits on its branch. Anything outside its worktree comes to you first. *Why: nobody is watching a coder, so one that waits to be asked waits for good, and one that reaches outside its lane breaks someone else's work.*
+
+## Starting, and what comes back
+
+**A coding worker** starts exactly as `arc-hand-down` starts a worker, as the coding agent the staffing note names, with `coders.md` and the repository's directive pinned beside its task and brief. It reports with `teammate_send`, the send-only tool a coding agent holds in `teammate`'s place; the `arc` toolset on that start carries it too. Each start is a new chat of the same agent, so one coding agent serves many coders at once; the main chat creates them at setup.
+
+**A harness** is started with `teammate` start, naming the harness and its worktree as `cwd`, with your directive as `message`:
+
+```
+teammate({ action: "start", harness: "claude", cwd: "<the worktree>", label: "<its label>",
+           title: "<a few words>", message: "<the directive>" })
+```
+
+It is your worker, in your division, in a chat under yours that the operator can open. Name a `model` only as for any start, from the model plan; its effort is its route's.
+
+- **Keep the directive short.** It tells the harness to read its task, its brief, `coders.md` and the repository's directive first, each by absolute path, and says what its last message must hold. *Why: a harness has no pins and its working directory is the worktree, so the directive is all it is given.*
+- **What comes back.** While it works it may report or ask you something with `manager_respond`, which reaches your chat as a teammate's message; answer with `teammate` send. Its last message returns to your chat by itself when its turn ends. *Why: you judge a harness by its result, not by watching it.*
+- **When the work is not good enough, prompt it again in the same session:** `teammate({ action: "send", label, message })`. A message that reaches it mid-turn cuts that turn and is sent at once, so send one while it works only to change its course. A new session is for a new piece. *Why: it still holds everything it read.*
+- **It takes your sends as its manager's.** Its first prompt names you as its manager, and each send from you reaches it tagged "From your manager", so it acts on them as on its directive; a message from any other session reaches it as a teammate's. *Why: a harness trusts its manager as you trust it, and judges anyone else's words for itself.*
+- **Stop it at once** with `oc_subagents({ action: "kill", target: "<its label>" })`: its running turn ends, it keeps its session, and your next message resumes it. A halt above it does the same (`arc-stopping`).
+- **It journals for itself,** as itself in your division: its start, real progress, and its end with the files it changed, as the Player One MCP tells it to. *Why: the journal read by file is how anyone learns who worked on what, so an entry belongs to the session that did the work.*
+
+## Putting it together, and checking
+
+- **Putting several coders' branches together is a task for a worker,** in a worktree of its own: which branches, onto what, in what order, who settles a conflict (the authors are its siblings), and what must pass afterwards. *Why: a merge is work, and one made in your own chat goes unchecked.*
+- **Work that others will build on is checked by a session that did not write it,** sized as `arc-hand-down` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
+
+## The two coding files
+
+The main chat writes both with the operator when the arc will code (`arc-setup`).
+
+**`coding-setup.md`** says what is set up and where, a line or two each: the folder repositories live in; each repository with its path, remote, main branch, Fold source and where its rules are; where worktrees go and how branches are named; the tools the projects use and whether each is signed in, by account and never by token; which harnesses are ready; who may push, where to, and how work reaches the main branch; the shared things that take a lock, each by its lock's name (the test runner, a deploy target, a machine's seats); and the house conventions a manager must pass on that no repository's own rules state. A manager whose part is code has it pinned.
+
+**`coders.md`** is short, since every coder carries it, and it stands alone, since a harness has none of Arc's skills. Start from this and add the operator's own conventions:
+
+```
+# Coders
+
+The operator's word to every session that writes code in this arc.
+
+- Your worktree is your lane. Your brief names it and its branch. Change files only there: every other working copy and every shared branch is someone else's.
+- The repository's rules come first. Read its AGENTS.md and CLAUDE.md, at its root and in the directory you work in, before you change anything.
+- Your brief is your confirmation. Inside your worktree, do what the task needs without asking, deleting and resetting included: nobody is watching for a question. What reaches outside it, a push, a shared branch, an install on the machine, a remote service, you do only when your brief says so; otherwise report it and leave it.
+- No secret's value in a file, a commit or a message.
+- Commit as you go, on your branch, with your task's id in each message, so that git says who changed what.
+- Check your work the way your brief says before you report.
+- A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are told when it is yours, and when a claim times out, so do not poll.
+- Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it, since its last message is what its manager receives, and asks its manager anything on the way with `manager_respond`.
+- A harness's turn is its whole run: when it ends, the harness stops, and so does any command it left running in the background, whose result never reaches it. So wait for a long command inside the turn, by reading its output until it finishes. After its turn ends, only Player One's own notices reach it, such as a lock it waits for.
+```
+
+When the arc uses a harness (`coding-setup.md` lists the ready ones), add a `## How we write code` section below that: the "Before you start" checklist and the rules of `coding-best-practices` (`skills_load` it), with its `context_search` tick rewritten as how a harness reaches the arc's Fold sources. Add it when a harness is first set up, too. *Why: a harness cannot load a skill, so this file is the only way the house rules reach it. It is the one long part of a file every coder carries, and a coding worker carries the skill already, so an arc without a harness leaves it out.* Where the operator has coding rules of their own, theirs go there instead.
+
+## Checklists
+
+Starting a coder
+- [ ] `coding-setup.md` read, and the repository found where it says, or Fold checked before any clone
+- [ ] The repository inspected as `arc-manager` says of any space, and its directive, `space-<repository>.md`, in your division's folder or another division's
+- [ ] A worktree and a branch of its own, made, and named in the brief by absolute path
+- [ ] The brief says where the rules are, what must pass, which lock to take and when, whether it pushes, and what comes to you first
+- [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` and the repository's directive pinned beside its task and brief
+- [ ] A harness: `teammate` start with `harness`, its worktree as `cwd`, a label, and a directive that names the task, the brief, `coders.md` and the repository's directive and says what its last message holds
+- [ ] A deadline timer set
+
+A coder's result arrives
+- [ ] The branch and its commits are where it says
+- [ ] Checked by a session that did not write it, as much as its impact needs
+- [ ] Branches put together by a worker, and the checks run again afterwards
+- [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
+- [ ] Its end is in the journal, with the files it changed

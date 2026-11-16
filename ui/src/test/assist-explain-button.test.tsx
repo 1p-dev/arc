@@ -70,6 +70,19 @@ describe("AssistExplainButton", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("takes a 44px press on a touch screen and still draws a 32px pill", () => {
+    // jsdom matches no (pointer: coarse) query and lays nothing out, so the arithmetic is pinned here and the
+    // gallery shooters measure the press on a phone: the box grows to 44px (h-11) with a 6px transparent border
+    // all round, the paint stays in the 32px padding box, and -6px margins keep the row's layout at 32px.
+    render(<AssistExplainButton prompt="Explain this page." />);
+    const coarse = screen.getByRole("button", { name: /explain more/i }).className.split(/\s+/)
+      .filter((c) => c.startsWith("[@media(pointer:coarse)]:"))
+      .map((c) => c.replace("[@media(pointer:coarse)]:", ""));
+    expect(coarse).toEqual(
+      expect.arrayContaining(["h-11", "border-[6px]", "border-transparent", "bg-clip-padding", "-m-1.5", "px-[13px]"]),
+    );
+  });
+
   it("keeps every pill the same height", () => {
     const src = readFileSync("src/site-assist/AssistPrompt.tsx", "utf8");
     const pill = src.slice(src.indexOf("export const ASSIST_PILL_CLASS"), src.indexOf("interface AssistExplainButtonProps"));

@@ -103,7 +103,8 @@ function closeLocalTab(scope: string, tabId: string): void {
     const index = state.tabs.findIndex((t) => t.id === tabId);
     if (index < 0) return state;
     const tabs = state.tabs.filter((t) => t.id !== tabId);
-    // The neighbour a chat's tabs pick too (runtime/src/panels/state.ts closePanelTab).
+    // The neighbour a chat's tabs pick too (runtime/src/panels/state.ts closePanelTab): the next older tab, which
+    // the band, newest first, shows on the right.
     const activeTabId = state.activeTabId === tabId ? (tabs[Math.max(0, index - 1)]?.id ?? null) : state.activeTabId;
     return { ...state, tabs, activeTabId };
   });

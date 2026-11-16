@@ -20,7 +20,7 @@ import { DashboardAlertCard } from "./DashboardAlertCard";
  * (`accountSubject`, the canon's rule, shared with the transcript cards), and
  * the row reads it rather than re-deriving a name from the parts.
  *
- * It also issues NO RPC. The only action is a link to the Providers page, where
+ * It also issues NO RPC. The only action is a link to the Accounts page, where
  * each signed-out card carries its own sign-in button, scoped to that account; a
  * "reconnect" button here would have to pick a provider for the operator, and
  * this alert is precisely the surface that has several dead accounts at once.
@@ -49,9 +49,9 @@ export function DeadProviderAlert() {
     <DashboardAlertCard
       tone="danger"
       icon={KeyRound}
-      label="Providers"
+      label="Accounts"
       ariaLabel="Provider sign-in status"
-      href="/admin/providers"
+      href="/admin/accounts"
       title={plural ? `${dead.length} provider accounts are signed out` : "A provider account is signed out"}
       description={
         <>

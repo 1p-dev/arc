@@ -88,9 +88,9 @@ describe("secrets handlers", () => {
 
   it("resolves requested command secret assignments from the active snapshot", async () => {
     const resolveSecrets = vi.fn().mockResolvedValue({
-      assignments: [{ path: "talk.apiKey", pathSegments: ["talk", "apiKey"], value: "sk" }],
+      assignments: [{ path: "cron.webhookToken", pathSegments: ["cron", "webhookToken"], value: "sk" }],
       diagnostics: ["note"],
-      inactiveRefPaths: ["talk.apiKey"],
+      inactiveRefPaths: ["cron.webhookToken"],
     });
     const handlers = createHandlers({ resolveSecrets });
     const respond = vi.fn();
@@ -98,17 +98,17 @@ describe("secrets handlers", () => {
       handlers,
       respond,
       commandName: "memory status",
-      targetIds: ["talk.apiKey"],
+      targetIds: ["cron.webhookToken"],
     });
     expect(resolveSecrets).toHaveBeenCalledWith({
       commandName: "memory status",
-      targetIds: ["talk.apiKey"],
+      targetIds: ["cron.webhookToken"],
     });
     expect(respond).toHaveBeenCalledWith(true, {
       ok: true,
-      assignments: [{ path: "talk.apiKey", pathSegments: ["talk", "apiKey"], value: "sk" }],
+      assignments: [{ path: "cron.webhookToken", pathSegments: ["cron", "webhookToken"], value: "sk" }],
       diagnostics: ["note"],
-      inactiveRefPaths: ["talk.apiKey"],
+      inactiveRefPaths: ["cron.webhookToken"],
     });
   });
 
@@ -138,7 +138,7 @@ describe("secrets handlers", () => {
       handlers,
       respond,
       commandName: "memory status",
-      targetIds: ["talk.apiKey", 12],
+      targetIds: ["cron.webhookToken", 12],
     });
     expect(resolveSecrets).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(
@@ -174,7 +174,7 @@ describe("secrets handlers", () => {
 
   it("returns unavailable when secrets.resolve handler returns an invalid payload shape", async () => {
     const resolveSecrets = vi.fn().mockResolvedValue({
-      assignments: [{ path: "talk.apiKey", pathSegments: [""], value: "sk" }],
+      assignments: [{ path: "cron.webhookToken", pathSegments: [""], value: "sk" }],
       diagnostics: [],
       inactiveRefPaths: [],
     });
@@ -184,7 +184,7 @@ describe("secrets handlers", () => {
       handlers,
       respond,
       commandName: "memory status",
-      targetIds: ["talk.apiKey"],
+      targetIds: ["cron.webhookToken"],
     });
     expect(respond).toHaveBeenCalledWith(
       false,

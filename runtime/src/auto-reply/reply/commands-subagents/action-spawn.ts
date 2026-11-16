@@ -1,4 +1,5 @@
 import { spawnSubagentDirect } from "../../../agents/subagent-spawn.js";
+import { readTurnOrigin } from "../../../agents/turn-origin.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { type SubagentsCommandContext, stopWithText } from "./shared.js";
 
@@ -42,6 +43,18 @@ export async function handleSubagentsSpawnAction(ctx: SubagentsCommandContext): 
     },
     {
       agentSessionKey: requesterKey,
+      // The command is a message entering here: the helper is started with
+      // the origin it gives this turn, read as a run reads its own
+      // (`agents/turn-origin.ts`).
+      operatorDeviceTurn: {
+        sessionKey: requesterKey,
+        origin: readTurnOrigin({
+          sessionKey: requesterKey,
+          senderIsOwner: params.command.senderIsOwner,
+          ownerAuthoritySource: params.command.ownerAuthoritySource,
+          messageChannel: params.ctx.OriginatingChannel ?? params.command.channel,
+        }),
+      },
       agentChannel: params.ctx.OriginatingChannel ?? params.command.channel,
       agentAccountId: params.ctx.AccountId,
       agentTo: normalizedTo,

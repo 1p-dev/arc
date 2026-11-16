@@ -45,6 +45,13 @@ export type GatewayClient = {
      * connection may name somebody on another instance.
      */
     allowRemoteAuthorAttribution?: boolean;
+    /**
+     * Server-issued only. The runtime's own backend connection, its durable
+     * session-input dispatch and its plugin runtime's runs may state the
+     * origin a message carries (`sessions/message-origin.ts`); no other
+     * connection may.
+     */
+    allowMessageOrigin?: boolean;
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     /**

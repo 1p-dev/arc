@@ -161,6 +161,7 @@ vi.mock("../../pi-project-settings.js", () => ({
 
 vi.mock("../../pi-settings.js", () => ({
   applyPiAutoCompactionGuard: () => {},
+  isPlayerOneManagedCompactionMode: () => false,
 }));
 
 vi.mock("../extensions.js", () => ({
@@ -193,12 +194,17 @@ vi.mock("../../session-write-lock.js", () => ({
 
 vi.mock("../tool-result-context-guard.js", () => ({
   installToolResultContextGuard: () => () => {},
-  rememberedTrimPosition: () => undefined,
 }));
 
-vi.mock("../wait-for-idle-before-flush.js", () => ({
-  flushPendingToolResultsAfterIdle: async () => {},
-}));
+// The teardown's wait is a pure decision, so the real one runs; only the
+// flush, which waits on a live agent, is stood in for.
+vi.mock("../wait-for-idle-before-flush.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../wait-for-idle-before-flush.js")>();
+  return {
+    resolveTeardownIdleWaitMs: actual.resolveTeardownIdleWaitMs,
+    flushPendingToolResultsAfterIdle: async () => {},
+  };
+});
 
 vi.mock("../runs.js", () => ({
   setActiveEmbeddedRun: () => {},
@@ -231,10 +237,12 @@ vi.mock("../system-prompt.js", () => ({
 
 vi.mock("../extra-params.js", () => ({
   applyExtraParamsToAgent: () => {},
+  resolveExtraParams: () => undefined,
 }));
 
 vi.mock("../../openai-ws-stream.js", () => ({
   createOpenAIWebSocketStreamFn: vi.fn(),
+  OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT: { name: "openai-websocket", wholeRequestOptions: { transport: "sse" } },
   releaseWsSession: () => {},
 }));
 
@@ -349,14 +357,6 @@ vi.mock("../../transcript-policy.js", () => ({
   resolveTranscriptPolicy: () => ({
     allowSyntheticToolResults: false,
   }),
-}));
-
-vi.mock("../cache-ttl.js", () => ({
-  appendCacheTtlTimestamp: (
-    sessionManager: { appendCustomEntry?: (customType: string, data: unknown) => void },
-    data: unknown,
-  ) => sessionManager.appendCustomEntry?.("player-one.cache-ttl", data),
-  isCacheTtlEligibleProvider: (provider?: string) => provider === "anthropic",
 }));
 
 vi.mock("../compaction-runtime-context.js", () => ({

@@ -4,6 +4,7 @@ import type {
   SessionHistoryItem,
 } from "./gateway-client.js";
 import { sha256 } from "./hash.js";
+import { stripProgressNoteLines } from "./progress-notes.js";
 import type { SearchDocument } from "./types.js";
 
 const CHUNK_SIZE_CHARS = 4_000;
@@ -18,6 +19,13 @@ type LocatorMetadata = {
   kind?: string;
   /** Who wrote the row, as the runtime read its provenance (`__playerOne.speaker`). */
   speaker?: string;
+  /**
+   * False when the gateway says the row is not for search (`__playerOne.searchable`):
+   * a system entry no memory keeps, such as the per-turn context block. The
+   * gateway decides from its own policy; this service only obeys the mark. A
+   * gateway older than the mark sends none, and its rows are indexed as before.
+   */
+  searchable?: false;
 };
 
 /** The flag every row of a public chat carries (review of audit item A3, S5). */
@@ -58,11 +66,15 @@ export function buildSessionMessageDocuments(params: {
   item: SessionHistoryItem;
 }): SearchDocument[] {
   const metadata = readLocatorMetadata(params.item);
-  if (!metadata || metadata.kind) return [];
+  if (!metadata || metadata.kind || metadata.searchable === false) return [];
 
   const role = optionalText(params.item.role) ?? "unknown";
   if (SKIP_MESSAGE_ROLES.has(role.toLowerCase())) return [];
-  const text = extractMessageText(params.item);
+  // An agent's progress notes ("[*] Checking whether...") are its working,
+  // which the chat keeps out of the answer; indexed, they came up as results.
+  // A reply that was only notes is no row. Anyone else's words are kept whole.
+  const extracted = extractMessageText(params.item);
+  const text = role === "assistant" ? stripProgressNoteLines(extracted) : extracted;
   if (!text) return [];
 
   const title = sessionTitle(params.catalog);
@@ -201,6 +213,7 @@ function readLocatorMetadata(item: SessionHistoryItem): LocatorMetadata | null {
       : { turnNo: positiveInteger(metadata.turnNo) }),
     ...(optionalText(metadata.kind) ? { kind: optionalText(metadata.kind) } : {}),
     ...(speakerKind(metadata.speaker) ? { speaker: speakerKind(metadata.speaker) } : {}),
+    ...(metadata.searchable === false ? { searchable: false as const } : {}),
   };
 }
 

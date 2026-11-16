@@ -144,8 +144,6 @@ describe("collectReleasePackageMetadataErrors", () => {
       license: "MIT",
       repository: { url: "git+https://github.com/1p-dev/1p.git" },
       bin: { "1p": "1p.mjs" },
-      peerDependencies: { "node-llama-cpp": "3.16.2" },
-      peerDependenciesMeta: { "node-llama-cpp": { optional: true } },
       ...overrides,
     };
   }
@@ -160,12 +158,6 @@ describe("collectReleasePackageMetadataErrors", () => {
     );
     expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { "1p": "dist/entry.js" } }))).toContain(
       'package.json bin["1p"] must be "1p.mjs"; found "dist/entry.js".',
-    );
-  });
-
-  it("requires node-llama-cpp to stay an optional peer", () => {
-    expect(collectReleasePackageMetadataErrors(releasePackage({ peerDependenciesMeta: undefined }))).toContain(
-      'package.json peerDependenciesMeta["node-llama-cpp"].optional must be true.',
     );
   });
 });

@@ -1,6 +1,11 @@
 export function collectBundledProviderAuthEnvVars(params?: { repoRoot?: string }): Record<string, readonly string[]>;
 
-export function renderBundledProviderAuthEnvVarModule(entries: Record<string, readonly string[]>): string;
+export function collectBundledWebSearchEnvVars(params?: { repoRoot?: string }): Record<string, readonly string[]>;
+
+export function renderBundledProviderAuthEnvVarModule(
+  entries: Record<string, readonly string[]>,
+  webSearchEntries?: Record<string, readonly string[]>,
+): string;
 
 export function writeBundledProviderAuthEnvVarModule(params?: {
   repoRoot?: string;

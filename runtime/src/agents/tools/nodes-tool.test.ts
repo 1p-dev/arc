@@ -325,6 +325,10 @@ const CAPTURE_PAYLOAD = {
   downscaledFrom: { width: 3840, height: 2160 },
 };
 
+/** The line an older Sidekick's display capture gets, written by the tool from `downscaledFrom`. */
+const DISPLAY_SCALE_NOTE =
+  "Image 1920 x 1080 of display 1 (the whole display, 3840 x 2160 px); 1 image px = 2 display px across and 2 down. So display x = 0 + image x × 2 and display y = 0 + image y × 2.";
+
 function sidekickPc(mode = "observe") {
   return {
     nodeId: "pc-1",
@@ -369,6 +373,7 @@ describe("createNodesTool Sidekick observe actions", () => {
     );
     expect(result?.content).toEqual([
       { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
+      { type: "text", text: DISPLAY_SCALE_NOTE },
       { type: "text", text: "MEDIA:/tmp/player-one-screen-capture-1.png" },
       { type: "image", data: ONE_PIXEL_PNG, mimeType: "image/png" },
     ]);
@@ -380,6 +385,7 @@ describe("createNodesTool Sidekick observe actions", () => {
       target: { kind: "display", id: "1" },
       capturedAtMs: 1_757_000_000_000,
       downscaledFrom: { width: 3840, height: 2160 },
+      format: "png",
       media: { mediaUrls: ["/tmp/player-one-screen-capture-1.png"] },
     });
   });
@@ -392,6 +398,7 @@ describe("createNodesTool Sidekick observe actions", () => {
 
     expect(result?.content).toEqual([
       { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
+      { type: "text", text: DISPLAY_SCALE_NOTE },
       { type: "text", text: "MEDIA:/tmp/player-one-screen-capture-1.png" },
     ]);
   });

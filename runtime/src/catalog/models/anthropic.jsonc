@@ -1,11 +1,11 @@
 // Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5.5 is $2/$10. Sonnet 4.6
-// and Haiku 5.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
+// and Haiku 5.5 use their published values. Fable 5.2 (Mythos-class, the tier above Opus) is published at $8/$40 in/out.
 // Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x), Sonnet 5.5 ($0.10, 0.05x: cut from $0.20 on 7 Oct 2026,
 // https://platform.claude.com/docs/en/about-claude/pricing and https://www.anthropic.com/claude-haiku-5-5, read
-// 2026-10-07) and Fable 5.1, whose reads Anthropic cut to $0.25 (0.025x) at its 1 Sep 2026 release. Every curated Anthropic model uses the one-hour cache policy
-// (params.cache_control, ttl 1h), whose writes are 2x input.
+// 2026-10-07) and Fable 5.2 ($0.20, 0.025x, the multiplier Fable 5.1's reads took at its 1 Sep 2026 release). Every
+// curated Anthropic model uses the one-hour cache policy (params.cache_control, ttl 1h), whose writes are 2x input.
 //
-// ORDER: the recommended Opus 5.5 leads, followed by Fable, Sonnet and Haiku. This is PRESENTATION only;
+// ORDER: the recommended Opus 5.5 leads, followed by Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
 // `recommended` owns routing and provider defaults.
 //
 // Anthropic ships two tokenizers, split at Opus 4.7 (everything from 4.7 onward counts the same text roughly 30%
@@ -107,16 +107,111 @@
       // 400. It takes tools normally, so this must NEVER be graded tool-use: "unsupported".
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
-      "tagline": "Flagship Claude for long-running agentic coding and knowledge work",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Fable 5.1 replaced Fable 5.0 on 2026-09-01 (same $10/$50 in/out; cache reads cut to $0.25). It is deliberately
-    // NOT `recommended`: 2.5x Opus 5.5 input/output pricing must not become the silent default. Fable remains
-    // selectable and routable for work that earns it.
+    // Fable 5.2 (released 2026-11-09): https://platform.claude.com/docs/en/models/fable-5-2/overview,
+    // .../fable-5-2/whats-new-fable-5-2 and https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-09,
+    // and the launch post https://www.anthropic.com/claude-fable-and-mythos-5-2. Model id claude-fable-5-2, a fixed id
+    // with no date suffix; 1M context (default and maximum), 128K output; text and images in; retirement not sooner
+    // than 2027-11-09. The same tokenizer as Fable 5.1. Adaptive thinking is always on, effort low to max with
+    // Anthropic's default at high.
+    //
+    // Cheaper than Fable 5.1 on every line ($8/$40 against $10/$50, cache reads $0.20 against $0.25, one-hour writes
+    // $16 against $20) and the newer model, so it will replace Fable 5.1 here. Not yet: this row is GATED BY RUNTIME
+    // VERSION (operator, 2026-11-09: a row that needs a newer runtime is gated by version from now on), and a gated
+    // row cannot be a successor, since an older runtime would drop it and lose the saved choice with it. So Fable 5.1
+    // stays a current row below until the fleet is past this row's minRuntimeVersion. It is deliberately NOT
+    // `recommended`: twice Opus 5.5's input/output price must not become the silent default. Fable remains selectable
+    // and routable for work that earns it.
+    //
+    // minRuntimeVersion 4.0.24, for the `speed` fast kind, which that release is the first to have.
+    //
+    // REQUEST SHAPE (whats-new, read 2026-11-09), the same as Fable 5.1 except where marked NEW:
+    // - Thinking cannot be switched off: {"type": "disabled"} and a manual budget_tokens are both 400s.
+    // - A FORCED tool_choice (any, or one named tool) is a 400 (`forcedToolChoice`), and so is a non-default
+    //   temperature, top_p or top_k (`refusedParams`).
+    // - NEW: computer use works only through computer_toolset_20260801; computer_20251124, which Fable 5.1 took, is a
+    //   400 on every platform except Amazon Bedrock (`refusedToolTypes`). 
+    // - NEW: the prefix check on replayed thinking blocks is enforced for EVERY account, whatever its age (Fable 5.1
+    //   enforces it only for accounts created on or after 2026-08-31), and the blocks stay with the account that
+    //   produced them (`thinkingBinding`). No earlier model reads its blocks, Fable 5.1 and Opus 5.5 included.
+    // - NEW: with the advisor tool, a Fable 5.2 executor takes only Fable 5.2 or Mythos 5.2 as its advisor. Player One
+    //   sends no advisor tool, so the row needs no field for it.
+    // - The safety classifiers can decline a request (stop_reason "refusal"). It needs 30-day data retention and is not
+    //   available under zero data retention "unless expressly authorized by Anthropic" (a Covered Model, as Fable
+    //   5.1 was).
+    //
+    // FAST MODE (`fast`, kind `speed`): $16/$80 in/out, twice the standard price, asked for with a top-level
+    // `speed: "fast"` and no beta header; available on the Claude API with no access request, unlike the research
+    // preview the Opus rows' ruling was about (https://platform.claude.com/docs/en/about-claude/pricing, "Fast mode
+    // pricing", read 2026-11-09). The runtime sends it with an API key only.  A fast turn is recorded at the standard
+    // price, as an OpenAI priority-tier turn is.
+    //
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "family": "claude-fable-5.2",
+      "minRuntimeVersion": "4.0.24",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $8/$40 in/out; cache reads $0.20 (0.025x); one-hour writes $16 (2x); five-minute writes $10. Batch is 50% off.
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 16 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read.
+      // Power 10: Fable 5.1's 9 (AA v4.3.2, 2026-09-24, index 51.2) plus the one point the runbook allows for strong
+      // evidence: Anthropic's system card, Fable 5.2 against Fable 5.1, HLE without tools 73.2 against 60.9,
+      // SWE-bench Pro 93.0 against 81.2 and Remote Labor Index 41.3 against 17.9, and ahead of Opus 5.5 (power 10) on
+      // 14 of the 16 results (https://www.anthropic.com/document/claude-fable-5-2-mythos-5-2-system-card, table
+      // 8.1.A, read 2026-11-09). Speed 3 at low: at least Fable 5.1's measured 3 on this provider (15.05 s for 500
+      // tokens), as the maker reports 5.2 faster ("up to 30% faster", launch post); the API read is pending.
+      "grades": { "power": 10, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      // Graded for the coding + reasoning capability routes (coder + researcher worker domains). Without this the row
+      // is invisible to curatedModelsForRole -- capability roles do NOT default (only `agentic` does).
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400. Depth via output_config.effort only;
+      // "low" minimizes, never disables.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is high. Fast mode needs an API key and bills at twice the standard price.",
+      },
+      "fast": { "kind": "speed" },
+      // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse. Fable
+      // 5.2 is in Anthropic's tool search model table
+      // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-11-09).
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      // "Omit temperature, top_p, and top_k" (model page).
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "refusedToolTypes": ["computer_20251124", "computer_20250124"],
+      "thinkingBinding": "prefix",
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "systemRoleMessages": true,
+      // Refuses a FORCED tool choice: tool_choice {"type":"any"} and {"type":"tool","name":...} both return 400. It
+      // takes tools normally and uses them well, so this must NEVER be graded tool-use: "unsupported". That projects
+      // compat.supportsTools:false and would strand the most capable row in the catalogue out of every tool-using
+      // route.
+      "forcedToolChoice": false,
+      "releasedAt": "2026-11-09",
+      "tagline": "Top-tier Claude for demanding reasoning and long-horizon agentic work",
+      "description": "Claude Fable 5.2 (9 Nov 2026): the Mythos-class tier above Opus, which Anthropic reports is a step above Opus 5.5 in almost all the capabilities it evaluated. Built for demanding reasoning and long-horizon agentic work: agent sessions that run for hours, multistep research, and analysis carried through to a finished document, spreadsheet or deck. It succeeds Fable 5.1 at a lower price, $8/$40 per 1M tokens with $0.20 cache reads (from $10/$50 and $0.25), and Anthropic reports it generates output up to 30% faster. 1M-token context, 128K output, adaptive thinking always on. Twice Opus 5.5's input/output price, and Anthropic's advice is to start with Opus for most workloads, so route it at work that earns it. It is not available under zero data retention unless Anthropic has authorised it.",
+      "docs": "https://platform.claude.com/docs/en/models/fable-5-2/overview",
+      // The model page, "Reliable knowledge cutoff": Jun 2026.
+      "knowledgeCutoff": "2026-06",
+    },
+    // Fable 5.1 (2026-09-01) stays a current row beside Fable 5.2 although 5.2 is cheaper and newer: a row others are
+    // superseded by cannot carry minRuntimeVersion, and Fable 5.2 has to (above). Supersede it with Fable 5.2 once no
+    // instance that reads the catalogue runs a release before Fable 5.2's minRuntimeVersion. $10/$50 in/out, cache
+    // reads $0.25, one-hour writes $20. Not `recommended`.
     {
       "id": "claude-fable-5-1",
       "name": "Claude Fable 5.1",
@@ -158,7 +253,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
-      "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
+      "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's previous Fable model, in the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
       "docs": "https://platform.claude.com/docs/en/models/fable-5-1/overview",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
@@ -336,7 +431,8 @@
     "claude-sonnet-4": "claude-sonnet-5-5",
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
-    // Fable 5.1 replaced Fable 5 on 2026-09-01.
+    // Fable 5.1 replaced Fable 5 on 2026-09-01. Fable 5.2 (2026-11-09) is cheaper and newer, but it is gated by runtime
+    // version, so nothing is superseded by it yet (see its row).
     "claude-fable-5": "claude-fable-5-1",
     // Short spellings of those dropped ids, each a dropped id itself (the spelling tables in model-selection.ts and the
     // Claude CLI backend named them until 2026-09-24).

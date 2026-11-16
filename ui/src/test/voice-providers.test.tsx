@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setVoiceModelsForTest, type VoiceModelCatalogue } from "@/gateway/voiceGatewayApi";
 import { fixtureVoiceModels } from "@/test/helpers/models";
@@ -17,10 +18,10 @@ const THIRD = "player-one-fixture-voice";
 const state = vi.hoisted(() => ({
   request: vi.fn(),
   gateway: null as unknown,
-  credentials: [] as Array<{ credentialId: string; provider: string }>,
+  // The voice providers whose connection serves voice (voice.connections), and any other's answer.
+  connected: [] as string[],
+  unconnected: [] as Array<{ provider: string; connected: false; reason: "needs-api-key" | "not-connected"; message: string }>,
   voices: {} as Record<string, Array<{ voiceId: string; name: string; category?: string }>>,
-  upsertCredential: vi.fn(async () => ({})),
-  vaultCreate: vi.fn(async () => ({ item: { ref: "vault:fixture-ref" } })),
   config: {} as Record<string, unknown>,
   catalogue: null as unknown,
 }));
@@ -30,9 +31,13 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
-vi.mock("@/hooks/useVoiceCredentials", () => ({
-  useVoiceCredentials: () => ({
-    credentials: state.credentials,
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({
+    connections: [
+      ...state.connected.map((provider) => ({ provider, connected: true as const })),
+      ...state.unconnected,
+    ],
+    connected: state.connected,
     api: {
       listProviderVoices: vi.fn(async ({ provider }: { provider: string }) => state.voices[provider] ?? []),
     },
@@ -47,20 +52,16 @@ vi.mock("@/contexts/ProjectContext", () => ({
     requireProjectId: () => "fixture-project",
   }),
 }));
-vi.mock("@/gateway/vaultApi", () => ({
-  createVaultApi: () => ({ create: state.vaultCreate, delete: vi.fn(async () => {}) }),
-}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import {
   callVoicesFor,
   takesAccountVoices,
-  voiceKeyHelp,
   voiceProviderIds,
   voiceProviderLabel,
 } from "@/lib/voice-providers";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
-import { VoiceCredentialSetup } from "@/components/voice/VoiceCredentialSetup";
+import { VoiceConnectSetup } from "@/components/voice/VoiceConnectSetup";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { VoiceSettingsProvider, useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 
@@ -92,12 +93,11 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
   localStorage.clear();
   setVoiceModelsForTest(null);
-  state.credentials = [];
+  state.connected = [];
+  state.unconnected = [];
   state.voices = {};
   state.config = {};
   state.catalogue = null;
-  state.upsertCredential.mockClear();
-  state.vaultCreate.mockClear();
   state.request.mockReset().mockImplementation(async (method: string, params: { config?: Record<string, unknown> }) => {
     switch (method) {
       case "voice.models":
@@ -151,19 +151,6 @@ describe("the voice providers' facts", () => {
     expect(voiceProviderLabel("openai")).toBe("OpenAI");
     expect(voiceProviderLabel("xai")).toBe("xAI");
     expect(voiceProviderLabel(THIRD)).toBe("Player One Fixture Voice");
-  });
-
-  it("says where xAI's key is made, and gives a provider it knows nothing about a plain line", () => {
-    expect(voiceKeyHelp("xai")).toMatchObject({
-      link: { href: "https://console.x.ai/team/default/api-keys", text: "API Keys page" },
-      placeholder: "Paste your xAI API key",
-    });
-    expect(voiceKeyHelp("xai").tail).toContain("SuperGrok sign-in");
-    expect(voiceKeyHelp(THIRD)).toEqual({
-      lead: "Copy your Player One Fixture Voice API key and paste it below.",
-      tail: "",
-      placeholder: "Paste your Player One Fixture Voice API key",
-    });
   });
 
   it("reads from the catalogue whether a provider's voices are the account's, and which voices a call takes", () => {
@@ -243,48 +230,37 @@ describe("the stored voice settings follow the runtime's providers", () => {
   });
 });
 
-describe("the voice harness's key form", () => {
-  function renderSetup() {
-    return render(<VoiceCredentialSetup api={{ upsertCredential: state.upsertCredential }} onSaved={async () => {}} />);
-  }
-
-  it("offers voice.models' providers, ElevenLabs' and OpenAI's help as before", async () => {
-    setVoiceModelsForTest(catalogue);
-    renderSetup();
-    const trigger = screen.getByRole("combobox", { name: "Voice provider" });
-    expect(await optionsOf(trigger)).toEqual(["ElevenLabs", "OpenAI", "Player One Fixture Voice"]);
-
-    expect(screen.getByRole("link", { name: "ElevenLabs" }).getAttribute("href")).toBe("https://elevenlabs.io");
-    expect(screen.getByText(/account, copy your API key from the dashboard, and paste it below\./)).toBeTruthy();
-    expect(screen.getByPlaceholderText("sk_...")).toBeTruthy();
-
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "OpenAI" }));
-    expect(screen.getByRole("link", { name: "OpenAI dashboard" }).getAttribute("href")).toBe(
-      "https://platform.openai.com/api-keys",
+describe("the voice harness's connect notice", () => {
+  // Voice keeps no key of its own (one-provider-connection, phase 6): the harness
+  // sends the operator to the Accounts page, with no key field of its own.
+  it("names the voice providers and links the Accounts page, with no key field", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <VoiceConnectSetup
+          connections={[
+            { provider: "elevenlabs", connected: false, reason: "not-connected", message: "ElevenLabs is not connected." },
+            { provider: "openai", connected: false, reason: "not-connected", message: "OpenAI is not connected." },
+          ]}
+        />
+      </MemoryRouter>,
     );
-    expect(screen.getByPlaceholderText("sk-...")).toBeTruthy();
+    const notice = container.querySelector("[data-voice-connect-setup]") as HTMLElement;
+    expect(notice).toHaveTextContent("Connect a voice provider");
+    expect(notice).toHaveTextContent("Connect ElevenLabs or OpenAI on the Accounts page");
+    expect(within(notice).getByRole("link", { name: "Accounts page" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(container.querySelector("input")).toBeNull();
+    // A plain "not connected" is said once, by the notice itself.
+    expect(notice).not.toHaveTextContent("ElevenLabs is not connected.");
   });
 
-  it("stores a key for a provider beyond the two, under its own name", async () => {
-    setVoiceModelsForTest(catalogue);
-    renderSetup();
-    const trigger = screen.getByRole("combobox", { name: "Voice provider" });
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "Player One Fixture Voice" }));
-    expect(screen.getByText(/Copy your Player One Fixture Voice API key and paste it below\./)).toBeTruthy();
-
-    fireEvent.change(screen.getByPlaceholderText("Paste your Player One Fixture Voice API key"), {
-      target: { value: "fixture-key" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await waitFor(() =>
-      expect(state.upsertCredential).toHaveBeenCalledWith({ provider: THIRD, credentialRef: "vault:fixture-ref" }),
+  it("says why a provider connected in a way voice cannot use does not serve", () => {
+    const message = "OpenAI is connected by a sign-in, and this needs an API key.";
+    render(
+      <MemoryRouter>
+        <VoiceConnectSetup connections={[{ provider: "openai", connected: false, reason: "needs-api-key", message }]} />
+      </MemoryRouter>,
     );
-    expect(state.vaultCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Player One Fixture Voice voice credential", tags: ["voice", THIRD, "shared"] }),
-      "fixture-key",
-    );
+    expect(screen.getByText(message)).toBeTruthy();
   });
 });
 
@@ -292,31 +268,33 @@ describe("an agent's voice list", () => {
   it("lists the voices of the agent's own provider", async () => {
     setVoiceModelsForTest(catalogue);
     state.config = { ttsProvider: THIRD };
-    state.credentials = [
-      { credentialId: "fixture-elevenlabs", provider: "elevenlabs" },
-      { credentialId: "fixture-third", provider: THIRD },
-    ];
+    state.connected = ["elevenlabs", THIRD];
     state.voices = {
       elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
       [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
     };
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText("Fixture Voice A")).toBeTruthy();
     expect(screen.queryByText("Fixture Library Voice")).toBeNull();
-    expect(screen.getByPlaceholderText("Search 1 Player One Fixture Voice voices...")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search Player One Fixture Voice voices")).toBeTruthy();
   });
 
-  it("with no provider set, uses the first voice provider with a key in voice.models' order, and saves it with the voice", async () => {
+  it("with no provider set, uses the first connected voice provider in voice.models' order, and saves it with the voice", async () => {
     voiceModelsAre({ revision: 1, providers: { openai: voice, [THIRD]: voice, elevenlabs: voice } });
-    state.credentials = [
-      { credentialId: "fixture-elevenlabs", provider: "elevenlabs" },
-      { credentialId: "fixture-third", provider: THIRD },
-    ];
+    state.connected = ["elevenlabs", THIRD];
     state.voices = {
       elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
       [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
     };
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     fireEvent.click(await screen.findByText("Fixture Voice A"));
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() =>
@@ -333,7 +311,7 @@ describe("an agent's voice list", () => {
     setVoiceModelsForTest(catalogue);
     const message = "Your ElevenLabs plan can't use the voice \"Nina\" through the API.";
     state.config = { ttsProvider: "elevenlabs", ttsVoiceId: "voice-nina", ttsVoiceName: "Nina" };
-    state.credentials = [{ credentialId: "fixture-elevenlabs", provider: "elevenlabs" }];
+    state.connected = ["elevenlabs"];
     state.voices = {
       elevenlabs: [
         { voiceId: "voice-nina", name: "Nina", category: "professional" },
@@ -346,7 +324,11 @@ describe("an agent's voice list", () => {
         ? { ok: true, payload: { config: state.config, voiceEnabled: true, voicePlan: { refused: true, voiceId: "voice-nina", message } } }
         : base(method, params as never),
     );
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
     expect((await screen.findByRole("status")).textContent).toBe(message);
 
     fireEvent.click(await screen.findByText("Alice"));
@@ -354,11 +336,24 @@ describe("an agent's voice list", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
-  it("names the provider whose key is missing", async () => {
+  it("says why the agent's provider cannot serve, with the way to the Accounts page", async () => {
     setVoiceModelsForTest(catalogue);
     state.config = { ttsProvider: THIRD };
-    state.credentials = [{ credentialId: "fixture-elevenlabs", provider: "elevenlabs" }];
-    render(<AgentVoiceEditor agentId="fixture-agent" />);
-    expect(await screen.findByText(/No Player One Fixture Voice credential found\./)).toBeTruthy();
+    state.connected = ["elevenlabs"];
+    state.unconnected = [
+      {
+        provider: THIRD,
+        connected: false,
+        reason: "needs-api-key",
+        message: "Player One Fixture Voice is connected by a sign-in, and this needs an API key.",
+      },
+    ];
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="fixture-agent" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Player One Fixture Voice is connected by a sign-in/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Accounts page" }).getAttribute("href")).toBe("/admin/accounts");
   });
 });

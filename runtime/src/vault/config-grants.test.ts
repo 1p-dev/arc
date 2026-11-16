@@ -18,13 +18,13 @@ describe("collectConfigVaultGrantTargets", () => {
       asConfig({
         plugins: {
           entries: {
-            tavily: { enabled: true, config: { webSearch: { apiKey: vaultRef("item-tavily") } } },
             "voice-call": {
               enabled: true,
               config: { twilio: { authToken: vaultRef("item-voice-call") } },
             },
           },
         },
+        models: { providers: { tavily: { headers: { Authorization: vaultRef("item-tavily") } } } },
         channels: {
           slack: {
             botToken: vaultRef("item-bot"),
@@ -46,14 +46,14 @@ describe("collectConfigVaultGrantTargets", () => {
         configPath: "channels.slack.botToken",
       },
       {
+        itemId: "item-tavily",
+        principalId: "provider:tavily",
+        configPath: "models.providers.tavily.headers.Authorization",
+      },
+      {
         itemId: "item-voice-call",
         principalId: "plugin:voice-call",
         configPath: "plugins.entries.voice-call.config.twilio.authToken",
-      },
-      {
-        itemId: "item-tavily",
-        principalId: "provider:tavily",
-        configPath: "plugins.entries.tavily.config.webSearch.apiKey",
       },
     ]);
   });
@@ -92,9 +92,7 @@ describe("collectConfigVaultGrantTargets", () => {
 
 describe("reconcileConfigVaultGrants", () => {
   const config = asConfig({
-    plugins: {
-      entries: { tavily: { config: { webSearch: { apiKey: vaultRef("item-tavily") } } } },
-    },
+    models: { providers: { tavily: { headers: { Authorization: vaultRef("item-tavily") } } } },
   });
 
   it("does not initialize Vault when config has no native refs", async () => {

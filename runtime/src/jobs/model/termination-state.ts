@@ -30,6 +30,21 @@ export type TerminationState =
   | "failed";
 
 /**
+ * What `worker_cancel` can say about the one session it stopped.
+ *
+ * Unlike the states above, this stop is not a request: the runtime cuts the
+ * worker's turn itself (operator ruling, 2026-11-11), so the answer is what
+ * the stop found, not whether a message was delivered.
+ */
+export type HardStopTermination =
+  /** A turn was running and was cut: its model call and its pending tool calls ended. */
+  | "aborted"
+  /** No turn was running, so there was nothing to cut. The cancellation is recorded all the same. */
+  | "not_running"
+  /** The stop could not be made. The worker may still be running. */
+  | "failed";
+
+/**
  * Derive the reportable state from the per-target stop receipts.
  *
  * Every entry is one delivery attempt: an `error` means that target was never

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recommendedModelForProvider } from "../catalog/curated-models.js";
+import { CUSTOM_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import {
   mergeProviderModels,
   mergeProviders,
@@ -124,12 +125,34 @@ describe("models-config merge helpers", () => {
       explicitBaseUrlProviders: new Set<string>(),
     });
 
-    expect(merged.custom).toEqual(
-      expect.objectContaining({
-        apiKey: preservedApiKey,
-        baseUrl: "https://config.example/v1",
-      }),
-    );
+    expect(merged.custom).toEqual(expect.objectContaining({ baseUrl: "https://config.example/v1" }));
+    // A literal key left in models.json is never carried forward: a key is the connection's (one-provider-connection, phase 7).
+    expect(merged.custom).not.toHaveProperty("apiKey");
+  });
+
+  it("drops a literal key and a variable's name from a provider entry config no longer names, and keeps a local marker", () => {
+    const merged = mergeWithExistingProviderSecrets({
+      nextProviders: {},
+      existingProviders: {
+        stale: { baseUrl: "https://stale.example/v1", apiKey: preservedApiKey, models: [] } as ExistingProviderConfig, // secret-scan-ok: inert fixture
+        named: {
+          baseUrl: "https://named.example/v1",
+          apiKey: "OPENAI_API_KEY", // secret-scan-ok: no literal key
+          models: [],
+        } as ExistingProviderConfig, // secret-scan-ok: env name marker, no key
+        local: {
+          baseUrl: "http://127.0.0.1:8080/v1",
+          apiKey: CUSTOM_LOCAL_AUTH_MARKER, // secret-scan-ok: a marker, no key
+          models: [],
+        } as ExistingProviderConfig,
+      },
+      secretRefManagedProviders: new Set<string>(),
+      explicitBaseUrlProviders: new Set<string>(),
+    });
+    expect(merged.stale).not.toHaveProperty("apiKey");
+    // pi reads the variable a name points at, and an environment key never calls a provider.
+    expect(merged.named).not.toHaveProperty("apiKey");
+    expect(merged.local?.apiKey).toBe(CUSTOM_LOCAL_AUTH_MARKER);
   });
 
   it("does not preserve stale plaintext apiKey when next entry is a marker", () => {

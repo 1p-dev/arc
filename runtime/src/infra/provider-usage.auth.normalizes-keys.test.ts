@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
 import { NON_ENV_SECRETREF_MARKER } from "../agents/model-auth-markers.js";
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
-import type { ModelDefinitionConfig } from "../config/types.models.js";
+import type { ModelDefinitionConfig, ModelProviderConfig } from "../config/types.models.js";
 
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir (otherwise, on a machine where the real
@@ -144,11 +144,12 @@ describe("resolveProviderAuths key normalization", () => {
       const config = {
         models: {
           providers: {
+            // An entry as an older build wrote it, with its retired key.
             minimax: {
               baseUrl: "https://api.minimaxi.com",
               models: [createTestModelDefinition()],
               apiKey,
-            },
+            } as ModelProviderConfig,
           },
         },
       } satisfies PlayerOneConfig;
@@ -185,51 +186,61 @@ describe("resolveProviderAuths key normalization", () => {
     });
   }
 
-  it("strips embedded CR/LF from env keys", async () => {
+  it("never meters from provider env keys", async () => {
     await expectResolvedAuthsFromSuiteHome({
       providers: ["zai", "minimax", "xiaomi"],
       env: {
-        ZAI_API_KEY: "zai-\r\nkey",
-        MINIMAX_API_KEY: "minimax-\r\nkey",
-        XIAOMI_API_KEY: "xiaomi-\r\nkey",
+        ZAI_API_KEY: "zai-\r\nkey", // secret-scan-ok: inert fixture
+        Z_AI_API_KEY: "alias-zai-key", // secret-scan-ok: inert fixture
+        MINIMAX_API_KEY: "minimax-\r\nkey", // secret-scan-ok: inert fixture
+        MINIMAX_CODE_PLAN_KEY: "code-plan-key", // secret-scan-ok: inert fixture
+        XIAOMI_API_KEY: "xiaomi-\r\nkey", // secret-scan-ok: inert fixture
       },
-      expected: [
-        { provider: "zai", token: "zai-key" },
-        { provider: "minimax", token: "minimax-key" },
-        { provider: "xiaomi", token: "xiaomi-key" },
-      ],
+      expected: [],
     });
   }, 300_000);
 
-  it("accepts z-ai env alias and normalizes embedded CR/LF", async () => {
+  it("accepts a z-ai alias profile and normalizes embedded CR/LF", async () => {
     await expectResolvedAuthsFromSuiteHome({
       providers: ["zai"],
-      env: {
-        Z_AI_API_KEY: "zai-\r\nkey",
+      setup: async (home) => {
+        await writeAuthProfiles(home, {
+          "z-ai:default": { type: "api_key", provider: "z-ai", key: "zai-\r\nkey" }, // secret-scan-ok: inert fixture
+        });
       },
-      expected: [{ provider: "zai", token: "zai-key" }],
+      expected: [{ provider: "zai", token: "zai-key" }], // secret-scan-ok: inert fixture
     });
   });
 
-  it("prefers ZAI_API_KEY over the z-ai alias when both are set", async () => {
+  it("uses the stored zai account and ignores ZAI_API_KEY and its Z_AI_API_KEY alias", async () => {
     await expectResolvedAuthsFromSuiteHome({
       providers: ["zai"],
       env: {
-        ZAI_API_KEY: "direct-zai-key",
-        Z_AI_API_KEY: "alias-zai-key",
+        ZAI_API_KEY: "direct-zai-key", // secret-scan-ok: inert fixture
+        Z_AI_API_KEY: "alias-zai-key", // secret-scan-ok: inert fixture
       },
-      expected: [{ provider: "zai", token: "direct-zai-key" }],
+      setup: async (home) => {
+        await writeAuthProfiles(home, {
+          "zai:default": { type: "api_key", provider: "zai", key: "profile-zai-key" }, // secret-scan-ok: inert fixture
+        });
+      },
+      expected: [{ provider: "zai", token: "profile-zai-key" }], // secret-scan-ok: inert fixture
     });
   });
 
-  it("prefers MINIMAX_CODE_PLAN_KEY over MINIMAX_API_KEY", async () => {
+  it("uses the stored minimax account and ignores MINIMAX_CODE_PLAN_KEY and MINIMAX_API_KEY", async () => {
     await expectResolvedAuthsFromSuiteHome({
       providers: ["minimax"],
       env: {
-        MINIMAX_CODE_PLAN_KEY: "code-plan-key",
-        MINIMAX_API_KEY: "api-key",
+        MINIMAX_CODE_PLAN_KEY: "code-plan-key", // secret-scan-ok: inert fixture
+        MINIMAX_API_KEY: "api-key", // secret-scan-ok: inert fixture
       },
-      expected: [{ provider: "minimax", token: "code-plan-key" }],
+      setup: async (home) => {
+        await writeAuthProfiles(home, {
+          "minimax:default": { type: "api_key", provider: "minimax", key: "profile-minimax-key" }, // secret-scan-ok: inert fixture
+        });
+      },
+      expected: [{ provider: "minimax", token: "profile-minimax-key" }], // secret-scan-ok: inert fixture
     });
   });
 
@@ -257,15 +268,15 @@ describe("resolveProviderAuths key normalization", () => {
     expect(auths).toEqual([{ provider: "anthropic", token: "token-1", accountId: "acc-1" }]);
   });
 
-  it("falls back to legacy .pi auth file for zai keys even after os.homedir() is primed", async () => {
-    // Prime os.homedir() to simulate long-lived workers that may have touched it before HOME changes.
+  it("never reads the legacy ~/.pi/agent/auth.json for zai keys", async () => {
+    // Prime os.homedir() so a HOME-change bug cannot mask the file being read.
     os.homedir();
     await expectResolvedAuthsFromSuiteHome({
       providers: ["zai"],
       setup: async (home) => {
-        await writeLegacyPiAuth(home, `${JSON.stringify({ "z-ai": { access: "legacy-zai-key" } }, null, 2)}\n`);
+        await writeLegacyPiAuth(home, `${JSON.stringify({ "z-ai": { access: "legacy-zai-key" } }, null, 2)}\n`); // secret-scan-ok: inert fixture
       },
-      expected: [{ provider: "zai", token: "legacy-zai-key" }],
+      expected: [],
     });
   });
 
@@ -306,25 +317,25 @@ describe("resolveProviderAuths key normalization", () => {
     });
   });
 
-  it("uses config api keys when env and profiles are missing", async () => {
+  it("never meters from an inline models.providers.<id>.apiKey", async () => {
     const config = {
       models: {
         providers: {
           zai: {
             baseUrl: "https://api.z.ai",
             models: [createTestModelDefinition()],
-            apiKey: "cfg-zai-key", // pragma: allowlist secret
-          },
+            apiKey: "cfg-zai-key", // secret-scan-ok: inert fixture
+          } as ModelProviderConfig,
           minimax: {
             baseUrl: "https://api.minimaxi.com",
             models: [createTestModelDefinition()],
-            apiKey: "cfg-minimax-key", // pragma: allowlist secret
-          },
+            apiKey: "cfg-minimax-key", // secret-scan-ok: inert fixture
+          } as ModelProviderConfig,
           xiaomi: {
             baseUrl: "https://api.xiaomi.example",
             models: [createTestModelDefinition()],
-            apiKey: "cfg-xiaomi-key", // pragma: allowlist secret
-          },
+            apiKey: "cfg-xiaomi-key", // secret-scan-ok: inert fixture
+          } as ModelProviderConfig,
         },
       },
     } satisfies PlayerOneConfig;
@@ -334,11 +345,7 @@ describe("resolveProviderAuths key normalization", () => {
         await writeConfig(home, config);
       },
       config,
-      expected: [
-        { provider: "zai", token: "cfg-zai-key" },
-        { provider: "minimax", token: "cfg-minimax-key" },
-        { provider: "xiaomi", token: "cfg-xiaomi-key" },
-      ],
+      expected: [],
     });
   });
 
@@ -479,8 +486,8 @@ describe("resolveProviderAuths key normalization", () => {
     expect(auths).toEqual([]);
   });
 
-  it("keeps all-caps plaintext config keys eligible for provider usage auth resolution", async () => {
-    const auths = await resolveMinimaxAuthFromConfiguredKey("ALLCAPS_SAMPLE");
-    expect(auths).toEqual([{ provider: "minimax", token: "ALLCAPS_SAMPLE" }]);
+  it("ignores plaintext inline config keys for provider usage auth resolution, all-caps included", async () => {
+    const auths = await resolveMinimaxAuthFromConfiguredKey("ALLCAPS_SAMPLE"); // secret-scan-ok: inert fixture
+    expect(auths).toEqual([]);
   });
 });

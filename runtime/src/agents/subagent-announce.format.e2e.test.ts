@@ -5,6 +5,7 @@ import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneCon
 import * as configSessions from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import * as gatewayCall from "../gateway/call.js";
+import { validateAgentParams } from "../gateway/protocol/index.js";
 import {
   __testing as sessionBindingServiceTesting,
   registerSessionBindingAdapter,
@@ -1031,6 +1032,16 @@ describe("subagent announce formatting", () => {
         expectedStatus: "timed out",
         spawnMode: undefined,
       },
+      // Arc run 5: the operator's Stop in the worker's own chat read "timed out".
+      {
+        childSessionId: "child-session-direct-stopped",
+        requesterSessionId: "requester-session-stopped",
+        childRunId: "run-direct-completion-stopped",
+        replyText: "partial output",
+        outcome: { status: "stopped" } as const,
+        expectedStatus: "stopped by the operator",
+        spawnMode: undefined,
+      },
     ] as const;
 
     for (const testCase of cases) {
@@ -1069,6 +1080,10 @@ describe("subagent announce formatting", () => {
       expect(msg).toContain(testCase.expectedStatus);
       expect(msg).toContain(testCase.replyText);
       expect(msg).not.toContain("✅ Subagent");
+      // The gateway is mocked here, so its validator is run by hand: a relay
+      // whose status the `agent` schema lacks is refused there, and the
+      // requester hears nothing (review of the operator's Stop, must-fix 1).
+      expect(validateAgentParams(call?.params), JSON.stringify(validateAgentParams.errors)).toBe(true);
     }
   });
 

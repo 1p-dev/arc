@@ -2,6 +2,7 @@
 // prefixed to the next prompt. We intentionally avoid persistence to keep
 // events ephemeral. Events are session-scoped and require an explicit key.
 
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 
 export type SystemEventRunAuthority = "owner";
@@ -12,6 +13,8 @@ export type SystemEvent = {
   contextKey?: string | null;
   /** Trusted authority delegated by the internal producer for the turn this event starts. */
   runAuthority?: SystemEventRunAuthority;
+  /** The origin of the turn that scheduled this event, for a scheduled job's (`sessions/message-origin.ts`). */
+  origin?: MessageOrigin;
 };
 
 const MAX_EVENTS = 20;
@@ -31,6 +34,7 @@ type SystemEventOptions = {
   sessionKey: string;
   contextKey?: string | null;
   runAuthority?: SystemEventRunAuthority;
+  origin?: MessageOrigin;
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -102,6 +106,7 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
     ts: Date.now(),
     contextKey: normalizedContextKey,
     ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
+    ...(options.origin ? { origin: options.origin } : {}),
   });
   if (entry.queue.length > MAX_EVENTS) {
     entry.queue.shift();

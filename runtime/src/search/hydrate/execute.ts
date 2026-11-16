@@ -12,6 +12,7 @@ import type { HydratedSearchDeps, LoadedSkillBody, ReadSpan } from "../context-s
 import { MAX_SHOWN } from "../context-search-rankers.js";
 import { resultCap } from "../context-search-shared.js";
 import {
+  namedThenBest,
   noteKey,
   sessionHolds,
   type AlreadyHave,
@@ -196,8 +197,8 @@ function inline(decision: HydrateDecision, fetched: FetchedBodies, done: Execute
 }
 
 /**
- * The pointer rows the caller's `limit` lets through, best first, and how many
- * it left off. `limit` reads as a ranked search reads it: ten rows at most,
+ * The pointer rows the caller's `limit` lets through, a named source's first
+ * and then best first (`namedThenBest`), and how many it left off. `limit` reads as a ranked search reads it: ten rows at most,
  * none for a limit under 1.
  */
 export function capPointers(
@@ -205,7 +206,7 @@ export function capPointers(
   limit: unknown,
 ): { shown: HydrateDecision[]; notShown: number } {
   const cap = Math.min(MAX_SHOWN, resultCap(limit) ?? MAX_SHOWN);
-  const best = pointers.toSorted((a, b) => b.judged.probability - a.judged.probability);
+  const best = pointers.toSorted((a, b) => namedThenBest(a.judged, b.judged));
   return { shown: best.slice(0, cap), notShown: Math.max(0, best.length - cap) };
 }
 

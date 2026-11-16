@@ -45,6 +45,12 @@ describe("method scope resolution", () => {
     ["system.resources.events", ["operator.read"]],
     ["providers.health", ["operator.read"]],
     ["providers.probe", ["operator.write"]],
+    ["providers.testAccount", ["operator.write"]],
+    ["judge.probe", ["operator.write"]],
+    ["embedding.probe", ["operator.write"]],
+    ["chatMeaning.status", ["operator.read"]],
+    ["chatMeaning.set", ["operator.admin"]],
+    ["chatMeaning.rebuild", ["operator.admin"]],
     ["providers.setAccountName", ["operator.admin"]],
     ["system.resources.safeMode.clear", ["operator.admin"]],
     ["system.resources.diskTestOverride.set", ["operator.admin"]],
@@ -140,6 +146,19 @@ describe("method scope resolution", () => {
     ["fold_sources.update", ["operator.write"]],
     ["fold_sources.delete", ["operator.write"]],
   ])("classifies Fold Source method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
+  it.each([
+    ["memory_accounts.list", ["operator.read"]],
+    ["memory_accounts.spaces", ["operator.write"]],
+    ["memory_accounts.add", ["operator.write"]],
+    ["memory_accounts.set_place", ["operator.write"]],
+    ["memory_accounts.remove", ["operator.write"]],
+    ["memory_accounts.connect", ["operator.write"]],
+    ["memory_accounts.update_connection", ["operator.write"]],
+    ["memory_accounts.disconnect", ["operator.write"]],
+  ])("classifies memory account method %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 

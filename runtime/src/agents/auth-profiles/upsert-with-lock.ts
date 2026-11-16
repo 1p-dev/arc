@@ -1,7 +1,13 @@
 import { saveJsonFileAtomic } from "../../infra/json-file.js";
 import { AUTH_STORE_VERSION, log } from "./constants.js";
 import { resolveAuthStorePath } from "./paths.js";
-import { collectForeignStoreKeys, readAuthStoreFileStrict, withAuthProfileStoreLock } from "./store.js";
+import {
+  coerceAccountKindPlaces,
+  coerceAccountPlace,
+  collectForeignStoreKeys,
+  readAuthStoreFileStrict,
+  withAuthProfileStoreLock,
+} from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
@@ -26,6 +32,8 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     record.operatorDisabled && typeof record.operatorDisabled === "object" && !Array.isArray(record.operatorDisabled)
       ? (record.operatorDisabled as AuthProfileStore["operatorDisabled"])
       : undefined;
+  const accountPlace = coerceAccountPlace(record.accountPlace);
+  const accountKindPlaces = coerceAccountKindPlaces(record.accountKindPlaces);
 
   return {
     // Plugin-owned keys (e.g. `accounts`) ride along so the upsert save
@@ -38,6 +46,8 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(lastGood ? { lastGood } : {}),
     ...(usageStats ? { usageStats } : {}),
     ...(operatorDisabled ? { operatorDisabled } : {}),
+    ...(accountPlace ? { accountPlace } : {}),
+    ...(accountKindPlaces ? { accountKindPlaces } : {}),
   };
 }
 

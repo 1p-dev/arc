@@ -4,7 +4,6 @@ import { listSidekickLineNodes } from "../../infra/sidekick-node-prompt.js";
 import { planSidekickLineEntries, type SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { isSpeakBackModeActive } from "../../voice/conversation-modes.js";
 import { hasActiveVoiceCall } from "../../voice/sessions.js";
 import { resolveAgentConfig } from "../agent-scope.js";
@@ -81,15 +80,15 @@ export type SidekickTurn = {
   agentId?: string | undefined;
   /** The parent chat of a helper, when the run knows it. */
   spawnedBy?: string | undefined;
-  /** The run's owner verdict; the decider reads it for a channel's turn. */
+  /** The run's owner verdict; a voice turn reads it. */
   senderIsOwner?: boolean | undefined;
   messageProvider?: string | undefined;
   /** The channel the turn arrived on (the message channel, else the provider). */
   channelId?: string | undefined;
-  /** A phone call's turn; the decider reads `senderIsOwner` as the caller's verdict. */
+  /** The run the turn executes in: the decider reads the origin it holds. */
+  runId?: string | undefined;
+  /** A phone call's turn: names the refusal for a caller who is not the operator. */
   telephonyTurn?: boolean | undefined;
-  /** The causal chain of the team-chat message that started this turn, if one did. */
-  teamChatChain?: TeamChatCausalChain | undefined;
 };
 
 function deviceDenied(turn: SidekickTurn, agentId: string): boolean {
@@ -98,10 +97,8 @@ function deviceDenied(turn: SidekickTurn, agentId: string): boolean {
       sessionKey: turn.sessionKey,
       agentId,
       spawnedBy: turn.spawnedBy,
-      senderIsOwner: turn.senderIsOwner,
-      messageChannel: turn.channelId ?? turn.messageProvider,
+      runId: turn.runId,
       telephonyTurn: turn.telephonyTurn,
-      teamChatChain: turn.teamChatChain,
     }) !== undefined
   );
 }

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
+import { isFoldSpaceId } from "../knowledge/fold-spaces/wire.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { sourceBackendKind } from "./source-backend.js";
 
 const LEGACY_IMPORT_MARKER = "fold_sources_legacy_import_v1";
 
@@ -189,9 +191,20 @@ export function normalizeFoldProjectId(value: string): string {
   return normalized;
 }
 
-function requireDurableFoldProjectId(value: string): string {
+const FOLD_PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The durable id a manual source is stored under, by the backend its config
+ * names. A Fold Community project is stored by its UUID, never its slug, which
+ * can be renamed out from under the row (the service resolves a slug first). A
+ * fold space's id is already durable: Fold makes it once, opaque to callers,
+ * and never changes it (`docs-vgeipx2t`).
+ */
+function requireDurableFoldProjectId(value: string, config: unknown): string {
   const normalized = normalizeFoldProjectId(value);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(normalized)) {
+  const durable =
+    sourceBackendKind({ config }) === "fold-spaces" ? isFoldSpaceId(normalized) : FOLD_PROJECT_UUID.test(normalized);
+  if (!durable) {
     throw new Error("fold_source_project_id_invalid");
   }
   return normalized;
@@ -387,6 +400,16 @@ export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: str
   return row ? rowToFoldSource(row) : null;
 }
 
+/**
+ * Discovery's write: one project an endpoint listed. Discovery owns a row
+ * nobody added by hand and rewrites it whole. A row somebody added or made
+ * their own (`is_manual`) keeps its name, description and config, a captured
+ * credential among them; discovery only refreshes the copy of what it found,
+ * which a delete gives back (`demoteManualFoldSource`). A project whose
+ * identity a manual row of another id already holds is that row's, so
+ * discovery leaves it alone rather than failing the endpoint's whole reading
+ * on the identity index.
+ */
 export function upsertFoldSource(source: FoldSourceUpsert): void {
   const id = source.id.trim();
   const name = source.name.trim();
@@ -397,31 +420,86 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
     throw new Error("fold_source_name_required");
   }
   const identity = identityFromUpsert(source);
+  const description = source.description ?? null;
   const now = new Date().toISOString();
-  getPlayerOneDb()
-    .prepare(
-      `INSERT INTO fold_sources
-         (id, name, description, config_json, created_at, updated_at,
-          endpoint_url, fold_project_id, is_manual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-       ON CONFLICT(id) DO UPDATE SET
-         name = excluded.name,
-         description = excluded.description,
-         config_json = excluded.config_json,
-         endpoint_url = excluded.endpoint_url,
-         fold_project_id = excluded.fold_project_id,
-         updated_at = excluded.updated_at`,
-    )
-    .run(
-      id,
-      name,
-      source.description ?? null,
-      serializeConfig(source.config),
-      now,
-      now,
-      identity.endpointUrl,
-      identity.foldProjectId,
-    );
+  const db = getPlayerOneDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const manual = manualRowHolding(db, id, identity);
+    if (manual) {
+      keepDiscoveredCopy(db, manual, id, identity, { name, description, config: source.config });
+    } else {
+      db.prepare(
+        `INSERT INTO fold_sources
+           (id, name, description, config_json, created_at, updated_at,
+            endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           description = excluded.description,
+           config_json = excluded.config_json,
+           endpoint_url = excluded.endpoint_url,
+           fold_project_id = excluded.fold_project_id,
+           updated_at = excluded.updated_at`,
+      ).run(
+        id,
+        name,
+        description,
+        serializeConfig(source.config),
+        now,
+        now,
+        identity.endpointUrl,
+        identity.foldProjectId,
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** The manual row a discovered project belongs to: the row with its id, or
+ *  failing that the row holding its identity. */
+function manualRowHolding(
+  db: DatabaseSync,
+  id: string,
+  identity: { endpointUrl: string | null; foldProjectId: string | null },
+): FoldSourceRow | null {
+  const byId = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as FoldSourceRow | undefined;
+  if (byId) {
+    return byId.is_manual === 1 ? byId : null;
+  }
+  if (!identity.endpointUrl || !identity.foldProjectId) {
+    return null;
+  }
+  const byIdentity = db
+    .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+    .get(identity.endpointUrl, identity.foldProjectId) as FoldSourceRow | undefined;
+  return byIdentity?.is_manual === 1 ? byIdentity : null;
+}
+
+/** Keep a promoted row's copy of what discovery found up to date, so a later
+ *  delete restores today's name; a row promoted before copies were kept gets
+ *  one. Only for the discovered row itself: a row added by hand under another
+ *  id, or an id that now names another project, has nothing to restore. */
+function keepDiscoveredCopy(
+  db: DatabaseSync,
+  row: FoldSourceRow,
+  discoveredId: string,
+  identity: { endpointUrl: string | null; foldProjectId: string | null },
+  found: DiscoveredRow,
+): void {
+  const sameProject = identity.endpointUrl === row.endpoint_url && identity.foldProjectId === row.fold_project_id;
+  if (row.id !== discoveredId || !sameProject) {
+    return;
+  }
+  const config = rowToFoldSource(row).config;
+  const discovered: DiscoveredRow = { ...found, config: withoutDiscovered(found.config) };
+  db.prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?").run(
+    serializeConfig({ ...config, [DISCOVERED_KEY]: discovered }),
+    row.id,
+  );
 }
 
 function requireSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
@@ -461,6 +539,37 @@ function requireConnectableSource(db: DatabaseSync, sourceId: string): FoldSourc
   throw new Error("fold_source_not_manual");
 }
 
+/**
+ * Where a discovered row that somebody made their own keeps what discovery
+ * wrote: its name, description and config. Deleting the source gives the row
+ * back as discovery left it, rather than leaving the custom name and settings
+ * on a project nobody added.
+ */
+const DISCOVERED_KEY = "discovered";
+
+type DiscoveredRow = { name: string; description: string | null; config: Record<string, unknown> };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function withoutDiscovered(config: Record<string, unknown> | undefined): Record<string, unknown> {
+  const { [DISCOVERED_KEY]: _discovered, ...rest } = config ?? {};
+  return rest;
+}
+
+function readDiscoveredRow(config: Record<string, unknown>): DiscoveredRow | null {
+  const value = config[DISCOVERED_KEY];
+  if (!isPlainRecord(value) || typeof value.name !== "string" || !value.name.trim() || !isPlainRecord(value.config)) {
+    return null;
+  }
+  return {
+    name: value.name,
+    description: typeof value.description === "string" ? value.description : null,
+    config: value.config,
+  };
+}
+
 function manualConfig(
   current: Record<string, unknown>,
   input: ManualFoldSourceInput,
@@ -469,7 +578,7 @@ function manualConfig(
 ): Record<string, unknown> {
   return {
     ...current,
-    ...input.config,
+    ...withoutDiscovered(input.config),
     url: endpointUrl,
     projectId: foldProjectId,
   };
@@ -525,7 +634,7 @@ export function createOrPromoteManualFoldSource(
     throw new Error("fold_source_name_required");
   }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
-  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, input.config);
   const requestedId = input.id?.trim();
   if (input.id !== undefined && !requestedId) {
     throw new Error("fold_source_id_required");
@@ -541,6 +650,16 @@ export function createOrPromoteManualFoldSource(
     if (matching) {
       sourceId = matching.id;
       const current = rowToFoldSource(matching).config as Record<string, unknown>;
+      const config = manualConfig(current, input, endpointUrl, foldProjectId);
+      if (matching.is_manual !== 1) {
+        // Promotion: keep the row as discovery wrote it, for a delete to restore.
+        const discovered: DiscoveredRow = {
+          name: matching.name,
+          description: matching.description,
+          config: withoutDiscovered(current),
+        };
+        config[DISCOVERED_KEY] = discovered;
+      }
       db.prepare(
         `UPDATE fold_sources
             SET name = ?, description = ?, config_json = ?, endpoint_url = ?,
@@ -549,7 +668,7 @@ export function createOrPromoteManualFoldSource(
       ).run(
         name,
         input.description ?? null,
-        serializeConfig(manualConfig(current, input, endpointUrl, foldProjectId)),
+        serializeConfig(config),
         endpointUrl,
         foldProjectId,
         new Date().toISOString(),
@@ -603,9 +722,13 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
     throw new Error("fold_source_name_required");
   }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
-  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
   const db = getPlayerOneDb();
   const currentRow = requireManualSource(db, sourceId);
+  // A source keeps its backend, so the row's own config says which kind of id it holds.
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, {
+    ...(rowToFoldSource(currentRow).config as Record<string, unknown>),
+    ...input.config,
+  });
   const conflict = db
     .prepare("SELECT id FROM fold_sources WHERE endpoint_url = ? AND fold_project_id = ? AND id <> ?")
     .get(endpointUrl, foldProjectId, sourceId);
@@ -628,6 +751,25 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
     sourceId,
   );
   return getFoldSource(sourceId)!;
+}
+
+/**
+ * Records, or clears with null, that a source is a memory connected from a
+ * memory account (`memory-providers/accounts/connection.ts` owns the shape and
+ * is its one writer). Kept on the row's config, which every manual write
+ * merges into rather than replaces, so the Fold Sources service's own writes
+ * leave it as it is.
+ */
+export function setFoldSourceMemoryConnection(sourceIdValue: string, memory: Record<string, unknown> | null): void {
+  const sourceId = sourceIdValue.trim();
+  const db = getPlayerOneDb();
+  const row = requireManualSource(db, sourceId);
+  const { memory: _previous, ...config } = rowToFoldSource(row).config as Record<string, unknown>;
+  db.prepare("UPDATE fold_sources SET config_json = ?, updated_at = ? WHERE id = ?").run(
+    serializeConfig(memory ? { ...config, memory } : config),
+    new Date().toISOString(),
+    sourceId,
+  );
 }
 
 export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
@@ -653,9 +795,29 @@ export function countFoldSourceProjectLinks(sourceId: string): number {
 /**
  * Remove a source from the manual registry without destroying its catalogue
  * row. This preserves any resource-derived binding which may use the same Fold
- * identity. Direct project links must be removed explicitly first.
+ * identity. Direct project links must be removed explicitly first. A row that
+ * was discovered before somebody made it their own gets back the name,
+ * description and config discovery gave it.
  */
 export function demoteManualFoldSource(sourceIdValue: string): boolean {
+  return releaseManualFoldSource(sourceIdValue, "demote");
+}
+
+/** The ids discovery gives the rows it writes (`syncSources`). */
+const DISCOVERED_ID_PREFIX = "fold:";
+
+/**
+ * Delete a source somebody added or made their own. A row discovery found
+ * goes back to discovery, as `demoteManualFoldSource` leaves it. A row nobody
+ * discovered is removed: kept, it would go on holding the project's identity,
+ * and the identity index would refuse the discovered row once the endpoint
+ * lists that project.
+ */
+export function deleteManualFoldSource(sourceIdValue: string): boolean {
+  return releaseManualFoldSource(sourceIdValue, "delete");
+}
+
+function releaseManualFoldSource(sourceIdValue: string, mode: "demote" | "delete"): boolean {
   const sourceId = sourceIdValue.trim();
   if (!sourceId) {
     throw new Error("fold_source_id_required");
@@ -663,9 +825,7 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
   const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const row = db.prepare("SELECT is_manual FROM fold_sources WHERE id = ?").get(sourceId) as
-      | { is_manual: number }
-      | undefined;
+    const row = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(sourceId) as FoldSourceRow | undefined;
     if (!row || row.is_manual !== 1) {
       db.exec("COMMIT");
       return false;
@@ -673,21 +833,33 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
     if (db.prepare("SELECT 1 FROM project_fold_sources WHERE source_id = ? LIMIT 1").get(sourceId)) {
       throw new Error("fold_source_in_use");
     }
-    db.prepare("UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ?").run(
-      new Date().toISOString(),
-      sourceId,
-    );
+    const discovered = readDiscoveredRow(rowToFoldSource(row).config);
+    if (mode === "delete" && !discovered && !sourceId.startsWith(DISCOVERED_ID_PREFIX)) {
+      db.prepare("DELETE FROM fold_sources WHERE id = ?").run(sourceId);
+    } else if (discovered) {
+      db.prepare(
+        `UPDATE fold_sources
+            SET is_manual = 0, name = ?, description = ?, config_json = ?, updated_at = ?
+          WHERE id = ?`,
+      ).run(
+        discovered.name,
+        discovered.description,
+        serializeConfig(discovered.config),
+        new Date().toISOString(),
+        sourceId,
+      );
+    } else {
+      db.prepare("UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ?").run(
+        new Date().toISOString(),
+        sourceId,
+      );
+    }
     db.exec("COMMIT");
     return true;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
-}
-
-/** Manual-registry delete is a safe demotion; raw catalogue deletion is internal. */
-export function deleteManualFoldSource(sourceId: string): boolean {
-  return demoteManualFoldSource(sourceId);
 }
 
 export function deleteFoldSource(id: string): void {

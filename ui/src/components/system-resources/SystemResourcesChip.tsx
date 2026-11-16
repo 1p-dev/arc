@@ -1,7 +1,5 @@
 import { useCallback, useState } from "react";
 import { Cpu } from "lucide-react";
-import { useSystemResources } from "@/monitors/hooks";
-import { isStale, pressureTone } from "@/monitors/system-resources";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
@@ -16,9 +14,7 @@ import {
 } from "@/components/shell/corner-segments";
 import { RollingNumber } from "./RollingNumber";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
-
-/** Near-max threshold: a value at or beyond 90% of its ceiling blinks red. */
-const NEAR_MAX_PCT = 90;
+import { useResourcesReading } from "./useResourcesReading";
 
 /** Compact byte figure for the chip readout: "400M", "3.2G". Deliberately
  *  terser than formatBytes -- the chip has ~3 characters of width. */
@@ -77,23 +73,10 @@ export function SystemResourcesChip({
   variant?: "corner" | "readout";
 }) {
   const readout = variant === "readout";
-  const { data } = useSystemResources();
+  const reading = useResourcesReading();
+  const { data, snapshot, ready: resourcesReady, cpuPct, memPct, tone, memNearMax, cpuNearMax, activeAlertKeys } = reading;
   const [open, setOpen] = useState(false);
 
-  const snapshot = data?.snapshot ?? null;
-  const resourcesReady = Boolean(data?.available && snapshot);
-  const cpuPct = snapshot?.cpu.percent ?? null;
-  const memPct = snapshot?.memory.fraction !== null && snapshot?.memory.fraction !== undefined
-    ? snapshot.memory.fraction * 100
-    : null;
-  const tone = snapshot ? pressureTone(snapshot.state) : null;
-  const memNearMax = memPct !== null && memPct >= NEAR_MAX_PCT;
-  const cpuNearMax = cpuPct !== null && cpuPct >= NEAR_MAX_PCT;
-  const activeAlertKeys = [
-    tone === "bad" && snapshot ? `pressure:${snapshot.state}` : null,
-    memNearMax ? "memory:near-max" : null,
-    cpuNearMax ? "cpu:near-max" : null,
-  ].filter((value): value is string => value !== null);
   const {
     acknowledge: acknowledgeResourceAlerts,
     shouldAnimate: shouldAnimateResourceAlert,
@@ -110,12 +93,7 @@ export function SystemResourcesChip({
   // or no snapshot yet -- render nothing at all, keeping the corner clean.
   if (!data || !data.available || !snapshot || tone === null) return null;
 
-  // Stale when EITHER side says so: the server's flag catches a wedged
-  // sampler, the client comparison catches a dead poll/WS path. Recomputed on
-  // every poll-driven re-render (the monitor emits change OR error each 15s
-  // cycle), so no dedicated timer is needed in an always-mounted component.
-  const stale =
-    data.stale || isStale(data.lastReceivedAtMs, snapshot.sampleIntervalMs, Date.now());
+  const { stale } = reading;
   const memStr = compactBytes(snapshot.memory.workingSetBytes);
   const cpuStr = cpuPct === null ? "–" : `${Math.round(cpuPct)}%`;
   const memPctStr = memPct === null ? "–" : `${Math.round(memPct)}%`;

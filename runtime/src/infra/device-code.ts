@@ -43,6 +43,131 @@ export const DEVICE_CODE_MAX_ATTEMPTS = 3;
 export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
 export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
 
+/**
+ * The only hosts a `/connect-device` approval may be redirected to on
+ * loopback. The companion listens on a random loopback port, so nothing else
+ * can be a legitimate destination and anything else is an open redirect.
+ */
+export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
+
+/**
+ * The parent of the address a Chromium extension is given in place of a
+ * loopback listener. `isExtensionRedirectUri` in
+ * `gateway/player-one-auth-http.ts` pins the whole shape and says why.
+ */
+export const DEVICE_CODE_EXTENSION_REDIRECT_HOST = "chromiumapp.org";
+
+/**
+ * What a code's exchange may mint: the node bootstrap every sign-in pairs
+ * with, the operator bootstrap a companion's chat windows sign in with, and
+ * the renewal key that keeps a companion signed in.
+ */
+export const DEVICE_CODE_MINTS = ["node", "operator", "renewal-key"] as const;
+export type DeviceCodeMint = (typeof DEVICE_CODE_MINTS)[number];
+
+const NODE_ONLY_GRANT: readonly DeviceCodeMint[] = ["node"];
+
+/**
+ * Where this instance sends a browser back to, when it sends it to itself.
+ * `isSelfReturnRedirect` is the only reader on the runtime's side; the page's
+ * copy is `DEVICE_CONNECT_RETURN_PATH` in `ui/src/lib/device-connect.ts`.
+ */
+export const DEVICE_CODE_RETURN_PATH = "/connect-device";
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Plain http to one of the loopback names a companion listens on. */
+function isLoopbackUrl(url: URL): boolean {
+  return (
+    url.protocol === "http:" && (DEVICE_CODE_REDIRECT_HOSTS as readonly string[]).includes(url.hostname.toLowerCase())
+  );
+}
+
+/**
+ * This instance's own `/connect-device` page: the origin that served the page
+ * and took the approval, this one path, nothing after it. `ownOrigin` is that
+ * origin as the issuing request names it, or null where the request did not
+ * say (nothing is then anybody's own page).
+ */
+export function isSelfReturnRedirect(redirectUri: string, ownOrigin: string | null): boolean {
+  const url = parseUrl(redirectUri);
+  return (
+    ownOrigin !== null &&
+    url !== null &&
+    url.origin === ownOrigin &&
+    url.pathname === DEVICE_CODE_RETURN_PATH &&
+    url.search === "" &&
+    url.hash === ""
+  );
+}
+
+/** The port a URL reaches: its own, or the scheme's default. */
+function effectivePort(url: URL): string {
+  return url.port || (url.protocol === "https:" ? "443" : "80");
+}
+
+/**
+ * Does a loopback redirect land on the instance itself? True for the
+ * instance's own origin at any path, and for any other loopback name on the
+ * instance's port, whatever name the instance is reached by (`localhost`,
+ * `127.0.0.1`, `127.0.0.2`, `0.0.0.0` or a LAN name): a companion listens on a
+ * port of its own and cannot also be listening on the instance's, so a loopback
+ * address on that port is the instance, or nothing a companion owns.
+ */
+function landsOnInstance(url: URL, ownOrigin: string | null): boolean {
+  const own = ownOrigin === null ? null : parseUrl(ownOrigin);
+  if (!own) {
+    return false;
+  }
+  return url.origin === own.origin || effectivePort(url) === effectivePort(own);
+}
+
+/**
+ * The grant a code carries, from where its approval goes, what is signing in
+ * and which instance issued it (operator ruling 2026-11-12,
+ * `private-repo/1p/plans/sidekick/decisions/2026-nov/10-linux.md`).
+ *
+ * Operator authority goes only to a code that travels to the program that
+ * asked for it: a loopback listener on the person's own computer, or the
+ * browser extension reading it from the tab it opened on this instance's own
+ * page. The rule is by where the code lands, not by how the address looks:
+ *
+ * - A loopback address is a companion's listener only when it is not this
+ *   instance. An instance reached at `http://localhost:PORT` has its own
+ *   `/connect-device` on loopback, which a computer with no listener of its
+ *   own can ask to come back to, by either loopback name; that page shows the
+ *   code to a person, who carries it to a terminal, and a code a person can read is meant for less. So it pairs a node and nothing else.
+ * - The instance's own page is the extension's only when the platform says
+ *   `browser`. Any other platform that comes back there is the same person
+ *   carrying a code by hand, and so is any address outside the three shapes.
+ *   The `chromiumapp.org` address nothing has used since 2026-09-20 gets the
+ *   node alone too.
+ *
+ * The extension's sign-in on its own page is due to change in a later release (`docs/technical/runtime/auth.md`, "Browser sign-in for a desktop
+ * companion and Chromium extension").
+ *
+ * Anything this cannot place gets the node alone.
+ */
+export function deviceCodeGrantFor(params: {
+  redirectUri: string;
+  platform: DeviceCodePlatform;
+  ownOrigin: string | null;
+}): DeviceCodeMint[] {
+  const url = parseUrl(params.redirectUri);
+  if (!url) {
+    return [...NODE_ONLY_GRANT];
+  }
+  const toACompanion = isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin);
+  const toTheExtension = params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin);
+  return toACompanion || toTheExtension ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
+}
+
 export type DeviceCodeRecord = {
   code: string;
   /** Issue time in epoch ms; the field name the shared pruner reads. */
@@ -60,6 +185,8 @@ export type DeviceCodeRecord = {
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
+  /** What the exchange may mint, recorded at issue (`deviceCodeGrantFor`). */
+  grant: DeviceCodeMint[];
   createdAt: string;
   attempts: number;
 };
@@ -73,6 +200,13 @@ export type DeviceCodeIssueParams = {
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
+  /**
+   * The origin of the request that issued the code, which is the page the
+   * person approved on: what tells this instance's own address from a
+   * companion's loopback listener (`deviceCodeGrantFor`). Null where the
+   * request named none.
+   */
+  ownOrigin: string | null;
 };
 
 export type DeviceCodeRedeemParams = {
@@ -98,6 +232,22 @@ function resolveDeviceCodePath(baseDir?: string): string {
 
 function isPlatform(value: unknown): value is DeviceCodePlatform {
   return typeof value === "string" && (DEVICE_CODE_PLATFORMS as readonly string[]).includes(value);
+}
+
+/**
+ * A stored grant, or undefined when there is none to trust. A record issued
+ * before grants existed has none, and one in flight across that deploy then
+ * gets the grant its redirect and platform would be issued today, with no own
+ * origin to know: a loopback address is a companion's, and the instance's own
+ * page is nobody's, so an extension's code in flight across the deploy pairs
+ * its node and signs in again for the rest.
+ */
+function readStoredGrant(value: unknown): DeviceCodeMint[] | undefined {
+  if (!Array.isArray(value) || !value.includes("node")) {
+    return undefined;
+  }
+  const known = value.every((mint) => (DEVICE_CODE_MINTS as readonly unknown[]).includes(mint));
+  return known ? (value as DeviceCodeMint[]) : undefined;
 }
 
 /** The S256 challenge for a verifier: base64url of its SHA-256 digest. */
@@ -131,6 +281,9 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
     redirectUri: record.redirectUri,
     deviceName: record.deviceName,
     platform: record.platform,
+    grant:
+      readStoredGrant(record.grant) ??
+      deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform, ownOrigin: null }),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
   };
@@ -170,6 +323,7 @@ export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<De
       redirectUri: params.redirectUri,
       deviceName: params.deviceName,
       platform: params.platform,
+      grant: deviceCodeGrantFor(params),
       createdAt: new Date(issuedAtMs).toISOString(),
       attempts: 0,
     };

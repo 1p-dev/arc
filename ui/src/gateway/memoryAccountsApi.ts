@@ -1,0 +1,154 @@
+import { useCallback, useContext } from "react";
+import { QueryClientContext, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { GatewayClient } from "@/gateway/client";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import type { VaultRef } from "@/gateway/vaultApi";
+import type { BillingPhrase } from "@/lib/billingPhrase";
+
+/**
+ * The runtime's `memory_accounts.*` methods: the Accounts page's Memory group,
+ * adding a memory account, and the memories connected from one, which the
+ * Memories page shows beside the instance's own Memory Spaces
+ * (private-repo/1p/plans/memory-space-providers, section 03). Every fact
+ * here is the runtime's answer: what a provider declares, how an account
+ * bills and where it runs. The page draws them and works none of them out.
+ */
+
+export type MemoryProviderId = "instance-index" | "fold-community" | "fold-cloud";
+export type AddedMemoryProviderId = Exclude<MemoryProviderId, "instance-index">;
+export type MemoryAccountPlace = "automatic" | "when-picked";
+export type MemoryAccess = "use" | "update";
+
+type AccountFacts = {
+  runs: "instance" | "outside";
+  bills: BillingPhrase;
+  /** The provider takes saves into these memories. */
+  takesSaves: boolean;
+  /** Agents can save to them from Player One now; false where that is still to come (Fold). */
+  savesFromAgents: boolean;
+};
+
+export type MemoryAccount = AccountFacts & {
+  id: string;
+  provider: MemoryProviderId;
+  providerName: string;
+  name: string;
+  own: boolean;
+  host?: string;
+  place: MemoryAccountPlace;
+  stepOpen: boolean;
+  connected: number;
+  connectsSpaces: boolean;
+};
+
+export type MemoryProviderChoice = AccountFacts & {
+  id: AddedMemoryProviderId;
+  name: string;
+  description: string;
+  connect: "address-and-key" | "token";
+};
+
+export type ConnectedMemory = AccountFacts & {
+  sourceId: string;
+  ref: string;
+  name: string;
+  space: string;
+  account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
+  provider: AddedMemoryProviderId;
+  providerName: string;
+  host: string;
+  projectIds: string[];
+  everyProject: boolean;
+  access: MemoryAccess;
+};
+
+export type AccountSpace = { id: string; title: string; summary: string; access?: string; owner?: string };
+
+export type MemoryAccountsAnswer = {
+  accounts: MemoryAccount[];
+  providers: MemoryProviderChoice[];
+  memories: ConnectedMemory[];
+};
+
+export class MemoryAccountsError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "MemoryAccountsError";
+  }
+}
+
+async function call<T>(gateway: GatewayClient, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const response = await gateway.request(method, params);
+  if (response.ok && response.payload !== undefined) return response.payload as T;
+  const payload = response.payload as { message?: unknown; error?: unknown } | undefined;
+  throw new MemoryAccountsError(
+    (typeof payload?.message === "string" ? payload.message : undefined) ?? response.error?.message ?? `${method} failed`,
+    typeof payload?.error === "string" ? payload.error : undefined,
+  );
+}
+
+export const memoryAccountsApi = {
+  list: (gateway: GatewayClient) => call<MemoryAccountsAnswer>(gateway, "memory_accounts.list"),
+  add: (
+    gateway: GatewayClient,
+    request: { provider: AddedMemoryProviderId; url: string; credentialRef?: VaultRef; controlUrl?: string },
+  ) => call<{ account: MemoryAccount; spaces: AccountSpace[] }>(gateway, "memory_accounts.add", request),
+  setPlace: (gateway: GatewayClient, request: { id: string; place: MemoryAccountPlace; confirm?: boolean }) =>
+    call<{ account: MemoryAccount }>(gateway, "memory_accounts.set_place", request),
+  remove: (gateway: GatewayClient, id: string) =>
+    call<{ removed: string; disconnected: string[] }>(gateway, "memory_accounts.remove", { id }),
+  spaces: (gateway: GatewayClient, id: string) =>
+    call<{ spaces: AccountSpace[] }>(gateway, "memory_accounts.spaces", { id }),
+  connect: (
+    gateway: GatewayClient,
+    request: { account: string; space: string; title?: string; projects: string[]; everyProject: boolean; access: MemoryAccess },
+  ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.connect", request),
+  updateConnection: (
+    gateway: GatewayClient,
+    request: { source: string; projects?: string[]; everyProject?: boolean; access?: MemoryAccess },
+  ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.update_connection", request),
+  disconnect: (gateway: GatewayClient, source: string) =>
+    call<{ disconnected: string }>(gateway, "memory_accounts.disconnect", { source }),
+};
+
+const KEY = ["memory-accounts"] as const;
+
+/** The memory accounts, the providers an account can be added for and the connected memories, kept fresh. */
+export function useMemoryAccounts() {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const queryClient = useQueryClient();
+  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: KEY }), [queryClient]);
+  useOrchestrationEvents(
+    useCallback(
+      (event) => {
+        // A connection made or changed anywhere moves what the Memories page shows.
+        if (event.type === "context_connections.updated") void refresh();
+      },
+      [refresh],
+    ),
+  );
+  const query = useQuery({
+    queryKey: KEY,
+    queryFn: () => memoryAccountsApi.list(gateway),
+    enabled: status === "connected",
+    staleTime: 5_000,
+    retry: 1,
+  });
+  return { ...query, refresh };
+}
+
+/**
+ * Reads the memory accounts again wherever they are shown, after an account
+ * is added or its last step answered. The Add an account dialog also opens
+ * outside the app's query client (a setup gate, a gallery), where there is
+ * nothing to refresh.
+ */
+export function useRefreshMemoryAccounts(): () => void {
+  const queryClient = useContext(QueryClientContext);
+  return useCallback(() => void queryClient?.invalidateQueries({ queryKey: KEY }), [queryClient]);
+}

@@ -32,9 +32,19 @@ export function ShareChangeWhat({ change }: { change: ShareChange }): ReactNode 
   switch (change.action) {
     case "create":
       if (change.shareKind === "files") {
-        return (
+        return change.documents.length === 0 ? (
+          <>let agents from other installations work with yours in this chat, as {named(change.name, "a new share")}, with no files yet</>
+        ) : (
           <>
             share {filesWord(change.documents.length)} by link as {named(change.name, "a new share")}
+          </>
+        );
+      }
+      if (change.shareKind === "readonly") {
+        return (
+          <>
+            make a {change.live ? "Live " : ""}read-only copy of this chat that anyone with the link can read, as{" "}
+            {named(change.name, "a copy")}
           </>
         );
       }
@@ -129,6 +139,18 @@ export function ShareChangeDetail({ change }: { change: ShareChange }) {
           <div className="mt-1.5">
             <ul className="space-y-0.5">{change.documents.map((pick) => <SharePickRow key={`${pick.workspaceId}:${pick.path}`} pick={pick} />)}</ul>
             <div className="mt-1 flex flex-wrap gap-1"><Chip>{expiryWords(change.expiresInDays)}</Chip></div>
+          </div>
+        );
+      }
+      if (change.shareKind === "readonly") {
+        return (
+          <div className="mt-1.5">
+            <div className="flex flex-wrap gap-1">
+              <Chip>{change.live ? "Live: follows the chat" : "Read-only copy"}</Chip>
+              <Chip>Anyone with the link</Chip>
+              <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
+              <Chip>{expiryWords(change.expiresInDays)}</Chip>
+            </div>
           </div>
         );
       }

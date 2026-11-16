@@ -88,7 +88,9 @@ export function UsageBar({
           reader -- it reads as nothing at all, so the figure would exist only
           for sighted users. `meter` carries the value itself. */}
       <div
-        className="h-2 w-full rounded-full bg-muted overflow-hidden"
+        // The empty groove: the hover tone in light; in dark that tone is the card's and the popover's own colour, so
+        // the groove vanished and a low fill floated as a loose pill. The hairline tone shows on both there.
+        className="h-2 w-full rounded-full bg-muted overflow-hidden dark:bg-input"
         title={resetTitle}
         role="meter"
         aria-label={reset ? `${label}: ${clamped}% used. ${reset}` : `${label}: ${clamped}% used`}

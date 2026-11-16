@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Copy, KeyRound } from "lucide-react";
+import { Copy, KeyRound, Plus } from "lucide-react";
+import { CopyablePrompt } from "@/components/CopyablePrompt";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { copyText } from "@/lib/copy-text";
@@ -12,8 +13,11 @@ import {
   harnessSetupPrompt,
   type HarnessId,
 } from "@/lib/harnessConnect";
-import { heldKeySecret, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
+import { PasteKeyField } from "@/components/mcp/PasteKeyField";
+import { heldKeySecret, type HarnessKeyRecord, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
+import { cn } from "@/lib/utils";
 
 /**
  * Connecting a harness, drawn the same way everywhere it is shown: the MCP
@@ -43,32 +47,36 @@ export function CopyBlock({
   // A figure named for what it holds: a code block has no role of its own,
   // so a name on the <pre> itself would be dropped by assistive technology.
   return (
-    <figure className="space-y-1" aria-label={copyWhat}>
-      <div className="flex items-start justify-between gap-2">
+    <figure className="min-w-0 space-y-1.5" aria-label={copyWhat}>
+      <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{label}</span>
           {hint ? <> · {hint}</> : null}
         </div>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => {
             copyText(text, copyWhat);
             if (secret?.value && text.includes(secret.value)) secret.onCopied?.();
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(KEYS_ACTION_BUTTON_CLASS, "-mr-2 shrink-0 text-muted-foreground hover:text-foreground")}
           title={`Copy ${copyWhat}`}
           aria-label={`Copy ${copyWhat}`}
         >
-          <Copy size={12} aria-hidden="true" /> Copy
-        </button>
+          <Copy className="h-4 w-4" aria-hidden="true" /> Copy
+        </Button>
       </div>
-      <pre
-        className={`overflow-x-auto rounded-md bg-muted/60 p-2.5 font-mono text-[11px] leading-relaxed ${
-          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
-        }`}
-      >
-        {shown}
-      </pre>
+      <CopyablePrompt
+        text={text}
+        shown={shown}
+        copyWhat={copyWhat}
+        wrap={wrap}
+        onCopied={() => {
+          if (secret?.value && text.includes(secret.value)) secret.onCopied?.();
+        }}
+      />
     </figure>
   );
 }
@@ -87,7 +95,7 @@ function SubStep({ n, title, children }: { n: number; title: string; children: R
 type ConnectMode = "agent" | "manual";
 
 /**
- * Step 2 of the MCP page: pick the harness (Claude Code first), then either
+ * The MCP page's Harnesses tab: pick the harness (Claude Code first), then either
  * one prompt that has the harness do everything itself, or the command and
  * the short setup prompt to do it by hand. Every block carries the held key,
  * or `<your key>` with a way back to the key step when there is none.
@@ -98,12 +106,21 @@ export function HarnessConnect({
   revealed,
   onNeedKey,
   onKeyCopied,
+  chosen = null,
+  onPasted,
+  onNewKey,
 }: {
   origin: string;
   held: HeldHarnessKey | null;
   revealed: boolean;
   /** Takes the operator back to the key step; omitted where the key is chosen just above. */
   onNeedKey?: () => void;
+  /** An existing key the operator chose whose secret this page does not hold: said plainly, with a field for it. */
+  chosen?: HarnessKeyRecord | null;
+  /** Takes the secret pasted for `chosen`. */
+  onPasted?: (token: string) => void;
+  /** Goes to making a new key instead. */
+  onNewKey?: () => void;
   /** Told when a block carrying the key is copied. */
   onKeyCopied?: () => void;
 }) {
@@ -114,15 +131,30 @@ export function HarnessConnect({
 
   return (
     <div className="space-y-3" data-harness-connect>
-      {key ? null : (
+      {key ? null : chosen && onPasted ? (
+        <Notice tone="warning" accent className="space-y-3" data-harness-key-secret-missing={chosen.id}>
+          <NoticeText>
+            You chose <span className="font-medium text-foreground">{chosen.name}</span>. This key&rsquo;s secret was
+            shown only when it was made. Make a new key, or paste it in. Until then everything below says{" "}
+            <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>.
+          </NoticeText>
+          <PasteKeyField record={chosen} onPasted={onPasted} />
+          {onNewKey ? (
+            <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={onNewKey}>
+              <Plus aria-hidden="true" />
+              Make a new key
+            </Button>
+          ) : null}
+        </Notice>
+      ) : (
         <Notice tone="warning" accent data-harness-no-key>
           <NoticeText>
             No key yet, so everything below says <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>
-            . Choose or create one in step 1 and it fills in.
+            . Choose or create one on Access and it fills in.
           </NoticeText>
           {onNeedKey ? (
             <NoticeEnd>
-              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onNeedKey}>
+              <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={onNeedKey}>
                 <KeyRound aria-hidden="true" />
                 Choose a key
               </Button>
@@ -180,7 +212,7 @@ export function HarnessConnect({
                   <SubStep n={2} title={`Then paste this into ${entry.called}`}>
                     <CopyBlock
                       label="Setup prompt"
-                      text={harnessSetupPrompt(origin, held?.record.name)}
+                      text={harnessSetupPrompt(origin, held?.record.name ?? chosen?.name)}
                       copyWhat="Setup prompt"
                       wrap
                     />

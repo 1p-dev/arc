@@ -7,13 +7,13 @@ export interface VoiceStartRequest {
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
-  sttCredentialId?: string;
   ttsProvider: string;
   ttsModel: string;
   ttsVoiceId?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
-  ttsCredentialId?: string;
+  /** The project a new call's chat is filed in: the sidebar's, when one is chosen (not All projects). */
+  projectId?: string;
 }
 
 export interface VoiceStartResponse {

@@ -4,13 +4,17 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
-import { enforceSourceManagedProviderSecrets, normalizeProviders } from "./models-config.providers.js";
+import {
+  enforceSourceManagedProviderSecrets,
+  normalizeProviders,
+  type ProviderConfig,
+} from "./models-config.providers.js";
 
 describe("normalizeProviders", () => {
   it("trims provider keys so image models remain discoverable for custom providers", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     try {
-      const providers: NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]> = {
+      const providers: Record<string, ProviderConfig> = {
         " dashscope-vision ": {
           baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
           api: "openai-completions",
@@ -40,7 +44,7 @@ describe("normalizeProviders", () => {
   it("keeps the latest provider config when duplicate keys only differ by whitespace", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     try {
-      const providers: NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]> = {
+      const providers: Record<string, ProviderConfig> = {
         openai: {
           baseUrl: "https://api.openai.com/v1",
           api: "openai-completions",
@@ -74,13 +78,13 @@ describe("normalizeProviders", () => {
       await fs.rm(agentDir, { recursive: true, force: true });
     }
   });
-  it("replaces resolved env var value with env var name to prevent plaintext persistence", async () => {
+  it("does not map an apiKey equal to an env value to the env var's name: the environment is never read", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     const original = process.env.OPENAI_API_KEY;
     process.env.OPENAI_API_KEY = "sk-test-secret-value-12345"; // pragma: allowlist secret
     const secretRefManagedProviders = new Set<string>();
     try {
-      const providers: NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]> = {
+      const providers: Record<string, ProviderConfig> = {
         openai: {
           baseUrl: "https://api.openai.com/v1",
           apiKey: "sk-test-secret-value-12345", // pragma: allowlist secret; simulates resolved ${OPENAI_API_KEY}
@@ -99,8 +103,11 @@ describe("normalizeProviders", () => {
         },
       };
       const normalized = normalizeProviders({ providers, agentDir, secretRefManagedProviders });
-      expect(normalized?.openai?.apiKey).toBe("OPENAI_API_KEY");
-      expect(secretRefManagedProviders.has("openai")).toBe(true);
+      // No env-derived apiKey (plan one-provider-connection, phase 7): the
+      // value is not reverse-mapped to OPENAI_API_KEY, and the provider does
+      // not become env-managed.
+      expect(normalized?.openai?.apiKey).not.toBe("OPENAI_API_KEY");
+      expect(secretRefManagedProviders.has("openai")).toBe(false);
     } finally {
       if (original === undefined) {
         delete process.env.OPENAI_API_KEY;
@@ -114,7 +121,7 @@ describe("normalizeProviders", () => {
   it("normalizes SecretRef-backed provider headers to non-secret marker values", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     try {
-      const providers: NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]> = {
+      const providers: Record<string, ProviderConfig> = {
         openai: {
           baseUrl: "https://api.openai.com/v1",
           api: "openai-completions",
@@ -143,22 +150,22 @@ describe("normalizeProviders", () => {
       moonshot: {
         baseUrl: "https://api.moonshot.ai/v1",
         api: "openai-completions",
-        apiKey: "sk-runtime-moonshot", // pragma: allowlist secret
+        headers: { "X-Tenant-Route": "runtime-route" },
         models: [],
       },
-    } as unknown as NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]>;
+    } as unknown as Record<string, ProviderConfig>;
 
     const sourceProviders: NonNullable<NonNullable<PlayerOneConfig["models"]>["providers"]> = {
       openai: {
         baseUrl: "https://api.openai.com/v1",
         api: "openai-completions",
-        apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" }, // pragma: allowlist secret
+        headers: { "X-Tenant-Route": { source: "env", provider: "default", id: "OPENAI_TENANT_ROUTE" } },
         models: [],
       },
       moonshot: {
         baseUrl: "https://api.moonshot.ai/v1",
         api: "openai-completions",
-        apiKey: { source: "env", provider: "default", id: "MOONSHOT_API_KEY" }, // pragma: allowlist secret
+        headers: { "X-Tenant-Route": { source: "env", provider: "default", id: "MOONSHOT_TENANT_ROUTE" } },
         models: [],
       },
     };
@@ -168,6 +175,6 @@ describe("normalizeProviders", () => {
       sourceProviders,
     });
     expect((enforced as Record<string, unknown>).openai).toBeNull();
-    expect(enforced?.moonshot?.apiKey).toBe("MOONSHOT_API_KEY"); // pragma: allowlist secret
+    expect(enforced?.moonshot?.headers?.["X-Tenant-Route"]).toBe("secretref-env:MOONSHOT_TENANT_ROUTE");
   });
 });

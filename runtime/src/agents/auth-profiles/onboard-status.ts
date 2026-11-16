@@ -23,8 +23,10 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
+import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
@@ -32,14 +34,51 @@ import {
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
+import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
+import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
+import {
+  accountKindOfStoredProfile,
+  chatRoutabilityOfProfile,
+  isKeylessStoredProfile,
+  isPlaceStepOpen,
+} from "./routability.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
-import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
+import type {
+  AuthProfileCredential as CoreAuthProfileCredential,
+  AuthProfileStore as CoreAuthProfileStore,
+} from "./types.js";
+
+/**
+ * The row's place, verdict and reason for chat, how the account bills, and whether the last step of adding it is
+ * still open (its uses that can bill are held off). A place for every other kind is `providers.usedFor`'s answer.
+ * The store here is the loose projection of the real one.
+ */
+function routabilityFields(
+  store: AuthProfileStore,
+  profileId: string,
+): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen"> {
+  const core = store as unknown as CoreAuthProfileStore;
+  const answer = chatRoutabilityOfProfile({ store: core, profileId });
+  if (!answer) {
+    return {};
+  }
+  const accountKind = accountKindOfStoredProfile(core, profileId);
+  return {
+    ...(answer.place ? { place: answer.place } : {}),
+    routable: answer.routable,
+    ...(answer.reason ? { notRoutableReason: answer.reason } : {}),
+    billing: billingPhraseOfRow({ accountKind, keyless: isKeylessStoredProfile(core, profileId) }),
+    // The account's own kind, from its credential and its provider's catalogue facts: the tag the pages draw.
+    ...(accountKind ? { accountKind } : {}),
+    ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),
+  };
+}
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
 const getCanonicalAuthDir = (): string => resolvePlayerOneCanonicalAuthDir();
@@ -126,6 +165,10 @@ export type AuthProfileStore = {
    *  `until` absent = permanent until re-enabled. Written by the runtime's
    *  providers.setAccountDisabled / clearAccountDisabled pair. */
   operatorDisabled?: Record<string, { setAt: number; until?: number; note?: string }>;
+  /** Where the operator placed each account they placed (routable model lists plan). */
+  accountPlace?: Record<string, "routable" | "not_routable">;
+  /** An account's places for every kind but chat, and whether the last step of adding it is open. */
+  accountKindPlaces?: Record<string, { places?: Record<string, "routable" | "not_routable">; stepOpenAt?: number }>;
 };
 
 /**
@@ -229,7 +272,9 @@ export function loadAuthStore(agentDir: string): AuthProfileStore {
 
 /** Well-known LLM provider env vars the runtime recognises. Covers every legacy
  *  env-path built-in (anthropic, openai, openrouter, google[GEMINI+GOOGLE], xai)
- *  so each can surface a one-click MIGRATE to the modern store. */
+ *  so each can surface a one-click MIGRATE to the modern store, and Bedrock's
+ *  API key, which no Bedrock request reads from the environment either
+ *  (operator, 2026-11-13; agents/aws-credentials.ts). */
 const LLM_ENV_VARS = [
   "ANTHROPIC_API_KEY",
   "OPENAI_API_KEY",
@@ -237,6 +282,7 @@ const LLM_ENV_VARS = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "XAI_API_KEY",
+  "AWS_BEARER_TOKEN_BEDROCK",
 ];
 
 export type ProviderInfo = {
@@ -263,6 +309,20 @@ export type ProviderInfo = {
    *  Expiry is read-side: a stale timed entry may still appear here briefly;
    *  the row should treat `until <= now` as not disabled. */
   disabled?: { until: number | null; setAt: number; note?: string };
+  /**
+   * Whether Player One may pick this account by itself for chat (canon/account-
+   * routability.ts): `place` is where the operator put it, when they did;
+   * `routable` the verdict; `notRoutableReason` why not, at the account's level.
+   */
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  notRoutableReason?: "placed_not_routable";
+  /** How this account bills, in one of the five phrases (canon `billing-phrase.ts`). */
+  billing?: BillingPhrase;
+  /** The account's kind ("api", "subscription" or "included", canon `account-kind.ts`), when the rule has an answer. */
+  accountKind?: AccountKind;
+  /** The last step of adding this account is still open: its uses that can bill are held off until it confirms them. */
+  placeStepOpen?: true;
   /** The operator switched this row's PROVIDER off (providers store
    *  `enabled: false`; #488). Provider-level intent, broader than the
    *  per-account `disabled` above: enforced at route compile and run-primary
@@ -310,6 +370,10 @@ export type ProviderInfo = {
    *  pricing, terms and the rest; never the models endpoint), attached by the
    *  same handler; absent when the provider's catalogue file declares none. */
   catalogueLinks?: Omit<ProviderLinks, "modelsEndpoint">;
+  /** The kinds of model the catalogue provider this row belongs to offers
+   *  (catalog/provider-offers.ts), attached by the same handler, so the card
+   *  lists them; absent when its file offers none or there is no file. */
+  catalogueKinds?: ProviderOfferKind[];
   /** This account's last sign-in attempt, when it failed or never finished
    *  within the last day and nothing has signed the account in since. Read
    *  from the durable trail by the gateway's onboard.status handler, so the
@@ -318,9 +382,12 @@ export type ProviderInfo = {
 };
 
 export type OnboardStatus = {
-  /** True if at least one LLM credential source exists (auth profile or env var). */
+  /** True if at least one LLM connection exists (an auth profile, or a keyless
+   *  local endpoint). An environment key is never one: it is listed as an env
+   *  row, ready to import, and calls no provider until it is (plan
+   *  one-provider-connection, phase 7). */
   hasCredentials: boolean;
-  /** Which sources were found. */
+  /** Which connections were found. */
   sources: string[];
   /** Structured info about each configured provider. */
   providers: ProviderInfo[];
@@ -354,6 +421,7 @@ const ENV_VAR_PROVIDER: Record<string, string> = {
   GEMINI_API_KEY: "gemini",
   GOOGLE_API_KEY: "google",
   XAI_API_KEY: "xai",
+  AWS_BEARER_TOKEN_BEDROCK: "amazon-bedrock",
 };
 
 /** Map env var name to the CANONICAL provider id used by dispatch + the
@@ -418,6 +486,45 @@ function readEnabledStoreProviderIds(stateDir: string): string[] {
  */
 function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
   return resolveOperatorDisabledProviderIds(readStoreProviderRows(stateDir), normalizeProviderIdForAuth);
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
+
+function isLoopbackUrl(value: unknown): boolean {
+  if (typeof value !== "string" || !value.trim()) {
+    return false;
+  }
+  try {
+    return LOOPBACK_HOSTS.has(new URL(value.trim()).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a models.providers entry runs with no key, by the keyless sources
+ * chat's dispatch accepts (model-auth.ts), read here without loading it:
+ * Ollama (its local models are found without an entry's key), Bedrock on the
+ * host's AWS chain, Vertex on the host's Google credentials, and a custom
+ * endpoint on this machine with an API and models of its own and no other
+ * auth mode, which dispatch gives its local marker.
+ */
+function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
+  const provider = normalizeProviderIdForAuth(id);
+  if (provider === "ollama" || provider === "amazon-bedrock" || entry.auth === "aws-sdk") {
+    return true;
+  }
+  if (resolveHostCloudCredential(provider)) {
+    return true;
+  }
+  return (
+    (entry.auth === undefined || entry.auth === "api-key") &&
+    isLoopbackUrl(entry.baseUrl) &&
+    typeof entry.api === "string" &&
+    entry.api.trim().length > 0 &&
+    Array.isArray(entry.models) &&
+    entry.models.length > 0
+  );
 }
 
 /**
@@ -574,6 +681,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
               ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
             }
           : undefined,
+        ...routabilityFields(store, profileId),
       });
     }
   }
@@ -615,7 +723,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       continue;
     }
     const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();
-    sources.push(`env:${envVar}`);
+    // Listed, never counted: an environment key calls no provider (operator,
+    // 2026-11-12), so a first boot with only one shows the onboarding gate,
+    // whose Providers list offers it for one-click import.
     providers.push({
       id: `env:${envVar}`,
       provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
@@ -629,13 +739,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   // 3. Check config-level model providers (models.providers in 1p.json).
-  // Operators configure providers (API key or secret/env ref) via the settings
-  // UI / config.patch -- these live in the CONFIG, not auth-profiles.json, and
-  // are what the runtime actually uses for inference. Without this, a fully
-  // configured tenant (e.g. running on OpenRouter) is wrongly reported as having
-  // no credentials, which falsely triggers the onboarding screen. Mirrors the
-  // merge ProvidersSection.loadProviders does in the UI (which calls itself a
-  // workaround for this exact gap).
+  // An entry carries an endpoint, never a key (an inline key is retired, plan
+  // one-provider-connection, phase 7): a keyed endpoint is counted through its
+  // connection in step 1, and an entry counts here only when it runs with no
+  // key (a local server, Ollama, Bedrock on the host's AWS chain).
   // configProviders was read above (alongside env.vars) so step 2 and step 3
   // share a single config read.
 
@@ -648,9 +755,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // (never a credential), so each overlaid entry is keyless and the curated-
   // keyless skip below still applies: a scrubbed keyless ollama counts (it is
   // non-curated and genuinely runnable), a keyless curated catalogue id does not.
+  const storeOnlyProviderIds = new Set<string>();
   for (const id of readEnabledStoreProviderIds(stateDir)) {
     if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
       configProviders[id] = {};
+      storeOnlyProviderIds.add(id);
     }
   }
 
@@ -671,13 +780,19 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     if (!entry || typeof entry !== "object" || seenProviders.has(id)) {
       continue;
     }
-    const e = entry as { apiKey?: unknown; apiKeyRef?: unknown; secretRef?: unknown };
-    const hasInlineKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
-    const hasKeyRef = (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
-    if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) {
+    // An inline key in the config is retired and never used (plan
+    // one-provider-connection, phase 7; config/retired-provider-keys.ts), so a
+    // config entry is a keyless endpoint: it counts only when it is not one of
+    // the curated catalogue ids above, and, when it came from 1p.json, only when
+    // it runs without a key (a local server, Ollama, the host's AWS chain). A
+    // remote endpoint whose inline key was removed has no connection: it does
+    // not suppress the onboarding gate, and the re-add notice names it.
+    if (curatedProviderIds.has(id)) {
       continue;
     }
-    const preview = hasInlineKey ? formatKeyPreview(e.apiKey as string) : "configured";
+    if (!storeOnlyProviderIds.has(id) && !runsWithoutKey(id, entry as Record<string, unknown>)) {
+      continue;
+    }
     sources.push(`config:${id}`);
     providers.push({
       id: `${id}:config`,
@@ -685,8 +800,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       providerSwitchedOff: isProviderSwitchedOff(id, disabledProviders, normalizeProviderIdForAuth),
       source: "config",
       type: "api_key",
-      ...(hasInlineKey || hasKeyRef ? {} : { keyless: true as const }),
-      preview,
+      keyless: true as const,
+      preview: "configured",
     });
   }
 

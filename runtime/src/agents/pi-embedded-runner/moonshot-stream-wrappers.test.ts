@@ -35,7 +35,7 @@ const PINNED_TOOL_CHOICE = { type: "function", function: { name: "exec" } } as c
 // Ollama Cloud Kimi endpoints). These tests keep that branch pinned so a
 // re-curated off-capable row, or a new uncurated endpoint, still behaves.
 const UNCURATED_MODEL = "kimi-k2.7-selfhosted";
-const ALWAYS_ON_MODELS = ["kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k3"];
+const ALWAYS_ON_MODELS = ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"];
 
 describe("moonshot thinking wrapper", () => {
   it("writes the resolved thinking type when the model may be disabled", () => {
@@ -82,7 +82,7 @@ describe("moonshot thinking wrapper", () => {
   });
 
   it("relaxes tool_choice=required on every model, thinking untouched", () => {
-    for (const modelId of [UNCURATED_MODEL, "kimi-k2.7-code"]) {
+    for (const modelId of [UNCURATED_MODEL, "kimi-k3.1-pro"]) {
       const payload = patchMoonshotPayload({
         modelId,
         thinkingType: "enabled",
@@ -96,7 +96,7 @@ describe("moonshot thinking wrapper", () => {
   it("leaves compatible tool choices alone", () => {
     for (const toolChoice of ["auto", "none", undefined]) {
       const payload = patchMoonshotPayload({
-        modelId: "kimi-k2.7-code",
+        modelId: "kimi-k3.1-pro",
         thinkingType: "enabled",
         payload: toolChoice === undefined ? {} : { tool_choice: toolChoice },
       });

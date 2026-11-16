@@ -1,12 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEVICE_CODE_MAX_ATTEMPTS,
+  DEVICE_CODE_MINTS,
   DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_TTL_MS,
   deriveCodeChallenge,
+  deviceCodeGrantFor,
   issueDeviceCode,
   redeemDeviceCode,
   type DeviceCodeRecord,
@@ -28,6 +30,7 @@ function issue(overrides: Partial<Parameters<typeof issueDeviceCode>[0]> = {}) {
     redirectUri: "http://127.0.0.1:53125/callback",
     deviceName: "Frank's PC",
     platform: "windows",
+    ownOrigin: "https://instance.example",
     ...overrides,
   });
 }
@@ -156,5 +159,143 @@ describe("device sign-in codes", () => {
       reason: "code_invalid",
     });
     expect(storedRecords()).toHaveLength(1);
+  });
+});
+
+describe("what a code's exchange may mint", () => {
+  const OWN_PAGE = "https://instance.example/connect-device";
+  const EXTENSION_ADDRESS = "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/";
+  const NODE_ONLY = ["node"];
+  const COMPANION = ["node", "operator", "renewal-key"];
+
+  it("grants operator authority only to a code that travels to the program that asked for it", async () => {
+    expect(DEVICE_CODE_MINTS).toEqual(COMPANION);
+    const cases: Array<[Parameters<typeof issue>[0], string[]]> = [
+      // A loopback listener on the computer that asked, as the apps sign in.
+      [{ platform: "windows", redirectUri: "http://127.0.0.1:53125/callback" }, COMPANION],
+      [{ platform: "macos", redirectUri: "http://localhost:53125/callback" }, COMPANION],
+      // The extension reading its code from the tab it opened here.
+      [{ platform: "browser", redirectUri: OWN_PAGE }, COMPANION],
+      // A computer coming back to this page has nothing listening: the page
+      // shows its code to a person, who carries it to a terminal.
+      [{ platform: "linux", redirectUri: OWN_PAGE }, NODE_ONLY],
+      [{ platform: "windows", redirectUri: OWN_PAGE }, NODE_ONLY],
+      [{ platform: "macos", redirectUri: OWN_PAGE }, NODE_ONLY],
+      // The extension's reserved address, unused since 2026-09-20.
+      [{ platform: "browser", redirectUri: EXTENSION_ADDRESS }, NODE_ONLY],
+    ];
+    for (const [overrides, grant] of cases) {
+      const issued = await issue(overrides);
+      const stored = storedRecords().find((record) => record.code === issued.code);
+      expect(stored?.grant, JSON.stringify(overrides)).toEqual(grant);
+      const redeemed = await redeemDeviceCode({ baseDir, now, code: issued.code, codeVerifier: VERIFIER });
+      expect(redeemed.ok && redeemed.record.grant, JSON.stringify(overrides)).toEqual(grant);
+    }
+  });
+
+  // A loopback address is a companion's listener only where nothing else could
+  // be listening there. An instance reached on loopback listens there itself.
+  it("gives a computer that comes back to a loopback instance's own page the node alone", () => {
+    const grant = (
+      redirectUri: string,
+      platform: Parameters<typeof deviceCodeGrantFor>[0]["platform"],
+      ownOrigin: string | null,
+    ) => deviceCodeGrantFor({ redirectUri, platform, ownOrigin });
+    const LOCAL = "http://localhost:18789";
+    // The instance's own page, by either loopback name and on any path.
+    for (const redirectUri of [
+      "http://localhost:18789/connect-device",
+      "http://127.0.0.1:18789/connect-device",
+      "http://localhost:18789/callback",
+      "http://localhost:18789/",
+    ]) {
+      expect(grant(redirectUri, "linux", LOCAL), redirectUri).toEqual(NODE_ONLY);
+      expect(grant(redirectUri, "windows", LOCAL), redirectUri).toEqual(NODE_ONLY);
+    }
+    expect(grant("http://127.0.0.1:18789/connect-device", "linux", "http://[::1]:18789")).toEqual(NODE_ONLY);
+    // Whatever name the instance is reached by: a companion cannot be listening
+    // on the instance's own port.
+    for (const reached of ["http://127.0.0.2:18789", "http://0.0.0.0:18789", "https://nas.local:18789"]) {
+      expect(grant("http://localhost:18789/connect-device", "linux", reached), reached).toEqual(NODE_ONLY);
+      expect(grant("http://127.0.0.1:53125/callback", "windows", reached), reached).toEqual(COMPANION);
+    }
+    // Default ports are the same port however they are written.
+    expect(grant("http://127.0.0.1/callback", "linux", "http://localhost")).toEqual(NODE_ONLY);
+    expect(grant("http://127.0.0.1:80/callback", "linux", "http://localhost")).toEqual(NODE_ONLY);
+    // A companion on a port of its own is the program that asked.
+    expect(grant("http://127.0.0.1:53125/callback", "windows", LOCAL)).toEqual(COMPANION);
+    expect(grant("http://localhost:53125/callback", "linux", LOCAL)).toEqual(COMPANION);
+    // Another port on the same name is not the instance, and a remote instance
+    // has no loopback of its own to be mistaken for.
+    expect(grant("http://localhost:18790/callback", "macos", LOCAL)).toEqual(COMPANION);
+    expect(grant("http://localhost:18789/callback", "macos", "https://instance.example")).toEqual(COMPANION);
+    // The extension on a loopback instance's own page keeps its sign-in.
+    expect(grant("http://localhost:18789/connect-device", "browser", LOCAL)).toEqual(COMPANION);
+  });
+
+  // The extension is the only platform that reads its own code off the page.
+  it("grants the full sign-in to the browser platform only on this instance's own page", () => {
+    const own = "https://instance.example";
+    const browser = (redirectUri: string, ownOrigin: string | null) =>
+      deviceCodeGrantFor({ redirectUri, platform: "browser", ownOrigin });
+    expect(browser(`${own}/connect-device`, own)).toEqual(COMPANION);
+    // Another instance's page, another host, a look-alike and the reserved
+    // address are none of them this instance's own page.
+    expect(browser("https://other.example/connect-device", own)).toEqual(NODE_ONLY);
+    expect(browser("https://instance.example.evil.test/connect-device", own)).toEqual(NODE_ONLY);
+    expect(browser("https://instance.example:8443/connect-device", own)).toEqual(NODE_ONLY);
+    expect(browser(EXTENSION_ADDRESS, own)).toEqual(NODE_ONLY);
+    expect(browser("https://evil.example/", own)).toEqual(NODE_ONLY);
+    // Nor is a page this instance cannot name, or a path that is not the page.
+    expect(browser(`${own}/connect-device`, null)).toEqual(NODE_ONLY);
+    expect(browser(`${own}/connect-device`, "https://other.example")).toEqual(NODE_ONLY);
+    expect(browser(`${own}/connect-device?x=1`, own)).toEqual(NODE_ONLY);
+    expect(browser(`${own}/elsewhere`, own)).toEqual(NODE_ONLY);
+    expect(browser("not a url", own)).toEqual(NODE_ONLY);
+  });
+
+  it("gives a code issued before grants existed the grant it would be issued today, and keeps a stored one", async () => {
+    // Codes in flight across the deploy that adds grants carry none.
+    const legacy = (code: string, redirectUri: string, platform: string, extra: object = {}) => ({
+      code,
+      ts: clock,
+      userId: "seed-user",
+      state: "state-nonce-value",
+      challenge: deriveCodeChallenge(VERIFIER),
+      redirectUri,
+      deviceName: "web-01",
+      platform,
+      createdAt: new Date(clock).toISOString(),
+      attempts: 0,
+      ...extra,
+    });
+    const file = path.join(baseDir, "devices", "device-codes.json");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        "shown-code": legacy("shown-code", OWN_PAGE, "linux"),
+        "loopback-code": legacy("loopback-code", "http://127.0.0.1:53125/callback", "windows"),
+        // The extension's code in flight across the deploy: the record does not
+        // say which instance's page it names, so it pairs the node and the
+        // extension signs in again for the rest.
+        "extension-code": legacy("extension-code", OWN_PAGE, "browser"),
+        // A stored grant is what the code was issued with, so it stands even
+        // where today's rule would give more.
+        "narrowed-code": legacy("narrowed-code", "http://127.0.0.1:53125/callback", "windows", { grant: ["node"] }),
+        // One this build cannot read is no grant at all, and the rule decides.
+        "unreadable-code": legacy("unreadable-code", OWN_PAGE, "linux", { grant: ["node", "admin"] }),
+      }),
+    );
+
+    const grantOf = async (code: string) => {
+      const redeemed = await redeemDeviceCode({ baseDir, now, code, codeVerifier: VERIFIER });
+      return redeemed.ok ? redeemed.record.grant : redeemed.reason;
+    };
+    expect(await grantOf("shown-code")).toEqual(NODE_ONLY);
+    expect(await grantOf("loopback-code")).toEqual(COMPANION);
+    expect(await grantOf("extension-code")).toEqual(NODE_ONLY);
+    expect(await grantOf("narrowed-code")).toEqual(NODE_ONLY);
+    expect(await grantOf("unreadable-code")).toEqual(NODE_ONLY);
   });
 });

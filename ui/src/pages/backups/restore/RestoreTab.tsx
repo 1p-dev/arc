@@ -206,7 +206,7 @@ function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: 
   const error = wrong ? "That passphrase is wrong. Try again." : state.unlock.error;
   return (
     <form
-      className="space-y-3 rounded-lg border border-border bg-card px-4 py-4"
+      className="space-y-3 rounded-lg bg-card shadow-surface px-4 py-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (value) void onUnlock(value);
@@ -457,7 +457,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "preview" && summary ? (
-        <section aria-labelledby="restore-preview-heading" className="space-y-4 rounded-lg border border-border bg-card px-4 py-4">
+        <section aria-labelledby="restore-preview-heading" className="space-y-4 rounded-lg bg-card shadow-surface px-4 py-4">
           <div>
             <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
             <p className="text-xs text-muted-foreground">

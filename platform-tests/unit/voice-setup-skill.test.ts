@@ -23,11 +23,15 @@ describe("voice setup skill", () => {
     expect(voiceSetupSkill).toContain("**OpenAI**");
   });
 
-  it("preselects permanent provider-specific storage for voice API keys", () => {
-    expect(voiceSetupSkill).toContain('"name": "voice-<provider>-api-key"');
-    expect(voiceSetupSkill).toContain('"kind": "api-key"');
-    expect(voiceSetupSkill).toContain('"default": true');
-    expect(voiceSetupSkill).toContain("accepts only a permanent native vault reference");
+  it("keeps no voice key store and connects the provider on its one connection", () => {
+    // Phase 6 retired the voice key store and `voice_setup`'s `save_credential`.
+    expect(voiceSetupSkill).toContain("There is no voice key step and no voice key store");
+    expect(voiceSetupSkill).not.toContain("save_credential");
+    expect(voiceSetupSkill).not.toContain("voice-<provider>-api-key");
+    // The key goes through a vault field and `providers(connect)`, never ordinary chat.
+    expect(voiceSetupSkill).toContain("Never ask the user to paste an API key into ordinary chat.");
+    expect(voiceSetupSkill).toContain("one required `VaultField`");
+    expect(voiceSetupSkill).toContain('providers(action: "connect", provider: "<provider>", credentialRef: <native vault reference>)');
   });
 
   it("keeps the credential contract in voice-setup", () => {

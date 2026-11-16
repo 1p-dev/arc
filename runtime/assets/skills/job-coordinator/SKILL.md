@@ -156,13 +156,7 @@ So on a resuming turn, before you carry on:
 3. If it is **`needs_input`** (a `pending_review` flag) -> do NOT call
    job_resume; it refuses pending-review. That clears only when the operator
    answers via `job_provide_input`. Just continue; it resolves itself.
-4. If it is **`cancelled`** -> the job was paused, not destroyed. `job_resume`
-   revives its cancelled runs, tasks and workers, and you continue in the run
-   and coordinator session you already had. Read `job_status` and `worker_list`
-   before dispatching: revived tasks come back as `pending` (an approved plan
-   is re-approved), and every revived worker's last instruction was the
-   cancellation's "stop work now", so steer it back rather than assuming it is
-   still mid-task.
+4. If it is **`cancelled`** -> the job was paused, not destroyed. `job_resume` revives its cancelled runs, tasks and workers, and you continue in the run and coordinator session you already had. Read `job_status` and `worker_list` before dispatching: revived tasks come back as `pending` (an approved plan is re-approved), and every revived worker was stopped. The resume writes a notice into each one's chat that the stop is over and its task tools work again, and starts none of them, so message each one to bring it back to work rather than assuming it is still mid-task. A worker the result lists under `workersNotTold` has no such notice: one that never ran starts as usual, and one that had run still ends on its stop, so give its task to a fresh worker.
 5. If there is **no attention flag** -> do nothing. Never call job_resume on
    a clean job -- it re-arms a resume you don't need.
 
@@ -279,9 +273,11 @@ task_spawn_worker({
 - **Research / analysis / deep-reasoning work** → `taskType: "research"`.
 - **Everything else** (general, writing, design, ops, comms, planning, mixed) → `taskType: "general"` — runs on the default; don't force a specialist model onto work that doesn't need one.
 
-When unsure, use `general`. It only changes the worker's model; nothing else about dispatch. Under the hood `coding`/`research` declare a capability **scope** on the worker run, which the model router resolves to that role's agentic models — **below operator rules**, so an operator who has set a Coding/Research route in Settings → Routing keeps control. No model id is pinned; it follows the catalogue.
+When unsure, use `general`. It only changes the worker's model; nothing else about dispatch. Under the hood `coding`/`research` declare a capability **scope** on the worker run, which the model router resolves to that role's agentic models — **below operator rules**, so an operator who has set a Coding/Research route in Admin → Agent Models keeps control. No model id is pinned; it follows the catalogue.
 
-**`model` and `effort` — optional, above `taskType`, and left off for nearly every task.** Name one only when the operator asked for a particular model or effort, or when the job brief, a skill, an `AGENTS.md` or a team page you are following names one for this work. Absent either, omit both: `taskType` already routes the worker under the catalogue and the operator's own rules, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those cases does apply, `model` pins the worker's session exactly as an operator pinning it from the dashboard would, so the worker STARTS on it and never has to switch itself, and `effort` pins the reasoning level beside it. The choice is strict: any model in this instance's catalogue can be named, one that is not is refused BY NAME and no worker is spawned or task claimed, and an unknown effort level is refused before the claim. An unavailable model still falls back down the usual chain. `models(action=list)` shows what this instance carries and each model's cost tier.
+**`model` and `effort` — optional, above `taskType`, and left off for nearly every task.** Name one only when the operator asked for a particular model or effort, or when the job brief, a skill or an `AGENTS.md` you are following names one for this work. Absent either, omit both: `taskType` already routes the worker under the catalogue and the operator's own rules, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those cases does apply, `model` pins the worker's session exactly as an operator pinning it from the dashboard would, so the worker STARTS on it and never has to switch itself, and `effort` pins the reasoning level beside it. The choice is strict: any model in this instance's catalogue can be named, one that is not is refused BY NAME and no worker is spawned or task claimed, and an unknown effort level is refused before the claim. An unavailable model still falls back down the usual chain. `models(action=list)` shows what this instance carries and each model's cost tier.
+
+**`auto: true` — optional, the third way to choose a worker's model.** Before the worker's first turn the decision model reads its brief and picks the model and effort, from the connected models and the operator's routing. Use it when the operator asked for Auto, or the job brief, a skill or an `AGENTS.md` you are following says to; otherwise leave it off and let `taskType` route. Never with `model` or `effort`. It needs a decision model connected: without one the spawn is refused before the task is claimed, so spawn the worker without it.
 
 The brief must include:
 
@@ -292,6 +288,8 @@ The brief must include:
   hygiene and waste retries.
 - Workspace ID and basePath (from your system prompt).
 - Full task description -- the worker must be able to start without asking.
+- For code work, the git repository and the branch or worktree it works in;
+  anything bigger than a small script lives in one (`coding-router`).
 - Any domain skill the work needs (`skills_load(skills: ["british-writing-style"])` etc.).
 - "Before ending: did every part succeed? YES -> `task_complete(taskId,
   jobId, result)`. NO -> `task_fail(taskId, jobId, reason)`. Do not end
@@ -319,12 +317,18 @@ For a non-task helper, use `teammate(action: "start", agentId, title, message)` 
 
 After any task spawn, `worker_list({jobId, runId})` is the restart-safe
 ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
-for one worker, and `worker_cancel({workerSessionKey, reason})` to request a
-cooperative stop. This does not delete sessions; it marks intent and sends the
-worker a stop message.
+for one worker, and `worker_cancel({workerSessionKey, reason})` to stop one at once: its running turn is cut mid-call, the cancellation is recorded, and it is told why without being woken. This does not delete sessions. To let a worker wind down in its own time, message it instead.
 
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
+
+### Extra work found mid-job: a task, not a nested job
+
+Moved from the base prompt (nano-jobs) on 2026-11-11.
+
+When your prompt contains an active job and task context, the parent coordinator normally owns all extra work. Report a newly discovered slice to that coordinator so it can add or reassign a task.
+
+Create a nested job only for strong cause: the new objective is independently useful, genuinely needs its own durable coordinator, workspace or report, and cannot sensibly fit as another task in the parent job. Name the parent job in the child description and report the child job ID to the parent coordinator. Convenience or parallelism alone is not enough.
 
 ### Plan approval: submit once, then dispatch
 
@@ -698,7 +702,7 @@ shared across every job; a stray plan.md there leaks into other coordinators'
 prompts. Workers and planners write to `<basePath>/plan.md`.
 
 For scratch/intermediate files use `workspace_write_file` with `temp: true`
--- goes to the default workspace's `tmp/` folder.
+-- goes to the `tmp/` folder of the current project's workspace.
 
 If a job shares a workspace with other jobs, `workspace_list_files` first to
 see what's there; don't overwrite. If building on another job's output,

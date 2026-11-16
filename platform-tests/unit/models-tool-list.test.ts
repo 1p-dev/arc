@@ -117,7 +117,7 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
 vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
 }));
-vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/model-billing.js", () => ({
   isSubscriptionServed: (pid: string) => pid === "anthropic",
   // The kind every surface shows beside the provider, the same answer.
   accountKindServed: (pid: string) => (pid === "anthropic" ? "subscription" : "api"),
@@ -161,7 +161,8 @@ describe("models list compact/paged", () => {
     expect(result.providers?.map((p) => p.provider)).toEqual(["anthropic", "zai"]);
     expect(result.totalModels).toBe(4);
     expect(result.page).toEqual({ page: 1, pageSize: 60, totalPages: 1 });
-    expect(result.legend).toContain("sub=plan-billed");
+    expect(result.legend).toContain("bill:plan, bill:included and bill:free cost nothing more");
+    expect(result.legend).not.toContain("sub=plan-billed");
     expect(result.note).toContain("1 more provider(s) (2 models)");
     // Each provider says what kind of account is behind it, in the words every surface shows.
     expect(result.providers?.map((p) => [p.provider, p.account])).toEqual([
@@ -175,7 +176,9 @@ describe("models list compact/paged", () => {
     const fable = rows.find((r) => r.startsWith("claude-fable-5"));
     expect(fable).toContain("(Claude Fable 5)");
     expect(fable).toContain("1m");
-    expect(fable).toContain("sub rec think agentic tools code vision");
+    // How a row bills is its bill: flag; the old sub flag is gone.
+    expect(fable).toContain("rec think agentic tools code vision");
+    expect(fable).not.toMatch(/(^| )sub /);
     expect(fable).not.toContain("cost:");
     expect(fable).toContain("eff:high");
 

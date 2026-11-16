@@ -5,6 +5,7 @@
  */
 
 import { readUiResponseStamp } from "@/components/ui-cards/chat/uiResponseEntry";
+import { readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
 import { quoteSpokenParagraphs } from "./audio-say-quote";
 import { parseAssistantTaggedText } from "./sanitize-text";
@@ -13,7 +14,19 @@ import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/local
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
+import { isAbortNoticeText } from "./abort-notice";
+import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
+import { drawsNothingForOperator } from "./system-entry-visibility";
+import { collapseCompactionSettingsNotices } from "./settings-notices";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
+import {
+  CHAT_IMPORT_ENTRY_TYPE,
+  IMPORTED_REPLY_PROVIDER,
+  readImportedFrom,
+  readImportSource,
+  type UiImportedFrom,
+} from "./imported-reply";
+import { readScheduledTaskPost, SCHEDULED_TASK_POST_FIELD, type UiScheduledTaskPost } from "./scheduled-task-post";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 import {
@@ -32,6 +45,7 @@ import {
   type CompactionCompletion,
   type CompactionEpisode,
   type CompactionStatusEdge,
+  type LiveCompaction,
 } from "./compaction-episode";
 
 // ---------------------------------------------------------------------------
@@ -151,6 +165,17 @@ export type RawChatMessage = {
    * drawn as that provider after a reload as much as live.
    */
   remoteLiveVoice?: UiRemoteLiveVoice;
+  /**
+   * A reply brought in from another assistant (`lib/imported-reply.ts`): the
+   * product wrote it, not the agent, so it is drawn under that product's name.
+   */
+  importedFrom?: UiImportedFrom;
+  /**
+   * The scheduled task that posted this agent row into its chat
+   * (`lib/scheduled-task-post.ts`): drawn with the task's name, and never
+   * folded into the reply before it.
+   */
+  scheduledTask?: UiScheduledTaskPost;
   /** Token usage for this assistant message. */
   usage?: AssistantUsageBuckets;
   /** Version-gated cumulative usage emitted only for supported new sessions. */
@@ -233,8 +258,8 @@ export type RawChatMessage = {
     provider?: string;
     modelId?: string;
     credentialType?: string;
-    /** Set only when the agent switched the session itself, never the operator (#331). */
-    initiatedBy?: "agent";
+    /** Set only when the agent (#331) or Auto chose the model, never the operator. */
+    initiatedBy?: ModelInitiatedBy;
     thinkingLevel?: string;
   };
   /**
@@ -534,8 +559,8 @@ export interface SeedMessageMeta {
     provider?: string;
     modelId?: string;
     credentialType?: string;
-    /** Set only when the agent switched the session itself, never the operator (#331). */
-    initiatedBy?: "agent";
+    /** Set only when the agent (#331) or Auto chose the model, never the operator. */
+    initiatedBy?: ModelInitiatedBy;
     thinkingLevel?: string;
   };
   /** Effort-switch marker, same first-paint rationale as `modelChange`. */
@@ -594,7 +619,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
       credentialType: typeof oc.credentialType === "string" ? oc.credentialType : undefined,
-      initiatedBy: oc.initiatedBy === "agent" ? "agent" : undefined,
+      initiatedBy: readModelInitiatedBy(oc.initiatedBy),
       thinkingLevel: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
   }
@@ -744,6 +769,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   let carrySeqs: number[] = [];
   let carryClientIds: string[] = [];
   let carryHiddenInputs: HiddenSyntheticInputKind[] = [];
+  // The source the page's `chat-import` entry names, for an imported reply
+  // written before replies named their own.
+  let importSource: string | undefined;
   for (const msg of raw) {
     const ocMeta = (msg as Record<string, unknown>).__playerOne as
       | {
@@ -932,7 +960,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
         credentialType:
           typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
-        initiatedBy: ocMeta.initiatedBy === "agent" ? "agent" : undefined,
+        initiatedBy: readModelInitiatedBy(ocMeta.initiatedBy),
         thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }
@@ -963,12 +991,31 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       const systemMeta = readSystemEntryMeta(raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system]);
       if (systemMeta) entry.system = systemMeta;
     }
+    // A Stop's notice stored before the runtime put a marker on the row is its
+    // bracketed text and nothing else. Transcripts still hold those rows, so
+    // one is routed as the notice it is: the badge then shows the row's own
+    // time, which a text part inside the reply above never had.
+    if (!entry.system && role === "assistant" && isAbortNoticeText(rawContentStr)) {
+      entry.system = { type: "abort", severity: "info" };
+    }
 
     const teamChat = readTeamChatRecord((msg as Record<string, unknown>).teamChat);
     if (teamChat) entry.teamChat = teamChat;
 
     const remoteLiveVoice = readRemoteLiveVoice((msg as Record<string, unknown>).remoteLiveVoice);
     if (remoteLiveVoice) entry.remoteLiveVoice = remoteLiveVoice;
+
+    if (entry.system?.type === CHAT_IMPORT_ENTRY_TYPE) {
+      importSource = readImportSource(entry.system.data?.source) ?? importSource;
+    }
+    if (role === "assistant" && !entry.system) {
+      const importedFrom =
+        readImportedFrom((msg as Record<string, unknown>).importedFrom) ??
+        (entry.provider === IMPORTED_REPLY_PROVIDER ? { ...(importSource ? { source: importSource } : {}) } : undefined);
+      if (importedFrom) entry.importedFrom = importedFrom;
+      const scheduledTask = readScheduledTaskPost((msg as Record<string, unknown>)[SCHEDULED_TASK_POST_FIELD]);
+      if (scheduledTask) entry.scheduledTask = scheduledTask;
+    }
 
     // CLI-provider transcripts persist the model-facing marker block as the
     // user message text (see parseTeamChatModelText) with no structured record
@@ -1708,6 +1755,13 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
     ];
     return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
   }
+  // A compaction episode is keyed by its operation id: the row the live record
+  // stands in with and the durable row that replaces it are one React node, so
+  // the card's light does not restart and its row does not fade out and in again
+  // at the hand-over (see compaction-episode.ts).
+  if (msg.compactionEpisode?.operationId) {
+    return `msg-compaction-${encodeURIComponent(msg.compactionEpisode.operationId)}`;
+  }
   // Same problem, same answer, for an ordinary send. The optimistic bubble and
   // its durable transcript row are different storage objects with different
   // ids, so correlate on the client id both of them carry. Keying the preview
@@ -1897,6 +1951,8 @@ function convertMessage(
   if (msg.liveTail) custom.liveTail = true;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (msg.remoteLiveVoice) custom.remoteLiveVoice = msg.remoteLiveVoice;
+  if (msg.importedFrom) custom.importedFrom = msg.importedFrom;
+  if (msg.scheduledTask) custom.scheduledTask = msg.scheduledTask;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
@@ -2021,6 +2077,12 @@ function fingerprint(
   const caller = msg.caller ? `caller:${msg.caller.number ?? ""}:` : "";
   const provider = msg.provider ?? "";
   const model = msg.model ?? "";
+  // An imported reply first seen on a page without its chat's entry is drawn
+  // unnamed; it re-converts once the page holding the entry names its source.
+  const imported = msg.importedFrom ? `imported:${msg.importedFrom.source ?? ""}:` : "";
+  const scheduled = msg.scheduledTask
+    ? `scheduled:${msg.scheduledTask.jobId}:${msg.scheduledTask.status}:${msg.scheduledTask.jobName}:`
+    : "";
   const usage = msg.usage
     ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""},${msg.usage.calls ?? ""},${msg.usage.last?.input ?? ""},${msg.usage.last?.cacheRead ?? ""},${msg.usage.last?.cacheWrite ?? ""}`
     : "";
@@ -2031,7 +2093,7 @@ function fingerprint(
   // never changes when the outcome lands; without this the cache would keep
   // serving the "compacting" snapshot after completion.
   const episode = msg.compactionEpisode
-    ? `episode:${msg.compactionEpisode.state}:${msg.compactionEpisode.compactionEntryId ?? ""}:${JSON.stringify(msg.compactionEpisode.completion ?? {})}:`
+    ? `episode:${msg.compactionEpisode.state}:${msg.compactionEpisode.compactionEntryId ?? ""}:${JSON.stringify(msg.compactionEpisode.completion ?? {})}:${msg.compactionEpisode.needless ?? ""}:${msg.compactionEpisode.reason ?? ""}:`
     : "";
   const systemSig = msg.compaction
     ? `compaction:${msg.compaction.id ?? ts}:${msg.compaction.episodeKey ?? ""}:${JSON.stringify(msg.compaction.completion ?? {})}`
@@ -2080,7 +2142,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${imported}${scheduled}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
@@ -2382,9 +2444,11 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
         state,
         ...(operationId ? { operationId } : {}),
         requestSource: message.system?.data?.requestSource,
+        autoCause: message.system?.data?.autoCause,
         requestedBy: message.system?.data?.requestedBy,
         requestedAt: message.system?.data?.requestedAt,
         reason: message.system?.data?.reason,
+        needless: message.system?.data?.needless,
         ...(completion ? { completion } : {}),
       },
     });
@@ -2576,9 +2640,25 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * (private-repo/1p/plans/shared-documents/ D5): for the model only, and it too can be steered
  * into a running turn. `share-wake` is NOT here: it starts a turn and is a row
  * drawn as nothing, so the reply it starts never merges into the one before.
+ *
+ * `pinned-files` is the full text of the files pinned to a session (arc), written
+ * before its first model call and again after each compaction, which can be in
+ * the middle of a reply that resumes after one, where a row would split it.
+ *
+ * `context-notice` tells the agent how full its context is (60, 80, 90%). The
+ * runtime places it between two calls of one reply, after a tool batch, as it
+ * places the pinned files.
+ *
+ * `compaction-warning` is the warning that the conversation is near its compaction point: a passive entry for the model
+ * alone, placed the same way, between two calls of one reply. It draws no card (`ENTRY_TYPES_WITH_NO_CARD`,
+ * system-entry-visibility.ts), but a row that draws nothing still stands between rows, so it is dropped here: it never
+ * splits a reply, or a run of settings notices that are collapsed to the newest.
  */
 const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "agent-turn-context",
+  "pinned-files",
+  "context-notice",
+  "compaction-warning",
   "panel-event",
   "card-edit",
   "share-announcement",
@@ -2598,12 +2678,132 @@ function isModelOnlySystemEntry(message: RawChatMessage): boolean {
   return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);
 }
 
-export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
+/** How far from the tail a compaction's entries are looked for: its few entries sit with the last rows. */
+const COMPACTION_EDGE_LOOKBACK = 400;
+
+/**
+ * The status entries a transcript holds for one compaction episode, as their states in order.
+ * Empty when it holds none, which is how the tab knows its live record is still all there is
+ * of the episode. Looks from the tail, where a compaction's entries are.
+ */
+export function compactionEdgeStatesFor(messages: readonly RawChatMessage[], operationId: string): string[] {
+  const states: string[] = [];
+  const wanted = operationId.trim();
+  if (!wanted) return states;
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (state && readCompactionOperationId(message) === wanted) states.unshift(state);
+  }
+  return states;
+}
+
+/** The highest transcript sequence among the rows, 0 when none has one (an empty or still loading transcript). */
+export function maxTranscriptSeqOf(messages: readonly RawChatMessage[]): number {
+  let max = 0;
+  for (const message of messages) {
+    for (const seq of message.transcriptSeqs ?? []) if (seq > max) max = seq;
+  }
+  return max;
+}
+
+/** One compaction status entry of an episode: its transcript sequence and its state. */
+export type TranscriptCompactionEdge = { seq: number; state: string };
+
+/**
+ * The compaction episodes the transcript holds near its tail, each with its status entries in transcript order, by the
+ * key the fold groups them under (the operation id, or the entry's own id for an entry written before there was one). A
+ * tab that began a live record at a position in the transcript reads this for the compaction that was written since,
+ * without having to know the id it carries: the runtime names one episode one id on every path since commit 9e3c3dfc61,
+ * and a runtime before that could announce it under one id and write its entries under another. What counts as the
+ * record's own episode is the caller's (`hooks/useLiveCompaction.ts`).
+ */
+export function compactionEpisodesInTail(messages: readonly RawChatMessage[]): Array<{ key: string; edges: TranscriptCompactionEdge[] }> {
+  const groups = new Map<string, TranscriptCompactionEdge[]>();
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (!state) continue;
+    const key = compactionEpisodeKey(message, index);
+    const edge = { seq: Math.max(0, ...(message.transcriptSeqs ?? [])), state };
+    const edges = groups.get(key);
+    if (edges) edges.unshift(edge);
+    else groups.set(key, [edge]);
+  }
+  // Read from the tail, so the episodes were met newest first: oldest first, as the transcript has them.
+  return [...groups]
+    .map(([key, edges]) => ({ key, edges: edges.sort((left, right) => left.seq - right.seq) }))
+    .reverse();
+}
+
+/**
+ * Whether the transcript already draws an open compaction: its newest status entry is `requested` or `running`, and no
+ * durable row stands after it, which is the fold's own test for an entry that is still live and not left behind by a
+ * process that died (see `foldCompactionStatusLifecycle`). The compaction's boundary marker is not such a row: it lands
+ * moments before the completed entry. A live record adds nothing beside one, so the converter draws only the entries.
+ */
+function transcriptHoldsOpenCompaction(messages: readonly RawChatMessage[]): boolean {
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (state) return isOpenCompactionState(state);
+    if (message.compaction) continue;
+    if ((message.transcriptSeqs?.length ?? 0) > 0) return false;
+  }
+  return false;
+}
+
+/**
+ * The status row that stands in for a compaction whose durable entries are not written yet (see
+ * `LiveCompaction`): no transcript sequence, so it sorts after everything the transcript holds, and
+ * the same shape the runtime's own entries have, so the fold below treats it as the episode's edge.
+ */
+function liveCompactionRow(live: LiveCompaction): RawChatMessage {
+  return {
+    role: "system",
+    content: `[system] Conversation compaction ${live.stage === "requested" ? "requested" : "running"}.`,
+    messageId: "live-compaction",
+    entryLocators: [{ entryId: "live-compaction" }],
+    system: {
+      type: "compaction",
+      severity: "info",
+      data: {
+        source: "compaction",
+        event: "status",
+        state: live.stage,
+        ...(live.operationId ? { operationId: live.operationId } : {}),
+        ...(live.requestSource ? { requestSource: live.requestSource } : {}),
+        ...(live.autoCause ? { autoCause: live.autoCause } : {}),
+      },
+    },
+  } as RawChatMessage;
+}
+
+export type ConvertOptions = {
+  /**
+   * The compaction the tab is showing from live signals: drawn as one more status row at the tail,
+   * and dropped the moment the transcript draws the compaction itself, so the card is one component
+   * through one path whichever of the two knows the episode. That is when the transcript holds an
+   * entry with the record's operation id, and also when it already draws an open compaction under
+   * any id: a chat compacts once at a time, so that is this compaction, however its entries are
+   * named (a record that was never named, or one the runtime announced under another id).
+   */
+  liveCompaction?: LiveCompaction | null;
+};
+
+export function convertToThreadMessages(messages: RawChatMessage[], options: ConvertOptions = {}): ThreadMessageLike[] {
   // First pass: drop what is for the model alone, so it can never stand
   // between two rows of one reply; then reduce durable approval and
   // compaction lifecycle rows to their latest visible state.
   const withApprovals = foldApprovalLifecycles(messages.filter((message) => !isModelOnlySystemEntry(message)));
-  const withCompactionStatus = foldCompactionStatusLifecycle(withApprovals);
+  const live = options.liveCompaction;
+  const withLive =
+    live &&
+    !(live.operationId && compactionEdgeStatesFor(withApprovals, live.operationId).length > 0) &&
+    !transcriptHoldsOpenCompaction(withApprovals)
+      ? [...withApprovals, liveCompactionRow(live)]
+      : withApprovals;
+  const withCompactionStatus = foldCompactionStatusLifecycle(withLive);
 
   // Second pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(withCompactionStatus);
@@ -2617,14 +2817,30 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // yielded command and are no turn of their own.
   const withoutExecResumeRows = collapseExecResumeEntries(withoutDuplicateToolsLoadedRows);
 
-  // Fourth pass: merge consecutive assistant messages into one
-  const merged = mergeConsecutiveAssistant(withoutExecResumeRows);
+  // Fourth pass: merge consecutive assistant messages into one. A stopped or
+  // failed attempt with nothing to read is emptied first, so it folds into the
+  // answer after it or draws nothing, instead of a bare "Stopped attempt" card.
+  const merged = mergeConsecutiveAssistant(
+    silenceUnreadableFailedFragments(withoutExecResumeRows, convertContentBlocks),
+  );
+
+  // Interruption notices that sit next to each other say one thing: keep the
+  // latest. Done on the rows, before they fold, so a notice in a timeline and
+  // one standing alone are treated alike.
+  const rendersRow = (row: RawChatMessage, index: number) =>
+    !drawsNothingForOperator(row.system) && convertMessage(row, index) !== null;
+  // The same for a session's compaction settings being changed again and again between two turns: the newest notice
+  // says what they are, shown alone (lib/settings-notices.ts).
+  const withoutRepeatedNotices = collapseCompactionSettingsNotices(
+    collapseInterruptionNotices(merged, rendersRow),
+    rendersRow,
+  );
 
   // Fifth pass: keep rendered system markers out of assistant-ui's indexed
   // message list when there is a stable row immediately before them. They are
   // rendered after that row instead, preserving chronology without shifting
   // or remounting every message below the insertion point.
-  const foldedRows = foldSystemTimelineEntries(merged);
+  const foldedRows = foldSystemTimelineEntries(withoutRepeatedNotices);
 
   const result: ThreadMessageLike[] = [];
   const seenIds = new Set<string>();
@@ -2863,6 +3079,34 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     // utterance with its own time: never folded into the agent's reply, nor
     // into the line before it.
     if (msg.remoteLiveVoice || prev.remoteLiveVoice) {
+      result.push(msg);
+      continue;
+    }
+
+    // An imported reply is the source's: never folded into the agent's own
+    // reply, nor the agent's into it. Two of the source's in a row stay one
+    // reply, as they were in the source.
+    if (!!msg.importedFrom !== !!prev.importedFrom || msg.importedFrom?.source !== prev.importedFrom?.source) {
+      result.push(msg);
+      continue;
+    }
+
+    // A scheduled task's post answers nobody: never folded into the reply
+    // before it, nor anything into it, and two posts stay two.
+    if (msg.scheduledTask || prev.scheduledTask) {
+      result.push(msg);
+      continue;
+    }
+
+    // A system entry the runtime stored with the assistant role (a Stop's
+    // "[Response interrupted ...]" notice is one) is a notice, not another
+    // message of the reply. Merged in, it lost its marker and its own time: the
+    // badge was drawn from the notice's text alone and showed no time, and the
+    // reply's footer named the notice's `gateway-injected` model. The other way
+    // round the reply that followed took the notice's marker and was drawn as
+    // the notice. Kept apart, it is folded onto the row above as a timeline
+    // entry and drawn from its marker.
+    if (msg.system || prev.system) {
       result.push(msg);
       continue;
     }

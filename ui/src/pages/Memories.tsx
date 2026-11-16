@@ -81,8 +81,11 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { memorySpacesKind } from "@/components/projects/add-existing-kinds";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { ConnectedMemories } from "@/components/memory-providers/ConnectedMemories";
 import {
   deleteMemorySystem,
   getGlobalMemoryAccess,
@@ -119,7 +122,9 @@ const MEMORIES_ASSIST_DEF = defineAssist({
   summary:
     "The Memories page lists agent-owned and shared Memory Spaces in the selected project, with audience filters, " +
     "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, Fold search indexing, " +
-    "access, sleep settings and project connections. The page updates live as memories and Spaces change.",
+    "access, sleep settings and project connections. Under them, the memories connected from a memory account " +
+    "(Fold, or a Fold Community server) with where each is kept, and Add a memory provider. The page updates live " +
+    "as memories and Spaces change.",
   skills: ["ui-memories"],
   panel: {
     title: "Memories",
@@ -336,7 +341,7 @@ export default function Memories() {
     allProjects,
     scopeProjectId,
   } = useProject();
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("memory");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("memory");
   const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
   const resourceScopeReady = projectScopeReady
@@ -453,6 +458,14 @@ export default function Memories() {
     }
   }
 
+  const existingSpaces = useMemo(() => memorySpacesKind(systems), [systems]);
+  const headerNewRef = useRef<HTMLButtonElement>(null);
+  const addExisting = useAddExisting(existingSpaces, {
+    makeWith: "New Memory Space",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewRef.current,
+  });
+
   if (routeSlug) {
     return (
       <MemoryDetail
@@ -474,6 +487,11 @@ export default function Memories() {
     return <TrashView onBack={() => setTrashOpen(false)} />;
   }
 
+  // A project with no Memory Spaces: the empty state's row has a New Memory Space of its own, so the toolbar's New
+  // goes while it shows, at every width, and a phone is not shown two. In All projects the row asks for a project
+  // instead, and the toolbar's New stays.
+  const projectEmpty = projectSystems.length === 0 && !scopedLoading && projectsEnabled;
+  const emptyHasNew = projectEmpty && !allProjects;
   const totalCount = projectSystems.length;
   const internalCount = projectSystems.filter((s) => s.audience === "internal").length;
   const publicCount = projectSystems.filter((s) => s.audience === "public").length;
@@ -539,16 +557,31 @@ export default function Memories() {
               <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="hidden sm:inline">Trash</span>
             </Button>
-            <Button size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
-              <span className="text-xs sm:text-sm">New</span>
-            </Button>
+            {emptyHasNew ? null : (
+              <Button ref={headerNewRef} size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
+                <span className="text-xs sm:text-sm">New</span>
+              </Button>
+            )}
           </div>
         </div>
 
         {/* States */}
-        {projectSystems.length === 0 && !scopedLoading && projectsEnabled && (
-          <ProjectScopedEmptyState icon={Brain} noun="memories" />
+        {projectEmpty && (
+          <ProjectScopedEmptyState
+            icon={Brain}
+            noun="memories"
+            makes
+            actions={(
+              <>
+                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={openCreateChat}>
+                  <Plus aria-hidden className="h-4 w-4" />
+                  New Memory Space
+                </Button>
+                {addExisting.button}
+              </>
+            )}
+          />
         )}
         {projectSystems.length === 0 && !scopedLoading && !projectsEnabled && <EmptyState />}
         {projectSystems.length > 0 && filtered.length === 0 && (
@@ -571,7 +604,11 @@ export default function Memories() {
             ))}
           </div>
         )}
+
+        {/* Memories kept by a provider (Fold, a Fold Community server) and connected from a memory account. */}
+        <ConnectedMemories search={search} />
       </div>
+      {addExisting.sheet}
     </PageShell>
   );
 }

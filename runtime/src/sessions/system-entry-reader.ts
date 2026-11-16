@@ -1,6 +1,6 @@
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { normalizeInputProvenance, readFlowInputSource } from "./input-provenance.js";
-import { systemEntryMemoryPolicy } from "./system-entry.js";
+import { RUN_REFUSAL_SYSTEM_ENTRY_TYPES, systemEntryMemoryPolicy } from "./system-entry.js";
 
 /**
  * The reader side of typed system entries: how a transcript reader tells an
@@ -66,6 +66,15 @@ export function readSystemEntryType(message: unknown): string | undefined {
     asRecord(record?.playerOneSystem ?? record?.[LEGACY_TRANSCRIPT_KEYS.system]) ??
     asRecord(asRecord(record?.__playerOne)?.system);
   return typeof meta?.type === "string" && meta.type ? meta.type : undefined;
+}
+
+/**
+ * Is this entry the record of a refused or failed run (`RUN_REFUSAL_SYSTEM_ENTRY_TYPES`)?
+ * Decided by the entry's type, never by its words.
+ */
+export function isRunRefusalEntry(message: unknown): boolean {
+  const type = readSystemEntryType(message);
+  return type !== undefined && (RUN_REFUSAL_SYSTEM_ENTRY_TYPES as readonly string[]).includes(type);
 }
 
 /** How every reader names a system entry: `System:<type>`, or `System` for one without a type. */

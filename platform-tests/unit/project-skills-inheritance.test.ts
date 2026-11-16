@@ -49,7 +49,7 @@ async function addSkill(
 
 const PROMPT_CONFIG: PromptConfig = {
   version: 2,
-  basePrompt: { mode: "full" },
+  basePrompt: { mode: "custom" },
   bootstrap: { standard: {}, custom: [] },
   plugin: { jobContext: false, skillPreload: true },
   skills: { forceLoaded: [], hinted: [] },

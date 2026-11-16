@@ -25,10 +25,12 @@ import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../.
 import type { PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { isBlockedObjectKey } from "../../config/prototype-keys.js";
+import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH } from "../../cron/store-move-guard.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
+import { SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL, SEAT_KEY_SWITCH_PATH } from "../../seat-keys/switch.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -42,10 +44,11 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
   describeDefaultAgentSandboxRefusal,
+  describeSandboxedAgentMainRefusal,
   describeUnusableSandboxBackend,
   isSandboxEnabled,
   resolveSandboxBackendId,
@@ -699,7 +702,6 @@ const ALLOWED_AGENT_KEYS = new Set([
   "reasoningDefault",
   "fastModeDefault",
   "skills",
-  "memorySearch",
   "humanDelay",
   "heartbeat",
   "identity",
@@ -804,7 +806,11 @@ function resolveSandboxWriteForAgent(
   safeUpdates: Record<string, any>,
 ): { ok: true; recordBackend?: string } | { ok: false; message: string } {
   const touchesSandbox = Object.keys(safeUpdates).some((key) => key === "sandbox" || key.startsWith("sandbox."));
-  if (!touchesSandbox) {
+  // Making an agent the main one is the same rule as jailing the main one
+  // (#717), seen from the other side, so it is judged here, on the sandbox the
+  // agent will have once the update lands.
+  const makesMain = safeUpdates.default === true;
+  if (!touchesSandbox && !makesMain) {
     return { ok: true };
   }
   // The entry as it will be once these updates land.
@@ -826,6 +832,9 @@ function resolveSandboxWriteForAgent(
       ok: false,
       message: describeDefaultAgentSandboxRefusal({ sandbox, agentId, configPath: "sandbox" }) ?? "",
     };
+  }
+  if (makesMain) {
+    return { ok: false, message: describeSandboxedAgentMainRefusal(agentId) };
   }
   const message = describeUnusableSandboxBackend({
     sandbox,
@@ -971,6 +980,12 @@ export function applyAgentOp(
       rejected.push(key);
     }
   }
+  // `default: true` is how an agent is made the main one, and a system agent
+  // never is. (A sandboxed one is refused below, with the sandbox rules.)
+  const systemRefusal = safeUpdates.default === true ? systemAgentRefusal(agentId, "make_main") : null;
+  if (systemRefusal) {
+    return { ok: false, ...systemRefusal };
+  }
   const sandboxWrite = resolveSandboxWriteForAgent(config, agentId, agent, safeUpdates);
   if (!sandboxWrite.ok) {
     return { ok: false, error: "unusable_sandbox", message: sandboxWrite.message };
@@ -1037,6 +1052,26 @@ export function applyConfigOp(
       ok: false,
       error: "operator_only",
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
+    };
+  }
+
+  // Whether agents may make seat keys is the operator's switch
+  // (`seat-keys/switch.ts`), and update_config writes a section's direct
+  // children one by one, so `gateway.apiKeys` is the only way to it here.
+  if (section === "gateway" && Object.hasOwn(updates, "apiKeys")) {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
+    };
+  }
+
+  // Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`).
+  if (section === "cron" && Object.hasOwn(updates, "store")) {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
     };
   }
 

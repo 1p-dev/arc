@@ -1,68 +1,87 @@
 import { loadAuthProfileStore } from "../agents/auth-profiles.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { resolveProviderConnectivity } from "../agents/routing/router.js";
+import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver.js";
+import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
-import { curatedDefaultsFor } from "../catalog/curated-models.js";
+import { isPersistentProviderAuthReason, ROTATE_WORTHY_REASONS } from "../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { voiceKeyProviders } from "../voice/transcription-key.js";
+import { defaultAudioModelFor } from "./defaults.js";
+import { isMediaUnderstandingSkipError } from "./errors.js";
+import { mediaKindOrder } from "./media-kind.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
-import { resolveModelEntries } from "./resolve.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
  * Who transcribes a voice recording sent in the web chat (the recorder's
  * clips, and audio in a chat's workspace), and in what order when one fails:
- * one owner for the paths that transcribe them.
+ * one owner for every path that transcribes recordings, voice notes and
+ * attachments.
  *
- * 1. The operator's choice: the first provider entry in the audio models
- *    (`tools.media.audio.models`, which Admin > Voice Models' Files list writes), with
- *    its model when it names one. The choice is honoured only while that
- *    provider holds a credential (an operator account, the platform's managed
- *    key, or a voice key it transcribes on); a choice that names a provider
- *    with no key is skipped, so the chain goes on to the platform's
- *    transcriber. Before v0.3.259 the platform's Groq key sat in the store
- *    as a `groq` account, and the Files list wrote `groq` as the choice; the
- *    upgrade that linked the key to Player One Provider left that choice naming a
- *    provider with no key, and every voice note failed with "No API key
- *    found for provider groq" (local-ai #2).
- * 2. The platform's own transcriber: the provider holding a managed
- *    infrastructure credential (the vault's managed-credential marker), which
- *    is Player One Provider (`player-one-voice`, canon/player-one-voice.ts). With no choice it
- *    is the default, ahead of the operator's own providers (operator,
- *    2026-09-26: the platform's transcriber is the default).
- * 3. The operator's connected providers, in the operator's own provider order
- *    (the Model Router's, as a bare model id is read), then in the order the
- *    providers are connected. A provider whose transcriber runs on its voice
- *    key (`transcribesOnVoiceKey`: ElevenLabs) is connected when it holds one
- *    (voice/transcription-key.ts).
+ * The order is the Voice Models page's Transcription list (routable model lists
+ * plan, phase 5): the kind resolver's routable list, in its order, first row
+ * that can serve first (media-kind.ts). Nothing here orders providers.
+ *
+ * - The default order, with nothing placed, is the platform's own transcriber
+ *   first, then the operator's connected providers in the operator's provider
+ *   order, then the catalogue's. The platform's transcriber is the provider
+ *   holding a managed infrastructure credential (the vault's managed-credential
+ *   marker), which is Player One Provider (`player-one-voice`,
+ *   canon/player-one-voice.ts) (operator, 2026-09-26: the platform's
+ *   transcriber is the default).
+ * - What the operator placed goes first, in their order. The old pick
+ *   (`tools.media.audio.models`) was read into the list once at the upgrade
+ *   (gateway/kind-lists-seed.ts). A row on a provider holding no key is passed
+ *   over, so a pick that names a provider with no key leaves the chain at the
+ *   next row (before v0.3.259 the platform's Groq key sat in the store as a
+ *   `groq` account, and an upgrade left a choice naming a provider with no
+ *   key: local-ai #2).
+ * - A row kept in the Not routable list is never picked, and a model the
+ *   operator ignored is off.
  * With none of them, the caller refuses with `RECORDING_TRANSCRIBER_REFUSAL`
  * (recording-transcription-messages.ts).
  *
- * The chain is walked by `transcribeWithRecordingChain`: the next provider is
- * tried only when one fails on billing or quota (an exhausted account), never
- * for another failure, which the operator should see rather than have hidden.
+ * The chain is walked by `transcribeWithRecordingChain`: the next row is
+ * tried when one cannot serve on its account (`accountFailureReason`): its
+ * connection cannot serve, its key is refused, its plan, project or region
+ * does not carry the model, or it is out of billing or quota. Another
+ * provider's account may well serve, so one provider's account never blocks
+ * the rest (operator, 2026-11-13: on mai Player One Provider's platform key
+ * answered 401 and the connected OpenAI and ElevenLabs were never tried). Any
+ * other failure (the audio itself, a timeout, an outage, an unreadable answer)
+ * is thrown as it came, and so is the last row's, so a chain of one fails
+ * with its own plain reason.
  * Every provider in the chain gets the same language hint.
  *
- * Steps 2 and 3 take only a provider that has the model catalogue's
- * `transcription` default and a transcriber here.
- *
- * The model is left to the media runner when the choice names none: it sends
- * the provider's catalogue default, read when the clip is transcribed.
+ * The model is left to the media runner when the row is one nobody placed, or
+ * the provider's own default: it sends the catalogue default, read when the
+ * clip is transcribed.
  */
 
-export type RecordingTranscriber = { provider: string; model?: string };
+/**
+ * One provider a recording may go to, which the list chose. `allowed`: the operator allowed its row for transcription,
+ * so an account kept out of the kind serves it when it cannot bill (Frank, 2026-11-16: allowing a model is not the
+ * yes for an account that bills); without it a kept-out account never does.
+ */
+export type RecordingTranscriber = { provider: string; model?: string; allowed?: true };
 
 export type RecordingTranscriberDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a managed infrastructure credential. */
   managedProviders: () => string[];
-  connectedProviders: (cfg: PlayerOneConfig) => string[];
+  /** Why a provider cannot transcribe now, as the provider access seam's reason; undefined when it can. */
+  blockOf: (provider: string, cfg: PlayerOneConfig) => string | undefined;
   providerOrder: () => string[];
-  /** Providers holding a voice key. Absent: none. */
-  voiceKeyProviders?: () => string[];
+  /** What the operator placed in the Transcription lists. Absent: read from the routing store. */
+  stored?: () => KindStoredLists;
+  /** The models the operator ignored. Absent: read from the routing store. */
+  ignored?: () => ReadonlySet<string>;
+  /** The credential store an account's place is read from. Absent: the agent's own. */
+  authStore?: AuthProfileStore;
 };
 
 /** The providers holding a key the platform supplies (Player One Provider, when present). */
@@ -77,10 +96,18 @@ export function listManagedInfrastructureProviders(): string[] {
   }
 }
 
-const productionDeps: RecordingTranscriberDeps = {
+/** The production readers: the bundled transcribers, the platform's key, the seam and the routing store. */
+export const productionRecordingTranscriberDeps: RecordingTranscriberDeps = {
   mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
   managedProviders: listManagedInfrastructureProviders,
-  connectedProviders: (cfg) => resolveProviderConnectivity(cfg).ids,
+  // Connected for transcription is the provider access seam's answer, since a
+  // transcription call takes its key from the connection and nothing else
+  // (provider-connection.ts): a provider with only an environment key, an
+  // inline config key or a sign-in is not one. Each transcriber is asked.
+  blockOf: (provider, cfg) => {
+    const status = providerAccessStatus({ provider, cfg });
+    return status.ok ? undefined : status.reason;
+  },
   providerOrder: () => {
     try {
       return readRoutingTable().providerOrder ?? [];
@@ -89,84 +116,95 @@ const productionDeps: RecordingTranscriberDeps = {
       return [];
     }
   },
-  voiceKeyProviders: () => voiceKeyProviders(),
 };
+
+/**
+ * The Transcription lists as the resolver reads them (media-kind.ts): THE ONE
+ * BUILDER of transcription's rows, for the chain, the runner and the Voice
+ * Models page (`models.purposes`), so what the page shows is what a call tries.
+ */
+export function transcriptionKindOrder(
+  cfg: PlayerOneConfig,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
+): KindOrder {
+  const media = deps.mediaProviders();
+  const registry = new Map(media.map((provider) => [normalizeMediaProviderId(provider.id), provider] as const));
+  const production = productionKindSources("transcription");
+  const managed = deps.managedProviders().map((id) => normalizeMediaProviderId(id));
+  return mediaKindOrder("transcription", {
+    cfg,
+    registry,
+    managedProviders: () => managed,
+    sources: {
+      stored: deps.stored ?? production.stored,
+      providerOrder: () => deps.providerOrder().map((id) => normalizeProviderId(id)),
+      ignored: deps.ignored ?? production.ignored,
+    },
+    // A key the connection serves, or the platform's own: the row's provider holds one.
+    blockOf: (provider) => (managed.includes(provider) ? undefined : deps.blockOf(provider, cfg)),
+    ...(deps.authStore ? { authStore: deps.authStore } : {}),
+  });
+}
 
 /** The providers that may transcribe a recording, in the order they are tried (see above). */
 export function resolveRecordingTranscribers(
   cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionDeps,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): RecordingTranscriber[] {
-  const media = deps.mediaProviders();
-  const registry = new Map(media.map((provider) => [provider.id, provider] as const));
-  const chain: RecordingTranscriber[] = [];
-  const push = (entry: RecordingTranscriber) => {
-    const id = normalizeMediaProviderId(entry.provider);
-    if (!chain.some((existing) => normalizeMediaProviderId(existing.provider) === id)) {
-      chain.push(entry);
-    }
-  };
-
-  const managed = new Set(deps.managedProviders().map((id) => normalizeMediaProviderId(id)));
-  const voiceKeys = new Set((deps.voiceKeyProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
-  const onVoiceKey = media
-    .filter((provider) => provider.transcribesOnVoiceKey && voiceKeys.has(normalizeMediaProviderId(provider.id)))
-    .map((provider) => normalizeMediaProviderId(provider.id));
-  const connected = [
-    ...new Set([...deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)), ...onVoiceKey]),
-  ];
-  const holdsKey = (provider: string) => managed.has(provider) || connected.includes(provider);
-
-  const chosen = resolveModelEntries({
-    cfg,
-    capability: "audio",
-    config: cfg.tools?.media?.audio,
-    providerRegistry: registry,
-  }).find((entry) => (entry.type ?? (entry.command ? "cli" : "provider")) === "provider" && entry.provider?.trim());
-  if (chosen?.provider && holdsKey(normalizeMediaProviderId(chosen.provider))) {
-    const model = chosen.model?.trim();
-    push({ provider: chosen.provider.trim(), ...(model ? { model } : {}) });
-  }
-
-  const transcribers = new Set(
-    media.filter((provider) => typeof provider.transcribeAudio === "function").map((provider) => provider.id),
+  const order = transcriptionKindOrder(cfg, deps);
+  const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
+  const allowed = new Set(
+    order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
   );
-  const candidates = curatedDefaultsFor("transcription")
-    .map((entry) => normalizeMediaProviderId(entry.provider))
-    .filter((provider) => transcribers.has(provider));
-  const platform = candidates.find((provider) => managed.has(provider));
-  if (platform) {
-    push({ provider: platform });
-  }
-  const order = deps.providerOrder().map((id) => normalizeProviderId(id));
-  const rank = (provider: string) => {
-    const inOrder = order.indexOf(normalizeProviderId(provider));
-    return inOrder >= 0 ? inOrder : order.length + connected.indexOf(provider);
-  };
-  for (const provider of candidates.filter((id) => connected.includes(id)).toSorted((a, b) => rank(a) - rank(b))) {
-    push({ provider });
-  }
-  return chain;
+  return order.candidates.map((row) => {
+    const parts = splitKindKey(row.key);
+    const onPurpose = allowed.has(row.key) ? { allowed: true as const } : {};
+    // A row the operator placed with a model of its own names it. A default row, and a placed row that is the provider's
+    // catalogue default (what an old entry that named no model was read as), leave the model to the adapter, which
+    // reads the default when the clip is transcribed.
+    return parts && placed.has(row.key) && parts.model !== defaultAudioModelFor(parts.provider)
+      ? { provider: parts.provider, model: parts.model, ...onPurpose }
+      : { provider: row.provider, ...onPurpose };
+  });
 }
 
 /** The first provider a recording goes to, or undefined when nobody can transcribe. */
 export function resolveRecordingTranscriber(
   cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionDeps,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): RecordingTranscriber | undefined {
   return resolveRecordingTranscribers(cfg, deps)[0];
 }
 
-/** Does this failure mean the account is exhausted (billing or quota), so the next provider may try? */
-export function isExhaustedAccountFailure(error: unknown): boolean {
+/**
+ * Why this failure is the provider's account's, so the next provider may try,
+ * or undefined when it is the operator's to see. The connection's reason when
+ * the provider access seam said it cannot serve (provider-connection.ts);
+ * else the failure's canon reason when that reason is about this provider's
+ * account: one the canon rotates off an account for (a refused key, a plan
+ * without the model, billing, quota) or skips the provider for (no account
+ * can serve), or a model this provider does not serve. Each provider in the
+ * chain transcribes with its own model, so a project without access to it
+ * (OpenAI's 403 `model_not_found`) or a region gate (xAI's) is this
+ * provider's, and the next one's model may serve. Never the clip's own fault
+ * (`tooSmall`, a file too large, a 400), a timeout, an outage or an answer
+ * nobody could read.
+ */
+export function accountFailureReason(error: unknown): string | undefined {
+  if (isMediaUnderstandingSkipError(error)) {
+    return error.reason === "no-connection" ? (error.connectionReason ?? error.reason) : undefined;
+  }
   const reason = resolveFailoverReasonFromError(error);
-  return reason === "billing" || reason === "rate_limit";
+  return reason &&
+    (ROTATE_WORTHY_REASONS.has(reason) || isPersistentProviderAuthReason(reason) || reason === "model_not_found")
+    ? reason
+    : undefined;
 }
 
 /**
  * Transcribe through the chain: the first provider, then the next only when
- * the one before failed on billing or quota. Any other failure, and the last
- * provider's failure, is thrown as it came.
+ * the one before failed on its account (`accountFailureReason`). Any other
+ * failure, and the last provider's failure, is thrown as it came.
  */
 export async function transcribeWithRecordingChain<T>(
   chain: readonly RecordingTranscriber[],
@@ -176,16 +214,28 @@ export async function transcribeWithRecordingChain<T>(
   if (chain.length === 0) {
     throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
   }
+  // A provider whose account failed is not asked again for another of its rows: the same account would fail again.
+  const failed = new Set<string>();
   for (let index = 0; ; index += 1) {
     const transcriber = chain[index];
     try {
       return await attempt(transcriber);
     } catch (error) {
-      const next = chain[index + 1];
-      if (!next || !isExhaustedAccountFailure(error)) {
+      const reason = accountFailureReason(error);
+      if (reason) {
+        failed.add(normalizeMediaProviderId(transcriber.provider));
+      }
+      let nextIndex = index + 1;
+      while (chain[nextIndex] && failed.has(normalizeMediaProviderId(chain[nextIndex].provider))) {
+        nextIndex += 1;
+      }
+      const next = chain[nextIndex];
+      if (!next || !reason) {
         throw error;
       }
-      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (billing or quota); trying ${next.provider}`);
+      // Metadata only: the providers and the reason's value, never the audio, a transcript or the provider's message.
+      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (${reason}); trying ${next.provider}`);
+      index = nextIndex - 1;
     }
   }
 }

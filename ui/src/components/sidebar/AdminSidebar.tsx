@@ -1,30 +1,31 @@
-import { useCallback, useMemo, useState } from "react";
-import { ChevronLeft, PanelLeft } from "lucide-react";
+import { useCallback, useId, useMemo, useState } from "react";
+import { ArrowLeft, PanelLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import NavMenu, { INACTIVE, RAIL_ROW, ROW_BASE, TOP_ROW } from "@/components/nav/NavMenu";
-import {
-  ADMIN_NAV,
-  filterNavTree,
-  type NavNode,
-} from "@/components/nav/nav-tree";
+import NavMenu, { NAV_QUIET } from "@/components/nav/NavMenu";
+import { openGroupForPath, type NavNode } from "@/components/nav/nav-tree";
+import { useAdminNavTree } from "@/components/nav/use-admin-nav-tree";
 import {
   ADMIN_SIDEBAR_MAX_WIDTH,
   ADMIN_SIDEBAR_MIN_WIDTH,
   ADMIN_SIDEBAR_WIDTH_KEY,
   useAdminSidebar,
 } from "@/contexts/AdminSidebarContext";
-import { useDevMode } from "@/contexts/DevModeContext";
-import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
+import { AdminRail } from "./AdminRail";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
-import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
-import { LOGOMARK_LIGHT } from "@/lib/brand-assets";
+import {
+  isAdminGroupOpen,
+  readAdminGroupChoices,
+  writeAdminGroupChoices,
+  type AdminGroupChoices,
+} from "./admin-menu-groups";
 
-const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
+/** The way back to the main app. Not the installation's name: "Back to MAI" read oddly (operator, 2026-11-15). */
+export const RETURN_TO_APP = "Return to app";
 
-/** The head's logomark: unstretched in the square icon slot, a size up from the row icons. */
-const HEAD_MARK = "h-6 w-6 -m-0.5 shrink-0 object-contain select-none";
+/** The keyboard ring the head's links draw inside themselves, as the rows do. */
+const HEAD_FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
 
 export interface AdminSidebarProps {
   presentation?: "desktop" | "drawer";
@@ -32,13 +33,25 @@ export interface AdminSidebarProps {
 }
 
 /**
- * The Admin menu. Same rows and same accordion as the main menu -- both render
- * through NavMenu -- on a dark ground supplied by `data-nav-variant="admin"`,
- * which redefines the `--sidebar-*` tokens in index.css.
+ * The Admin menu. Rows and groups render through NavMenu, as the main menu's
+ * do, in the Admin shape: quiet rows on a shaded ground supplied by
+ * `data-nav-variant="admin"`, which redefines the sidebar's ground and hover
+ * tokens in index.css (--admin-surface).
  *
- * Deliberately simpler than the main sidebar: no chat list, no agent scope, and
- * no collapsed icon rail. Admin is always expanded. The route-driven collapse
- * that used to fire on /settings was removed with this menu, not re-pointed.
+ * Its head is the usual one for a settings area (operator, 2026-11-15: no 1p
+ * mark): a "Return to app" row that leaves Admin, then the menu's title,
+ * "Admin", which also names the menu's navigation for a screen reader.
+ *
+ * Narrowed, it is an icon rail with one icon per section (AdminRail), and that
+ * is how it starts until the operator widens it (AdminSidebarContext). In
+ * both forms a section leads to its hub page (/admin/communications): the
+ * rail's icon, with its quick menu of pages on a rest or the down arrow, and
+ * the full menu's section heading, with the chevron beside it folding the
+ * group (operator, 2026-11-15).
+ *
+ * Deliberately simpler than the main sidebar: no chat list and no agent scope.
+ * The route-driven collapse that used to fire on /settings was removed with
+ * this menu, not re-pointed.
  */
 export default function AdminSidebar({
   presentation = "desktop",
@@ -48,62 +61,46 @@ export default function AdminSidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { width, setWidth, collapsed, setCollapsed } = useAdminSidebar();
-  const { devMode } = useDevMode();
-  const { developmentMode } = useDevelopmentMode();
-  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   const { enabled: projectsEnabled, allProjects } = useProject();
+  const titleId = useId();
+  const tree = useAdminNavTree();
 
-  const tree = useMemo(
-    () => filterNavTree(ADMIN_NAV, {
-      projects: projectsEnabled,
-      concreteProject: true,
-      advanced: devMode,
-      development: DEVELOPMENT_ENABLED && developmentMode,
-      promptCapture: promptCaptureEnabled,
-    }),
-    [devMode, developmentMode, projectsEnabled, promptCaptureEnabled],
+  // Installation and AI Providers start open and the rest closed, and the
+  // operator's own choice for a group wins over that (admin-menu-groups.ts).
+  // The phone drawer reads the choices but keeps its own presses to itself.
+  const [choices, setChoices] = useState<AdminGroupChoices>(readAdminGroupChoices);
+  // The group holding the current page opens each time the page changes, at
+  // render time so the page and its open group paint together, and stays open
+  // until the operator closes it. Nothing about it is stored.
+  const currentGroup = openGroupForPath(tree, location.pathname);
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(
+    () => new Set(currentGroup ? [currentGroup] : []),
   );
-
-  // Admin shows every group expanded: 23 pages across six groups is a short
-  // enough list to scan whole, and it saves a click on every cross-group move.
-  // Groups toggle independently, so closing one leaves the rest alone.
-  const allGroupKeys = useMemo(
-    () => tree.filter((node) => node.children?.length).map((node) => node.key),
-    [tree],
-  );
-  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => {
-    // Tolerate whatever is already in storage. This key used to hold a single
-    // group name as a bare string, so JSON.parse of an existing value throws --
-    // and throwing here happens during render, which takes the whole app down
-    // rather than just the menu.
-    try {
-      const stored = localStorage.getItem(ADMIN_OPEN_MENU_KEY);
-      if (!stored) return new Set<string>();
-      const parsed: unknown = JSON.parse(stored);
-      return new Set(
-        Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === "string") : [],
-      );
-    } catch {
-      return new Set<string>();
-    }
-  });
+  const [revealedFor, setRevealedFor] = useState(location.pathname);
+  if (revealedFor !== location.pathname) {
+    setRevealedFor(location.pathname);
+    if (currentGroup && !revealed.has(currentGroup)) setRevealed(new Set([...revealed, currentGroup]));
+  }
   const openKeys = useMemo(
-    () => new Set(allGroupKeys.filter((key) => !closedGroups.has(key))),
-    [allGroupKeys, closedGroups],
+    () => new Set(
+      tree
+        .filter((node) => Boolean(node.children?.length) && isAdminGroupOpen(node.key, choices, revealed))
+        .map((node) => node.key),
+    ),
+    [tree, choices, revealed],
   );
 
-  // The section holding the current page opens on navigation, exactly as the
-  // main menu does. Admin keeps its own key so entering and leaving Admin never
-  // disturbs which main-menu section was open.
   const toggleMenu = useCallback((key: string) => {
-    setClosedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      if (!drawer) localStorage.setItem(ADMIN_OPEN_MENU_KEY, JSON.stringify([...next]));
-      return next;
-    });
-  }, [drawer]);
+    const open = !openKeys.has(key);
+    const next = { ...choices, [key]: open };
+    setChoices(next);
+    if (!open && revealed.has(key)) {
+      const rest = new Set(revealed);
+      rest.delete(key);
+      setRevealed(rest);
+    }
+    if (!drawer) writeAdminGroupChoices(next);
+  }, [choices, drawer, openKeys, revealed]);
 
   const handleNavigate = useCallback((
     event: React.MouseEvent<HTMLAnchorElement>,
@@ -128,26 +125,24 @@ export default function AdminSidebar({
   // to click, so a rail there would be a dead end.
   const railed = collapsed && !drawer;
 
+  // `/` restores a concrete project, which would silently drop the operator
+  // out of All projects on the way back from Admin.
+  const backTo = projectsEnabled && allProjects ? "/dashboard" : "/";
+  const backLabel = RETURN_TO_APP;
+
   const content = (
     <>
-      {/* The way back to the main site, laid out as the first menu row: the
-          mark sits in the icon column and "Back to site" in the label
-          column, in the rows' own colour, so the head reads as part of the
-          menu rather than a badge above it (operator, 2026-09-15). The rail
-          keeps the mark only, with the label as the link's accessible name. */}
-      {/* The band is the sub-tab strip's height plus the clearance under the
-          row, and it holds BOTH. That clearance used to be pt-5 on the <nav>,
-          which lives inside the scroll container -- so it scrolled away and the
-          first menu row ended up against the head. Space that must not move
-          belongs outside the thing that scrolls. */}
+      {/* The head, as settings areas usually have it: the way back first, then
+          the menu's title (operator, 2026-11-15: no 1p mark). The toggle sits
+          10px down, where the main sidebar's icon sits, so it stays put when
+          the operator moves between the two menus. On the rail the band holds
+          the toggle alone and the way back is the rail's first row. */}
       <div
-        className={`shrink-0 h-[calc(var(--subtab-height)+20px)] flex items-center gap-1 ${
-          railed ? "justify-center px-0" : "pl-3"
+        data-admin-menu-head
+        className={`flex shrink-0 items-center gap-1 ${
+          drawer ? "h-12 pl-4 pr-14" : railed ? "justify-center pb-1 pt-2.5" : "pb-1 pl-3 pr-3 pt-2.5"
         }`}
       >
-        {/* The menu's one toggle at the top left, as the main sidebar's icon is (private-repo/1p/plans/panels/ ruling 31): it
-            replaces the tab on the seam near the bottom, which sat over the page and moved as the menu narrowed.
-            Narrowed to the rail, the band holds the toggle and "Back to site" is the rail's first row. */}
         {drawer ? null : (
           <button
             type="button"
@@ -162,62 +157,43 @@ export default function AdminSidebar({
         )}
         {railed ? null : (
           <Link
-            // `/` restores a concrete project, which would silently drop the
-            // operator out of All projects on the way back from Admin.
-            to={projectsEnabled && allProjects ? "/dashboard" : "/"}
+            to={backTo}
             onClick={() => onNavigate?.()}
-            aria-label={railed ? "Back to site" : undefined}
-            title={railed ? "Back to site" : undefined}
-            className={`${railed ? RAIL_ROW : `${TOP_ROW} min-w-0 flex-1`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
+            className={`flex h-[30px] min-w-0 items-center gap-1.5 rounded-[8px] px-1.5 text-sm ${NAV_QUIET} ${HEAD_FOCUS} ${drawer ? "min-h-11" : ""}`}
           >
-            {/* The approved 1P logomark in its light colourway, in both
-                themes: the admin menu's ground is dark slate in both. Drawn a
-                size up from the row icons and pulled in by the difference, so
-                it centres on the icon column without widening it. */}
-            <img src={LOGOMARK_LIGHT} alt="" draggable={false} className={HEAD_MARK} />
-            {!railed && (
-              <span className="flex flex-1 items-center gap-1">
-                <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Back to site
-              </span>
-            )}
+            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="truncate">{backLabel}</span>
           </Link>
         )}
       </div>
+      {/* The title lines up with the rows' icons: the nav's 12px and a row's 10px. */}
+      {railed ? null : (
+        <>
+          <div aria-hidden="true" data-admin-menu-divider className="mx-[22px] mt-3 h-px shrink-0 bg-muted-foreground/25" />
+          <p
+            id={titleId}
+            className="shrink-0 px-[22px] pb-2 pt-4 text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground"
+          >
+            Admin
+          </p>
+        </>
+      )}
       {/* Solid sidebar colour on the scroller itself, as in SidebarRecentChats:
           text in a transparent scroller loses ClearType on Windows. */}
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">
-        <nav className={`pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
-          {railed ? (
-            <Link
-              // `/` restores a concrete project, which would silently drop the
-              // operator out of All projects on the way back from Admin.
-              to={projectsEnabled && allProjects ? "/dashboard" : "/"}
-              onClick={() => onNavigate?.()}
-              aria-label={railed ? "Back to site" : undefined}
-              title={railed ? "Back to site" : undefined}
-              className={`${railed ? RAIL_ROW : `${TOP_ROW} w-full`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
-            >
-              {/* The approved 1P logomark, as in the expanded head above. */}
-              <img src={LOGOMARK_LIGHT} alt="" draggable={false} className={HEAD_MARK} />
-              {!railed && (
-                <span className="flex flex-1 items-center gap-1">
-                  <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Back to site
-                </span>
-              )}
-            </Link>
-          ) : null}
-          <NavMenu
-            tree={tree}
-            pathname={location.pathname}
-            openKeys={openKeys}
-            onToggle={toggleMenu}
-            collapsed={railed}
-            onCollapsedGroupClick={() => setCollapsed(false)}
-            onNavigate={handleNavigate}
-          />
-        </nav>
+        {railed ? (
+          <AdminRail tree={tree} pathname={location.pathname} backTo={backTo} backLabel={backLabel} />
+        ) : (
+          <nav aria-labelledby={titleId} className="pb-3 space-y-1 px-3">
+            <NavMenu
+              tree={tree}
+              pathname={location.pathname}
+              openKeys={openKeys}
+              onToggle={toggleMenu}
+              onNavigate={handleNavigate}
+            />
+          </nav>
+        )}
       </div>
     </>
   );
@@ -228,7 +204,7 @@ export default function AdminSidebar({
         data-sidebar-navigation-scope
         data-nav-variant="admin"
         data-mobile-sidebar-drawer
-        className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11"
+        className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11 [&_[data-sidebar-touch-target]]:min-h-11 [&_[data-sidebar-touch-target]]:min-w-11"
       >
         {content}
       </aside>
@@ -242,9 +218,8 @@ export default function AdminSidebar({
           pads its left by the same width (see Layout), so nothing sits
           underneath.
 
-          No right border: the selected row is a pill that runs to the
-          sidebar's edge, and a 1px border paints on top of it and clips its
-          corner. The grey-to-page colour change is the edge. */}
+          No right border: the change of shade from the menu to the page is
+          the edge. */}
       <aside
         data-sidebar-navigation-scope
         data-nav-variant="admin"

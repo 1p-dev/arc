@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
+import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../config/config.js";
 import { clearSessionStoreCacheForTest } from "../config/sessions/store.js";
 import {
@@ -228,6 +229,15 @@ export async function startGatewayWithClient(params: {
   configPath: string;
   token: string;
   clientDisplayName?: string;
+  /**
+   * How long the first handshake may take; a cold worker compiles the connect
+   * path on its first call. Defaults to a scaled minute, not the connect
+   * helper's ten seconds: the hello straight after a full boot outlasted ten
+   * seconds on loaded and slower runners and failed whole files with "gateway
+   * connect timeout" (dev-fake-turn in the v4.0.26 battery, gateway.test.ts's
+   * warm-up on the NAS runner and concurrency-memory on cmt, 2026-11-15).
+   */
+  connectTimeoutMs?: number;
 }) {
   await writeFile(params.configPath, `${JSON.stringify(params.cfg, null, 2)}\n`);
   process.env.PLAYER_ONE_CONFIG_PATH = params.configPath;
@@ -245,6 +255,7 @@ export async function startGatewayWithClient(params: {
     url: `ws://127.0.0.1:${port}`,
     token: params.token,
     clientDisplayName: params.clientDisplayName,
+    timeoutMs: params.connectTimeoutMs ?? scaleTestTimeout(60_000),
   });
 
   return { port, server, client };

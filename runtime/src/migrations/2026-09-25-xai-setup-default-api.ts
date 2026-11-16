@@ -201,7 +201,6 @@ export function createXaiSetupDefaultApiMigration(
             enabled: record.enabled,
             discovery: record.discovery,
             meta: record.meta,
-            position: record.position,
           },
           "migration",
         );

@@ -2,7 +2,7 @@
 name: connect-credentials-router
 description: "Router for connecting an account or service and storing a credential: connect Gmail or an email inbox, WhatsApp, a cloud drive, the Google Sheets, Docs or Calendar APIs, X or Twitter, an MCP server, 1Password, or any other named business service (Notion and the like) through the connections catalogue; save an API key, secret, token or password in the Vault. Names the skill for each; a model-provider or TypeSafe key goes through models-providers so the vault stores and binds it."
 tier: core
-tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate, link]
+tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate, link, keep]
 metadata:
   player-one:
     emoji: "🔑"
@@ -46,6 +46,6 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 ## Three things to get right
 
-- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `secret` field with `persist` in a `form` card for a bare secret. Load `vault-router` for agent use or an existing legacy source.
+- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `secret` field with `persist` in a `form` card for a bare secret. Load `vault-router` for agent use or an existing legacy source. Never write a credential into a skill, agent prompt, command or flow body; store it here and use its Vault reference.
 - **A model provider has its own data terms.** Before you connect one, the customer confirms they have checked them: `models-providers` has the statement to say and what counts as a yes.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

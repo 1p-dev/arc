@@ -4,8 +4,10 @@ import { Loader2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { SHARING_ACTION_CLASS } from "./sharing-page-classes";
+
 /**
- * A control on a row or a form of the Connections page.
+ * A control on a row or a form of the Sharing page.
  *
  * One component so the page has one size, one busy state and one look for "this
  * ends something". The blocks were written by five lanes and had drifted: some
@@ -34,8 +36,11 @@ export const RowAction = forwardRef<
       variant={primary ? "default" : "outline"}
       size="sm"
       className={cn(
-        "h-11 shrink-0 text-xs sm:h-8",
-        destructive && "border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive",
+        SHARING_ACTION_CLASS,
+        "shrink-0",
+        // An opaque tint on hover, so the red words never sit on a see-through fill (ui-surfaces).
+        destructive &&
+          "text-destructive hover:bg-[color-mix(in_srgb,hsl(var(--destructive))_10%,hsl(var(--card)))] hover:text-destructive",
         className,
       )}
       {...props}

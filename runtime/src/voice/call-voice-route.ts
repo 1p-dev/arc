@@ -1,0 +1,188 @@
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
+import {
+  curatedKindDispatchId,
+  curatedKindModel,
+  curatedKindModels,
+  curatedKindProviders,
+  curatedKindSuccessor,
+} from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import type { AgentVoiceConfig } from "./config.js";
+import {
+  chooseLiveVoiceProvider,
+  liveVoiceKindOrder,
+  liveVoiceOfferedOnly,
+  liveVoiceRowAllowed,
+} from "./live-voice-kind.js";
+import { hasOwnVoice } from "./own-voice.js";
+import { defaultVoiceModelFor } from "./voice-models.js";
+
+/**
+ * Which provider a live call listens and speaks on, and the level that decided
+ * it, in the order `voice.session.start` reads them:
+ *
+ * - `fast-voice`: the agent's Fast voice switch, while OpenAI is connected; the
+ *   whole call runs on OpenAI Realtime;
+ * - `request`: the call named a provider (the Voice Harness does);
+ * - `agent`: the agent's own voice (own-voice.ts);
+ * - `call`: a reconnect stays on the providers its call started on;
+ * - `list`: the Live calls list, for an agent with no voice of its own.
+ *
+ * The call's log line, `voice.config.get` with `route` and the `models` tool's
+ * `voice` read all take the level from here, so they say what the call did.
+ */
+export type VoiceDecidingLevel = "fast-voice" | "request" | "agent" | "call" | "list";
+
+/** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
+export function speechProvidersForModel(model: string): string[] {
+  const current = curatedKindProviders("speech", model).filter((provider) => VOICE_CALL_PROVIDERS.includes(provider));
+  if (current.length > 0) {
+    return current;
+  }
+  return VOICE_CALL_PROVIDERS.filter((provider) => curatedKindSuccessor("speech", provider, model) !== undefined);
+}
+
+/**
+ * The voice providers a stored voice id belongs to: those whose speech rows
+ * list it as a fixed voice, else, for an id no fixed list holds, those whose
+ * voices come from the account's own library (a speech row with no list).
+ */
+export function speechProvidersForVoice(voiceId: string): string[] {
+  const listing = VOICE_CALL_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices?.includes(voiceId)),
+  );
+  if (listing.length > 0) {
+    return listing;
+  }
+  return VOICE_CALL_PROVIDERS.filter((provider) =>
+    curatedKindModels("speech", provider).some((row) => row.voices === undefined),
+  );
+}
+
+export type InferredVoiceProvider = {
+  provider: string | undefined;
+  /** The Live calls list chose it by itself: its account is chosen for live calls. */
+  automatic: boolean;
+  /**
+   * The list chose a row the operator allowed: a key kept out of live calls serves it only if it cannot bill
+   * (allowing a model is not the yes for an account that bills; Frank, 2026-11-16).
+   */
+  allowed?: true;
+  /** The agent's own voice named it, or the Live calls list chose it. */
+  decidedBy: "agent" | "list";
+};
+
+/**
+ * The provider a call's voice is on when the request names none. The call's
+ * account is chosen for live calls as the list's when the list chose it by
+ * itself (`automatic`), so a key kept out of them never serves.
+ */
+export function inferVoiceProvider(
+  config: AgentVoiceConfig | null | undefined,
+  connected: readonly string[],
+): InferredVoiceProvider {
+  const own = (provider: string | undefined): InferredVoiceProvider => ({
+    provider,
+    automatic: false,
+    decidedBy: "agent",
+  });
+  const configured = config?.ttsProvider?.trim().toLowerCase();
+  if (configured) {
+    return own(configured);
+  }
+
+  // The catalogue says whose model or voice a stored one is.
+  const model = config?.ttsModel?.trim() ?? "";
+  const byModel = model ? speechProvidersForModel(model) : [];
+  if (byModel.length === 1) {
+    return own(byModel[0]);
+  }
+  const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
+  const byVoice = voiceId ? speechProvidersForVoice(voiceId) : [];
+  if (byVoice.length === 1) {
+    return own(byVoice[0]);
+  }
+
+  // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
+  // can tell) is never moved: it keeps the one-connected-provider answer it always had, and is otherwise unresolved.
+  if (hasOwnVoice(config)) {
+    // A provider no call starts on by itself (xAI) is no guess either.
+    const guessable = connected.filter((provider) => !liveVoiceOfferedOnly(provider));
+    return own(guessable.length === 1 ? guessable[0] : undefined);
+  }
+  // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
+  // is read here, before the call starts, so a call's providers are fixed when it starts).
+  const order = liveVoiceKindOrder({ connected });
+  const provider = chooseLiveVoiceProvider(order);
+  return {
+    provider,
+    automatic: provider !== undefined,
+    ...(provider !== undefined && liveVoiceRowAllowed(order, provider) ? { allowed: true as const } : {}),
+    decidedBy: "list",
+  };
+}
+
+/** One direction's provider ("" when nothing names one) and the level that chose it. */
+export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLevel };
+
+/**
+ * A call's speaking and listening providers. Speaking: the request's, else the
+ * agent's own, else the started call's (a reconnect), else the inferred one.
+ * Listening takes the same steps with its own fields, then follows the
+ * speaking provider. Fast voice takes both to OpenAI.
+ */
+export function chooseCallProviders(input: {
+  fastVoice: boolean;
+  request: { sttProvider?: string; ttsProvider?: string };
+  agentVoice: AgentVoiceConfig | null | undefined;
+  call?: { sttProvider?: string; ttsProvider?: string };
+  inferred: InferredVoiceProvider;
+}): { tts: CallProviderChoice; stt: CallProviderChoice } {
+  if (input.fastVoice) {
+    const openai: CallProviderChoice = { provider: "openai", decidedBy: "fast-voice" };
+    return { tts: openai, stt: openai };
+  }
+  // Nothing named a provider: the level that should have (an own voice the catalogue cannot place, or an empty list).
+  const first = (steps: ReadonlyArray<readonly [string | undefined, VoiceDecidingLevel]>): CallProviderChoice => {
+    const step = steps.find(([value]) => Boolean(value));
+    return step
+      ? { provider: (step[0] as string).toLowerCase(), decidedBy: step[1] }
+      : { provider: "", decidedBy: input.inferred.decidedBy };
+  };
+  const tts = first([
+    [input.request.ttsProvider, "request"],
+    [input.agentVoice?.ttsProvider, "agent"],
+    [input.call?.ttsProvider, "call"],
+    [input.inferred.provider, input.inferred.decidedBy],
+  ]);
+  const stt = first([
+    [input.request.sttProvider, "request"],
+    [input.agentVoice?.sttProvider, "agent"],
+    [input.call?.sttProvider, "call"],
+    [tts.provider, tts.decidedBy],
+  ]);
+  return { tts, stt };
+}
+
+/**
+ * The transcription model a live call listens with. A live call streams, so
+ * `model` is kept (as the catalogue's current id) only when it is one of the
+ * provider's realtime rows. Anything else goes to the provider's live
+ * transcription default (`unfit` names the model that could not stream): a
+ * file-only model, a superseded id whose successor is file-only, or an id the
+ * catalogue does not know would open the socket and never transcribe. No
+ * model when the provider has no live default.
+ */
+export function liveTranscriptionModel(
+  cfg: PlayerOneConfig,
+  provider: string,
+  model: string | undefined,
+): { model: string | undefined; unfit?: string } {
+  const id = model ? curatedKindDispatchId("transcription", provider, model) : undefined;
+  const row = id ? curatedKindModel("transcription", provider, id) : undefined;
+  if (row?.realtime) {
+    return { model: row.id };
+  }
+  const fallback = defaultVoiceModelFor(cfg, "realtimeTranscription", provider);
+  return id && fallback ? { model: fallback, unfit: id } : { model: fallback };
+}

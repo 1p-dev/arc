@@ -46,6 +46,8 @@ export type RuntimeRequires = {
   anyBins?: string[];
   env?: string[];
   config?: string[];
+  /** Provider ids whose connection must serve. */
+  providers?: string[];
 };
 
 type RuntimeRequirementEvalParams = {
@@ -55,6 +57,8 @@ type RuntimeRequirementEvalParams = {
   hasRemoteBin?: (bin: string) => boolean;
   hasEnv: (envName: string) => boolean;
   isConfigPathTruthy: (pathStr: string) => boolean;
+  /** Whether a provider's connection serves; absent, a provider requirement is unmet. */
+  isProviderConnected?: (provider: string) => boolean;
 };
 
 export function evaluateRuntimeRequires(params: RuntimeRequirementEvalParams): boolean {
@@ -102,6 +106,12 @@ export function evaluateRuntimeRequires(params: RuntimeRequirementEvalParams): b
     }
   }
 
+  for (const provider of requires.providers ?? []) {
+    if (!params.isProviderConnected?.(provider)) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -131,6 +141,7 @@ export function evaluateRuntimeEligibility(
     hasAnyRemoteBin: params.hasAnyRemoteBin,
     hasEnv: params.hasEnv,
     isConfigPathTruthy: params.isConfigPathTruthy,
+    isProviderConnected: params.isProviderConnected,
   });
 }
 

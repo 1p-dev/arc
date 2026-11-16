@@ -6,6 +6,7 @@ import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -24,6 +25,13 @@ const hasAvailableAuthForProviderMock = vi.hoisted(() =>
     return Boolean(resolved?.apiKey);
   }),
 );
+// The provider access seam: every provider connected unless a case says not. A
+// transcription call takes its key from the connection (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
 const fetchRemoteMediaMock = vi.hoisted(() => vi.fn());
 const runExecMock = vi.hoisted(() => vi.fn());
 
@@ -218,6 +226,8 @@ describe("applyMediaUnderstanding", () => {
     vi.doMock("../agents/model-auth.js", () => ({
       resolveApiKeyForProvider: resolveApiKeyForProviderMock,
       hasAvailableAuthForProvider: hasAvailableAuthForProviderMock,
+      // The Images list asks the account store whether a provider is connected (media-kind.ts).
+      hasStaticProviderAuth: () => true,
       requireApiKey: (auth: { apiKey?: string; mode?: string }, provider: string) => {
         if (auth?.apiKey) {
           return auth.apiKey;
@@ -225,6 +235,9 @@ describe("applyMediaUnderstanding", () => {
         throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`);
       },
     }));
+    vi.doMock("../agents/providers/provider-access.js", async (importOriginal) =>
+      (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+    );
     vi.doMock("../media/fetch.js", () => ({
       fetchRemoteMedia: fetchRemoteMediaMock,
     }));
@@ -261,7 +274,11 @@ describe("applyMediaUnderstanding", () => {
         },
       };
     });
-    ({ applyMediaUnderstanding } = await import("./apply.js"));
+    const apply = await import("./apply.js");
+    applyMediaUnderstanding = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await apply.applyMediaUnderstanding(params);
+    };
     ({ clearMediaUnderstandingBinaryCacheForTests } = await import("./runner.js"));
 
     const baseDir = resolvePreferredPlayerOneTmpDir();
@@ -277,6 +294,8 @@ describe("applyMediaUnderstanding", () => {
       mode: "api-key",
     });
     hasAvailableAuthForProviderMock.mockClear();
+    access.fallback = "ok";
+    access.state.clear();
     mockedFetchRemoteMedia.mockClear();
     mockedRunExec.mockReset();
     mockedFetchRemoteMedia.mockResolvedValue({
@@ -667,7 +686,8 @@ describe("applyMediaUnderstanding", () => {
     expect(mockedRunExec).toHaveBeenCalledWith("whisper-cli", expect.any(Array), expect.any(Object));
   });
 
-  it("skips audio auto-detect when no supported binaries or provider keys are available", async () => {
+  it("skips audio auto-detect when no supported binaries or provider connections are available", async () => {
+    access.fallback = "not-connected";
     const emptyBinDir = await createTempMediaDir();
     const isolatedAgentDir = await createTempMediaDir();
     const ctx = await createAudioCtx({

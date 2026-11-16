@@ -7,12 +7,12 @@ import {
   isTtsEnabled,
   isTtsProviderConfigured,
   resolveTtsAutoMode,
-  resolveTtsApiKey,
   resolveTtsConfig,
   resolveTtsPrefsPath,
-  resolveTtsProviderOrder,
+  placeSpeechProviderFirst,
+  readSpeechOrder,
   setTtsEnabled,
-  setTtsProvider,
+  speechProviderConnectionStatus,
   textToSpeech,
 } from "../../tts/tts.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -25,11 +25,10 @@ export const ttsHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
       const prefsPath = resolveTtsPrefsPath(config);
-      const provider = getTtsProvider(config, prefsPath);
+      // The Spoken replies list: the provider that speaks now, and the rows behind it that can serve.
+      const provider = getTtsProvider(cfg);
       const autoMode = resolveTtsAutoMode({ config, prefsPath });
-      const fallbackProviders = resolveTtsProviderOrder(provider, cfg)
-        .slice(1)
-        .filter((candidate) => isTtsProviderConfigured(config, candidate, cfg));
+      const fallbackProviders = readSpeechOrder(cfg).candidates.filter((candidate) => candidate !== provider);
       respond(true, {
         enabled: isTtsEnabled(config, prefsPath),
         auto: autoMode,
@@ -37,8 +36,12 @@ export const ttsHandlers: GatewayRequestHandlers = {
         fallbackProvider: fallbackProviders[0] ?? null,
         fallbackProviders,
         prefsPath,
-        hasOpenAIKey: Boolean(resolveTtsApiKey(config, "openai")),
-        hasElevenLabsKey: Boolean(resolveTtsApiKey(config, "elevenlabs")),
+        // The provider's connection when it speaks on one: connected, or the seam's
+        // reason and the sentence naming the Accounts page.
+        connection: speechProviderConnectionStatus(provider, cfg) ?? null,
+        // OpenAI and ElevenLabs speak on their connection (one-provider-connection, phase 6).
+        hasOpenAIKey: isTtsProviderConfigured(config, "openai", cfg),
+        hasElevenLabsKey: isTtsProviderConfigured(config, "elevenlabs", cfg),
         microsoftEnabled: isTtsProviderConfigured(config, "microsoft", cfg),
       });
     } catch (err) {
@@ -106,9 +109,12 @@ export const ttsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const config = resolveTtsConfig(cfg);
-      const prefsPath = resolveTtsPrefsPath(config);
-      setTtsProvider(prefsPath, provider);
+      // Choosing a provider puts it first in the Spoken replies list, unless it is kept out of it.
+      const placed = await placeSpeechProviderFirst(provider, cfg);
+      if (!placed.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, placed.reason));
+        return;
+      }
       respond(true, { provider });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
@@ -118,18 +124,17 @@ export const ttsHandlers: GatewayRequestHandlers = {
     try {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
-      const prefsPath = resolveTtsPrefsPath(config);
       respond(true, {
         providers: listSpeechProviders(cfg).map((provider) => ({
           id: provider.id,
           name: provider.label,
-          configured: provider.isConfigured({ cfg, config }),
+          configured: isTtsProviderConfigured(config, provider.id, cfg),
           models:
             provider.id === "openai" && provider.models == null ? openaiTtsModels() : [...(provider.models ?? [])],
           voices:
             provider.id === "openai" && provider.voices == null ? openaiTtsVoices() : [...(provider.voices ?? [])],
         })),
-        active: getTtsProvider(config, prefsPath),
+        active: getTtsProvider(cfg),
       });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));

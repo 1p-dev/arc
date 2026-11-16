@@ -54,12 +54,26 @@ function optionsFrom(
   return [...fromModel, ...lexical].slice(0, LOCATE_CLOSEST_SHOWN);
 }
 
+/**
+ * A stricter bar a caller may set: the choice at `p` or more AND `margin` ahead of the runner-up. Sidekick's
+ * desktop steps set the goal loop's (0.6 and 0.1), the bar its desk bench ran on, because a step there runs
+ * unseen before the next one.
+ */
+export type LocateClearWinner = { p: number; margin: number };
+
+/** How far the choice leads the next element the model ranked; a chat answer names no runner-up. */
+function leadOf(answer: LocateAnswer): number {
+  const runnerUp = answer.ranked.find((entry) => entry.ref !== answer.ref)?.p ?? 0;
+  return answer.p - runnerUp;
+}
+
 /** What to do with one step's answer from the model that answered it. */
 export function decideStep(
   answer: LocateAnswer | null,
   candidates: readonly LocateCandidate[],
   step: LocateStep,
   route: HelperKind,
+  clear?: LocateClearWinner,
 ): LocateDecision {
   const threshold = LOCATE_ACT_THRESHOLD[route];
   if (answer && answer.p >= threshold) {
@@ -67,7 +81,9 @@ export function decideStep(
       return { kind: "none", options: optionsFrom(answer, candidates, step) };
     }
     const candidate = candidates.find((entry) => entry.ref === answer.ref);
-    if (candidate) {
+    // Written so that a probability that is not a number is not clear.
+    const isClear = !clear || (answer.p >= clear.p && leadOf(answer) >= clear.margin);
+    if (candidate && isClear) {
       return { kind: "act", candidate, p: answer.p, via: route };
     }
   }
@@ -103,12 +119,30 @@ export function actedLine(
   return `${PAST[step.kind]} ${describeTarget(decision.candidate)} for "${step.find}" (${how})`;
 }
 
+/** The closest elements, and what the agent can do instead. */
+function insteadOf(decision: Exclude<LocateDecision, { kind: "act" }>): string {
+  return decision.options.length > 0
+    ? ` Closest: ${optionList(decision.options)}. Pass one as ref, or take a snapshot.`
+    : " Take a snapshot to look.";
+}
+
 /** The line a step that did not act leaves, with what the agent can do instead. */
 export function stoppedLine(step: LocateStep, decision: Exclude<LocateDecision, { kind: "act" }>): string {
   const nothing = `nothing was ${PAST[step.kind]}`;
-  const choices = decision.options.length > 0 ? ` Closest: ${optionList(decision.options)}.` : "";
-  const next = decision.options.length > 0 ? " Pass one as ref, or take a snapshot." : " Take a snapshot to look.";
   return decision.kind === "none"
-    ? `Nothing on the page matches "${step.find}", so ${nothing}.${choices}${next}`
-    : `Not sure which element "${step.find}" means, so ${nothing}.${choices}${next}`;
+    ? `Nothing on the page matches "${step.find}", so ${nothing}.${insteadOf(decision)}`
+    : `Not sure which element "${step.find}" means, so ${nothing}.${insteadOf(decision)}`;
+}
+
+/**
+ * The line a step leaves when something else was pressed to reach its element (what covered it) and the element
+ * was then not found again: that press landed, so the line never says nothing was done, only that the step's own
+ * action was not made again, and why.
+ */
+export function notAgainLine(step: LocateStep, decision: Exclude<LocateDecision, { kind: "act" }>): string {
+  const why =
+    decision.kind === "none"
+      ? "nothing on the page as it is now matches it"
+      : "on the page as it is now, it is not clear which element it means";
+  return `"${step.find}" was not ${PAST[step.kind]} again: ${why}.${insteadOf(decision)}`;
 }

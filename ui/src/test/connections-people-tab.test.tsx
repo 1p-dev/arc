@@ -243,12 +243,13 @@ describe("People & agents", () => {
     renderTab();
     await screen.findByText("Speaker 01");
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Agents or people" }), { target: { value: "agent" } });
+    // Agents or people, and verified or not, are the house segmented controls: a few words, one press.
+    fireEvent.click(within(screen.getByRole("group", { name: "Agents or people" })).getByRole("radio", { name: "Agents" }));
     await waitFor(() => expect(screen.queryByText("Speaker 02")).toBeNull());
     expect(listCalls()).toHaveLength(2);
     expect(listCalls()[1]).toMatchObject({ isAgent: true });
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Agents or people" }), { target: { value: "all" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Agents or people" })).getByRole("radio", { name: "All" }));
     await screen.findByText("Speaker 02");
     fireEvent.change(screen.getByRole("combobox", { name: "Connection" }), { target: { value: "publication:pub_1" } });
     await waitFor(() => expect(screen.queryByText("Speaker 01")).toBeNull());
@@ -261,7 +262,7 @@ describe("People & agents", () => {
     await screen.findByText("Speaker 01");
     expect(listCalls()[4]).toMatchObject({ channel: "a2a", channelAddressPrefix: "key_nordvik/" });
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Verified" }), { target: { value: "verified" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Verified" })).getByRole("radio", { name: "Verified" }));
     await waitFor(() => expect(screen.queryByText("Speaker 02")).toBeNull());
     expect(listCalls()[5]).toMatchObject({ verified: true, channel: "a2a" });
 
@@ -284,7 +285,7 @@ describe("People & agents", () => {
     expect(listCalls()[1]).toMatchObject({ offset: PEOPLE_PAGE_SIZE, limit: PEOPLE_PAGE_SIZE });
     expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Agents or people" }), { target: { value: "person" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Agents or people" })).getByRole("radio", { name: "People" }));
     await screen.findByText("Speaker 01");
     expect(listCalls()).toHaveLength(3);
     expect(listCalls()[2]).toMatchObject({ offset: 0, isAgent: false });
@@ -372,7 +373,7 @@ describe("People & agents", () => {
       await waitFor(() => expect(screen.queryByText("Speaker 03")).toBeNull());
       expect(listCalls()).toHaveLength(2);
 
-      fireEvent.change(screen.getByRole("combobox", { name: "Agents or people" }), { target: { value: "person" } });
+      fireEvent.click(within(screen.getByRole("group", { name: "Agents or people" })).getByRole("radio", { name: "People" }));
       await waitFor(() => expect(screen.queryByText("Speaker 02")).toBeNull());
       rows[0] = { ...rows[0], isAgent: true };
       act(() => h.emit("contacts.changed", { ids: ["contact_01"] }));

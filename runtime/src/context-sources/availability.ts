@@ -17,6 +17,7 @@
  */
 
 import { foldEndpointKey } from "../knowledge/fold-instance-endpoints.js";
+import { sourceBackendKind } from "./source-backend.js";
 import {
   listMissingFoldSources,
   removeStaleMissingFoldSources,
@@ -113,7 +114,9 @@ export function classifyFoldSourceAvailability(
   source: FoldSource,
   reading: FoldEndpointProjectReading | undefined,
 ): FoldSourceAvailabilityUpdate | null {
-  if (!reading) {
+  if (!reading || sourceBackendKind(source) === "fold-spaces") {
+    // A Fold Space is not in any Fold server's project list, so no endpoint
+    // reading is evidence about it.
     return null;
   }
   // A source with its own captured credential is searched with THAT token, so

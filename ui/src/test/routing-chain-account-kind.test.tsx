@@ -98,7 +98,7 @@ describe("an entry pinned to one account", () => {
         connectedProviders={ROWS}
       />,
     );
-    const rows = screen.getAllByRole("button", { name: / — model information$/ });
+    const rows = screen.getAllByRole("button", { name: /: details$/ });
     expect(rows.map((row) => row.querySelector("[data-account-kind]")?.textContent)).toEqual(["API", "Subscription"]);
   });
 });

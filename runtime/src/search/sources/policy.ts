@@ -1,0 +1,276 @@
+/**
+ * Which Fold sources a search from this chat may reach, in what order, and
+ * which of those the call names: the source policy `context_search` has always
+ * applied, moved here from the fan-out. The caller's own Memory Spaces are
+ * always searched, a pin only narrows what the chat may reach, and the limit
+ * of eight trims an automatic list. The kinds that serve these sources
+ * (`kinds/memory.ts`, `kinds/fold-project.ts`) are handed the result.
+ */
+
+import {
+  getContextSourceResourceSnapshot,
+  getSource,
+  listSources,
+  type ContextSource,
+  type ContextSourceResourceSnapshot,
+} from "../../context-sources/service.js";
+import { memoryBindingOwnedByCaller } from "../../knowledge/context-source-resolver.js";
+import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
+import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
+import { foldRootLocations, formatError } from "../context-search-format.js";
+import { foldSourceSlug } from "../context-search-providers.js";
+import {
+  buildContextSearchResourceScope,
+  buildProjectContextSearchScope,
+  contextSourceResourceScope,
+  MAX_SEARCH_SOURCES,
+  resolveContextSearchSources,
+  type ProjectContextSearchScope,
+} from "../context-search-scope.js";
+import type { FoldRootLocation } from "../context-search-shared.js";
+import { unreachableSourcesNote } from "../context-search-sources.js";
+import { foldSourceRefs, sourceIdsForNames } from "./refs.js";
+import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
+
+/** The call was refused before any source ran; `text` is the answer. */
+export type FanOutRefused = { kind: "refused"; text: string; unsearchedSourceIds: string[] };
+
+export type PolicySources = {
+  kind: "allowed";
+  projectScope?: ProjectContextSearchScope;
+  resourceSnapshot: ContextSourceResourceSnapshot;
+  /** The Fold sources this call searches, the caller's own first, within the limit. */
+  foldSources: ContextSource[];
+  ownSourceIds: ReadonlySet<string>;
+  /** Past the limit of eight, never searched. */
+  trimmedSources: string[];
+  /** Allowed by the policy but not a registered Fold source. */
+  unusableSourceIds: string[];
+  /** Memories on an account set to "only when you pick it" that this call
+   *  did not name: never searched, and listed with the reason, each by the
+   *  name `sources` takes (`foldSourceRef`). */
+  waitingForPick: string[];
+  /** The searched sources a paying account serves because the call named them. */
+  pickedSourceIds: ReadonlySet<string>;
+  /** Where each searched Fold source's files are (`foldRootLocations`). */
+  foldRoots: Map<string, FoldRootLocation>;
+  /** Pinned `sources` this chat cannot search, ignored: never searched. */
+  ignoredSourceIds: string[];
+  /** The one line saying so, and what the chat can search instead. */
+  sourceNote?: string;
+  /** The searched sources the call named in `sources`. They take the result
+   *  budget first, and the rest fill what they leave; empty when the call
+   *  named none, or none it named was reachable. */
+  namedSourceIds: ReadonlySet<string>;
+  /** Each registered Fold source's id with the name answers show it by. */
+  sourceRefs: ReadonlyMap<string, string>;
+};
+
+/** The scope a search from this chat runs under: the registered sources, the
+ *  project's scope and the resource bindings the policy reads. */
+export function chatSearchScope(agentId: string, projectId?: string) {
+  const registeredSources = listSources();
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
+  const resourceScope = projectScope
+    ? contextSourceResourceScope(projectScope)
+    : buildContextSearchResourceScope(undefined, agentId);
+  const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
+  return { registeredSources, projectScope, resourceSnapshot, own: ownSearchableSourceIds(resourceSnapshot) };
+}
+
+/**
+ * The caller's own searchable Memory Spaces. OPERATOR RULING 2026-09-03: they
+ * are always in the searched set, never the source a cap trims or a pin of
+ * other spaces narrows away. Ownership is read from the bindings the source
+ * policy itself resolved -- canonical primary, or a legacy engram whose
+ * access.json owners name this agent -- so a jailed agent keeps its own space
+ * on exactly the terms the access policy already grants.
+ */
+function ownSearchableSourceIds(resourceSnapshot: ContextSourceResourceSnapshot): string[] {
+  return [
+    ...new Set(
+      resourceSnapshot.memories
+        // search-scope-allow: this list is keyed on OWNERSHIP, through the
+        // resolver's own exported predicate, and it only ever ADDS the caller's
+        // own Spaces to a set the resolver has already decided. The
+        // `searchAccess` read is the fail-closed half: a Space the access
+        // policy will not search is not hoisted past the cap either.
+        .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
+        .map((binding) => binding.sourceId),
+    ),
+  ];
+}
+
+export function resolvePolicySources(
+  agentId: string,
+  params: Pick<FanOutQuery, "sources">,
+  projectId: string | undefined,
+  callerPolicy: ContextSearchCallerPolicy,
+): PolicySources | FanOutRefused {
+  if (params.sources && params.sources.length > MAX_SEARCH_SOURCES) {
+    return {
+      kind: "refused",
+      text: formatError(
+        `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+      ),
+      unsearchedSourceIds: [...params.sources],
+    };
+  }
+  const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
+  // A call names a source by its id or by the `fold:<slug>` its rows, its
+  // memory card and the Skipped line show; from here on, ids only.
+  const named = params.sources ? sourceIdsForNames(params.sources, registeredSources) : undefined;
+  const sourceRefs = foldSourceRefs(registeredSources);
+  const shownAs = (id: string) => sourceRefs.get(id) ?? id;
+
+  // Explicit `sources` only narrows the structurally available set. It never
+  // bypasses project/global policy, primary ownership or legacy direct grants.
+  let dynamicSourceIds: string[];
+  let ignoredSourceIds: string[] = [];
+  let sourceNote: string | undefined;
+  let pinned = !!named && named.length > 0;
+  if (callerPolicy.kind === "operator_memory") {
+    const pinnedIds = named ?? [];
+    if (pinnedIds.length !== 1 || pinnedIds[0] !== callerPolicy.sourceId) {
+      return {
+        kind: "refused",
+        text: formatError("operator memory search must pin its resolved Memory Space source"),
+        unsearchedSourceIds: [callerPolicy.sourceId],
+      };
+    }
+    if (!getSource(callerPolicy.sourceId)) {
+      return {
+        kind: "refused",
+        text: formatError(`unknown source: ${callerPolicy.sourceId}`),
+        unsearchedSourceIds: [callerPolicy.sourceId],
+      };
+    }
+    dynamicSourceIds = [callerPolicy.sourceId];
+  } else {
+    const resolution = resolveContextSearchSources(
+      agentId,
+      registeredSources,
+      projectScope,
+      named ? { kind: "explicit", sourceIds: named } : { kind: "automatic" },
+      resourceSnapshot,
+    );
+    dynamicSourceIds = resolution.allowedSourceIds;
+    if (named && resolution.rejected.length > 0) {
+      // Operator ruling: a pinned source this chat cannot search is ignored,
+      // never fatal and never searched. The rest of the pin is searched, or
+      // the chat's own sources when none of it is reachable, and one line says
+      // which were ignored, why, and what this chat can search.
+      const automatic = resolveContextSearchSources(
+        agentId,
+        registeredSources,
+        projectScope,
+        { kind: "automatic" },
+        resourceSnapshot,
+      );
+      ignoredSourceIds = resolution.rejected.map((entry) => entry.sourceId);
+      sourceNote = unreachableSourcesNote(
+        resolution,
+        [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])].map(shownAs),
+        { projectId, snapshot: resourceSnapshot, shownAs },
+      );
+      if (resolution.allowedSourceIds.length === 0) {
+        dynamicSourceIds = automatic.allowedSourceIds;
+        pinned = false;
+      }
+    }
+  }
+  if (callerPolicy.kind !== "operator_memory" && ownSourceIds.length > 0) {
+    // First, so the source ceiling below can never reach them. In automatic
+    // mode this is the documented order anyway (own space, global shared,
+    // project-connected shared, retained legacy); in explicit mode the pin
+    // narrows the rest and the own space is appended to it.
+    const own = new Set(ownSourceIds);
+    dynamicSourceIds = [...ownSourceIds, ...dynamicSourceIds.filter((id) => !own.has(id))];
+  }
+  const foldSources: ContextSource[] = [];
+  // Sources the policy allowed but no kind can run. The policy rejects an
+  // unknown or non-Fold id before it gets here, so this list is normally
+  // empty -- it exists because "allowed, then quietly not searched" is the
+  // exact shape of #676 and must never be reachable without a line saying so.
+  const unusableSourceIds: string[] = [];
+  for (const id of dynamicSourceIds) {
+    const s = registeredSources.find((source) => source.id === id);
+    if (s && s.type === "fold") {
+      foldSources.push(s);
+    } else {
+      unusableSourceIds.push(id);
+    }
+  }
+
+  // A memory on an account set to "only when you pick it" is searched only
+  // when the call names it (section 03, "No surprise bills"), and leaves no
+  // gap in the limit of eight below for the others.
+  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, named);
+  foldSources.splice(0, foldSources.length, ...kept);
+
+  // Source-count ceiling. An explicitly pinned oversized list is the caller's
+  // specific request, refused above before any promise is created. An
+  // automatic project/resource list is trimmed instead: refusing a mid-task
+  // search over state the agent may not control teaches retry-thrash, not
+  // hygiene. The caller's own spaces are free of the ceiling: a caller pinning
+  // MAX_SEARCH_SOURCES other spaces still searches its own. They are bounded by
+  // the same number, so an agent owning many Spaces cannot fan out without end.
+  const ownFoldIds = new Set(ownSourceIds);
+  const sourceCeiling =
+    MAX_SEARCH_SOURCES + Math.min(foldSources.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
+  let trimmedSources: string[] = [];
+  if (foldSources.length > sourceCeiling) {
+    trimmedSources = foldSources.splice(sourceCeiling).map((s) => s.id);
+  }
+  const foldRoots = foldRootLocations(
+    foldSources.map((source) => ({ slug: foldSourceSlug(source), config: source.config })),
+    resourceSnapshot.memoryProvenanceByFoldSlug,
+  );
+
+  return {
+    kind: "allowed",
+    projectScope,
+    resourceSnapshot,
+    foldSources,
+    ownSourceIds: ownFoldIds,
+    trimmedSources,
+    unusableSourceIds,
+    waitingForPick: waitingForPick.map(shownAs),
+    pickedSourceIds: picked,
+    foldRoots,
+    ignoredSourceIds,
+    ...(sourceNote ? { sourceNote } : {}),
+    namedSourceIds: new Set(pinned ? foldSources.filter((source) => named?.includes(source.id)).map((s) => s.id) : []),
+    sourceRefs,
+  };
+}
+
+/** The sources a paying account's place keeps out of this call, unless the call named them. */
+export function withoutUnpicked(
+  sources: readonly ContextSource[],
+  named: readonly string[] | undefined,
+  readPlaces: () => ReadonlyMap<string, string> = memoryAccountPlaces,
+): { kept: ContextSource[]; waitingForPick: string[]; picked: ReadonlySet<string> } {
+  if (!sources.some((source) => memoryConnectionOf(source.config))) {
+    // No memory from an account: nothing to read, as on most instances.
+    return { kept: [...sources], waitingForPick: [], picked: new Set() };
+  }
+  const places = readPlaces();
+  const pinned = new Set(named ?? []);
+  const kept: ContextSource[] = [];
+  const waitingForPick: string[] = [];
+  const picked = new Set<string>();
+  for (const source of sources) {
+    const account = memoryConnectionOf(source.config)?.account;
+    // Fails closed: a memory whose account cannot be read is used only when picked.
+    if (!account || places.get(account) === "automatic") {
+      kept.push(source);
+    } else if (pinned.has(source.id)) {
+      kept.push(source);
+      picked.add(source.id);
+    } else {
+      waitingForPick.push(source.id);
+    }
+  }
+  return { kept, waitingForPick, picked };
+}

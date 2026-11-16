@@ -18,7 +18,7 @@ describe("which URLs a tab may frame", () => {
     expect(parsePanelUrl(" http://localhost:5173")).toBe("http://localhost:5173/");
     expect(parsePanelUrl("/__files__/abc/index.html")).toBe("/__files__/abc/index.html");
     expect(parsePanelUrl("/__files__/abc/../../admin")).toBeNull();
-    expect(parsePanelUrl("/admin/providers")).toBeNull();
+    expect(parsePanelUrl("/admin/accounts")).toBeNull();
     expect(parsePanelUrl("/api/anything")).toBeNull();
     expect(parsePanelUrl("/v1/browser-login/abc/?mode=observe", "browser")).toBe("/v1/browser-login/abc/?mode=observe");
     expect(parsePanelUrl("/v1/browser-login/abc/", "url")).toBeNull();

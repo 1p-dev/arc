@@ -185,3 +185,120 @@ describe("trashing a chat tree whose items carry no parent assertion", () => {
     );
   });
 });
+
+/**
+ * [BEHAVIOUR, roll 40 on mai] A starter chat's `childSessionKeys` still named a
+ * Claude child that failed to start and never got a catalogue row or a runtime
+ * session. The tree walk lists it, so the chat list sent it and the move
+ * answered `trash_chat_tree_partially_missing` ("run chat recovery"): five real
+ * chats stayed archived. A child nothing else knows is already absent; the
+ * chats that exist move.
+ */
+describe("trashing a chat tree with a child that has no catalogue row", () => {
+  const GHOST_KEY = "agent:general:subagent:cccccccc-1111-2222-3333-444444444444";
+  const OTHER_KEY = "agent:general:subagent:dddddddd-1111-2222-3333-444444444444";
+
+  function ghostTree(ghostSessionId?: string): AuthoritativeChatTrashGroup {
+    const base = tree();
+    base.members[0].childKeys = [CHILD_KEY, GHOST_KEY];
+    base.members.push({
+      key: GHOST_KEY,
+      ...(ghostSessionId ? { sessionId: ghostSessionId } : {}),
+      agentId: "general",
+      parentKey: ROOT_KEY,
+      childKeys: [],
+      role: "child",
+    });
+    return base;
+  }
+
+  function catalogueKeys(): string[] {
+    return (getChatCatalogDb().prepare("SELECT sessionKey FROM session_index").all() as Array<{ sessionKey: string }>)
+      .map((row) => row.sessionKey)
+      .toSorted();
+  }
+
+  beforeEach(() => {
+    seedCatalogueRow(ROOT_KEY, "sid-root", "Starter");
+    seedCatalogueRow(CHILD_KEY, "sid-child", "Child");
+  });
+
+  it("moves the chats that exist when the caller names the child with no row", () => {
+    const result = trashChatMoveTreeResult(
+      ROOT_KEY,
+      [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: CHILD_KEY, sessionId: "sid-child" }, { key: GHOST_KEY }],
+      () => ghostTree(),
+    );
+    expect(result.alreadyAbsentKeys).toEqual([]);
+    expect(result.items.map((item) => item.sessionKey).toSorted()).toEqual([CHILD_KEY, ROOT_KEY].toSorted());
+    // The absent child leaves no row behind: nothing was created for it.
+    expect(catalogueKeys()).toEqual([CHILD_KEY, ROOT_KEY].toSorted());
+  });
+
+  it("moves the chats that exist when the caller leaves the child with no row out", () => {
+    const result = trashChatMoveTreeResult(
+      ROOT_KEY,
+      [
+        { key: ROOT_KEY, sessionId: "sid-root" },
+        { key: CHILD_KEY, sessionId: "sid-child" },
+      ],
+      () => ghostTree(),
+    );
+    expect(result.items.map((item) => item.sessionKey).toSorted()).toEqual([CHILD_KEY, ROOT_KEY].toSorted());
+  });
+
+  it("still refuses when the group names a session id for a child with no row", () => {
+    expect(() =>
+      trashChatMoveTreeResult(
+        ROOT_KEY,
+        [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: CHILD_KEY, sessionId: "sid-child" }, { key: GHOST_KEY }],
+        () => ghostTree("sid-ghost"),
+      ),
+    ).toThrow(/^trash_chat_session_id_missing:/);
+  });
+
+  it("still refuses when the runtime store holds the child with no row", () => {
+    sessionStoreMocks.get.mockImplementation((_path, key) =>
+      key === GHOST_KEY ? { sessionId: "sid-ghost" } : undefined,
+    );
+    expect(() =>
+      trashChatMoveTreeResult(
+        ROOT_KEY,
+        [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: CHILD_KEY, sessionId: "sid-child" }, { key: GHOST_KEY }],
+        () => ghostTree(),
+      ),
+    ).toThrow(/^trash_chat_session_id_missing:/);
+  });
+
+  it("keeps the partial-tree refusal for a child that has a row but whose transcript is gone", () => {
+    seedCatalogueRow(OTHER_KEY, "sid-other", "Transcript gone");
+    setTrashProofCaptureForTests((params) =>
+      params.sessionKey === OTHER_KEY
+        ? ({ ...presentProof(params), lineageStatus: "current_absent", generationIds: [], generations: [] } as never)
+        : (presentProof(params) as never),
+    );
+    const group = ghostTree();
+    group.members[0].childKeys.push(OTHER_KEY);
+    group.members.push({
+      key: OTHER_KEY,
+      sessionId: "sid-other",
+      agentId: "general",
+      parentKey: ROOT_KEY,
+      parentRelation: "spawnedBy",
+      childKeys: [],
+      role: "child",
+    });
+    expect(() =>
+      trashChatMoveTreeResult(
+        ROOT_KEY,
+        [
+          { key: ROOT_KEY, sessionId: "sid-root" },
+          { key: CHILD_KEY, sessionId: "sid-child" },
+          { key: OTHER_KEY, sessionId: "sid-other" },
+          { key: GHOST_KEY },
+        ],
+        () => group,
+      ),
+    ).toThrow("trash_chat_tree_partially_missing");
+  });
+});

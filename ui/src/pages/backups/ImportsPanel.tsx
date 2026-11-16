@@ -395,7 +395,7 @@ export default function ImportsPanel({
           loadingMore={list.loadingMore}
           onLoadMore={list.loadMore}
           label="Items in the backup"
-          className="max-h-[28rem] rounded-lg border border-border"
+          className="max-h-[28rem] rounded-lg bg-card shadow-surface overflow-hidden"
           renderRow={(item) => {
             const key = itemKey(item);
             const instance = item.type === INSTANCE_ENTITY_TYPE;
@@ -532,7 +532,7 @@ export default function ImportsPanel({
                 const creatable = !projects.some((project) => project.id === mapping.sourceProjectId);
                 const creating = creatable && selectedTarget === mapping.sourceProjectId;
                 return (
-                  <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
+                  <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg bg-card shadow-surface p-3 sm:grid-cols-2">
                     <div>
                       <div className="text-sm font-medium">{source?.name ?? mapping.sourceProjectId}</div>
                       <div className="text-xs text-muted-foreground">{projectMappingWords(mapping, selectedTarget, projects, plan)}</div>
@@ -564,7 +564,7 @@ export default function ImportsPanel({
       )}
 
       <Separator />
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+      <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] p-3 text-sm">
         {plan ? (
           <div className="space-y-1">
             <div className="font-medium">Exact import plan</div>

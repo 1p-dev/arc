@@ -15,6 +15,13 @@ import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
 import { getLatestUserText, hasSiteContextMarker } from "./helpers.js";
 import { buildCacheOrderedSkillSections } from "./skills-sections.js";
 
+/**
+ * The channel skill of a channel that has none of its own (iMessage, Matrix,
+ * Google Chat, Zalo): the one rule every channel needs, that narration goes in
+ * `[*]` progress notes, which never reach the channel.
+ */
+const CHANNEL_FALLBACK_SKILL = "channel-other";
+
 export type SkillSections = {
   shared: string;
   roleSpecific: string;
@@ -32,6 +39,8 @@ export async function buildSkillSections(params: {
   gatewayChannel: string | undefined;
   event: { prompt?: unknown; messages?: unknown[] };
   pendingLargeUploads: unknown[];
+  /** Whether the agent's profile allows the chat-surface skills; omitted means it does. */
+  channelSkills?: boolean;
 }): Promise<SkillSections> {
   const { promptConfig, agentId, sessionKey, workspaceDir, promptSource, gatewayChannel, event, pendingLargeUploads } =
     params;
@@ -99,8 +108,8 @@ export async function buildSkillSections(params: {
   // (webchat / voice / telegram / slack / ...). Source-of-truth for the
   // mapping prefers the hook's live channel context and falls back to the
   // session key for older callers that do not provide it.
-  // Missing skills (e.g. `channel-matrix`, which nobody has written) degrade
-  // silently — readSkillContent returns empty and the loop skips.
+  // A channel whose own skill nobody has written (e.g. `channel-matrix`) loads
+  // `channel-other` in its place.
   try {
     // Voice is deliberately excluded from channel-name inference here.
     // Its active-call registry owns the exact lifetime and force-loads
@@ -112,20 +121,27 @@ export async function buildSkillSections(params: {
     const currentPromptText = typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
     const siteAssistActive = hasDynamicSurface(sessionKey, "site-assist") || hasSiteContextMarker(currentPromptText);
     const channelSkillNames: string[] =
-      promptSource === "webchat"
-        ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
-        : gatewayChannel && gatewayChannel !== "voice-call"
-          ? [`channel-${gatewayChannel}`]
-          : [];
+      params.channelSkills === false
+        ? []
+        : promptSource === "webchat"
+          ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]
+          : gatewayChannel && gatewayChannel !== "voice-call"
+            ? [`channel-${gatewayChannel}`]
+            : [];
     const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
     for (const channelSkillName of channelSkillNames) {
       if (alreadyLoaded.has(channelSkillName)) {
         continue;
       }
-      const resolved = await resolveAutoSkill(channelSkillName);
+      let name = channelSkillName;
+      let resolved = await resolveAutoSkill(name);
+      if (!resolved && promptSource !== "webchat" && !alreadyLoaded.has(CHANNEL_FALLBACK_SKILL)) {
+        name = CHANNEL_FALLBACK_SKILL;
+        resolved = await resolveAutoSkill(name);
+      }
       if (resolved) {
         skillsVisibility.forceLoaded.push({
-          name: channelSkillName,
+          name,
           content: resolved.content,
           path: resolved.skillFile,
         });

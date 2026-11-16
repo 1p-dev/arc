@@ -15,8 +15,6 @@ import type { VaultAuthorizationContext, VaultRef } from "../types.js";
 import {
   applyVaultProfilesToAuthStore,
   buildIntegrationEnvironmentVaultTargets,
-  buildProviderTtsVaultTargets,
-  buildProviderWebVaultTargets,
   isVaultCutoverCredential,
 } from "./auth-profiles.js";
 import { importProviderEnvironmentMigration } from "./import.js";
@@ -186,7 +184,6 @@ describe("provider auth-profile vault cutover", () => {
     await expect(resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore })).resolves.toMatchObject({
       apiKey: "vault-backed-openai-key", // secret-scan-ok
       source: `profile:${applied.records[0].profileId}`,
-      environmentFallbacksDisabled: true,
     });
     await expect(
       resolveStoredProviderApiKey({
@@ -203,91 +200,72 @@ describe("provider auth-profile vault cutover", () => {
     );
   });
 
-  it("binds ENV credentials only to configured web surfaces", () => {
-    const env = {
-      GEMINI_API_KEY: "google-web-key", // secret-scan-ok
-      BRAVE_API_KEY: "brave-web-key", // secret-scan-ok
-      FIRECRAWL_API_KEY: "firecrawl-web-key", // secret-scan-ok
-    };
-    const candidates = discoverProviderEnvironmentCandidates({ env }).candidates;
+  it("binds no environment key to a web search or web fetch setting: they run on the provider's connection", () => {
+    const candidates = discoverProviderEnvironmentCandidates({
+      env: {
+        GEMINI_API_KEY: "google-web-key", // secret-scan-ok
+        BRAVE_API_KEY: "brave-web-key", // secret-scan-ok
+        FIRECRAWL_API_KEY: "firecrawl-web-key", // secret-scan-ok
+        TAVILY_API_KEY: "tavily-web-key", // secret-scan-ok
+        PERPLEXITY_API_KEY: "perplexity-own-key", // secret-scan-ok
+      },
+    }).candidates;
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
         { source: "vault", provider: "player-one", id: `item-${index}` },
       ]),
     );
-    const targets = buildProviderWebVaultTargets({
-      config: {
-        tools: {
-          web: {
-            search: { provider: "gemini" },
-            fetch: { firecrawl: {} },
-          },
-        },
-      },
-      candidates,
-      refs,
-    });
-    expect(targets.map((target) => target.path).toSorted()).toEqual([
-      "plugins.entries.google.config.webSearch.apiKey",
-      "tools.web.fetch.firecrawl.apiKey",
-    ]);
-    expect(buildProviderWebVaultTargets({ config: {}, candidates, refs })).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: "plugins.entries.brave.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "plugins.entries.firecrawl.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "plugins.entries.google.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "tools.web.fetch.firecrawl.apiKey" }),
-      ]),
-    );
+    const config = { tools: { web: { search: { provider: "gemini" }, fetch: { firecrawl: {} } } } };
+    const paths = buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }).map((target) => target.path);
+    expect(paths.filter((path) => path.startsWith("tools.web.") || path.includes(".webSearch."))).toEqual([]);
   });
 
-  it("binds only observed TTS environment credentials", () => {
+  it("binds an OpenRouter environment key to an OpenRouter profile and to no Perplexity profile", () => {
+    const candidates = discoverProviderEnvironmentCandidates({
+      env: { OPENROUTER_API_KEY: "openrouter-shared-key" }, // secret-scan-ok
+    }).candidates;
+    const refs = new Map<string, VaultRef>(
+      candidates.map((candidate, index) => [
+        candidate.sourceId,
+        { source: "vault", provider: "player-one", id: `openrouter-item-${index}` },
+      ]),
+    );
+
+    // The key is OpenRouter's: a Perplexity profile would make Perplexity's chat
+    // provider send the OpenRouter key to api.perplexity.ai.
+    const authStore: AuthProfileStore = { version: 1, profiles: {} };
+    const applied = applyVaultProfilesToAuthStore({ store: authStore, candidates, refs });
+    expect(applied.records.map((record) => record.provider)).toEqual(["openrouter"]);
+    expect(Object.values(authStore.profiles).map((credential) => credential.provider)).toEqual(["openrouter"]);
+  });
+
+  it("binds no environment key to a speech setting: voice runs on the provider's connection", () => {
+    // messages.tts and the telephony plugin's speech and Realtime keys were retired
+    // (one-provider-connection, phase 6); ELEVENLABS_API_KEY is no provider's key.
     const candidates = discoverProviderEnvironmentCandidates({
       env: {
         OPENAI_API_KEY: "openai-tts-key", // secret-scan-ok
         ELEVENLABS_API_KEY: "elevenlabs-tts-key", // secret-scan-ok
+        XI_API_KEY: "elevenlabs-old-key", // secret-scan-ok
       },
     }).candidates;
+    expect(candidates.flatMap((candidate) => candidate.providers)).not.toContain("elevenlabs");
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
         { source: "vault", provider: "player-one", id: `tts-item-${index}` },
       ]),
     );
-
-    expect(
-      buildProviderTtsVaultTargets({ candidates, refs })
-        .map((target) => target.path)
-        .toSorted(),
-    ).toEqual(["messages.tts.elevenlabs.apiKey", "messages.tts.openai.apiKey"]);
-    expect(buildProviderTtsVaultTargets({ candidates: [], refs })).toEqual([]);
-    expect(
-      buildProviderTtsVaultTargets({
-        config: {
-          plugins: {
-            entries: {
-              "voice-call": {
-                enabled: true,
-                config: {
-                  streaming: { enabled: true },
-                  tts: { enabled: true, provider: "elevenlabs" },
-                },
-              },
-            },
-          },
+    const config = {
+      plugins: {
+        entries: {
+          "voice-call": { enabled: true, config: { streaming: { enabled: true }, tts: { provider: "openai" } } },
         },
-        candidates,
-        refs,
-      })
-        .map((target) => target.path)
-        .toSorted(),
-    ).toEqual([
-      "messages.tts.elevenlabs.apiKey",
-      "messages.tts.openai.apiKey",
-      "plugins.entries.voice-call.config.streaming.openaiApiKey",
-      "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
-    ]);
+      },
+    };
+    const paths = buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }).map((target) => target.path);
+    expect(paths.filter((path) => path.startsWith("messages.tts.") || path.includes("voice-call.config."))).toEqual([]);
   });
 
   it("binds active channel environment credentials without creating provider profiles", () => {

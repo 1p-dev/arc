@@ -176,6 +176,7 @@ export const MODELS_CONFIG_IMPLICIT_ENV_VARS = [
   "PLAYER_ONE_AGENT_DIR",
   "OPENAI_API_KEY",
   "OPENROUTER_API_KEY",
+  "PERPLEXITY_API_KEY",
   "PI_CODING_AGENT_DIR",
   "QIANFAN_API_KEY",
   "QIANFAN_TOKEN_PLAN_API_KEY",
@@ -227,7 +228,6 @@ export const CUSTOM_PROXY_MODELS_CONFIG: PlayerOneConfig = {
     providers: {
       "custom-proxy": {
         baseUrl: "http://localhost:4000/v1",
-        apiKey: "TEST_KEY",
         api: "openai-completions",
         models: [
           {

@@ -1,5 +1,6 @@
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -42,6 +43,12 @@ export type SessionSystemInput = {
   kind: "system";
   type: SystemEntryType;
   text: string;
+  /**
+   * The origin of the turn this entry continues, for one an earlier turn
+   * scheduled (a timer's callback): the turn it starts carries it
+   * (`sessions/message-origin.ts`).
+   */
+  origin?: MessageOrigin;
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -117,6 +124,9 @@ export type DeliverSessionInputParams = {
   /**
    * At-most-once delivery. The queue records a processed receipt and removes
    * the item in the same transaction that claims it, before adapter work starts.
+   * It is queued ahead of whatever its chat already holds: the restart
+   * continuation is its one producer, and it runs before an input the last
+   * process left behind.
    */
   consumeOnClaim?: true;
   /**

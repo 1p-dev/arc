@@ -3,10 +3,33 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/lib/utils";
 import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
+import { useBackCloses } from "@/hooks/useBackCloses";
 
-const Drawer = ({ shouldScaleBackground = true, ...props }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
-  <DrawerPrimitive.Root shouldScaleBackground={shouldScaleBackground} {...props} />
-);
+/**
+ * The one sheet from the bottom (private-repo/1p/plans/mobile-shell/, section 04, "one sheet"): on a phone every
+ * menu, picker and small page that opens over a page is this. It closes on a swipe down, a press outside, Escape and,
+ * on a phone, the phone's own Back (`useBackCloses`), and its content clears the home indicator by itself
+ * (`DrawerContent`), so no caller names a safe area.
+ */
+const Drawer = ({
+  shouldScaleBackground = true,
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DrawerPrimitive.Root>) => {
+  const [openState, setOpenState] = React.useState(defaultOpen);
+  const open = openProp ?? openState;
+  const change = React.useCallback(
+    (next: boolean) => {
+      if (openProp === undefined) setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [openProp, onOpenChange],
+  );
+  useBackCloses(open, () => change(false));
+  return <DrawerPrimitive.Root shouldScaleBackground={shouldScaleBackground} open={open} onOpenChange={change} {...props} />;
+};
 Drawer.displayName = "Drawer";
 
 const DrawerTrigger = DrawerPrimitive.Trigger;
@@ -30,23 +53,39 @@ const DrawerOverlay = React.forwardRef<
 ));
 DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName;
 
+/**
+ * The sheet's two heights: `content`, a menu or a picker, as tall as what it holds up to 85% of the frame; `full`, a
+ * surface that is a small page (Chat settings, a page's assistant), the frame's height less the clock's room. On a
+ * phone the layer it opens in is the frame's box (mobile/phone-shell.css), so the percentages are the frame's.
+ */
+const drawerHeights = {
+  content: "mt-24 h-auto max-h-[85%]",
+  full: "mt-0 h-[calc(100%-var(--safe-top))]",
+} as const;
+
+export type DrawerHeight = keyof typeof drawerHeights;
+
 const DrawerContent = React.forwardRef<
   React.ElementRef<typeof DrawerPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> & { height?: DrawerHeight }
+>(({ className, children, height = "content", ...props }, ref) => (
   <DrawerPortal>
     <ModalPortalLayer>
       <DrawerOverlay />
       <DrawerPrimitive.Content
         ref={ref}
+        data-sheet-height={height}
         className={cn(
-          "pointer-events-auto fixed inset-x-0 bottom-0 z-10 mt-24 flex h-auto flex-col rounded-t-[10px] border bg-background",
+          "pointer-events-auto fixed inset-x-0 bottom-0 z-10 flex flex-col rounded-t-[10px] border bg-background",
+          drawerHeights[height],
           className,
         )}
         {...props}
       >
-        <div className="mx-auto mt-4 h-2 w-[100px] rounded-full bg-muted" />
+        <div className="mx-auto mt-4 h-2 w-[100px] shrink-0 rounded-full bg-muted" />
         {children}
+        {/* The home indicator's room, under whatever the sheet holds, so no caller pads for it. */}
+        <div aria-hidden data-sheet-foot className="h-safe-bottom shrink-0" />
       </DrawerPrimitive.Content>
     </ModalPortalLayer>
   </DrawerPortal>

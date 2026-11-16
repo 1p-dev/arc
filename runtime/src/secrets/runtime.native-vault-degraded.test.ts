@@ -46,13 +46,13 @@ describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () =>
 
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
-        talk: { apiKey: missingVaultRef }, // secret-scan-ok: synthetic native VaultRef fixture
+        cron: { webhookToken: missingVaultRef }, // secret-scan-ok: synthetic native VaultRef fixture
       }),
       agentDirs: ["/tmp/native-vault-stale-profile", "/tmp/native-vault-stale-profile-second"],
       loadAuthStore: () => authStore,
     });
 
-    expect(snapshot.config.talk?.apiKey).toBeUndefined();
+    expect(snapshot.config.cron?.webhookToken).toBeUndefined();
     for (const { store } of snapshot.authStores) {
       expect(store.profiles["groq:stale"]).toBeUndefined();
       expect(store.order).toBeUndefined();
@@ -62,7 +62,7 @@ describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () =>
       expect.arrayContaining([
         expect.objectContaining({
           code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-          path: "talk.apiKey",
+          path: "cron.webhookToken",
         }),
         expect.objectContaining({
           code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",

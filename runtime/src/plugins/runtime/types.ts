@@ -10,6 +10,7 @@ import type {
   SessionOverrides,
 } from "../../agents/session-input/types.js";
 import type { OperatorDeviceTurn } from "../../agents/tools/policy/operator-devices.js";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { ConnectionRuntime } from "../../connections/types.js";
 import type {
   EngramMemoryCoordinatorState,
@@ -123,7 +124,22 @@ export type SubagentSpawnParams = {
   model?: string;
   /** The reasoning effort level to pin beside `model`, from the same ladder. */
   thinking?: string;
+  /**
+   * Start the child on Auto: its first turn asks the decision model for its
+   * model and effort (agents/auto-model). Never beside `model` or `thinking`;
+   * refused when no decision model can answer.
+   */
+  autoModel?: true;
   routeRole?: string;
+  /**
+   * The child's own compaction settings, in their one shape
+   * (`config/compaction-settings.ts`), written as the agent's before its first
+   * turn. A value the session's writer refuses fails the spawn, and no child
+   * is left. Only a turn from inside this installation may set them, judged
+   * on the spawning run's facts (`compactionSettingsTurnRefusal`); this
+   * runtime carries none, so a spawn through it that names them is refused.
+   */
+  compaction?: CompactionSettings;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
   suppressCompletionAnnounce?: boolean;

@@ -1,0 +1,436 @@
+{
+  "plain": {
+    "ok": true,
+    "key": "agent:main:chat:one",
+    "sessionId": "session-1",
+    "defaults": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "effective": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "applies": true,
+    "onModel": {
+      "provider": "test-provider",
+      "model": "small-model",
+      "contextWindowTokens": 100000,
+      "maxOutputTokens": 8192,
+      "basePromptTokens": 30000,
+      "basePromptMeasured": true,
+      "trigger": {
+        "requestedTokens": 96500,
+        "effectiveTokens": 96500,
+        "floorTokens": 40096,
+        "warningTokens": 91500,
+        "reasons": [
+          "context_window:models_config",
+          "compaction_trigger:configured",
+          "compaction_viability:configured_trigger_sufficient",
+          "warning:fixed_trigger_lead"
+        ]
+      },
+      "summary": {
+        "targetTokens": 4096,
+        "replyRoomTokens": 8192,
+        "requestedTokens": 10000,
+        "cappedByOutputLimit": true
+      },
+      "idleThresholdTokens": 72000
+    },
+    "idle": {
+      "applies": false,
+      "reason": "cache_unknown",
+      "route": {
+        "provider": "test-provider",
+        "model": "small-model",
+        "api": "openai-completions",
+        "source": "current_model"
+      },
+      "cacheLifetime": "unknown",
+      "minimumCacheLifetimeMs": 1800000
+    }
+  },
+  "raised": {
+    "ok": true,
+    "key": "agent:main:chat:one",
+    "sessionId": "session-1",
+    "stored": {
+      "trigger": {
+        "percent": 1
+      },
+      "summary": {
+        "percent": 30
+      }
+    },
+    "defaults": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "effective": {
+      "trigger": {
+        "percent": 1
+      },
+      "summary": {
+        "percent": 30
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "session",
+        "summary": "session",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "applies": true,
+    "onModel": {
+      "provider": "test-provider",
+      "model": "small-model",
+      "contextWindowTokens": 100000,
+      "maxOutputTokens": 8192,
+      "basePromptTokens": 30000,
+      "basePromptMeasured": true,
+      "trigger": {
+        "requestedTokens": 30700,
+        "effectiveTokens": 40096,
+        "clamp": "raised_to_floor",
+        "floorTokens": 40096,
+        "warningTokens": 35096,
+        "reasons": [
+          "context_window:models_config",
+          "compaction_trigger:configured_raised_to_model_relative_viability_floor",
+          "compaction_viability:checkpoint_reduction_floor_applied",
+          "warning:fixed_trigger_lead"
+        ]
+      },
+      "summary": {
+        "targetTokens": 4096,
+        "replyRoomTokens": 8192,
+        "requestedTokens": 30000,
+        "cappedByOutputLimit": true
+      },
+      "idleThresholdTokens": 72000
+    },
+    "idle": {
+      "applies": false,
+      "reason": "cache_unknown",
+      "route": {
+        "provider": "test-provider",
+        "model": "small-model",
+        "api": "openai-completions",
+        "source": "current_model"
+      },
+      "cacheLifetime": "unknown",
+      "minimumCacheLifetimeMs": 1800000
+    }
+  },
+  "full": {
+    "ok": true,
+    "key": "agent:main:chat:one",
+    "sessionId": "session-1",
+    "stored": {
+      "trigger": "full",
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      }
+    },
+    "defaults": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "effective": {
+      "trigger": "full",
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "session",
+        "summary": "default",
+        "idleEnabled": "session",
+        "idlePercent": "session"
+      }
+    },
+    "applies": true,
+    "onModel": {
+      "provider": "test-provider",
+      "model": "small-model",
+      "contextWindowTokens": 100000,
+      "maxOutputTokens": 8192,
+      "basePromptTokens": 30000,
+      "basePromptMeasured": true,
+      "trigger": {
+        "effectiveTokens": 100000,
+        "floorTokens": 40096,
+        "warningTokens": 95000,
+        "reasons": [
+          "context_window:models_config",
+          "compaction_trigger:managed_physical_window",
+          "compaction_viability:provider_output_allowance_guard",
+          "warning:fixed_trigger_lead"
+        ]
+      },
+      "summary": {
+        "targetTokens": 4096,
+        "replyRoomTokens": 8192,
+        "requestedTokens": 10000,
+        "cappedByOutputLimit": true
+      },
+      "idleThresholdTokens": 72000
+    },
+    "idle": {
+      "applies": false,
+      "reason": "cache_unknown",
+      "route": {
+        "provider": "test-provider",
+        "model": "small-model",
+        "api": "openai-completions",
+        "source": "current_model"
+      },
+      "cacheLifetime": "unknown",
+      "minimumCacheLifetimeMs": 1800000
+    }
+  },
+  "idleTooShort": {
+    "ok": true,
+    "key": "agent:main:chat:one",
+    "sessionId": "session-1",
+    "stored": {
+      "idle": {
+        "enabled": true
+      }
+    },
+    "defaults": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "effective": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "session",
+        "idlePercent": "default"
+      }
+    },
+    "applies": true,
+    "onModel": {
+      "provider": "test-provider",
+      "model": "small-model",
+      "contextWindowTokens": 100000,
+      "maxOutputTokens": 8192,
+      "basePromptTokens": 30000,
+      "basePromptMeasured": true,
+      "trigger": {
+        "requestedTokens": 96500,
+        "effectiveTokens": 96500,
+        "floorTokens": 40096,
+        "warningTokens": 91500,
+        "reasons": [
+          "context_window:models_config",
+          "compaction_trigger:configured",
+          "compaction_viability:configured_trigger_sufficient",
+          "warning:fixed_trigger_lead"
+        ]
+      },
+      "summary": {
+        "targetTokens": 4096,
+        "replyRoomTokens": 8192,
+        "requestedTokens": 10000,
+        "cappedByOutputLimit": true
+      },
+      "idleThresholdTokens": 72000
+    },
+    "idle": {
+      "applies": false,
+      "reason": "cache_too_short",
+      "route": {
+        "provider": "anthropic",
+        "model": "claude-test",
+        "api": "anthropic-messages",
+        "source": "last_request"
+      },
+      "cacheLifetime": 300000,
+      "minimumCacheLifetimeMs": 1800000,
+      "lastRequest": {
+        "startedAt": 1700000000000,
+        "provider": "anthropic",
+        "model": "claude-test",
+        "promptTokens": 60000
+      }
+    }
+  },
+  "idleOff": {
+    "ok": true,
+    "key": "agent:main:chat:one",
+    "sessionId": "session-1",
+    "stored": {
+      "idle": {
+        "enabled": false
+      }
+    },
+    "defaults": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": true,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "default",
+        "idlePercent": "default"
+      }
+    },
+    "effective": {
+      "trigger": {
+        "percent": 95
+      },
+      "summary": {
+        "tokens": 10000
+      },
+      "idle": {
+        "enabled": false,
+        "percent": 60
+      },
+      "source": {
+        "trigger": "default",
+        "summary": "default",
+        "idleEnabled": "session",
+        "idlePercent": "default"
+      }
+    },
+    "applies": true,
+    "onModel": {
+      "provider": "test-provider",
+      "model": "small-model",
+      "contextWindowTokens": 100000,
+      "maxOutputTokens": 8192,
+      "basePromptTokens": 30000,
+      "basePromptMeasured": true,
+      "trigger": {
+        "requestedTokens": 96500,
+        "effectiveTokens": 96500,
+        "floorTokens": 40096,
+        "warningTokens": 91500,
+        "reasons": [
+          "context_window:models_config",
+          "compaction_trigger:configured",
+          "compaction_viability:configured_trigger_sufficient",
+          "warning:fixed_trigger_lead"
+        ]
+      },
+      "summary": {
+        "targetTokens": 4096,
+        "replyRoomTokens": 8192,
+        "requestedTokens": 10000,
+        "cappedByOutputLimit": true
+      },
+      "idleThresholdTokens": 72000
+    },
+    "idle": {
+      "applies": false,
+      "reason": "off",
+      "route": {
+        "provider": "test-provider",
+        "model": "small-model",
+        "api": "openai-completions",
+        "source": "current_model"
+      },
+      "cacheLifetime": "unknown",
+      "minimumCacheLifetimeMs": 1800000
+    }
+  }
+}

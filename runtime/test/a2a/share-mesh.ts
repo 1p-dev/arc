@@ -32,7 +32,7 @@ import path from "node:path";
 import { A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME, loadA2aInstanceIdentity } from "../../src/a2a/identity.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
 import { resolveOrchestrationDbPath } from "../../src/player-one-db/orchestration-store-path.js";
 import { SHARE_FILES_PURPOSE_KIND } from "../../src/sharing/files/destination.js";
 import type { ShareSendView } from "../../src/sharing/files/sends-view.js";
@@ -61,11 +61,11 @@ import {
   until,
 } from "./file-transfer-steps.js";
 import {
-  HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
   putHarnessScenario,
   readHarnessRequests,
   reserveHarnessProvider,
+  routeDefaultToHarness,
   waitForAssistantText,
   waitForResponsiveInstance,
 } from "./harness-provider.js";
@@ -110,19 +110,6 @@ const SHARE_LOG_LINES = /shar|transfer|a2a|"logLevelName":"(ERROR|WARN)"/i;
 
 export function shareLogTail(instance: PlayerOneInstance, lines = 40): string {
   return a2aLogTail(instance, lines, SHARE_LOG_LINES);
-}
-
-/**
- * The installation's default route, pointed at this member's harness, so a
- * chat the RUNTIME makes (a member's share chat, at approval) answers from the
- * harness on its first turn, the join wake (lanes/e2e.md; Q26 keeps
- * `sessions.patch` as the fallback if the self-check says otherwise).
- */
-async function routeDefaultToHarness(member: MeshMember): Promise<void> {
-  const current = await member.instance.rpc<{ table?: Record<string, unknown> }>("routing.get", {});
-  await member.instance.rpc("routing.set", {
-    table: { ...current.table, default: { models: [HARNESS_RESPONSES_MODEL] } },
-  });
 }
 
 /** A fresh chat with no model of its own answers from the harness, under its own key, exactly once. */
@@ -212,7 +199,10 @@ export async function startShareMesh(options: ShareMeshOptions): Promise<ShareMe
     for (const m of members) {
       recordRunLine(`[share-mesh ${m.name}] boot summary:\n${newestBootSummary(m.instance) || "(none written)"}`);
     }
-    await Promise.all(members.map(routeDefaultToHarness));
+    // The installation's default route, pointed at this member's harness, so a chat the RUNTIME makes (a member's
+    // share chat, at approval) answers from the harness on its first turn, the join wake (lanes/e2e.md; Q26 keeps
+    // `sessions.patch` as the fallback if the self-check says otherwise).
+    await Promise.all(members.map(async (m) => await routeDefaultToHarness(m.instance)));
     await Promise.all(members.map(selfCheck));
   } catch (error) {
     const tails = members

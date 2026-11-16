@@ -15,7 +15,7 @@ import {
   validateApiKeyInput,
 } from "player-one/plugin-sdk/provider-auth-api-key";
 import { createZaiToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
-import { fetchZaiUsage, resolveLegacyPiAgentAccessToken } from "player-one/plugin-sdk/provider-usage";
+import { fetchZaiUsage } from "player-one/plugin-sdk/provider-usage";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
 import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { zaiDefaultModelRef } from "./model-definitions.js";
@@ -240,16 +240,11 @@ export default definePluginEntry({
       resolveUsageAuth: async (ctx) => {
         const apiKey = ctx.resolveApiKeyFromConfigAndStore({
           providerIds: [PROVIDER_ID, "z-ai"],
-          envDirect: [ctx.env.ZAI_API_KEY, ctx.env.Z_AI_API_KEY],
         });
-        if (apiKey) {
-          return { token: apiKey };
-        }
-        const legacyToken = resolveLegacyPiAgentAccessToken(ctx.env, ["z-ai", "zai"]);
-        return legacyToken ? { token: legacyToken } : null;
+        // The connection's key only: never the environment, nor the old pi agent auth file (one-provider-connection, phase 7).
+        return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async (ctx) => await fetchZaiUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
-      isCacheTtlEligible: () => true,
     });
     api.registerMediaUnderstandingProvider(zaiMediaUnderstandingProvider);
   },

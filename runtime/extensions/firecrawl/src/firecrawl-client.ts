@@ -1,22 +1,24 @@
 import { markdownToText, truncateText } from "player-one/plugin-sdk/agent-runtime";
-import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import {
+  connectionEndpoint,
   DEFAULT_CACHE_TTL_MINUTES,
   normalizeCacheKey,
   postTrustedWebToolsJson,
   readCache,
   resolveCacheTtlMs,
   writeCache,
+  type WebSearchConnection,
 } from "player-one/plugin-sdk/provider-web-search";
 import { wrapExternalContent, wrapWebContent } from "player-one/plugin-sdk/security-runtime";
 import {
-  resolveFirecrawlApiKey,
-  resolveFirecrawlBaseUrl,
-  resolveFirecrawlMaxAgeMs,
-  resolveFirecrawlOnlyMainContent,
-  resolveFirecrawlScrapeTimeoutSeconds,
+  DEFAULT_FIRECRAWL_BASE_URL,
+  DEFAULT_FIRECRAWL_MAX_AGE_MS,
+  DEFAULT_FIRECRAWL_SCRAPE_TIMEOUT_SECONDS,
   resolveFirecrawlSearchTimeoutSeconds,
 } from "./config.js";
+
+// Wire code only: the caller hands over the Firecrawl connection's key and
+// endpoint, and the scrape's settings already resolved.
 
 const SEARCH_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
 const SCRAPE_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
@@ -33,7 +35,7 @@ type FirecrawlSearchItem = {
 };
 
 export type FirecrawlSearchParams = {
-  cfg?: PlayerOneConfig;
+  connection: WebSearchConnection;
   query: string;
   count?: number;
   timeoutSeconds?: number;
@@ -43,7 +45,7 @@ export type FirecrawlSearchParams = {
 };
 
 export type FirecrawlScrapeParams = {
-  cfg?: PlayerOneConfig;
+  connection: WebSearchConnection;
   url: string;
   extractMode: "markdown" | "text";
   maxChars?: number;
@@ -54,21 +56,9 @@ export type FirecrawlScrapeParams = {
   timeoutSeconds?: number;
 };
 
-function resolveEndpoint(baseUrl: string, pathname: "/v2/search" | "/v2/scrape"): string {
-  const trimmed = baseUrl.trim();
-  if (!trimmed) {
-    return new URL(pathname, "https://api.firecrawl.dev").toString();
-  }
-  try {
-    const url = new URL(trimmed);
-    if (url.pathname && url.pathname !== "/") {
-      return url.toString();
-    }
-    url.pathname = pathname;
-    return url.toString();
-  } catch {
-    return new URL(pathname, "https://api.firecrawl.dev").toString();
-  }
+/** The connection's endpoint (a reverse-proxy path prefix kept) with Firecrawl's path after it. */
+function firecrawlEndpoint(connection: WebSearchConnection, pathname: "/v2/search" | "/v2/scrape"): string {
+  return `${connectionEndpoint(connection, DEFAULT_FIRECRAWL_BASE_URL)}${pathname}`;
 }
 
 function resolveSiteName(urlRaw: string): string | undefined {
@@ -172,12 +162,6 @@ function buildSearchPayload(params: {
 }
 
 export async function runFirecrawlSearch(params: FirecrawlSearchParams): Promise<Record<string, unknown>> {
-  const apiKey = resolveFirecrawlApiKey(params.cfg);
-  if (!apiKey) {
-    throw new Error(
-      "web_search (firecrawl) needs a Firecrawl API key. Set FIRECRAWL_API_KEY in the Gateway environment, or configure plugins.entries.firecrawl.config.webSearch.apiKey.",
-    );
-  }
   const count =
     typeof params.count === "number" && Number.isFinite(params.count)
       ? Math.max(1, Math.min(10, Math.floor(params.count)))
@@ -186,13 +170,13 @@ export async function runFirecrawlSearch(params: FirecrawlSearchParams): Promise
   const scrapeResults = params.scrapeResults === true;
   const sources = Array.isArray(params.sources) ? params.sources.filter(Boolean) : [];
   const categories = Array.isArray(params.categories) ? params.categories.filter(Boolean) : [];
-  const baseUrl = resolveFirecrawlBaseUrl(params.cfg);
+  const url = firecrawlEndpoint(params.connection, "/v2/search");
   const cacheKey = normalizeCacheKey(
     JSON.stringify({
       type: "firecrawl-search",
       q: params.query,
       count,
-      baseUrl,
+      url,
       sources,
       categories,
       scrapeResults,
@@ -222,9 +206,9 @@ export async function runFirecrawlSearch(params: FirecrawlSearchParams): Promise
   const start = Date.now();
   const payload = await postTrustedWebToolsJson(
     {
-      url: resolveEndpoint(baseUrl, "/v2/search"),
+      url,
       timeoutSeconds,
-      apiKey,
+      apiKey: params.connection.apiKey, // secret-scan-ok: inert fixture or the connection's key passed on
       body,
       errorLabel: "Firecrawl Search",
     },
@@ -319,16 +303,10 @@ export function parseFirecrawlScrapePayload(params: {
 }
 
 export async function runFirecrawlScrape(params: FirecrawlScrapeParams): Promise<Record<string, unknown>> {
-  const apiKey = resolveFirecrawlApiKey(params.cfg);
-  if (!apiKey) {
-    throw new Error(
-      "firecrawl_scrape needs a Firecrawl API key. Set FIRECRAWL_API_KEY in the Gateway environment, or configure tools.web.fetch.firecrawl.apiKey.",
-    );
-  }
-  const baseUrl = resolveFirecrawlBaseUrl(params.cfg);
-  const timeoutSeconds = resolveFirecrawlScrapeTimeoutSeconds(params.cfg, params.timeoutSeconds);
-  const onlyMainContent = resolveFirecrawlOnlyMainContent(params.cfg, params.onlyMainContent);
-  const maxAgeMs = resolveFirecrawlMaxAgeMs(params.cfg, params.maxAgeMs);
+  const endpoint = firecrawlEndpoint(params.connection, "/v2/scrape");
+  const timeoutSeconds = params.timeoutSeconds ?? DEFAULT_FIRECRAWL_SCRAPE_TIMEOUT_SECONDS;
+  const onlyMainContent = params.onlyMainContent ?? true;
+  const maxAgeMs = params.maxAgeMs ?? DEFAULT_FIRECRAWL_MAX_AGE_MS;
   const proxy = params.proxy ?? "auto";
   const storeInCache = params.storeInCache ?? true;
   const maxChars =
@@ -340,7 +318,7 @@ export async function runFirecrawlScrape(params: FirecrawlScrapeParams): Promise
       type: "firecrawl-scrape",
       url: params.url,
       extractMode: params.extractMode,
-      baseUrl,
+      endpoint,
       onlyMainContent,
       maxAgeMs,
       proxy,
@@ -355,9 +333,9 @@ export async function runFirecrawlScrape(params: FirecrawlScrapeParams): Promise
 
   const payload = await postTrustedWebToolsJson(
     {
-      url: resolveEndpoint(baseUrl, "/v2/scrape"),
+      url: endpoint,
       timeoutSeconds,
-      apiKey,
+      apiKey: params.connection.apiKey, // secret-scan-ok: inert fixture or the connection's key passed on
       errorLabel: "Firecrawl",
       body: {
         url: params.url,

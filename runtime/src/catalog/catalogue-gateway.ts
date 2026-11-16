@@ -11,12 +11,15 @@
 //     superseded-model migration of the routing store's chains.
 //   - checkAndFixModelRouting(): config pins in 1p.json (and the keys of
 //     the model allowlists) move to their successors, as they do at boot.
+//   - runNewModelsCheck(): one bell notice naming the models the change
+//     brought to an account used automatically (gateway/new-models-notice.ts).
 // A chat's own pinned model moves when its next turn reads it, as always.
 
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
 import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
+import { runNewModelsCheck } from "../gateway/new-models-notice.js";
 import { type ModelCatalogueChange, type RefreshLog, startModelCatalogueRefreshOnce } from "./catalogue-refresh.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
 
@@ -33,6 +36,8 @@ export function reloadAfterModelCatalogueChange(change: ModelCatalogueChange, lo
     try {
       await primeRouterCatalog(loadConfig());
       await checkAndFixModelRouting({ stateDir: resolvePlayerOneStateDir(), logger: log, apply: true });
+      // New models on an account used automatically: one notice for this change (it never throws).
+      await runNewModelsCheck();
     } catch (err) {
       log.warn(
         `[model-catalogue] revision ${change.revision}: reload after the change failed: ${err instanceof Error ? err.message : String(err)}`,

@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { buildPublishedCatalogue } from "../../catalog/catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -69,16 +70,15 @@ describe("chat.mode as a core gateway method", () => {
   it("registers, classifies and advertises every voice.* method", () => {
     // The list is the contract the Voice settings page and the orb call; it was
     // thirteen plugin registrations and thirteen core handlers, and the three
-    // `voice.bot.*` methods joined them for #903.
+    // `voice.bot.*` methods joined them for #903. `voice.connections` replaced the
+    // three `voice.credential.*` methods with the voice key store (phase 6).
     const VOICE_METHODS = [
       "voice.session.start",
       "voice.session.prime",
       "voice.session.get",
       "voice.session.end",
       "voice.event",
-      "voice.credential.upsert",
-      "voice.credential.list",
-      "voice.credential.remove",
+      "voice.connections",
       "voice.provider.listVoices",
       "voice.config.get",
       "voice.config.set",
@@ -234,8 +234,8 @@ describe("voice.models", () => {
         }
       >;
     };
-    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
-    for (const provider of ["elevenlabs", "openai"]) {
+    expect(Object.keys(payload.providers).toSorted()).toEqual([...VOICE_CALL_PROVIDERS].toSorted());
+    for (const provider of VOICE_CALL_PROVIDERS) {
       const entry = payload.providers[provider];
       expect(entry.speech.map((row) => row.id)).toEqual(
         realCatalogue.kindRows("speech", provider).map((row) => row.id),
@@ -270,7 +270,7 @@ describe("voice.models", () => {
       providers: Record<string, Record<string, Array<Record<string, unknown>> | Record<string, unknown>>>;
     };
     expect(Object.keys(payload).toSorted()).toEqual(["providers", "revision"]);
-    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai"]);
+    expect(Object.keys(payload.providers).toSorted()).toEqual(["elevenlabs", "openai", "xai"]);
     const rowKeys = new Set<string>();
     for (const entry of Object.values(payload.providers)) {
       expect(Object.keys(entry).toSorted()).toEqual(["defaults", "realtime", "speech", "transcription"]);
@@ -289,8 +289,16 @@ describe("voice.models", () => {
       }
     }
     // `voiceDetails` joins a row only where the catalogue states facts about a
-    // voice (pinned in the next case); the shipped voice providers state none.
-    expect([...rowKeys].toSorted()).toEqual(["id", "instructions", "name", "realtime", "tagline", "voices"]);
+    // voice (pinned in the next case): of the shipped voice providers, xAI does.
+    expect([...rowKeys].toSorted()).toEqual([
+      "id",
+      "instructions",
+      "name",
+      "realtime",
+      "tagline",
+      "voiceDetails",
+      "voices",
+    ]);
   });
 
   it("passes on what the provider states about a voice, as the catalogue row holds it", async () => {

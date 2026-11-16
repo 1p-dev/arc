@@ -104,6 +104,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "connections.requirements",
     "connections.status",
     "health",
+    // What the "Search chats by meaning" card shows (search/chat-meaning/control.ts).
+    "chatMeaning.status",
     // This instance's public key and its signed-request destinations: public facts.
     "signedRequests.status",
     // The platform link (private-repo/1p/plans/platform-sign-in/): what the control plane
@@ -111,7 +113,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // like `status`; its sibling `platform.versions` sits in WRITE only because
     // the flip kept every plugin-registered method where it resolved.
     "platform.upgrade.status",
-    "doctor.memory.status",
+    // The installation's locks: who holds what, why, and who waits.
+    "locks.status",
     "logs.tail",
     "channels.status",
     "channels.ingress.check",
@@ -146,6 +149,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.session.get",
     "providers.list",
     "providers.get",
+    // What each account is used for, kind by kind, with how each use bills: a
+    // projection of the credential store's places, with no secret in it.
+    "providers.usedFor",
     "providers.available",
     "providers.test",
     // Cheap local projection of router/account state.
@@ -187,6 +193,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.usage.timeseries",
     "sessions.usage.logs",
     "sessions.cache_status",
+    // A session's compaction settings and what they come to: the chat settings
+    // modal's read. `sessions.patch` is the writer.
+    "sessions.compaction.get",
     "session_group.get",
     "session_team.get",
     "session_team.tree",
@@ -231,6 +240,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "shares.get",
     "shares.requests.list",
     "shares.sends.list",
+    // A read-only copy: a signed-in reader's one-time code.
+    "shares.readonly.signin",
+    // Teams (private-repo/1p/plans/teams/PLAN.md): read as `project.list` and
+    // `project.get` are; every change is WRITE below (`teams/rpc.ts`).
+    "teams.list",
+    "teams.get",
     "chat.reports.list",
     "config.get",
     "config.schema.lookup",
@@ -266,6 +281,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "context_connections.entity_projects",
     "context_connections.preview",
     "fold_sources.list",
+    // Memory accounts and the memories connected from them
+    // (private-repo/1p/plans/memory-space-providers/sections/03-accounts-billing-and-access.md).
+    "memory_accounts.list",
     "memory_systems.global_access_get",
     // A file under a Memory Space's indexed root, through the jail boundary.
     // New in core rather than moved, so it is classified for what it does: it
@@ -278,6 +296,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `mcp.read` keys reach it through `inbox`; any other caller is refused by
     // the handler, which has no inbox to read for them.
     "inbox.read",
+    // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): reads
+    // entries and writes nothing. `journal.append` is WRITE below.
+    "journal.query",
+    // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
+    "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so
     // they belong with the other reads rather than falling through to the
     // WRITE_SCOPE default, which had them demanding write to answer a question
@@ -301,6 +324,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "skills.notes",
   ],
   [WRITE_SCOPE]: [
+    // The arc journal: one status entry for a named session; its writer, manager
+    // and root come from that session's own row, never from the params.
+    "journal.append",
     // The workspace surface, moved out of the plugin in chunk 08. WRITE is
     // what these resolved to before the move: plugin-registered methods are
     // absent from this table and authorizeOperatorScopesForMethod defaults
@@ -364,6 +390,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "node.invoke",
     "chat.send",
     "chat.abort",
+    // "Compact now": the operator asking their own chat to compact, as `/compact` in chat.send does.
+    "chat.compact",
     "chat.deleteMessage",
     "chat.fork",
     "chat.redactCredentials",
@@ -390,6 +418,17 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",
+    // Test on the Accounts page: the provider's own test of one account, which
+    // can be a billed request (a one-line chat, a 1-result search), so it
+    // gates like providers.probe.
+    "providers.testAccount",
+    // One real decision-model request (the Test button on Decision Models).
+    // The judge writes no account state, but the call is billed, so it gates
+    // like providers.probe and not as a READ.
+    "judge.probe",
+    // One tiny embedding request (the Test button on Embedding Models): billed
+    // like judge.probe, and written to no account state.
+    "embedding.probe",
     "node.pending.enqueue",
     // Lifting a provider cooldown is an operational, reversible action (the
     // system re-applies it on the next genuine failure), so it gates like
@@ -500,6 +539,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "shares.leave",
     "shares.send",
     "shares.wake",
+    // Teams (private-repo/1p/plans/teams/PLAN.md): every change, as every
+    // `project.*` mutation is WRITE.
+    "teams.create",
+    "teams.duplicate",
+    "teams.update",
+    "teams.delete",
+    "teams.member.set",
+    "teams.member.remove",
     // The rest of the session index and the typed Trash (plugin-migration
     // chunk 09). WRITE for every one of them, reads included: that is the
     // scope an unclassified plugin method resolved to before they became
@@ -536,18 +583,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method already resolved to, so classifying at it changes nothing, and
     // loosening a read to `operator.read` is a separate decision with its own
     // evidence. `session.start` prepares a live call, `bot.start` sends it to
-    // the voice-bot with a short-lived HMAC voice token, and
-    // `credential.upsert` links a Vault item, so the family is not a read
-    // family in any case. `voice.bot.start`, `.end` and `.call` came later
+    // the voice-bot with a short-lived HMAC voice token, so the family is not
+    // a read family in any case. `voice.connections` replaced the voice key
+    // store's `credential.*` methods (one-provider-connection, phase 6). `voice.bot.start`, `.end` and `.call` came later
     // (#903): they reach the voice-bot for the browser.
     "voice.session.start",
     "voice.session.prime",
     "voice.session.get",
     "voice.session.end",
     "voice.event",
-    "voice.credential.upsert",
-    "voice.credential.list",
-    "voice.credential.remove",
+    "voice.connections",
     "voice.provider.listVoices",
     "voice.config.get",
     "voice.config.set",
@@ -593,6 +638,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "fold_sources.create",
     "fold_sources.update",
     "fold_sources.delete",
+    "memory_accounts.add",
+    // Asks the provider with the account's key, which a paying provider bills.
+    "memory_accounts.spaces",
+    "memory_accounts.set_place",
+    "memory_accounts.remove",
+    "memory_accounts.connect",
+    "memory_accounts.update_connection",
+    "memory_accounts.disconnect",
     "memory_systems.global_access_set",
     // First-party webhook RPCs already fall back to WRITE for incoming
     // authorization. Classify them explicitly so least-privilege internal
@@ -901,6 +954,18 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // "Search chats by meaning": the switch and the confirmed rebuild onto another model. Each embeds every chat's
+    // title and summaries on the operator's embedding account, so ADMIN like the kind lists' writes.
+    "chatMeaning.set",
+    "chatMeaning.rebuild",
+    // A session's pins, added or removed as the operator: text that reads as the
+    // operator's after every compaction, and tools loaded by the session's own
+    // stamp, so ADMIN like `sessions.patch` and `chat.inject` (review of pins).
+    "pins.add",
+    "pins.remove",
+    // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from an operator connection,
+    // which the handler checks, so ADMIN like `routing.agentsMayAsk.set`.
+    "arc.approve",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",
@@ -939,6 +1004,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // owner/admin territory).
     "routing.set",
     "routing.model.setIgnored",
+    "routing.model.setNotRoutable",
+    "routing.kind.set",
+    "routing.kind.order.set",
+    "routing.model.setSwitch",
+    "routing.agentsMayAsk.set",
+    "routing.kind.reset",
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",
@@ -947,11 +1018,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.set",
     "providers.delete",
     "providers.setEnabled",
-    "providers.setOrder",
     "providers.setAccountOrder",
     "providers.setAccountName",
     "providers.setAccountDisabled",
     "providers.clearAccountDisabled",
+    "providers.setAccountPlace",
+    "providers.confirmPlaces",
+    "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
     // connection, so it is admin-gated like the other provider mutations.
     "providers.connect",
@@ -971,6 +1044,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apikeys.reissue",
     "apikeys.revoke",
     "apikeys.setPreview",
+    // The operator's switch that lets agents make seat keys (`seat-keys/`):
+    // it changes who may mint runtime credentials, so ADMIN like the rest.
+    "apikeys.setSeatKeys",
     "skills.install",
     "skills.update",
     "secrets.reload",
@@ -994,7 +1070,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.repoint",
     "sessions.reset",
     "sessions.delete",
-    "sessions.compact",
     "connect",
     "chat.inject",
     // Starts an operator-requested cleanup turn. WRITE, not ADMIN: it is the
@@ -1019,6 +1094,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "maintenance.tasks.pause",
     "maintenance.tasks.resume",
     "maintenance.tasks.runNow",
+    // Breaking a lock releases another session's claim on a shared resource:
+    // the operator's call alone (the agent tool refuses it to any other turn).
+    "locks.break",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

@@ -1,6 +1,6 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
+description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine (a server in machines) with no sign-in there, pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
@@ -140,12 +140,35 @@ The same task can also run through the ACP runtime (`coding-router` → `acp-rou
 `agentId: "claude"`), which applies its own permission policy (and can't take a raw
 `--model` — pin via `acpx claude set model`).
 
+## On another machine
+
+Everything above is for this machine. On a server in `machines` (`machines-ssh`), Claude Code signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there, so the operator's Claude account serves it without leaving this installation.
+
+- **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run Claude Code on that machine you need a key for your seat there, and ask them to turn the switch on, which lets agents make a key that works only while they hold a seat and for a day at most. Do not look for another key.
+- **Install it there,** sudo-free, through `machines get`'s command. Commands over ssh do not read the account's profile, so set `PATH` in each one. Without Node 18 or later, put one in `~/.local` first:
+
+```
+'mkdir -p ~/.local && cd ~/.local && v=v22.19.0; a=$(uname -m | sed "s/x86_64/x64/; s/aarch64/arm64/"); f=node-$v-linux-$a.tar.xz; curl -fsSLO https://nodejs.org/dist/$v/$f && curl -fsSL https://nodejs.org/dist/$v/SHASUMS256.txt | grep " $f\$" | sha256sum -c - && tar -xJf $f && rm $f && ln -sfn node-$v-linux-$a node'
+'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit @anthropic-ai/claude-code && claude --version'
+```
+
+- **Start it** with the command `machines seat_key` gives, after taking the seat. Your command for the server makes a working folder for the task and runs `claude -p` there, with the endpoint's strict Anthropic surface and the seat key as its token. The prompt goes straight after `-p`, because `--allowedTools` takes every word after it:
+
+```
+'export PATH="$HOME/.local/node/bin:$PATH"; mkdir -p ~/work/<task> && cd ~/work/<task> && ANTHROPIC_BASE_URL="$P1_ENDPOINT/proxy/anthropic" ANTHROPIC_AUTH_TOKEN="$P1_SEAT_KEY" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 claude -p "<the task>" --model <id> --permission-mode acceptEdits --allowedTools "Bash(npm test:*)"'
+```
+
+- **The model** is a plain Anthropic id from the endpoint's own list (the ids `GET /proxy/anthropic/v1/models` names): the catalogue's coding pick for real work, the smallest for a quick check.
+- **Where the server has bubblewrap** (`command -v bwrap`), add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` beside the token: Claude Code then keeps the token out of the commands its tools run. Without bubblewrap, or if Claude Code then refuses to start ("bubblewrap is required for subprocess env scrubbing"), leave it out.
+- **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Claude Code on the server, at once on a clean close and, after a network break, once the server notices (`machines-ssh`).
+
 ## After setup
 
 - Use Claude Code in chat via the streaming `claude --print` recipe above, or route
   through `coding-router` → `acp-router` (`agentId: "claude"`).
 - It survives restarts — no need to redo this unless they disconnect their account.
 - For the *working method* once it's running, see `claudeish`.
+- A Claude Code session Player One starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
 
 ## Do not
 
@@ -163,5 +186,6 @@ The same task can also run through the ACP runtime (`coding-router` → `acp-rou
 |---|---|
 | Decide whether a coding job belongs here at all | `coding-router` |
 | Launch Claude Code once it's set up | `acp-router` |
+| Run it on a server in `machines`, with the seat's key | `machines-ssh` |
 | Work *like* Claude Code (method/craft) | `claudeish` |
 | Understand persistent installs | `toolbox` |

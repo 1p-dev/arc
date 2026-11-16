@@ -37,6 +37,7 @@ import {
   a2aTransferFolderHref,
 } from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
+import { ChatImportLine } from "@/components/chat/ChatImportLine";
 import { PermissionRequestNoticeCard } from "@/components/permissions/PermissionRequestCard";
 import { ShareNoticeLine } from "@/components/sharing/ShareNoticeLine";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
@@ -67,6 +68,10 @@ import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
+import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
+import { voiceRepairRequest } from "@/components/voice/voiceRepairRequest";
+import { ABORT_NOTICE_RE, readAbortNotice, type AbortNotice } from "@/lib/abort-notice";
+import { isHiddenFromOperator } from "@/lib/system-entry-visibility";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
@@ -84,9 +89,7 @@ import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { MarkdownText } from "./markdown";
 import {
-  ABORT_NOTICE_RE,
   ASYNC_COMMAND_RE,
-  parseAbortNoticeReason,
   SENTRY_OK_RE,
   SENTRY_POLL_RE,
   SCHEDULED_REMINDER_RE,
@@ -101,6 +104,7 @@ import {
   type ParsedInternalContext,
   type ParsedSubagentContext,
 } from "./parsing";
+import { formatClockTime } from "./utils";
 
 /** The name the router's cards carry, given by the operator: "Call it 'Player One
  *  Routing'". One constant, so the fallback, refusal and terminal cards cannot
@@ -379,10 +383,22 @@ const AsyncCommandCard = () => (
   </Notice>
 );
 
-const AbortNoticeBadge = ({ reason }: { reason?: string | null }) => (
+// The line and its time come from the row's marker (lib/abort-notice), never
+// from the notice's text, which is written for the model. The time is a clock
+// time that does not tick: the badge is a live region, and a relative time
+// would have it announced again every minute.
+const AbortNoticeBadge = ({ notice }: { notice: AbortNotice }) => (
   <Notice thread compact tone="warning" role="status" aria-live="polite" aria-atomic="true">
     <Square aria-hidden="true" className="fill-current" />
-    <NoticeText>{reason ? `Response interrupted — ${reason}` : "Response interrupted"}</NoticeText>
+    <NoticeText>{notice.line}</NoticeText>
+    {notice.at && (
+      <NoticeEnd className="whitespace-nowrap text-xs text-muted-foreground">
+        <time dateTime={notice.at.toISOString()}>
+          {notice.noticed ? "noticed " : ""}
+          {formatClockTime(notice.at)}
+        </time>
+      </NoticeEnd>
+    )}
   </Notice>
 );
 
@@ -837,7 +853,7 @@ const ErrorBubbleCard = ({
 
 /** Detect system-injected sentry / cron / exec / job-terminal / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
-  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge notice={readAbortNotice({ text })} />;
   if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
@@ -870,6 +886,7 @@ const SYSTEM_ERROR_TYPES = new Set([
 type SystemNoticeMeta = {
   type: string;
   severity: "info" | "warn" | "error";
+  rollupKey?: string;
   data?: Record<string, unknown>;
 };
 
@@ -1118,21 +1135,6 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "call-ended",
 ]);
 
-/** A surface-presence announcement -- "Surface attached: sidekick-desktop (native
- *  chat window on ...)", and its detach twin -- written by the runtime's
- *  surface-presence registry (runtime/src/sessions/surface-presence.ts) for
- *  every surface it tracks: webchat, the Site Assist panel, the Sidekick
- *  window and extension, any channel.
- *
- *  The operator never sees these (ruling, 2026-09-11): which window a chat is
- *  open in is not news to the person sitting in front of it. Only the
- *  rendering goes. The entry stays in the transcript and still reaches the
- *  model through the wire adapter, because the agent does need to know which
- *  surface it is talking through. */
-function isSurfacePresenceNotice(system: SystemNoticeMeta): boolean {
-  return system.type === "system-notice" && system.data?.source === "surface";
-}
-
 /** Whether this entry has an intentional SystemNoticeStrip treatment.
  * Catch-all system notices are matched by their emitter metadata so a
  * model-only sibling never becomes visible by accident. */
@@ -1147,6 +1149,11 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   const source = typeof system.data?.source === "string" ? system.data.source : undefined;
   const event = typeof system.data?.event === "string" ? system.data.event : undefined;
   if (source === "project-assignment") {
+    return true;
+  }
+  // "Unmasked <name> for <tool>": an agent took a stored secret back out of the
+  // tool-result mask (runtime/src/agents/tool-result-mask/unmask-tool.ts).
+  if (source === "tool-result-unmask") {
     return true;
   }
   if (source === "voice") {
@@ -1184,6 +1191,11 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // short, so boot recovery started no turn.
   resumeExpired:
     "The installation was down for more than a day after this response was cut short, so it was not resumed automatically. The conversation is kept. Send a message to continue.",
+  // The boot did start the turn again, and that turn failed (runtime
+  // gateway-restart-resume-failed.ts). A model switch cannot help, so the card
+  // offers the retry itself.
+  resumeFailed:
+    "The runtime restarted mid-response, and resuming this response failed. The conversation and the work so far are kept.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
@@ -1600,6 +1612,64 @@ const SystemNoticeStrip = ({
   );
 };
 
+/** A restart's resume that failed: what happened, why, and a Retry that sends
+ *  "continue" as the Continue on a run that did not finish does. */
+const GatewayResumeFailedNotice = ({ data }: { data?: Record<string, unknown> }) => {
+  const sendRef = useChatModelSendRef();
+  const reason = typeof data?.rawError === "string" && data.rawError.trim() ? data.rawError.trim() : undefined;
+  return (
+    <SystemNoticeStrip
+      severity="warn"
+      text={GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeFailed}
+      detail={reason ? `Why: ${reason}` : undefined}
+      action={
+        <button
+          type="button"
+          onClick={() => sendRef.current?.("continue", "continue")}
+          className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+        >
+          Retry
+        </button>
+      }
+    />
+  );
+};
+
+/** A voice call that a provider's terminal error ended (VoiceOrb's terminal handler): what happened, and a
+ *  "Fix voice calling" that asks the agent to sort it out. Only the operator's click sends it: the call used to send
+ *  it by itself, as the operator's turn, the moment the call ended. */
+const VoiceCallEndedNotice = ({
+  data,
+  text,
+  severity,
+}: {
+  data?: Record<string, unknown>;
+  text: string;
+  severity: SystemNoticeMeta["severity"];
+}) => {
+  const sendRef = useVoiceSendRef();
+  const agentId = typeof data?.agentId === "string" && data.agentId.trim() ? data.agentId.trim() : undefined;
+  const message = text.replace(/^Voice call ended:\s*/, "").trim() || text;
+  return (
+    <SystemNoticeStrip
+      severity={severity}
+      text={text}
+      action={
+        <button
+          type="button"
+          onClick={() => {
+            const request = voiceRepairRequest(message, agentId);
+            sendRef.current?.(request.text, request.extraSystemPrompt, request.displayText);
+          }}
+          className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+        >
+          Fix voice calling
+        </button>
+      }
+    />
+  );
+};
+
 /** A command the agent confirmed itself ran (runtime exec-confirm/record.ts): what ran, and the agent's reason. */
 const ExecConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; text: string }) => {
   const read = (key: string) => (typeof data?.[key] === "string" ? (data[key] as string) : "");
@@ -1943,20 +2013,32 @@ function SystemEventLines({ data }: { data?: Record<string, unknown> }) {
   );
 }
 
+/** The runtime's own short line for an entry (`data.uiMessage`), else `fallback`. The entry text is the model's. */
+function runtimeLine(system: SystemNoticeMeta, fallback: string): string {
+  const uiMessage = system.data?.uiMessage;
+  return typeof uiMessage === "string" && uiMessage.trim() ? uiMessage.trim() : fallback;
+}
+
 export function SystemNoticeCard(
-  { system, text, episode }: { system: SystemNoticeMeta; text: string; episode?: CompactionEpisode },
+  {
+    system,
+    text,
+    createdAt,
+    episode,
+  }: { system: SystemNoticeMeta; text: string; createdAt?: Date; episode?: CompactionEpisode },
 ) {
-  // Voice interruptions already render beside the caller's next message using
-  // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
-  // entry here; the runtime model-context adapter omits that same duplicate.
-  if (system.data?.source === "voice" && system.data?.event === "interrupted") {
-    return null;
-  }
-  if (isSurfacePresenceNotice(system)) {
+  // Entries the operator never sees (surface presence, the voice-interruption
+  // duplicate, the share wake). The converter reads the same answer.
+  if (isHiddenFromOperator(system)) {
     return null;
   }
   if (system.type === "system-events") {
     return <SystemEventLines data={system.data} />;
+  }
+  // A chat brought in from another assistant: one line at its top saying where
+  // from and when. The entry's text is for the agent, never shown.
+  if (system.type === "chat-import") {
+    return <ChatImportLine data={system.data} text={text} />;
   }
   if (system.type === "inline-user-turn-rejected") {
     return <InlineUserTurnRejectedCard data={system.data} />;
@@ -1983,11 +2065,10 @@ export function SystemNoticeCard(
   // Sharing (private-repo/1p/plans/shared-documents/ D5, D23): a join request is a card, a
   // notice is one status line in the person's words (ShareNoticeLine, from the
   // notice's data; the runtime's text is the model's), and the wake that starts
-  // a turn draws nothing. `share-announcement` never reaches here: the
+  // a turn draws nothing (`isHiddenFromOperator`). `share-announcement` never reaches here: the
   // converter keeps it for the model alone.
   if (system.type === "share-request") return <ShareRequestCard card={readShareRequestCard(system.data)} />;
   if (system.type === "share-notice") return <ShareNoticeLine data={system.data} text={text} />;
-  if (system.type === "share-wake") return null;
   if (system.type === "disk-safeguard") {
     return (
       <SystemNoticeStrip
@@ -2135,18 +2216,16 @@ export function SystemNoticeCard(
   // chat, the answer handed back to it, a reply passed on. The runtime's own
   // short line; the entry text is the model's instruction, not for the page.
   if (system.type === "operator-request") {
-    const uiMessage =
-      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
-        ? system.data.uiMessage.trim()
-        : "Operator request";
-    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Operator request")} role="status" />;
   }
   if (system.type === "timer-callback") {
-    const uiMessage =
-      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
-        ? system.data.uiMessage.trim()
-        : "Scheduled callback";
-    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Scheduled callback")} role="status" />;
+  }
+  // A lock changing hands (runtime locks/notice.ts): granted, timed out, broken
+  // by the operator, or a wait that ran out. It is often why an agent or a
+  // coding harness starts a turn, so the chat shows that cause (roll 52).
+  if (system.type === "lock") {
+    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Lock changed")} role="status" />;
   }
   if (system.type === "browser-handback") {
     return (
@@ -2168,6 +2247,17 @@ export function SystemNoticeCard(
         role="status"
       />
     );
+  }
+  if (system.type === "gateway-restart" && system.data?.resumeFailed === true) {
+    return <GatewayResumeFailedNotice data={system.data} />;
+  }
+  if (
+    system.type === "system-notice" &&
+    system.data?.source === "voice" &&
+    system.data?.event === "error" &&
+    system.data?.terminal === true
+  ) {
+    return <VoiceCallEndedNotice data={system.data} text={text} severity={system.severity} />;
   }
   if (hasExplicitNoticeStrip(system)) {
     return (
@@ -2193,10 +2283,8 @@ export function SystemNoticeCard(
       />
     );
   }
-  // Abort notice: reuse the existing badge. The human reason is parsed from the
-  // notice text (same text the legacy text-matched path uses).
   if (system.type === "abort") {
-    return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
+    return <AbortNoticeBadge notice={readAbortNotice({ system, text, createdAt })} />;
   }
   // A tool-failure guard stepped in: a distinct, protective card (not an error).
   if (system.type === "tool-guard") {
@@ -2204,6 +2292,11 @@ export function SystemNoticeCard(
   }
   if (system.type === "model-fallback") {
     return <ModelFallbackNoticeCard system={system} text={text} />;
+  }
+  // The one line a coding harness's `/model` message gets in the chat
+  // (runtime/src/gateway/server-methods/chat-send-harness-model.ts).
+  if (system.type === "harness-model") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
   }
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk

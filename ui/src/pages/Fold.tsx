@@ -1,36 +1,18 @@
-/* eslint-disable react-refresh/only-export-components */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import {
-  AlertCircle,
-  Brain,
-  FileText,
-  FolderOpen,
-  Layers3,
-  MemoryStick,
-  Pause,
-  Play,
-  RefreshCw,
-  Search,
-} from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { AlertCircle, Network, RefreshCw, Unplug } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import EmptyState from "@/components/EmptyState";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
+import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import {
-  FoldIndexProgress,
-  FoldPausedNote,
-  FoldResumeButton,
-  FoldStatusBadge,
-  FoldUsageSummary,
   PauseIndexingDialog,
   foldHealthIsPaused,
   foldItemCanWrite,
-  formatFoldDate,
-  formatFoldTokens,
 } from "@/components/fold/FoldRuntimeUi";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,16 +24,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import {
   type FoldRuntimeActionResponse,
   type FoldRuntimeBulkProgress,
@@ -59,111 +35,67 @@ import {
   type FoldRuntimeItem,
   type FoldRuntimeRange,
   type FoldRuntimeUsage,
-  describeFoldSkipReasons,
+  type FoldStatus,
   emptyFoldUsage,
   useFoldApi,
 } from "@/gateway/foldApi";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { cn } from "@/lib/utils";
+import { FoldIndexesSection } from "./fold/FoldIndexesSection";
+import { FoldStatusSection } from "./fold/FoldStatusSection";
+import { foldRangeLabel } from "./fold/fold-range";
+import { foldItemSearchText, foldStatusNeedsAttention, groupFoldRuntimeItems, indexCount } from "./fold/fold-groups";
+
+/**
+ * Admin › Memory › Fold Community (`/admin/fold`). Fold Community is the
+ * open-source, self-hosted Fold that this instance bundles or connects to;
+ * "Fold" on its own is the cloud service (Fold Spaces), which this page does
+ * not show. Header, then the server's status with the controls that act on
+ * every index, then every index it keeps, grouped by project.
+ */
+const FOLD_COMMUNITY_TITLE = "Fold Community";
+const FOLD_COMMUNITY_DESCRIPTION =
+  "Fold Community is the open-source Fold this instance runs or connects to. It indexes your Memory Spaces, workspaces and sources so agents can search them by meaning.";
 
 const FOLD_ASSIST_DEF = defineAssist({
   id: "fold",
-  title: "Fold",
+  title: FOLD_COMMUNITY_TITLE,
   coverage: {
     level: "full",
     notes:
-      "The assistant can check Fold status and token usage, pause or resume indexing, and request an incremental or guarded full re-index.",
+      "The assistant can check Fold Community's status and token usage, pause or resume indexing, and request an incremental or guarded full re-index.",
   },
   summary:
-    "Fold keeps memories and workspace knowledge searchable. This page shows every search index Player One can access, its health, indexing progress and recent token usage. Pausing stops background indexing while search remains available.",
+    "Fold Community is the open-source Fold this instance runs or connects to, and it keeps Memory Spaces, workspaces and sources searchable. This page shows whether its server answers, every index Player One can reach, each one's health, indexing progress and recent token usage. Pausing stops background indexing while search keeps working.",
   skills: ["ui-fold"],
   panel: {
     autoOpen: true,
-    title: "Fold",
-    placeholder: "Ask about search indexing…",
-    greeting: "I can check your search indexes, explain token usage, or pause indexing.",
+    title: FOLD_COMMUNITY_TITLE,
+    placeholder: "Ask about Fold Community indexing…",
+    greeting: "I can check your Fold Community indexes, explain token usage, or pause indexing.",
   },
   prompts: [
     {
       id: "check-indexes",
       label: "Check my search indexes",
-      prompt: "Check my Fold search indexes and tell me which ones need attention.",
+      prompt: "Check my Fold Community indexes and tell me which ones need attention.",
     },
     {
       id: "show-token-usage",
-      label: "Show Fold token usage",
-      prompt: "Show my Fold token usage and explain what used it.",
+      label: "Show Fold Community token usage",
+      prompt: "Show my Fold Community token usage and explain what used it.",
     },
     {
       id: "pause-indexing",
       label: "Pause indexing",
-      prompt: "Help me pause Fold indexing safely.",
+      prompt: "Help me pause Fold Community indexing safely.",
     },
   ],
 });
-
-type FoldRuntimeGroup = {
-  key: string;
-  name: string;
-  items: FoldRuntimeItem[];
-};
-
-export function groupFoldRuntimeItems(items: FoldRuntimeItem[]): FoldRuntimeGroup[] {
-  const groups = new Map<string, FoldRuntimeGroup>();
-  for (const item of items) {
-    const projects = item.associations.projects;
-    const key =
-      projects.length === 1
-        ? `project:${projects[0].id}`
-        : projects.length > 1
-          ? "shared"
-          : "unassigned";
-    const name =
-      projects.length === 1
-        ? projects[0].name
-        : projects.length > 1
-          ? "Shared across projects"
-          : "Unassigned";
-    const group = groups.get(key) ?? { key, name, items: [] };
-    group.items.push(item);
-    groups.set(key, group);
-  }
-  return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      items: [...group.items].sort((a, b) => a.name.localeCompare(b.name)),
-    }))
-    .sort((a, b) => {
-      if (a.key === "shared") return -1;
-      if (b.key === "shared") return 1;
-      if (a.key === "unassigned") return 1;
-      if (b.key === "unassigned") return -1;
-      return a.name.localeCompare(b.name);
-    });
-}
-
-function itemSearchText(item: FoldRuntimeItem): string {
-  return [
-    item.name,
-    ...item.associations.projects.map((project) => project.name),
-    ...item.associations.memory_spaces.map((memory) => memory.title ?? memory.slug),
-    ...item.associations.workspaces.map((workspace) => workspace.name),
-    ...item.associations.sources.map((source) => source.name),
-  ]
-    .join(" ")
-    .toLocaleLowerCase();
-}
-
-function runtimeStatusNeedsAttention(status: string | undefined): boolean {
-  return (
-    status === "indexing_error" ||
-    status === "llm_not_available" ||
-    status === "semantic_not_available"
-  );
-}
 
 function operationId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `fold-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -178,183 +110,6 @@ function actionResultDescription(result: FoldRuntimeActionResponse): string {
     totals.failed > 0 ? `${totals.failed} failed` : null,
   ].filter(Boolean);
   return details.join(" · ");
-}
-
-function RuntimeAssociations({ item }: { item: FoldRuntimeItem }) {
-  const hasAssociations =
-    item.associations.memory_spaces.length +
-      item.associations.workspaces.length +
-      item.associations.sources.length >
-    0;
-
-  if (!hasAssociations) {
-    return <span className="text-xs text-muted-foreground">No Player One resource is linked.</span>;
-  }
-
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      {item.associations.memory_spaces.map((memory) => (
-        <Link
-          key={`memory:${memory.slug}`}
-          to={`/manage/memories/${encodeURIComponent(memory.slug)}/fold`}
-          className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
-        >
-          <MemoryStick className="h-3 w-3" aria-hidden="true" />
-          {memory.title ?? "Memory Space"}
-        </Link>
-      ))}
-      {item.associations.workspaces.map((workspace) => (
-        <Link
-          key={`workspace:${workspace.id}`}
-          to={`/workspaces/${encodeURIComponent(workspace.id)}?tab=knowledge`}
-          className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
-        >
-          <FolderOpen className="h-3 w-3" aria-hidden="true" />
-          {workspace.name}
-        </Link>
-      ))}
-      {item.associations.sources.map((source) => (
-        <span key={`source:${source.id}`} className="inline-flex items-center gap-1">
-          <FileText className="h-3 w-3" aria-hidden="true" />
-          {source.name}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function RuntimeRow({
-  item,
-  health,
-  usage,
-  highlighted,
-  busy,
-  onPause,
-  onResume,
-}: {
-  item: FoldRuntimeItem;
-  health?: FoldRuntimeHealth;
-  usage?: FoldRuntimeUsage;
-  highlighted: boolean;
-  busy: boolean;
-  onPause: () => void;
-  onResume: () => void;
-}) {
-  const writable = foldItemCanWrite(item);
-  const paused = foldHealthIsPaused(health);
-  const pausing = health?.status === "indexing_pausing" || health?.pause?.phase === "pausing";
-  const memoryCount = health?.memory_count ?? item.memory_count;
-  const sourceFiles = health?.source_files ?? item.source_files;
-  const filesSkipped = health?.files_skipped ?? null;
-  const lastIndexed = health?.last_indexed ?? item.last_indexed;
-  const currentUsage = health?.indexing?.token_usage;
-
-  return (
-    <article
-      id={`fold-runtime-${item.runtime_id}`}
-      tabIndex={highlighted ? -1 : undefined}
-      className={cn(
-        "scroll-mt-24 px-4 py-4 transition-[background-color,box-shadow] sm:px-5",
-        highlighted && "bg-brand-icon/5 ring-2 ring-inset ring-brand-icon/35",
-      )}
-      data-runtime-id={item.runtime_id}
-    >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <div className="min-w-0 flex-1 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold text-foreground">{item.name}</h3>
-            <FoldStatusBadge status={health?.status} />
-            {!writable ? (
-              <span className="text-xs font-medium text-muted-foreground">Read-only access</span>
-            ) : null}
-          </div>
-          <RuntimeAssociations item={item} />
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {memoryCount != null ? (
-              <span>
-                <strong className="font-semibold text-foreground">
-                  {memoryCount.toLocaleString()}
-                </strong>{" "}
-                memories indexed
-              </span>
-            ) : null}
-            {sourceFiles != null ? (
-              <span>
-                <strong className="font-semibold text-foreground">
-                  {sourceFiles.toLocaleString()}
-                </strong>{" "}
-                files included
-              </span>
-            ) : null}
-            {filesSkipped ? (
-              <span title={describeFoldSkipReasons(health?.skipped_by_reason)}>
-                <strong className="font-semibold text-foreground">
-                  {filesSkipped.toLocaleString()}
-                </strong>{" "}
-                files skipped
-              </span>
-            ) : null}
-            <span>Last indexed {formatFoldDate(lastIndexed)}</span>
-          </div>
-          {health ? <FoldIndexProgress health={health} /> : null}
-          {paused ? (
-            <FoldPausedNote
-              until={health?.pause?.until}
-              fullReindexWaiting={health?.pause?.deferred_work?.full_reindex}
-            />
-          ) : null}
-          {currentUsage ? (
-            <div className="rounded-md bg-muted/50 px-3 py-2 text-xs">
-              This indexing run{" "}
-              <strong className="tabular-nums">
-                {formatFoldTokens(currentUsage.total_tokens)} tokens
-              </strong>
-            </div>
-          ) : null}
-        </div>
-        <div className="w-full shrink-0 space-y-3 lg:w-80">
-          <FoldUsageSummary usage={usage} compact />
-          <div className="flex justify-start lg:justify-end">
-            {paused ? (
-              writable ? (
-                <FoldResumeButton
-                  busy={busy}
-                  onClick={onResume}
-                  className="w-full sm:w-auto"
-                />
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="min-h-11 w-full sm:min-h-8 sm:w-auto"
-                  disabled
-                >
-                  Read-only access
-                </Button>
-              )
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-11 w-full sm:min-h-8 sm:w-auto"
-                disabled={busy || !writable || pausing}
-                onClick={onPause}
-              >
-                {busy ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Pause className="h-4 w-4" aria-hidden="true" />
-                )}
-                {!writable ? "Read-only access" : pausing ? "Pausing…" : "Pause indexing"}
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-    </article>
-  );
 }
 
 function BulkProgress({
@@ -373,7 +128,7 @@ function BulkProgress({
   const percent = result ? 100 : total > 0 ? (completed / total) * 100 : 0;
   return (
     <AlertDialog open={open}>
-      <AlertDialogContent data-assist-surface="Fold bulk action progress">
+      <AlertDialogContent data-assist-surface="Fold Community bulk action progress">
         <AlertDialogHeader>
           <AlertDialogTitle>{result ? "Indexing controls updated" : "Updating indexes"}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -393,6 +148,40 @@ function BulkProgress({
   );
 }
 
+/** The shape of what is coming, shown only once a load has lasted 300 ms (ui-design). */
+function FoldPageSkeleton() {
+  return (
+    <div className="space-y-10" aria-busy="true" aria-label="Loading Fold Community">
+      <div className="space-y-4">
+        <Skeleton className="h-6 w-24 rounded-md" />
+        <div className="space-y-5 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5">
+          <Skeleton className="h-4 w-64 max-w-full rounded-md" />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((stat) => (
+              <div key={stat} className="space-y-2">
+                <Skeleton className="h-3 w-20 rounded-md" />
+                <Skeleton className="h-7 w-12 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="space-y-4">
+        <Skeleton className="h-6 w-32 rounded-md" />
+        <div className={SECTION_LIST_CLASS}>
+          {[0, 1, 2].map((row) => (
+            <div key={row} className="space-y-2 px-4 py-4 sm:px-5">
+              <Skeleton className="h-4 w-48 rounded-md" />
+              <Skeleton className="h-3 w-72 max-w-full rounded-md" />
+              <Skeleton className="h-3 w-56 max-w-full rounded-md" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Fold() {
   useAssistDefinition(FOLD_ASSIST_DEF, "page");
   const api = useFoldApi();
@@ -400,12 +189,14 @@ export default function Fold() {
   const { status: gatewayStatus } = useGatewayStatus();
   const [searchParams] = useSearchParams();
   const requestedProjectId = searchParams.get("project");
+  const { query: search } = useHeaderSearch();
   const [items, setItems] = useState<FoldRuntimeItem[]>([]);
   const [healthById, setHealthById] = useState<Map<string, FoldRuntimeHealth>>(new Map());
   const [usageById, setUsageById] = useState<Map<string, FoldRuntimeUsage>>(new Map());
   const [aggregateUsage, setAggregateUsage] = useState<FoldRuntimeUsage>(emptyFoldUsage());
+  const [server, setServer] = useState<FoldStatus | null>(null);
+  const [serverFailed, setServerFailed] = useState(false);
   const [range, setRange] = useState<FoldRuntimeRange>("24h");
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
@@ -444,6 +235,18 @@ export default function Fold() {
     [api, gatewayStatus],
   );
 
+  // The server line: whether Fold Community answers, and its version. Read on
+  // open and on Refresh only, never polled.
+  const loadServer = useCallback(async () => {
+    if (gatewayStatus !== "connected") return;
+    try {
+      setServer(await api.getStatus());
+      setServerFailed(false);
+    } catch {
+      setServerFailed(true);
+    }
+  }, [api, gatewayStatus]);
+
   const loadHealth = useCallback(async () => {
     if (gatewayStatus !== "connected" || runtimeIds.length === 0) return;
     try {
@@ -477,6 +280,10 @@ export default function Fold() {
   useEffect(() => {
     void loadInventory();
   }, [loadInventory]);
+
+  useEffect(() => {
+    void loadServer();
+  }, [loadServer]);
 
   useEffect(() => {
     void Promise.all([loadHealth(), loadUsage()]);
@@ -558,19 +365,20 @@ export default function Fold() {
       const health = healthById.get(item.runtime_id);
       if (health?.status === "indexing" || health?.status === "indexing_pausing") updating += 1;
       if (foldHealthIsPaused(health)) paused += 1;
-      if (runtimeStatusNeedsAttention(health?.status)) attention += 1;
+      if (foldStatusNeedsAttention(health?.status)) attention += 1;
     }
     return { updating, paused, attention };
   }, [healthById, items]);
 
   const query = search.trim().toLocaleLowerCase();
   const visibleItems = useMemo(
-    () => (query ? items.filter((item) => itemSearchText(item).includes(query)) : items),
+    () => (query ? items.filter((item) => foldItemSearchText(item).includes(query)) : items),
     [items, query],
   );
   const groups = useMemo(() => groupFoldRuntimeItems(visibleItems), [visibleItems]);
 
   const refreshAll = async () => {
+    void loadServer();
     await loadInventory(true);
     await Promise.all([loadHealth(), loadUsage()]);
   };
@@ -661,204 +469,121 @@ export default function Fold() {
     }
   };
 
-  const foldConnected = gatewayStatus === "connected";
+  const gatewayConnected = gatewayStatus === "connected";
+  const showSkeleton = useDelayedTrue(loading && gatewayConnected, LOADER_DELAY_MS);
+
+  let body: ReactNode;
+  if (configured === false) {
+    body = (
+      <EmptyState
+        size="lg"
+        icon={Unplug}
+        title="Fold Community is not connected"
+        description="This instance has no Fold Community server to index its Memory Spaces and workspaces. Ask your administrator to connect one."
+      />
+    );
+  } else if (loading) {
+    body = showSkeleton ? <FoldPageSkeleton /> : null;
+  } else {
+    // A failed first read leaves nothing to count, so the indexes' error state
+    // stands alone rather than under a row of zeros.
+    const readFailed = refreshError && items.length === 0;
+    body = (
+      <>
+        {readFailed ? null : (
+          <FoldStatusSection
+            server={server}
+            serverFailed={serverFailed}
+            total={items.length}
+            updating={summary.updating}
+            paused={summary.paused}
+            attention={summary.attention}
+            usageTotal={aggregateUsage.total_tokens}
+            range={range}
+            onRangeChange={setRange}
+            unavailable={unavailable}
+            pausableCount={pausableItems.length}
+            resumableCount={resumableItems.length}
+            bulkBusy={bulkBusy}
+            onPauseAll={() => setPauseTarget("all")}
+            onResumeAll={() => setResumeAllOpen(true)}
+          />
+        )}
+        <FoldIndexesSection
+          items={items}
+          groups={groups}
+          visibleCount={visibleItems.length}
+          query={search.trim()}
+          refreshError={refreshError}
+          refreshing={refreshing}
+          healthById={healthById}
+          usageById={usageById}
+          rangeLabel={foldRangeLabel(range)}
+          highlightedRuntimeId={highlightedRuntimeId}
+          busyRuntimeId={busyRuntimeId}
+          onPause={(item) => setPauseTarget(item)}
+          onResume={(item) => void runResume(item)}
+          onRetry={() => void refreshAll()}
+        />
+      </>
+    );
+  }
 
   return (
-    <PageShell>
-      <div className="space-y-6" data-assist-surface="Fold search indexing">
+    <PageShell
+      pageHeader={(
         <PageHeader
-          icon={Brain}
-          title="Fold"
+          icon={Network}
+          title={FOLD_COMMUNITY_TITLE}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain Fold: what indexing does for my chats and files, what pausing an index means, and when I would rebuild one."
-              title="Help with Fold"
+              prompt="Explain Fold Community: what indexing does for my chats and files, what pausing an index means, and when I would rebuild one."
+              title="Help with Fold Community"
             />
           )}
-          description="Search indexing and token usage"
-          actions={
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                disabled={refreshing || !foldConnected}
-                onClick={() => void refreshAll()}
-              >
-                <RefreshCw
-                  className={cn("h-4 w-4", refreshing && "animate-spin")}
-                  aria-hidden="true"
-                />
-                Refresh
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                disabled={bulkBusy || pausableItems.length === 0}
-                onClick={() => setPauseTarget("all")}
-              >
-                <Pause className="h-4 w-4" aria-hidden="true" />
-                Pause all {pausableItems.length}{" "}
-                {pausableItems.length === 1 ? "index" : "indexes"}
-              </Button>
-              <Button
-                type="button"
-                className="min-h-11"
-                disabled={bulkBusy || resumableItems.length === 0}
-                onClick={() => setResumeAllOpen(true)}
-              >
-                <Play className="h-4 w-4" aria-hidden="true" />
-                Resume all {resumableItems.length}{" "}
-                {resumableItems.length === 1 ? "index" : "indexes"}
-              </Button>
-            </>
-          }
+          description={FOLD_COMMUNITY_DESCRIPTION}
+          actions={(
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="relative h-8 gap-1.5 px-3 text-xs"
+              disabled={refreshing || !gatewayConnected}
+              onClick={() => void refreshAll()}
+            >
+              {/* A 44px press on a touch screen, as the header's filter has. */}
+              <span aria-hidden="true" className="absolute inset-x-0 -inset-y-1.5 hidden [@media(pointer:coarse)]:block" />
+              <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
+              Refresh
+            </Button>
+          )}
         />
-
-        {!foldConnected || configured === false ? (
-          <Alert variant="destructive">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>
-              Fold is not connected. Ask your administrator to connect it.
-            </AlertDescription>
-          </Alert>
+      )}
+    >
+      <div className="space-y-10" data-fold-page data-assist-surface="Fold Community">
+        {!gatewayConnected || (refreshError && items.length > 0) || (requestedProjectId && !loading && !matchedRuntimeId) ? (
+          <div className="space-y-3">
+            {!gatewayConnected ? (
+              <Notice tone="danger" accent role="alert">
+                <AlertCircle aria-hidden="true" />
+                <NoticeText>Player One is not connected right now, so Fold Community cannot be checked.</NoticeText>
+              </Notice>
+            ) : null}
+            {refreshError && items.length > 0 ? (
+              <Notice tone="warning" accent role="alert">
+                <AlertCircle aria-hidden="true" />
+                <NoticeText>Could not refresh. Showing the last information Fold Community gave.</NoticeText>
+              </Notice>
+            ) : null}
+            {requestedProjectId && !loading && !matchedRuntimeId ? (
+              <Notice>
+                <AlertCircle aria-hidden="true" />
+                <NoticeText>That project has no index here that you can see.</NoticeText>
+              </Notice>
+            ) : null}
+          </div>
         ) : null}
-        {refreshError && items.length > 0 ? (
-          <Alert tone="warning" accent>
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>Could not refresh. Showing the last available information.</AlertDescription>
-          </Alert>
-        ) : null}
-        {requestedProjectId && !loading && !matchedRuntimeId ? (
-          <Alert>
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>Project unavailable.</AlertDescription>
-          </Alert>
-        ) : null}
-
-        <section
-          className="rounded-xl border border-border bg-card"
-          aria-label="Fold summary"
-        >
-          <div className="grid gap-px overflow-hidden rounded-xl bg-border sm:grid-cols-2 xl:grid-cols-5">
-            {[
-              { label: "Search indexes", value: items.length, icon: Layers3 },
-              { label: "Updating", value: summary.updating, icon: RefreshCw },
-              { label: "Paused", value: summary.paused, icon: Pause },
-              { label: "Needs attention", value: summary.attention, icon: AlertCircle },
-              {
-                label: range === "24h" ? "Tokens · 24 hours" : "Tokens · 7 days",
-                value: formatFoldTokens(aggregateUsage.total_tokens),
-                icon: Brain,
-              },
-            ].map(({ label, value, icon: Icon }) => (
-              <div key={label} className="bg-card px-4 py-3">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  {label}
-                </div>
-                <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
-              </div>
-            ))}
-          </div>
-          {unavailable > 0 ? (
-            <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-              {unavailable} index{unavailable === 1 ? " was" : "es were"} unavailable, so totals may
-              be incomplete.
-            </p>
-          ) : null}
-        </section>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="w-full max-w-xl space-y-1.5">
-            <Label htmlFor="fold-project-search">Search indexes</Label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                id="fold-project-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search by project, memory or workspace"
-                className="min-h-11 pl-9"
-              />
-            </div>
-          </div>
-          <div className="w-full space-y-1.5 sm:w-40">
-            <Label htmlFor="fold-usage-range">Token usage</Label>
-            <Select value={range} onValueChange={(value) => setRange(value as FoldRuntimeRange)}>
-              <SelectTrigger id="fold-usage-range" className="min-h-11">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="24h">24 hours</SelectItem>
-                <SelectItem value="7d">7 days</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="flex min-h-48 items-center justify-center text-sm text-muted-foreground">
-            <RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-            Loading search indexes…
-          </div>
-        ) : groups.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
-            <Brain className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium">
-              {items.length === 0 ? "No search indexes are available yet." : "No indexes match your search."}
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-5">
-            {groups.map((group) => {
-              const memoryCount = group.items.reduce(
-                (total, item) =>
-                  total +
-                  (healthById.get(item.runtime_id)?.memory_count ?? item.memory_count ?? 0),
-                0,
-              );
-              return (
-                <section
-                  key={group.key}
-                  className="overflow-hidden rounded-xl border border-border bg-card"
-                  aria-labelledby={`fold-group-${group.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3 sm:px-5">
-                    <h2
-                      id={`fold-group-${group.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`}
-                      className="font-semibold"
-                    >
-                      {group.name}
-                    </h2>
-                    <span className="text-xs text-muted-foreground">
-                      {group.items.length} index{group.items.length === 1 ? "" : "es"} ·{" "}
-                      {memoryCount.toLocaleString()} memories
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border">
-                    {group.items.map((item) => (
-                      <RuntimeRow
-                        key={item.runtime_id}
-                        item={item}
-                        health={healthById.get(item.runtime_id)}
-                        usage={usageById.get(item.runtime_id)}
-                        highlighted={item.runtime_id === highlightedRuntimeId}
-                        busy={busyRuntimeId === item.runtime_id}
-                        onPause={() => setPauseTarget(item)}
-                        onResume={() => void runResume(item)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        )}
+        {body}
       </div>
 
       <PauseIndexingDialog
@@ -871,12 +596,9 @@ export default function Fold() {
       />
 
       <AlertDialog open={resumeAllOpen} onOpenChange={setResumeAllOpen}>
-        <AlertDialogContent data-assist-surface="Resume all Fold indexing">
+        <AlertDialogContent data-assist-surface="Resume all Fold Community indexing">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Resume all {resumableItems.length}{" "}
-              {resumableItems.length === 1 ? "index" : "indexes"}?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Resume all {indexCount(resumableItems.length)}?</AlertDialogTitle>
             <AlertDialogDescription>
               Queued changes can start immediately and may use tokens.
             </AlertDialogDescription>

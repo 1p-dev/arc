@@ -19,11 +19,13 @@ import { findDuplicateAgentDirs, formatDuplicateAgentDirError } from "./agent-di
 import { appendAllowedValuesHint, summarizeAllowedValues } from "./allowed-values.js";
 import { applyAgentDefaults, applyModelDefaults, applySessionDefaults } from "./defaults.js";
 import { listLegacyWebSearchConfigPaths, normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
-import { findLegacyConfigIssues } from "./legacy.js";
+import { legacyIssuesForValidation } from "./legacy.js";
 import type { PlayerOneConfig, ConfigValidationIssue } from "./types.js";
 import { PlayerOneSchema } from "./zod-schema.js";
 
-const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth"]);
+// A plugin this build no longer ships: a config that still names it warns, never refuses. memory-core went with the
+// per-agent memory index (2026-11-15); an older `plugins uninstall` could leave `plugins.slots.memory: "memory-core"`.
+const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth", "memory-core"]);
 
 type UnknownIssueRecord = Record<string, unknown>;
 type AllowedValuesCollection = {
@@ -171,17 +173,19 @@ export function validateConfigObjectRaw(
   const normalizedRaw = normalizeLegacyConfig(normalizeLegacyWebSearchConfig(raw), {
     configHome: resolveConfigHome(),
   });
-  const legacyIssues = findLegacyConfigIssues(normalizedRaw);
-  if (legacyIssues.length > 0) {
+  // A legacy entry refuses the config, except a key this build retired and accepts on load: it is checked without
+  // it, and the boot's legacy migration removes it from the file (legacy.shared.ts `acceptOnLoad`).
+  const { refused, checked } = legacyIssuesForValidation(normalizedRaw);
+  if (refused.length > 0) {
     return {
       ok: false,
-      issues: legacyIssues.map((iss) => ({
+      issues: refused.map((iss) => ({
         path: iss.path,
         message: iss.message,
       })),
     };
   }
-  const validated = PlayerOneSchema.safeParse(normalizedRaw);
+  const validated = PlayerOneSchema.safeParse(checked);
   if (!validated.success) {
     return {
       ok: false,
@@ -535,7 +539,6 @@ function validateConfigObjectWithPluginsBase(
       origin: record.origin,
       config: normalizedPlugins,
       rootConfig: config,
-      env: opts.env,
     });
     let enabled = enableState.enabled;
     let reason = enableState.reason;

@@ -59,7 +59,7 @@ export type CreateOwnedShareInput = {
   now: number;
 };
 
-/** A new `files` share bound to the chat it was made in, owned here. */
+/** A new `files` share bound to the chat it was made in, owned here, with any number of documents from none up. */
 export async function createOwnedShare(
   input: CreateOwnedShareInput,
 ): Promise<{ ok: true; share: ShareRecord } | ShareRefusal> {
@@ -73,10 +73,16 @@ export async function createOwnedShare(
   if (!agent.ok) {
     return agent;
   }
-  if (input.documents.length === 0 || input.documents.length > SHARE_MAX_DOCUMENTS) {
-    return refuse("document_cap", `A share holds between one and ${SHARE_MAX_DOCUMENTS} documents.`);
+  // A share may start with no documents (Frank, 2026-11-15: "i should be able to
+  // start a share even if there are no files yet"): the other agents join and
+  // work in the chat, and documents are added later.
+  if (input.documents.length > SHARE_MAX_DOCUMENTS) {
+    return refuse("document_cap", `A share holds at most ${SHARE_MAX_DOCUMENTS} documents.`);
   }
-  const admitted = await admitTabs(input.sessionKey, agent.agentId, input.documents, new Set(), input.now);
+  const admitted =
+    input.documents.length === 0
+      ? { ok: true as const, documents: [] as AdmittedShareDocument[] }
+      : await admitTabs(input.sessionKey, agent.agentId, input.documents, new Set(), input.now);
   if (!admitted.ok) {
     return admitted;
   }
@@ -91,7 +97,9 @@ export async function createOwnedShare(
   if (!linkDigest) {
     return refuse("link_unavailable", "The link secret cannot be read on this instance.");
   }
-  const name = named ?? readShareName(admitted.documents[0]?.filename) ?? "Shared files";
+  // Never the chat's title: it says what the conversation is about, and the
+  // conversation is never sent (the security review of the read-only copy).
+  const name = named ?? readShareName(admitted.documents[0]?.filename) ?? "Working together";
   await runShareTransaction((database) => {
     insertShareRowInTransaction(database, {
       localId: shareId,

@@ -1,3 +1,4 @@
+import { COMPACTION_SUMMARY_TOKENS_RANGE, isIntegerIn } from "./compaction-settings.js";
 import {
   buildDefaultControlUiAllowedOrigins,
   hasConfiguredControlUiAllowedOrigins,
@@ -16,6 +17,17 @@ import {
 } from "./legacy.shared.js";
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
+import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
+import {
+  RETIRED_MEMORY_INDEX_NOTE,
+  stripMemorySearch,
+  stripRetiredMemoryBackendKeys,
+  stripRetiredPostIndexSync,
+} from "./retired-memory-search-keys.js";
+import { RETIRED_ONE_PICK_KEYS_NOTE, stripRetiredOnePickKeys } from "./retired-one-pick-keys.js";
+import { RETIRED_PROVIDER_KEYS_NOTE, stripRetiredProviderKeys } from "./retired-provider-keys.js";
+import { RETIRED_VOICE_KEYS_NOTE, stripRetiredVoiceKeys } from "./retired-voice-keys.js";
+import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
 
 const AGENT_HEARTBEAT_KEYS = new Set([
   "every",
@@ -138,28 +150,6 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
         `Seeded gateway.controlUi.allowedOrigins ${JSON.stringify(origins)} for bind=${bind}. ` +
           "Required since v2026.2.26. Add other machine origins to gateway.controlUi.allowedOrigins if needed.",
       );
-    },
-  },
-  {
-    id: "memorySearch->agents.defaults.memorySearch",
-    describe: "Move top-level memorySearch to agents.defaults.memorySearch",
-    apply: (raw, changes) => {
-      const legacyMemorySearch = getRecord(raw.memorySearch);
-      if (!legacyMemorySearch) {
-        return;
-      }
-
-      mergeLegacyIntoDefaults({
-        raw,
-        rootKey: "agents",
-        fieldKey: "memorySearch",
-        legacyValue: legacyMemorySearch,
-        changes,
-        movedMessage: "Moved memorySearch → agents.defaults.memorySearch.",
-        mergedMessage:
-          "Merged memorySearch → agents.defaults.memorySearch (filled missing fields from legacy; kept explicit agents.defaults values).",
-      });
-      delete raw.memorySearch;
     },
   },
   {
@@ -451,6 +441,166 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       }
       delete compaction.memoryFlush;
       changes.push("Removed retired agents.defaults.compaction.memoryFlush.");
+    },
+  },
+  {
+    id: "remove-context-pruning",
+    describe: "Remove the agents.defaults.contextPruning option, which no longer exists",
+    // Operator, 2026-11-11: nobody chose it, and nothing prunes old tool results
+    // any more. Old builds wrote it into stored configs as a default.
+    apply: (raw, changes) => {
+      const agents = getRecord(raw.agents);
+      const defaults = getRecord(agents?.defaults);
+      if (!defaults || defaults.contextPruning === undefined) {
+        return;
+      }
+      delete defaults.contextPruning;
+      changes.push("Removed agents.defaults.contextPruning, which no longer exists.");
+    },
+  },
+  {
+    id: "move-compaction-checkpoint-allowance-to-summary",
+    describe: "Move agents.defaults.compaction.checkpointOutputAllowanceTokens to summary.tokens",
+    // Plan session-compaction-strategies, 2026-11-12: the summary's fixed size
+    // became the tokens form of the summary setting, so an instance that set a
+    // size keeps it.
+    apply: (raw, changes) => {
+      const compaction = getRecord(getRecord(getRecord(raw.agents)?.defaults)?.compaction);
+      if (!compaction || compaction.checkpointOutputAllowanceTokens === undefined) {
+        return;
+      }
+      const tokens = compaction.checkpointOutputAllowanceTokens; // secret-scan-ok -- token count
+      delete compaction.checkpointOutputAllowanceTokens;
+      if (compaction.summary !== undefined) {
+        changes.push(
+          "Removed agents.defaults.compaction.checkpointOutputAllowanceTokens (agents.defaults.compaction.summary already set).",
+        );
+        return;
+      }
+      if (!isIntegerIn(tokens, COMPACTION_SUMMARY_TOKENS_RANGE)) {
+        changes.push(
+          "Removed agents.defaults.compaction.checkpointOutputAllowanceTokens, whose value was not a size the summary can take.",
+        );
+        return;
+      }
+      compaction.summary = { tokens };
+      changes.push(
+        `Moved agents.defaults.compaction.checkpointOutputAllowanceTokens → agents.defaults.compaction.summary.tokens (${tokens}).`,
+      );
+    },
+  },
+  {
+    id: "remove-compaction-trigger-tokens",
+    describe: "Remove agents.defaults.compaction.triggerTokens, which a percentage trigger replaced",
+    // Plan session-compaction-strategies, 2026-11-12: a fixed count has no
+    // faithful percentage, since the window it was written for is not
+    // recorded, so it is stripped and not converted.
+    apply: (raw, changes) => {
+      const compaction = getRecord(getRecord(getRecord(raw.agents)?.defaults)?.compaction);
+      if (!compaction || compaction.triggerTokens === undefined) {
+        return;
+      }
+      delete compaction.triggerTokens;
+      changes.push(
+        "Removed agents.defaults.compaction.triggerTokens, which no longer exists: agents.defaults.compaction.trigger takes a percentage instead.",
+      );
+    },
+  },
+  {
+    id: "remove-memory-index-settings",
+    describe: "Remove the per-agent memory index's settings, retired with the index",
+    // Frank, 2026-11-15: the per-agent memory index was removed (retired-memory-search-keys.ts). The settings are
+    // removed by path and no value is logged; the boot seed carried the embedding model they named into the
+    // embeddings list from the config as stored, before this runs. The index files stay on disk.
+    apply: (raw, changes) => {
+      if (stripMemorySearch(raw)) {
+        changes.push(`Removed retired memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
+      const agents = getRecord(raw.agents);
+      if (stripMemorySearch(getRecord(agents?.defaults))) {
+        changes.push(`Removed retired agents.defaults.memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
+      const list = Array.isArray(agents?.list) ? agents.list : [];
+      list.forEach((entry, index) => {
+        if (stripMemorySearch(getRecord(entry))) {
+          changes.push(`Removed retired agents.list.${index}.memorySearch: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+        }
+      });
+      for (const key of stripRetiredMemoryBackendKeys(getRecord(raw.memory))) {
+        changes.push(`Removed retired memory.${key}: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
+      if (stripRetiredPostIndexSync(getRecord(getRecord(agents?.defaults)?.compaction))) {
+        changes.push(`Removed retired agents.defaults.compaction.postIndexSync: ${RETIRED_MEMORY_INDEX_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-web-search-own-provider-settings",
+    describe:
+      "Remove web search's and web fetch's own key and endpoint settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Web search runs on its
+    // provider's connection; no value is moved there and none is logged (plan
+    // one-provider-connection, phase 4, no migration). Runs on the raw config,
+    // so the legacy web search normaliser in validation never sees a retired
+    // key to carry.
+    apply: (raw, changes) => {
+      for (const path of stripRetiredWebSearchKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_WEB_SEARCH_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-media-own-provider-settings",
+    describe:
+      "Remove media understanding's and image generation's own endpoint and header settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Transcription, video
+    // description and image generation run on their provider's connection; no
+    // value is moved there and none is logged (plan one-provider-connection,
+    // phase 5, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredMediaKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_MEDIA_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-voice-own-provider-settings",
+    describe: "Remove voice's own key and endpoint settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Spoken replies, Discord's
+    // voice, Talk and the telephony plugin speak on their provider's
+    // connection; no value is moved there and none is logged (plan
+    // one-provider-connection, phase 6, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredVoiceKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_VOICE_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-provider-own-keys",
+    describe:
+      "Remove chat's inline provider keys and the last plugin and skill settings with a key or provider of their own, retired for the provider's connection",
+    // Operator, 2026-11-12: a provider key in the environment is never used to
+    // call a provider, and neither is an inline key in the config. Chat, the
+    // LanceDB memory and the LLM task tool run on their provider's connection;
+    // no value is moved there and none is logged (plan one-provider-connection,
+    // phase 7, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredProviderKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_PROVIDER_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-one-pick-model-settings",
+    describe: "Remove the one-pick model settings, each read into its kind's list",
+    // Routable model lists plan, phase 8: the decision model and the PDF model are each the first row of their kind's
+    // list. The boot seed carried the value before this ran (gateway/kind-lists-seed.ts, from the config as stored);
+    // the setting is removed by path, and its value is never logged.
+    apply: (raw, changes) => {
+      for (const key of stripRetiredOnePickKeys(getRecord(getRecord(raw.agents)?.defaults))) {
+        changes.push(`Removed retired agents.defaults.${key}: ${RETIRED_ONE_PICK_KEYS_NOTE}.`);
+      }
     },
   },
 ];

@@ -93,6 +93,20 @@ describe("applying an approved tool request", () => {
     expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [] });
   });
 
+  it("applies a request that names the former coder group to worker, and refuses a name that was never one", async () => {
+    // A request made before the roll is approved after it.
+    writeAgent({ id: "helper", tools: { profile: "coding" } });
+
+    await applyAgentToolRequest("helper", { group: "coder", allow: ["web_fetch"], deny: [] }, logger);
+    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: ["web_fetch"], deny: [] });
+
+    state.set.mockClear();
+    await expect(applyAgentToolRequest("helper", { group: "wizards", allow: [], deny: [] }, logger)).rejects.toThrow(
+      'no tool group "wizards"',
+    );
+    expect(state.set).not.toHaveBeenCalled();
+  });
+
   it("refuses a sandboxed agent, an unknown one and Engram, writing nothing", async () => {
     writeAgent({ id: "website", sandbox: { mode: "all" }, tools: { allow: ["read"] } });
 

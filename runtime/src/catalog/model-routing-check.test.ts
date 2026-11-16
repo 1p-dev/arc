@@ -936,7 +936,7 @@ describe("checkAndFixModelRouting", () => {
     });
     const named = () => fixtureModel("named-flagship");
     const entry = (id: string) => ({ id, name: `copy of ${id}`, contextWindow: 1, cost: { input: 9 } });
-    const connection = { baseUrl: "https://example.invalid/v1", api: "openai-completions", apiKey: "${EXAMPLE_KEY}" };
+    const connection = { baseUrl: "https://example.invalid/v1", api: "openai-completions" };
     const supersededKey = () =>
       Object.keys(
         fixtureCatalogue().providers.find((provider) => provider.id === named().provider)?.superseded ?? {},

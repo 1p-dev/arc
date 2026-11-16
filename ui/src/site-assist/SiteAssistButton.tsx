@@ -71,8 +71,9 @@ export default function SiteAssistButton() {
       // not over them (operator call 2026-06-14). It already hides when the
       // panel is open, so the two never both paint.
       className="!fixed right-6 w-14 h-14 rounded-full shadow-lg z-40 transition-transform hover:scale-105"
+      // A desktop's launcher (a phone has none, above): 24px off the window's foot.
       style={{
-        bottom: "calc(env(safe-area-inset-bottom, 0px) + var(--mobile-fab-bottom, 1.5rem))",
+        bottom: "1.5rem",
         background: "hsl(var(--primary))",
       }}
     >

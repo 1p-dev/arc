@@ -16,7 +16,8 @@ import { MINIMAX_OAUTH_MARKER, NON_ENV_SECRETREF_MARKER } from "./model-auth-mar
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
 describe("models-config provider auth provenance", () => {
-  it("persists env keyRef and tokenRef auth profiles as env var markers", async () => {
+  it("registers no provider on keyRef and tokenRef profiles that only reference the environment", async () => {
+    // Operator, 2026-11-13: such a profile is no connection; the store drops it on load.
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["VOLCANO_ENGINE_API_KEY", "TOGETHER_API_KEY"]);
     delete process.env.VOLCANO_ENGINE_API_KEY;
@@ -48,8 +49,8 @@ describe("models-config provider auth provenance", () => {
       const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
       // Per-token Ark has no curated rows until the catalogue carries CNY prices, so only the Coding Plan is listed.
       expect(providers?.volcengine).toBeUndefined();
-      expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
-      expect(providers?.together?.apiKey).toBe("TOGETHER_API_KEY");
+      expect(providers?.["volcengine-plan"]).toBeUndefined();
+      expect(providers?.together).toBeUndefined();
     } finally {
       envSnapshot.restore();
     }

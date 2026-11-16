@@ -662,7 +662,7 @@ describe("Connections page", () => {
       renderPage(TAB.pairing);
       await settled();
 
-      const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
+      const select = within(ourCard()).getByLabelText("New chats go to") as HTMLSelectElement;
       expect(select.value).toBe(DEFAULT);
       expect(within(select).getByRole("option", { name: "Default Project" })).toBeTruthy();
 
@@ -681,7 +681,7 @@ describe("Connections page", () => {
       renderPage(TAB.pairing);
       await settled();
 
-      const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
+      const select = within(ourCard()).getByLabelText("New chats go to") as HTMLSelectElement;
       expect(select.value).toBe("proj_acme");
       fireEvent.change(select, { target: { value: DEFAULT } });
       await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
@@ -695,7 +695,7 @@ describe("Connections page", () => {
       renderPage(TAB.pairing);
       await settled();
 
-      expect((within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement).value).toBe(DEFAULT);
+      expect((within(ourCard()).getByLabelText("New chats go to") as HTMLSelectElement).value).toBe(DEFAULT);
     });
 
     it("publishes into the project the person is in unless they pick another", async () => {
@@ -706,7 +706,7 @@ describe("Connections page", () => {
       await settled();
 
       fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
-      expect((screen.getByLabelText("New chats go to:") as HTMLSelectElement).value).toBe("proj_acme");
+      expect((screen.getByLabelText("New chats go to") as HTMLSelectElement).value).toBe("proj_acme");
       fireEvent.click(screen.getByRole("button", { name: "Publish" }));
 
       await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
@@ -726,7 +726,7 @@ describe("Connections page", () => {
       await settled();
 
       fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
-      fireEvent.change(screen.getByLabelText("New chats go to:"), { target: { value: DEFAULT } });
+      fireEvent.change(screen.getByLabelText("New chats go to"), { target: { value: DEFAULT } });
       fireEvent.click(screen.getByRole("button", { name: "Publish" }));
 
       await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
@@ -736,7 +736,7 @@ describe("Connections page", () => {
     it("offers no choice where projects are off", async () => {
       renderPage(TAB.pairing);
       await settled();
-      expect(screen.queryByLabelText("New chats go to:")).toBeNull();
+      expect(screen.queryByLabelText("New chats go to")).toBeNull();
     });
   });
 
@@ -1010,7 +1010,7 @@ describe("Connections page", () => {
     expect(paramsFor("a2a.pair.reject")).toEqual({ requestId: INCOMING.requestId });
     // The answered row goes and takes its buttons with it. Focus lands on the
     // block's heading rather than being dropped at the top of the document.
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Waiting for you" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Pairing requests" })).toHaveFocus());
   });
 
   it("shows where a request went as the installation only, never the path behind it", async () => {
@@ -1073,14 +1073,15 @@ describe("Connections page", () => {
     });
     renderPage(TAB.requests);
 
-    expect(await screen.findByText("Loading connections…")).toBeVisible();
+    // A skeleton, once the read has taken 300 ms.
+    expect(await screen.findByRole("status", { name: "Loading sharing" })).toBeInTheDocument();
     // "Nothing is waiting for you" here would be an answer to a question that
     // has not been asked yet, and there IS a request waiting.
     expect(screen.queryByText("Nothing is waiting for you")).toBeNull();
 
     release();
     expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
-    expect(screen.queryByText("Loading connections…")).toBeNull();
+    expect(screen.queryByRole("status", { name: "Loading sharing" })).toBeNull();
   });
 
   it("shows only the runtime's words when the first read fails", async () => {
@@ -1100,7 +1101,7 @@ describe("Connections page", () => {
     renderPage(TAB.pairing);
     await settled();
     expect(screen.getByText("You are not sharing any agents")).toBeVisible();
-    expect(screen.getByText(/Choose an agent above and publish it/)).toBeVisible();
+    expect(screen.getByText(/Choose an agent below and publish it/)).toBeVisible();
 
     cleanup();
     renderPage(TAB.requests);
@@ -1154,7 +1155,7 @@ describe("Connections page tabs", () => {
 
   it.each([
     ["shared-with-you", TAB.sharedWithYou, "Shares you joined", "Shared with you"],
-    ["requests", TAB.requests, "Waiting for you", /^Requests/],
+    ["requests", TAB.requests, "Pairing requests", /^Requests/],
     ["pairing", TAB.pairing, "Agents you share", "Pairing"],
   ] as const)("a link straight to %s lands on that tab", async (_slug, path, heading, tabName) => {
     // The same render a reload performs: nothing but the address says which tab.

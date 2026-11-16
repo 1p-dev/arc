@@ -4,7 +4,7 @@
  * consumer and no seam entry changed.
  */
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import {
@@ -95,7 +95,7 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
       }
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
-        const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
+        const result = await listWorkspaceDirectory(resolved.ref, relPath, false, { enforcePhysicalContainment: true });
         return ok(result.entries);
       } catch (error) {
         return err("workspace_list_files_failed", workspaceFailureMessage(error, relPath));
@@ -176,7 +176,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath);
         const ref = resolved.ref;
-        const result = await readWorkspaceFileBounded(ref, relPath);
+        const result = await readWorkspaceFileBounded(ref, relPath, { enforcePhysicalContainment: true });
 
         const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
         const workspaceLink = workspaceMarkdownLink(result.fileName, resolved.workspaceId, linkPath);
@@ -326,10 +326,24 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         let defaultNote: string | null = null;
 
         if (temp) {
-          // Route to default workspace's tmp/ folder
-          const defaultWs = await ensureDefaultWorkspace();
-          effectiveWsId = defaultWs.id;
+          // Scratch files go in the tmp/ folder of the workspace this chat
+          // works in: the project's, else the agent's own. The Default
+          // workspace belongs to the Default Project, so a chat in any other
+          // project is refused there (workspace_in_another_project). Default
+          // is the last resort, for a chat with neither.
+          const chosen = resolveToolWorkspaceId(undefined, context);
+          effectiveWsId = chosen.ok ? chosen.workspaceId : (await ensureDefaultWorkspace()).id;
           effectiveBasePath = "tmp";
+          // A workspace other than Default may have no tmp/ yet, and the base
+          // path check wants the folder to exist. Create it only once the
+          // caller is known to manage the workspace; a refusal here is left to
+          // the access check below, which says it properly.
+          try {
+            const root = await resolveAccessibleRef(effectiveWsId, undefined, context, "manage");
+            mkdirSync(path.join(root.workspaceRoot, "tmp"), { recursive: true });
+          } catch {
+            // The access check below reports the real reason.
+          }
         } else {
           // A session that belongs to a project writes into that project's
           // workspace unless it names another one (#615). The rule is the one
@@ -586,7 +600,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           // refused instead of silently costing multiples of the file size.
           let current: string;
           try {
-            const fileResult = await readWorkspaceFileBounded(ref, relPath);
+            const fileResult = await readWorkspaceFileBounded(ref, relPath, { enforcePhysicalContainment: true });
             if (fileResult.truncated) {
               return err(
                 "file_too_large_to_edit",
@@ -973,7 +987,7 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
       }
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
-        const result = await searchWorkspace(resolved.ref, query, relPath, 50);
+        const result = await searchWorkspace(resolved.ref, query, relPath, 50, { enforcePhysicalContainment: true });
         return ok(result.hits);
       } catch (error) {
         return err("workspace_search_failed", workspaceFailureMessage(error));

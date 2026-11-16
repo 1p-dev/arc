@@ -1,5 +1,6 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
+import { isDrainRefusalHeldByQueue } from "../../agents/session-input/drain-hold.js";
 import { guardSessionManager } from "../../agents/session-tool-result-guard-wrapper.js";
 import { acquireSessionWriteLock } from "../../agents/session-write-lock.js";
 import { ensureSessionTranscriptHeader } from "../../config/sessions/transcript.js";
@@ -21,10 +22,29 @@ export async function persistFailedUserTurn(params: {
   idempotencyKey: string;
   /** Re-prove the generation after the transcript lock and before any write. */
   beforeTranscriptWrite?: () => void | Promise<void>;
-}): Promise<{ messageId?: string; alreadyPersisted: boolean }> {
+  /**
+   * What ended the turn, from a caller whose turn had not started when it
+   * failed. A refusal at admission by a draining gateway leaves an input the
+   * session-input queue holds to the next process (`drain-hold.ts`). A caller
+   * past lifecycle start never passes it: that turn may have run tools, and its
+   * input is written whatever ended it.
+   */
+  failure?: unknown;
+}): Promise<{ messageId?: string; alreadyPersisted: boolean; heldByQueue?: true }> {
   const images = params.images ?? [];
   if (!params.message && images.length === 0) {
     throw new Error("failed turn has no user input to persist");
+  }
+  // Refused at admission by a drain while the session-input queue still holds
+  // it: the next process delivers it, and that run writes it, once.
+  if (
+    isDrainRefusalHeldByQueue({
+      failure: params.failure,
+      sessionKey: params.sessionKey,
+      clientMessageId: params.clientMessageId,
+    })
+  ) {
+    return { alreadyPersisted: false, heldByQueue: true };
   }
 
   const sessionLock = await acquireSessionWriteLock({ sessionFile: params.sessionFile });

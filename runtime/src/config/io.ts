@@ -44,14 +44,13 @@ import { sanitizeConfigForBoot } from "./boot-sanitize.js";
 import { noteConfigSourcesChanged } from "./config-source-key.js";
 import {
   applyCompactionDefaults,
-  applyContextPruningDefaults,
+  applySentryDefaults,
   applyAgentDefaults,
   applyLoggingDefaults,
   applyMessageDefaults,
   applyModelDefaults,
   applySessionDefaults,
   applyTalkConfigNormalization,
-  applyTalkApiKey,
 } from "./defaults.js";
 import { restoreEnvVarRefs } from "./env-preserve.js";
 import { type EnvSubstitutionWarning, containsEnvVarReference, resolveConfigEnvVars } from "./env-substitution.js";
@@ -63,6 +62,7 @@ import {
   isConfigRecoveryEnabled,
   recoverConfigFromBackupRing,
 } from "./io-recovery.js";
+import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { aimPatchAtLegacyKeys } from "./legacy-patch-target.js";
 import { findLegacyConfigIssues } from "./legacy.js";
 import { applyMergePatch } from "./merge-patch.js";
@@ -98,6 +98,10 @@ export { MissingEnvVarError } from "./env-substitution.js";
 export { ConfigWriteConflictError, isConfigWriteConflictError, withConfigWriteLease } from "./write-transaction.js";
 export type { ConfigSourceIdentity, ConfigWriteLease } from "./write-transaction.js";
 
+// The provider keys here are imported from the login shell only so the
+// Accounts page can offer them for one-click import: a provider key in the
+// environment is never used to call a provider (plan one-provider-connection,
+// phase 7). ELEVENLABS_API_KEY left with the voice key store (phase 6).
 const SHELL_ENV_EXPECTED_KEYS = [
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
@@ -111,7 +115,6 @@ const SHELL_ENV_EXPECTED_KEYS = [
   "MODELSTUDIO_API_KEY",
   "SYNTHETIC_API_KEY",
   "KILOCODE_API_KEY",
-  "ELEVENLABS_API_KEY",
   "TELEGRAM_BOT_TOKEN",
   "DISCORD_BOT_TOKEN",
   "SLACK_BOT_TOKEN",
@@ -1324,13 +1327,14 @@ function finalizeSnapshotConfig(validatedConfig: PlayerOneConfig): PlayerOneConf
   // entries fromHook=false), while loadConfig() on the same file said
   // "safeguard".
   const snapshotConfig = normalizeConfigPaths(
-    applyTalkApiKey(
-      applyTalkConfigNormalization(
-        applyModelDefaults(
-          applyCompactionDefaults(
-            applyContextPruningDefaults(
-              applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
-            ),
+    // Talk takes no key of its own: it speaks on the provider's connection
+    // (one-provider-connection, phase 6), so nothing reads ELEVENLABS_API_KEY
+    // or the shell's profile files into it any more.
+    applyTalkConfigNormalization(
+      applyModelDefaults(
+        applyCompactionDefaults(
+          applySentryDefaults(
+            applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
           ),
         ),
       ),
@@ -1467,7 +1471,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const cfg = applyTalkConfigNormalization(
         applyModelDefaults(
           applyCompactionDefaults(
-            applyContextPruningDefaults(
+            applySentryDefaults(
               applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(composedConfig)))),
             ),
           ),
@@ -1614,12 +1618,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     const exists = deps.fs.existsSync(configPath);
     if (!exists) {
       const hash = hashConfigRaw(null);
-      const config = applyTalkApiKey(
-        applyTalkConfigNormalization(
-          applyModelDefaults(
-            applyCompactionDefaults(
-              applyContextPruningDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
-            ),
+      const config = applyTalkConfigNormalization(
+        applyModelDefaults(
+          applyCompactionDefaults(
+            applySentryDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
           ),
         ),
       );
@@ -1978,7 +1980,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   // rejected.
   async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
     let snapshot = await readConfigFileSnapshot();
-    if (!snapshot.valid && snapshot.exists && isConfigRecoveryEnabled(deps.env)) {
+    // A config whose only fault is a legacy entry is not broken: the boot's
+    // legacy migration (gateway/server.impl.ts) rewrites it in place, and the
+    // boot read that follows it recovers anything still invalid. Recovering
+    // here would swap the whole file for an older backup and lose what was
+    // written since (an Anthropic sign-in's registration, so no model; seen on
+    // a 4.0.25 tenant whose config held the retired `skills.entries.sag`). A
+    // config the migration cannot make valid is broken as well, and recovers.
+    const migratesCleanly = snapshot.legacyIssues.length > 0 && migrateLegacyConfig(snapshot.parsed).config !== null;
+    if (!snapshot.valid && snapshot.exists && !migratesCleanly && isConfigRecoveryEnabled(deps.env)) {
       try {
         snapshot = await withConfigWriteLease(
           {
@@ -3232,7 +3242,7 @@ export function setRuntimeConfigSnapshot(
   // io.loadConfig() would. Both appliers are no-ops when the operator set the
   // values, and the SOURCE snapshot below stays untouched.
   runtimeConfigSnapshot = applyCompactionDefaults(
-    applyContextPruningDefaults(composeAgentsListFromFiles(config, { logger: configLogger })),
+    applySentryDefaults(composeAgentsListFromFiles(config, { logger: configLogger })),
   );
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   const canonicalPath = canonicalizeConfigPathSync(resolveConfigPath());

@@ -2,9 +2,9 @@
  * The voice words that are not model ids: the `"narration"` model alias
  * `audio_say` takes, ElevenLabs' stability presets, the reader for the
  * built-in voices a provider's live calls take (from its realtime row), the
- * socket each provider's live calls speak over (which speech rows a call can
- * use, from their `sockets`), and the voice settings a speech request may send
- * (from the row's `voiceSettings`).
+ * sockets each provider's live calls speak over and the voice-bot capability
+ * each needs (which speech rows a call can use, from their `sockets`), and the
+ * voice settings a speech request may send (from the row's `voiceSettings`).
  *
  * The models themselves are the model catalogue's, each provider's default for
  * a purpose, read when asked (`curatedDefaultFor`):
@@ -62,34 +62,131 @@ export const HOUSE_SPEECH_VOICES: Readonly<Record<string, string>> = {
 
 /**
  * The providers a live call can listen and speak with: the ones the voice-bot
- * and the voice credential store support. Their `speech`, `transcription` and
- * `realtime` rows are the ones a call, `audio_say` and the Voice page use.
+ * can build (its `build_stt_service` and `build_tts_service`, and the
+ * providers its session check takes, pinned by `voice-speech-models.test.ts`).
+ * Each speaks and listens on its provider's connection (voice/connection.ts).
+ * Their `speech`, `transcription` and `realtime` rows are the ones a call and
+ * the Voice page use. xAI is a call voice only (Frank, 2026-11-16): it speaks
+ * and listens on its own sockets in a call, and is no speech provider for
+ * spoken replies or `audio_say`, so its speech row speaks nowhere else.
  */
-export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
+export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai", "xai"];
 
 /**
- * The socket a live call streams each provider's spoken replies over: the one
- * the voice-bot speaks for it, where one bounds which speech rows a call can
- * use. ElevenLabs': the voice-bot's GuardedElevenLabsTTSService (pipecat's
- * ElevenLabsTTSService) opens `/v1/text-to-speech/{voice}/multi-stream-input`,
- * the Text to Speech socket. OpenAI has none here: its live replies go to its
- * HTTP speech endpoint, which takes every speech row. The catalogue says which
- * sockets each row is served on (`sockets`); this says which one our voice-bot
- * speaks, so it changes with the voice-bot, and `voice-speech-models.test.ts`
- * pins it to the voice-bot's source.
+ * The provider a Fast voice call runs on, both ways: OpenAI Realtime, the
+ * voice-bot's FastVoiceRealtimeLLMService. Another call provider's realtime
+ * model is never one a call runs on.
  */
-export const LIVE_CALL_SPEECH_SOCKET: Readonly<Record<string, SpeechSocket>> = { elevenlabs: "text-to-speech" };
+export const FAST_VOICE_PROVIDER = "openai";
 
 /**
- * True when a live call on `provider` can speak with `row`: the provider's
- * live socket is one the row is served on. A row that does not say
- * (`sockets` absent: unknown) is sent as it always was, and so is any row of
- * a provider whose calls no socket bounds.
+ * The tunnel capability a voice-bot announces (`auth_ok`'s `capabilities`)
+ * when it can stream ElevenLabs' replies over the Text to Dialogue socket, the
+ * only one ElevenLabs serves Eleven v3, v4 and v4 Turbo on (the voice-bot's
+ * GuardedElevenLabsDialogueTTSService). `voice_bot/wire.py` holds the
+ * voice-bot's copy, pinned by `voice-speech-models.test.ts`.
  */
-export function speaksOnLiveCalls(provider: string, row: Pick<SpeechRow, "sockets">): boolean {
+export const VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dialogue-v1";
+
+/**
+ * The tunnel capability a voice-bot announces when it gives a Fast voice
+ * call's model the tools the runtime declares (`voice/fast-voice-tools.ts`)
+ * and runs each over the tunnel (`control.tool`). Without it a Fast voice call
+ * is offered no tools and told it has none, since a model told of tools its
+ * voice-bot cannot run would promise work that never happens.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS = "fast-voice-tools-v1";
+
+/**
+ * The tunnel capability a voice-bot announces when it speaks a Fast voice
+ * call's opening from the session ("Hi, I'm Fast Chat. I can check things
+ * with Mai.") and replays the chat's recent part as the conversation's first
+ * items. Without it the call is given neither, and the model introduces
+ * itself in its first reply, since a model told the caller heard an opening,
+ * or that it holds the chat, that its voice-bot never gave would say what is
+ * not so.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1";
+
+/**
+ * The tunnel capability a voice-bot announces when it runs a Fast voice
+ * call's `end_call` itself: the model's own hang-up, after its goodbye, the
+ * same end as the red button. Without it the tool is not offered and the
+ * model is not told it can hang up.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1";
+
+/** Whether the connected voice-bot announced a tunnel capability. */
+export type VoiceBotSupports = (capability: string) => boolean;
+
+/** A voice-bot that announced no capability: what every voice-bot can do, and the answer when none is connected. */
+export const NO_VOICE_BOT_CAPABILITIES: VoiceBotSupports = () => false;
+
+/** A socket a live call can stream a provider's replies over, and what the voice-bot must announce to speak it. */
+export type LiveCallSpeechSocket = { socket: SpeechSocket; capability?: string };
+
+/**
+ * The sockets a live call can stream each provider's spoken replies over, in
+ * the order a call prefers them: each a socket the voice-bot speaks for the
+ * provider, with the tunnel capability a voice-bot announces when it speaks
+ * it (none: every voice-bot does). ElevenLabs': the Text to Speech socket
+ * (`/v1/text-to-speech/{voice}/multi-stream-input`, the voice-bot's
+ * GuardedElevenLabsTTSService), then the Text to Dialogue socket
+ * (`/v1/text-to-dialogue/multi-stream-input`), which only a voice-bot
+ * announcing VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE speaks: an older one
+ * keeps replacing a row served only there (`liveCallSpeechModel`). OpenAI has
+ * none here: its live replies go to its HTTP speech endpoint, which takes
+ * every speech row. The catalogue says which sockets each row is served on
+ * (`sockets`); this says which ones our voice-bot speaks, so it changes with
+ * the voice-bot, and `voice-speech-models.test.ts` pins it to the voice-bot's
+ * source.
+ */
+export const LIVE_CALL_SPEECH_SOCKET: Readonly<Record<string, readonly LiveCallSpeechSocket[]>> = {
+  elevenlabs: [
+    { socket: "text-to-speech" },
+    { socket: "text-to-dialogue", capability: VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE },
+  ],
+};
+
+/**
+ * The socket a live call on `provider` streams `row` over, given what the
+ * connected voice-bot announced (`supports`): the first of the provider's live
+ * sockets the voice-bot speaks and the row is served on. `null` when there is
+ * none, so a call cannot speak with the row. A row that does not say
+ * (`sockets` absent: unknown) goes over the first socket, as it always did.
+ * Undefined for a provider whose calls no socket bounds.
+ */
+export function liveCallSocketFor(
+  provider: string,
+  row: Pick<SpeechRow, "sockets">,
+  supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
+): SpeechSocket | null | undefined {
   const key = provider.trim().toLowerCase();
-  const socket = Object.hasOwn(LIVE_CALL_SPEECH_SOCKET, key) ? LIVE_CALL_SPEECH_SOCKET[key] : undefined;
-  return socket === undefined || row.sockets === undefined || row.sockets.includes(socket);
+  const entries = Object.hasOwn(LIVE_CALL_SPEECH_SOCKET, key) ? LIVE_CALL_SPEECH_SOCKET[key] : undefined;
+  if (!entries) {
+    return undefined;
+  }
+  const spoken = entries
+    .filter((entry) => !entry.capability || supports(entry.capability))
+    .map((entry) => entry.socket);
+  if (row.sockets === undefined) {
+    return spoken[0];
+  }
+  return spoken.find((socket) => row.sockets?.includes(socket)) ?? null;
+}
+
+/**
+ * True when a live call on `provider` can speak with `row`: one of the
+ * provider's live sockets the connected voice-bot speaks serves it
+ * (`liveCallSocketFor`). A row that does not say is sent as it always was, and
+ * so is any row of a provider whose calls no socket bounds.
+ */
+export function speaksOnLiveCalls(
+  provider: string,
+  row: Pick<SpeechRow, "sockets">,
+  supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
+): boolean {
+  return liveCallSocketFor(provider, row, supports) !== null;
 }
 
 /** Each (provider, model, dropped settings) logged once per process, so a busy channel does not repeat it. */

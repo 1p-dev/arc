@@ -67,7 +67,7 @@ function projectRecord(id: string, name: string, parentId: string | null) {
     parentId,
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-01T00:00:00.000Z",
-    counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
+    counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0, team: 0 },
   };
 }
 
@@ -192,8 +192,20 @@ function matchesMembership(item: Record<string, unknown>, membership: string): b
   return true;
 }
 
+/**
+ * The runtime's totals (`knowledgeTotals`): the project's rows and every row,
+ * before the filter, without the rows it stopped getting from above.
+ */
+function totalsOf(everything: Array<Record<string, unknown>>) {
+  const removed = (item: Record<string, unknown>) =>
+    item.membership === "from_project" && (item.fromProject as { access: string }).access === "none";
+  const shown = everything.filter((item) => !removed(item));
+  return { linked: shown.filter((item) => matchesMembership(item, "linked")).length, all: shown.length };
+}
+
 function inspectResponse(project: string, kind: string, membership: string) {
-  const items = (state.items.get(`${project}:${kind}`) ?? []).filter((item) => matchesMembership(item, membership));
+  const everything = state.items.get(`${project}:${kind}`) ?? [];
+  const items = everything.filter((item) => matchesMembership(item, membership));
   return {
     type: "res",
     id: "test",
@@ -205,6 +217,7 @@ function inspectResponse(project: string, kind: string, membership: string) {
       query: "",
       items,
       total: items.length,
+      totals: totalsOf(everything),
       nextCursor: null,
     },
   };
@@ -460,8 +473,7 @@ describe("the Knowledge page on a project tree", () => {
     expect(line.nextElementSibling).toBe(row("Archive"));
 
     // In project: the same place, which is the foot of that list.
-    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
-    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "In project" }));
+    fireEvent.click(screen.getByRole("radio", { name: "In project" }));
     await waitFor(() => {
       expect(screen.queryByText("Archive")).not.toBeInTheDocument();
       expect(screen.getByText("EU regulations")).toBeInTheDocument();
@@ -472,8 +484,7 @@ describe("the Knowledge page on a project tree", () => {
     expect(inProject.nextElementSibling).toHaveAttribute("aria-hidden", "true");
 
     // Available: a removed row is switched off, not unconnected, so no line.
-    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
-    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Available" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Available" }));
     await waitFor(() => {
       expect(screen.queryByText("EU regulations")).not.toBeInTheDocument();
       expect(screen.getByText("Archive")).toBeInTheDocument();
@@ -481,7 +492,7 @@ describe("the Knowledge page on a project tree", () => {
     expect(screen.queryByTestId("removed-inherited-line")).not.toBeInTheDocument();
   });
 
-  it("the result count is the rows the list shows: a removed line counts its own rows", async () => {
+  it("the header count is the project's: rows a removed line folds are in neither number, and the filter does not move it", async () => {
     state.items.set("acme:memory_spaces", [
       space("acme-customers", "Acme customers", own("manage")),
       space("eu-regulations", "EU regulations", fromAbove(from("europe", "Europe", 1, "manage", "manage"))),
@@ -491,17 +502,16 @@ describe("the Knowledge page on a project tree", () => {
     ]);
     renderKnowledge(ACME);
 
-    // Five rows from the runtime: three shown, two folded into one line.
-    const metadata = await screen.findByTestId("project-connection-metadata");
+    // Five rows from the runtime: three the project could list, two folded into one line.
+    const header = await screen.findByTestId("project-section-header");
     await screen.findByTestId("removed-inherited-line");
-    expect(metadata).toHaveTextContent("3 results");
+    await waitFor(() => expect(header).toHaveTextContent("2 of 3 in project"));
     expect(screen.getByTestId("removed-inherited-line")).toHaveTextContent("2 items from Northwind Holding removed · Show");
 
-    // In project: two rows shown, the line holding the other two.
-    fireEvent.click(screen.getByRole("combobox", { name: "Filter memory_spaces by project membership" }));
-    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "In project" }));
+    // In project: two rows shown, the line holding the other two, the same count.
+    fireEvent.click(screen.getByRole("radio", { name: "In project" }));
     await waitFor(() => expect(screen.queryByText("Archive")).not.toBeInTheDocument());
-    await waitFor(() => expect(metadata).toHaveTextContent("2 results"));
+    expect(screen.getByTestId("project-section-header")).toHaveTextContent("2 of 3 in project");
   });
 
   it("the pass-on switch appears only on projects with sub-projects", async () => {

@@ -30,7 +30,9 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { agentsKind } from "@/components/projects/add-existing-kinds";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import {
   ResponsiveTab,
   ResponsiveTabHeader,
@@ -86,18 +88,6 @@ const AGENTS_ASSIST_DEF = defineAssist({
     },
   ],
 });
-
-// Banner wash gradients for the agent cards. Indexed by the agent's position.
-const BANNER_GRADIENTS = [
-  "from-sky-400/30 to-sky-600/40",
-  "from-teal-400/30 to-teal-600/40",
-  "from-purple-400/30 to-purple-600/40",
-  "from-amber-400/30 to-amber-600/40",
-  "from-rose-400/30 to-rose-600/40",
-  "from-emerald-400/30 to-emerald-600/40",
-  "from-indigo-400/30 to-indigo-600/40",
-  "from-orange-400/30 to-orange-600/40",
-];
 
 // Soft bg + matching text pairs for tag chips. Each tag name maps
 // deterministically to one pair so the same tag is always the same colour
@@ -410,7 +400,7 @@ function ResolvedAgents() {
     scopeProjectId,
   } = projectContext;
   const createAgentGuard = useProjectActionGuard("create");
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("agent");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
@@ -541,6 +531,7 @@ function ResolvedAgents() {
     [allTags, gw, refetchTags, visibleTagTabs],
   );
 
+  const headerNewAgentRef = useRef<HTMLButtonElement>(null);
   const startNewAgent = useCallback(async () => {
     if (createAgentGuard.disabled) return;
     const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
@@ -561,6 +552,33 @@ function ResolvedAgents() {
       );
     }
   }, [createAgentGuard.disabled, gw, lastProjectId, navigate, projectsEnabled, requireProjectId, resetChat]);
+
+  // The header's compact button, or the empty state's in the size of its row.
+  const newAgent = (place: "header" | "empty") => (
+    <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
+      <Button
+        ref={place === "header" ? headerNewAgentRef : undefined}
+        type="button"
+        size={place === "header" ? "sm" : EMPTY_STATE_BUTTON_SIZE}
+        className={place === "header" ? "h-8 gap-1.5 px-3 text-xs" : undefined}
+        onClick={() => void startNewAgent()}
+        disabled={createAgentGuard.disabled}
+      >
+        <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+        New agent
+      </Button>
+    </ProjectActionGuardTooltip>
+  );
+  const existingAgents = useMemo(() => agentsKind(allAgents), [allAgents]);
+  const addExisting = useAddExisting(existingAgents, {
+    makeWith: "New agent",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewAgentRef.current,
+  });
+  // A project with no agents: the empty state's row has a New agent of its own, so the header's goes while it
+  // shows, at every width, and a phone is not shown two.
+  const projectEmpty = !loading && !error && projectScopeReady && agents.length === 0 && !query
+    && effectiveActiveTab === "All" && projectsEnabled && !allProjects;
 
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.
@@ -602,20 +620,7 @@ function ResolvedAgents() {
               title="Help with agents"
             />
           )}
-          actions={(
-            <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 gap-1.5 px-3 text-xs"
-                onClick={() => void startNewAgent()}
-                disabled={createAgentGuard.disabled}
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                New agent
-              </Button>
-            </ProjectActionGuardTooltip>
-          )}
+          actions={projectEmpty ? undefined : newAgent("header")}
         />
       )}
       stickyHeader={(
@@ -700,8 +705,8 @@ function ResolvedAgents() {
         />
       )}
 
-      {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && projectsEnabled && !allProjects && (
-        <ProjectScopedEmptyState icon={Users} noun="agents" />
+      {projectEmpty && (
+        <ProjectScopedEmptyState icon={Users} noun="agents" makes actions={<>{newAgent("empty")}{addExisting.button}</>} />
       )}
 
       {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && (!projectsEnabled || allProjects) && (
@@ -713,20 +718,18 @@ function ResolvedAgents() {
       )}
 
       {/*
-       * Agents grid -- navy banner with a gradient wash, a circular avatar
-       * straddling the banner/body seam, centred name, then session status,
-       * a description summary and coloured tag chips.
+       * Agents grid -- the agent's picture fills the top of its card, with
+       * the name and domain on a dark fade at the picture's foot; session
+       * status, a description summary and tag chips sit below.
        *
-       *   - PageShell uses `` so the grid spans edge to
-       *     edge (sidebar to page right margin).
-       *   - 1 / 2 / 3 columns at base / sm / lg so desktop tops out at a
-       *     comfortable three-up row with generous gaps, rather than
-       *     squeezing the cards to four-up.
-       *   - NO outer overflow-hidden: that would clip the avatar's
-       *     bottom half. Only the banner clips, via rounded-t-2xl.
+       *   - 2 / 3 / 4 / 5 columns at base / sm / lg / 2xl: the picture
+       *     carries the card, so it reads at a small width and a phone
+       *     still shows two side by side.
+       *   - The card clips its own corners (overflow-hidden), since nothing
+       *     straddles its edge any more.
        */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-y-6 lg:gap-y-8 gap-x-6 sm:gap-x-10 lg:gap-x-14">
-        {agents.map((agent, i) => {
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
+        {agents.map((agent) => {
           const name = displayName(agent);
           const sessionCount = agent.sessions.count;
           const hasActivity = sessionCount > 0;
@@ -737,7 +740,6 @@ function ResolvedAgents() {
             || (agent.isDefault ? "General-purpose assistant for everyday tasks across the platform." : null)
             || "Specialist agent ready to help with focused work in this domain.";
           const usageEntry = usage[agent.id];
-          const gradient = BANNER_GRADIENTS[i % BANNER_GRADIENTS.length];
           const chatCapable = canChatWithAgent(agent.id);
 
           const quickChat = () => startAgentChat(agent.id);
@@ -757,64 +759,73 @@ function ResolvedAgents() {
               onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
             >
             <div
-              className="bg-card rounded-2xl border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer relative flex flex-col"
+              // A surface card with no border; hover lifts it one tier (ui-surfaces).
+              className="bg-card rounded-2xl overflow-hidden shadow-surface hover:shadow-raised transition-shadow duration-150 cursor-pointer relative flex flex-col"
               onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/agents/${agent.id}`); }}
             >
-              {/* Primary-tone banner with a gradient wash — clips its own rounded top. */}
-              <div className="h-24 rounded-t-2xl relative overflow-hidden" style={{ backgroundColor: "hsl(var(--primary))" }}>
-                <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-50`} />
-              </div>
-
-              {/* Avatar straddling the seam (banner 96px, avatar 72px → top 60px). */}
-              <div className="absolute left-1/2 -translate-x-1/2 top-[60px] w-[72px] h-[72px] z-10">
+              {/* The picture fills the top; the fade at its foot carries the
+                  name in white whatever the picture or the theme. The picture
+                  is never scaled with a transform, which blurs a face. */}
+              <div className="relative aspect-[4/3] overflow-hidden bg-muted">
                 <img
                   src={getAgentAvatarUrl(agent)}
                   onError={handleAvatarError(agent)}
                   alt={name}
-                  className="w-full h-full rounded-full object-cover ring-4 ring-card shadow-md bg-card"
+                  className="absolute inset-0 h-full w-full object-cover object-[50%_25%]"
                   draggable={false}
                 />
-                {agent.sandbox ? <AgentAvatarLock size="xl" /> : null}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" aria-hidden="true" />
+                {/* Labels at the top left, mirroring the chat button at the top
+                    right: the same row height, centred on it, in the same
+                    dark glass, so the two corners balance. */}
+                {agent.isDefault || agent.sandbox ? (
+                  <div className="absolute left-2 top-2 flex h-11 items-center gap-1.5 sm:h-9">
+                    {agent.isDefault ? (
+                      <span className="rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[11px] font-medium leading-none text-white">Main</span>
+                    ) : null}
+                    {agent.sandbox ? <AgentAvatarLock size="lg" className="!static" /> : null}
+                  </div>
+                ) : null}
+                {chatCapable ? <AgentChatButton
+                  agentId={agent.id}
+                  agentName={name}
+                  appearance="overlay"
+                /> : null}
+                <div className="absolute inset-x-0 bottom-0 px-3 pb-2.5 text-white">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="min-w-0 text-[15px] font-semibold leading-tight truncate drop-shadow-sm">{name}</h3>
+                    {/* An agent that runs on a paired installation sits in this
+                        gallery like any other, so the card has to say where it
+                        runs -- nothing else on it would tell you. */}
+                    {isRemoteAgent(agent) ? <RemoteAgentBadge /> : null}
+                  </div>
+                  {profileDomain && (
+                    <div className="mt-0.5 text-[11px] text-white/75 truncate">{profileDomain}</div>
+                  )}
+                </div>
               </div>
 
-              {chatCapable ? <AgentChatButton
-                agentId={agent.id}
-                agentName={name}
-                appearance="overlay"
-              /> : null}
-
-              {/* Body — name, status, description, tags (clears the 36px avatar overlap). */}
-              <div className="pt-12 pb-5 px-5 flex-1 flex flex-col items-center text-center gap-2">
-                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
-                  <h3 className="text-[15px] font-bold text-foreground truncate leading-tight">{name}</h3>
-                  {agent.isDefault && (
-                    <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-full bg-brand-icon/12 text-brand-icon font-semibold tracking-wide uppercase">Default</span>
-                  )}
-                  {/* An agent that runs on a paired installation sits in this
-                      gallery like any other, so the row has to say where it
-                      runs -- nothing else on the card would tell you. */}
-                  {isRemoteAgent(agent) ? <RemoteAgentBadge /> : null}
-                </div>
-                {profileDomain && (
-                  <div className="text-[12px] text-muted-foreground/90 truncate max-w-full">{profileDomain}</div>
-                )}
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasActivity ? "bg-success" : "bg-muted-foreground/30"}`} />
-                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+              {/* Body -- status, description, usage, tags. */}
+              <div className="px-3 pt-2.5 pb-3 flex-1 flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-muted-foreground">
+                  <span className={`w-1.5 h-1.5 shrink-0 rounded-full ${hasActivity ? "bg-success" : "bg-muted-foreground/30"}`} />
+                  <span className="whitespace-nowrap">
                     {hasActivity ? `${sessionCount} session${sessionCount !== 1 ? "s" : ""}` : "Idle"}
                   </span>
+                  {usageEntry?.lastUsedAt ? (
+                    <span
+                      className="truncate text-muted-foreground/70"
+                      title={`${usageEntry.count} chat${usageEntry.count !== 1 ? "s" : ""} started`}
+                    >
+                      · used {formatLastUsed(usageEntry.lastUsedAt)}
+                    </span>
+                  ) : null}
                 </div>
-                <p className="text-[12px] text-muted-foreground leading-relaxed line-clamp-2 mt-0.5">
+                <p className="text-[12px] text-muted-foreground leading-snug line-clamp-2">
                   {description}
                 </p>
-                {usageEntry && usageEntry.count > 0 && (
-                  <div className="text-[11px] text-muted-foreground/70">
-                    {usageEntry.count} chat{usageEntry.count !== 1 ? "s" : ""} started
-                    {usageEntry.lastUsedAt ? ` · last used ${formatLastUsed(usageEntry.lastUsedAt)}` : ""}
-                  </div>
-                )}
                 {agent.tags && agent.tags.length > 0 && (
-                  <div className="flex flex-wrap justify-center gap-1 mt-auto pt-2">
+                  <div className="flex flex-wrap gap-1 mt-auto pt-1">
                     {agent.tags.slice(0, 3).map((tag) => (
                       <span key={tag} className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${tagColor(tag)}`}>{tag}</span>
                     ))}
@@ -855,6 +866,7 @@ function ResolvedAgents() {
         </div>
       )}
       </div>
+      {addExisting.sheet}
     </PageShell>
   );
 }

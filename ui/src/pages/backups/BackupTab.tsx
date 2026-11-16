@@ -481,10 +481,10 @@ function PathCard({
       onClick={onChoose}
       disabled={disabled}
       className={cn(
-        "flex w-full items-start gap-3 rounded-lg border border-border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[9rem] sm:flex-col sm:p-5",
+        "flex w-full items-start gap-3 rounded-lg p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[9rem] sm:flex-col sm:p-5",
         disabled
-          ? "cursor-not-allowed bg-muted/40"
-          : "bg-card hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]",
+          ? "cursor-not-allowed bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))] text-muted-foreground"
+          : "bg-card shadow-surface hover:shadow-raised",
       )}
     >
       <span

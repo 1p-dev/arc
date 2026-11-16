@@ -529,7 +529,7 @@ describe("spawnAcpDirect", () => {
     });
   });
 
-  it("stamps a coding-harness session a turn that may not reach the operator's paired devices starts", async () => {
+  it("records on a coding-harness session the origin of the turn that started it", async () => {
     const lineagePatch = () =>
       hoisted.callGatewayMock.mock.calls
         .map((call: unknown[]) => call[0] as { method?: string; params?: Record<string, unknown> })
@@ -542,15 +542,14 @@ describe("spawnAcpDirect", () => {
         agentChannel: "webchat",
         operatorDeviceTurn: {
           sessionKey: "agent:main:aa:webchat-parent",
-          messageChannel: "whatsapp",
-          senderIsOwner: false,
+          origin: { origin: "contact", passedOn: false },
         },
       },
     );
     expect(stranger.status).toBe("accepted");
     expect(lineagePatch()).toMatchObject({
       spawnedBy: "agent:main:aa:webchat-parent",
-      operatorDeviceDenial: "channel-stranger",
+      messageOrigin: "contact",
     });
 
     hoisted.callGatewayMock.mockClear();
@@ -561,13 +560,50 @@ describe("spawnAcpDirect", () => {
         agentChannel: "webchat",
         operatorDeviceTurn: {
           sessionKey: "agent:main:aa:webchat-parent",
-          messageChannel: "webchat",
-          senderIsOwner: true,
+          origin: { origin: "operator", passedOn: false },
         },
       },
     );
     expect(operator.status).toBe("accepted");
-    expect(lineagePatch()).not.toHaveProperty("operatorDeviceDenial");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator" });
+
+    // A turn whose run holds no origin records none on it.
+    hoisted.callGatewayMock.mockClear();
+    const unknown = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", mode: "session", thread: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: { sessionKey: "agent:main:aa:webchat-parent", runId: "run-nobody-holds" },
+      },
+    );
+    expect(unknown.status).toBe("accepted");
+    expect(lineagePatch()?.messageOrigin).toBeUndefined();
+  });
+
+  it("sends the first task as the starting session's, with the starting turn's origin, never as a person's", async () => {
+    const result = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", cwd: "/tmp", inTree: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: {
+          sessionKey: "agent:main:aa:webchat-parent",
+          origin: { origin: "operator", passedOn: false },
+        },
+      },
+    );
+
+    expect(result.status).toBe("accepted");
+    expect(findAgentGatewayCall()?.params).toMatchObject({
+      message: "Build it",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:aa:webchat-parent",
+        sourceTool: "sessions_spawn",
+        origin: "operator",
+      },
+    });
   });
 
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {
@@ -1292,6 +1328,45 @@ describe("spawnAcpDirect", () => {
       .find((request) => request.method === "agent");
     expect(agentCall?.params?.deliver).toBe(true);
     expect(agentCall?.params?.channel).toBe("telegram");
+  });
+
+  // A harness a manager starts as its worker (`teammate` start with harness):
+  // its answers go to the manager, never to the channel the manager's turn came from.
+  it("starts a harness in the tree: a persistent chat under its starter, no thread bound, nothing to the channel", async () => {
+    replaceSpawnConfig({
+      ...hoisted.state.cfg,
+      channels: { ...hoisted.state.cfg.channels, telegram: { threadBindings: { enabled: true } } },
+    });
+    const agentCallsAtPlacing: number[] = [];
+    const afterCreate = vi.fn(async () => {
+      agentCallsAtPlacing.push(
+        hoisted.callGatewayMock.mock.calls.filter(
+          (call: unknown[]) => (call[0] as { method?: string }).method === "agent",
+        ).length,
+      );
+    });
+
+    const result = await spawnAcpDirect(
+      { task: "Build the parser", agentId: "codex", cwd: "/tmp", inTree: true, model: "openai-codex/gpt-5.5" },
+      {
+        agentSessionKey: "agent:main:telegram:group:-1003342490704:topic:2",
+        agentChannel: "telegram",
+        agentAccountId: "default",
+        agentTo: "telegram:-1003342490704",
+        agentThreadId: "2",
+        afterCreate,
+      },
+    );
+
+    expect(result).toMatchObject({ status: "accepted", mode: "session" });
+    expect(hoisted.sessionBindingBindMock).not.toHaveBeenCalled();
+    expect(hoisted.initializeSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "persistent", model: "openai-codex/gpt-5.5" }),
+    );
+    // Its place is recorded once its row exists and before its first turn starts.
+    expect(afterCreate).toHaveBeenCalledWith(result.childSessionKey);
+    expect(agentCallsAtPlacing).toEqual([0]);
+    expectAgentGatewayCall({ deliver: false, channel: undefined, to: undefined, threadId: undefined });
   });
 
   it("disposes pre-registered parent relay when initial ACP dispatch fails", async () => {

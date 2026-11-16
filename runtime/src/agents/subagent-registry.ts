@@ -13,6 +13,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { defaultRuntime } from "../runtime.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { type DeliveryContext, normalizeDeliveryContext } from "../utils/delivery-context.js";
+import { isOperatorStopAbortReason, readAbortReason } from "./abort-reason.js";
 import { ensureRuntimePluginsLoaded } from "./runtime-plugins.js";
 import { resetAnnounceQueuesForTests } from "./subagent-announce-queue.js";
 import {
@@ -166,6 +167,10 @@ export function resolveSubagentSessionStatus(
   }
   if (status === "timeout") {
     return "timeout";
+  }
+  // The operator's Stop: recorded as a stop, as a manager's is (arc run 5).
+  if (status === "stopped") {
+    return "killed";
   }
   return "done";
 }
@@ -508,6 +513,19 @@ async function refreshFrozenResultFromSession(sessionKey: string): Promise<boole
   return changed;
 }
 
+/**
+ * A run killed from above ends as a stopped run does: its lifecycle end says
+ * `aborted: true` and agent.wait reads it as "timeout". The kill already
+ * recorded how it ended. Taken as a late completion, that end lifted the
+ * kill's announce suppression and announced the killed child as "timed out" to
+ * the manager that had just stopped it, which then started a turn (arc lane E
+ * review, 2026-11-10). A clean completion that raced the kill still recovers
+ * its announce.
+ */
+function isKilledRunsOwnEnd(entry: SubagentRunRecord): boolean {
+  return entry.suppressAnnounceReason === "killed";
+}
+
 async function completeSubagentRun(params: {
   runId: string;
   endedAt?: number;
@@ -526,8 +544,10 @@ async function completeSubagentRun(params: {
   let mutated = false;
   // If a late lifecycle completion arrives after an earlier kill marker, allow
   // completion cleanup/announce to run instead of staying permanently suppressed.
+  // Only a clean one: a killed run's own end reads "timeout" and keeps the kill.
   if (
     params.reason === SUBAGENT_ENDED_REASON_COMPLETE &&
+    params.outcome.status === "ok" &&
     entry.suppressAnnounceReason === "killed" &&
     (entry.cleanupHandled || typeof entry.cleanupCompletedAt === "number")
   ) {
@@ -777,14 +797,18 @@ function restoreSubagentRunsOnce() {
     // by a SIGUSR1 reload. This runs after a short delay to let the
     // runtime fully bootstrap first. Dynamic import to avoid increasing
     // startup memory footprint. (#47711)
-    void import("./subagent-orphan-recovery.js").then(
-      ({ scheduleOrphanRecovery }) => {
+    // The call sits inside the `then`, so a throw from it is caught too: under
+    // vitest's module runner a cyclic import (the recovery module imports this
+    // one) can hand back the module before its constants exist, which threw
+    // "Cannot access 'DEFAULT_RECOVERY_DELAY_MS' before initialization" as an
+    // unhandled rejection in the v4.0.26 battery.
+    void import("./subagent-orphan-recovery.js")
+      .then(({ scheduleOrphanRecovery }) => {
         scheduleOrphanRecovery({ getActiveRuns: () => subagentRuns });
-      },
-      () => {
-        // Ignore import failures — orphan recovery is best-effort.
-      },
-    );
+      })
+      .catch(() => {
+        // Ignore import and scheduling failures — orphan recovery is best-effort.
+      });
   } catch {
     // ignore restore failures
   }
@@ -948,7 +972,16 @@ function ensureListener() {
         return;
       }
       clearPendingLifecycleError(evt.runId);
-      const outcome: SubagentRunOutcome = evt.data?.aborted ? { status: "timeout" } : { status: "ok" };
+      if (evt.data?.aborted === true && isKilledRunsOwnEnd(entry)) {
+        return;
+      }
+      // An operator's Stop is a stop, not a timeout: the row and the relay to
+      // its manager say so (arc run 5). Other aborts keep reading as timeouts.
+      const outcome: SubagentRunOutcome = !evt.data?.aborted
+        ? { status: "ok" }
+        : isOperatorStopAbortReason(readAbortReason(evt.data.abortReason))
+          ? { status: "stopped" }
+          : { status: "timeout" };
       await completeSubagentRun({
         runId: evt.runId,
         endedAt,
@@ -1430,6 +1463,11 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
     }
     const entry = subagentRuns.get(runId);
     if (!entry) {
+      return;
+    }
+    // agent.wait reads a stopped run's end as "timeout" (agent-job.ts): a kill,
+    // or an operator's Stop the run's own end already recorded (arc run 5).
+    if (wait.status !== "ok" && (isKilledRunsOwnEnd(entry) || entry.outcome?.status === "stopped")) {
       return;
     }
     let mutated = false;

@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "player-one/plugin-sdk/curated-models";
 
 export type MemoryConfig = {
+  /**
+   * The model only: the key and the endpoint are the OpenAI connection's,
+   * through the provider access seam (plan one-provider-connection, phase 7;
+   * `embedding.apiKey` and `.baseUrl` are retired and removed on load).
+   */
   embedding: {
     provider: "openai";
     model: string;
-    apiKey: string;
-    baseUrl?: string;
     dimensions?: number;
   };
   dbPath?: string;
@@ -69,16 +72,6 @@ export function vectorDimsForModel(model: string): number {
   return dims;
 }
 
-function resolveEnvVars(value: string): string {
-  return value.replace(/\$\{([^}]+)\}/g, (_, envVar) => {
-    const envValue = process.env[envVar];
-    if (!envValue) {
-      throw new Error(`Environment variable ${envVar} is not set`);
-    }
-    return envValue;
-  });
-}
-
 /** The configured model as the catalogue's current id for it, else the catalogue's OpenAI embedding default. */
 function resolveEmbeddingModel(embedding: Record<string, unknown>): string {
   const configured = typeof embedding.model === "string" ? embedding.model.trim() : "";
@@ -102,11 +95,12 @@ export const memoryConfigSchema = {
     const cfg = value as Record<string, unknown>;
     assertAllowedKeys(cfg, ["embedding", "dbPath", "autoCapture", "autoRecall", "captureMaxChars"], "memory config");
 
-    const embedding = cfg.embedding as Record<string, unknown> | undefined;
-    if (!embedding || typeof embedding.apiKey !== "string") {
-      throw new Error("embedding.apiKey is required");
+    const rawEmbedding = cfg.embedding ?? {};
+    if (typeof rawEmbedding !== "object" || Array.isArray(rawEmbedding)) {
+      throw new Error("embedding must be an object");
     }
-    assertAllowedKeys(embedding, ["apiKey", "model", "baseUrl", "dimensions"], "embedding config");
+    const embedding = rawEmbedding as Record<string, unknown>;
+    assertAllowedKeys(embedding, ["model", "dimensions"], "embedding config");
 
     const model = resolveEmbeddingModel(embedding);
 
@@ -119,8 +113,6 @@ export const memoryConfigSchema = {
       embedding: {
         provider: "openai",
         model,
-        apiKey: resolveEnvVars(embedding.apiKey),
-        baseUrl: typeof embedding.baseUrl === "string" ? resolveEnvVars(embedding.baseUrl) : undefined,
         dimensions: typeof embedding.dimensions === "number" ? embedding.dimensions : undefined,
       },
       dbPath: typeof cfg.dbPath === "string" ? cfg.dbPath : DEFAULT_DB_PATH,
@@ -130,18 +122,6 @@ export const memoryConfigSchema = {
     };
   },
   uiHints: {
-    "embedding.apiKey": {
-      label: "OpenAI API Key",
-      sensitive: true,
-      placeholder: "sk-proj-...",
-      help: "API key for OpenAI embeddings (or use ${OPENAI_API_KEY})",
-    },
-    "embedding.baseUrl": {
-      label: "Base URL",
-      placeholder: "https://api.openai.com/v1",
-      help: "Base URL for compatible providers (e.g. http://localhost:11434/v1)",
-      advanced: true,
-    },
     "embedding.dimensions": {
       label: "Dimensions",
       placeholder: "1536",

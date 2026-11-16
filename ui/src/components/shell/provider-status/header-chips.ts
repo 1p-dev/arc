@@ -1,14 +1,13 @@
 /**
  * Pure helpers behind the provider status panel (private-repo/1p/plans/ui-shell/ B28: moved
  * verbatim out of Layout.tsx). No React here: the per-account chip fan-out,
- * the operator's ordering, the tab list, the compact values, the alert
- * resolution and the footer's freshness line, so each can be unit-tested
- * directly (Layout.headerChips.test.ts). The control that renders them is
- * ./ProviderStatusIndicator.tsx.
+ * the operator's ordering, the tab list, the alert resolution and the
+ * footer's freshness line, so each can be unit-tested directly
+ * (Layout.headerChips.test.ts). What a tile says is ./tile-state.ts; the
+ * control that renders them is ./ProviderStatusIndicator.tsx.
  */
 import type { ProviderAccount, ProviderAccountsMap, ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import {
-  formatProviderUsageBalance,
   formatProviderUsageFreshness,
   providerUsageAccountIssue,
   type ProviderAccountCooldown,
@@ -16,6 +15,7 @@ import {
 } from "@/gateway/providerUsage";
 import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
 import { formatDurationSpan } from "@/lib/duration";
+import { accountDisplayName } from "@/lib/accountName";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -87,7 +87,19 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   ChatGPT: ["openai-codex", "openai"],
   "Kimi Code": ["kimi", "kimi-code", "kimi-coding"],
   "Kimi API": ["moonshot"],
+  // An xAI sign-in reports its usage; an xAI API key does not (see buildHeaderChips).
+  Grok: ["xai"],
 };
+
+/**
+ * Does this tile's provider supply usage: a usage reader in the runtime (`UsageProviderId`,
+ * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? True for every family above, whose tiles
+ * read a usage snapshot, whether or not a figure has arrived yet. False for a tile that counts tokens from the local
+ * session index instead: Ollama always, and Grok while no xAI sign-in has a usage reading.
+ */
+export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family" | "countsTokens">): boolean {
+  return !chip.countsTokens && CHIP_PROVIDER_IDS[chip.family] !== undefined;
+}
 
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
  *  profileId in `cooldowns.list`), so a chip greys only when its own account is
@@ -125,6 +137,8 @@ export type HeaderChip = {
   max: number;
   tokenUsage: SessionTokenUsage | null;
   account: ProviderAccount | null;
+  /** The tile counts tokens from the local session index (`tokenUsage`) rather than reading a usage snapshot. */
+  countsTokens?: true;
 };
 
 /**
@@ -138,7 +152,8 @@ export type HeaderChip = {
  * subscription without a usage snapshot still gets a neutral placeholder until
  * the single rate-limit-sensitive usage read completes. Kimi Code is an
  * API-key-authenticated subscription meter; Kimi API is a pay-as-you-go balance.
- * Ollama / Grok stay a single token-aggregate chip each.
+ * Ollama stays a single token-aggregate chip, and so does Grok until an xAI
+ * sign-in has a usage reading: then each sign-in is a meter chip like Claude's.
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
@@ -154,7 +169,7 @@ export function buildHeaderChips(args: {
   const { providers, accounts, ollamaTokens, grokTokens } = args;
   const now = args.now ?? Date.now();
 
-  const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
+  const familyChips = (family: "Claude" | "ChatGPT" | "Grok"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
     // Two shapes of operator intent, both hiding: the whole provider switched
@@ -259,12 +274,15 @@ export function buildHeaderChips(args: {
   };
 
   // Ollama / Grok have no rate-limit windows like Claude/ChatGPT. They show as a
-  // standing indicator (24h token count, or "·" when idle) -- NOT gated on recent
+  // standing indicator (the 24h token count, or idle) -- NOT gated on recent
   // activity -- but ONLY where the provider is actually configured on this
   // instance. "Configured" is matched by the same substring the chip's token
   // aggregate uses (so `cloud-ollama` counts for Ollama, `xai` for Grok), against
   // the configured provider ids from onboard.status. Otherwise the chip would
-  // wrongly appear on instances that never set the provider up.
+  // wrongly appear on instances that never set the provider up. When the
+  // provider has exactly one account (an xAI sign-in, a named Ollama
+  // connection), the chip carries it, so its tile is named by the one rule
+  // and its cooldowns and health read against that account.
   const tokenChip = (
     family: "Ollama" | "Grok",
     providerMatch: string,
@@ -273,9 +291,40 @@ export function buildHeaderChips(args: {
     const configured = (accounts?.providerIds ?? []).some((id) =>
       id.toLowerCase().includes(providerMatch),
     );
-    return configured
-      ? [{ key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null }]
-      : [];
+    if (!configured) return [];
+    const own = Object.entries(accounts?.byProfile ?? {}).filter(
+      ([, account]) =>
+        (account.provider ?? "").toLowerCase().includes(providerMatch) && !isDisableStanding(account.disabled, now),
+    );
+    const [profileId, account] = own.length === 1 ? own[0] : [undefined, null];
+    return [
+      {
+        key: family,
+        family,
+        ...(profileId ? { profileId } : {}),
+        provider: null,
+        percents: [0, 0],
+        max: 0,
+        tokenUsage,
+        account,
+        countsTokens: true,
+      },
+    ];
+  };
+
+  // xAI: a sign-in reports its usage (the Grok CLI billing read), so once the
+  // runtime has read one successfully, each live sign-in gets its own meter
+  // tile, as Claude's accounts do. Until then (the read is undocumented, so a
+  // first read that fails must not turn a working account's tile into a
+  // fault), and when no sign-in is live (an API key alone), the provider keeps
+  // its one token-count tile.
+  const grokChips = (): HeaderChip[] => {
+    const ids = CHIP_PROVIDER_IDS.Grok ?? [];
+    const read = providers.some(
+      (provider) => ids.includes(provider.provider.toLowerCase()) && provider.lastSuccessAt !== undefined,
+    );
+    const meters = read ? familyChips("Grok") : [];
+    return meters.length > 0 ? meters : tokenChip("Grok", "xai", grokTokens);
   };
 
   return [
@@ -284,7 +333,7 @@ export function buildHeaderChips(args: {
     ...kimiChip("Kimi Code"),
     ...kimiChip("Kimi API"),
     ...tokenChip("Ollama", "ollama", ollamaTokens),
-    ...tokenChip("Grok", "xai", grokTokens),
+    ...grokChips(),
   ];
 }
 
@@ -301,7 +350,6 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
   const ids = CHIP_PROVIDER_IDS[chip.family];
   if (ids?.length) return ids[0];
   if (chip.family === "Ollama") return "ollama";
-  if (chip.family === "Grok") return "xai";
   return undefined;
 }
 
@@ -309,7 +357,7 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
  * Put the header's provider tabs in the operator's own order.
  *
  * The tabs were built in a hardcoded sequence (Claude, ChatGPT, Kimi, Ollama,
- * Grok) while the Providers page sorts by `providerOrder` from the routing
+ * Grok) while the Accounts page sorts by `providerOrder` from the routing
  * table -- the order the operator set by dragging the cards, and the order the
  * fallback engine actually tries. So the two lists disagreed, and the header
  * gave no clue which provider is first in line.
@@ -334,7 +382,7 @@ export function sortHeaderChipsByProviderOrder(
     const id = headerChipProviderId(chip);
     const found = id === undefined ? undefined : rank.get(id);
     // Anything the operator has not ranked sorts after everything they have,
-    // which is what the Providers page does with the same list.
+    // which is what the Accounts page does with the same list.
     return found ?? providerOrder.length;
   };
   const accountRankOf = (chip: HeaderChip): number => {
@@ -355,12 +403,10 @@ export function sortHeaderChipsByProviderOrder(
 
 export type HeaderStatusTab = {
   value: string;
+  /** What the tile and the detail call the account, by the one rule (`accountDisplayName`): its name, else its
+   *  email, else the provider's ("Claude 2" when the family repeats, so several nameless Claude tiles can be told apart). */
   label: string;
-  /** The name the tile shows beside the logo (private-repo/1p/plans/ui-shell/ B61): the
-   *  account's own name, or "#N", when its family has more than one account,
-   *  so several Claude tiles can be told apart. Null for a family with one
-   *  account, whose logo says it all. The full name stays in the title. */
-  shortLabel: string | null;
+  /** The provider and the account in one line ("Claude: work@example.com"), the tile's tooltip. */
   title: string;
   chip: HeaderChip;
 };
@@ -369,17 +415,10 @@ export type HeaderStatusTab = {
  *  and carries no mute control: there is nothing about it to alert on. */
 export const BACKGROUND_STATUS_TAB_VALUE = "background";
 
-/** A tile's floor (B61): wide enough for "13/96/100". Tiles share any spare
- *  width equally and never shrink below this or their own content. */
-export const STATUS_TAB_WIDTH_PX = 76;
+/** A tile's floor (B61): room for "Signed out" and "back in 12m 05s". Tiles share any spare width equally and never
+ *  shrink below this; a longer name is cut with an ellipsis. */
+export const STATUS_TAB_WIDTH_PX = 96;
 export const STATUS_TAB_GAP_PX = 2;
-/** Enough for the identity block and an alert to share the subscription row
- *  before flex-wrap drops the alert onto its own line. Only a floor: the panel
- *  grows with the tab strip, and is capped at the viewport (minus a gutter) so
- *  a phone gets a panel that fits rather than one that overflows. */
-export const STATUS_PANEL_MIN_WIDTH_PX = 380;
-/** The strip's 8px side padding plus the track's 3px inset, on both sides. */
-export const STATUS_PANEL_HORIZONTAL_CHROME_PX = 22;
 
 /** Repeated provider families keep one tab per account, with a short numeric
  * suffix so no account disappears into an aggregate. */
@@ -393,41 +432,22 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     seen.set(chip.family, index);
     const repeated = (totals.get(chip.family) ?? 0) > 1;
     const customName = chip.account?.customName?.trim();
-    const label = customName || (repeated ? `${chip.family} ${index}` : chip.family);
+    // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
+    // when the family repeats).
+    const label = accountDisplayName({
+      accountName: customName,
+      email: chip.account?.email,
+      providerName: repeated ? `${chip.family} ${index}` : chip.family,
+    });
     const identity =
       chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel;
     return {
       value: `provider:${chip.key}`,
       label,
-      // "#4", not "4": beside the Claude logo a bare number reads as a model.
-      shortLabel: repeated ? customName || `#${index}` : null,
       title: identity ? `${chip.family}: ${identity}` : chip.family,
       chip,
     };
   });
-}
-
-/** The tile meter's bars (B61): one per usage window, in the order of the
- *  value's numbers, and only when the tile's value is those numbers. A signed
- *  out account ("–"), a balance and a token count draw no meter. */
-export function headerChipMeterPercents(chip: HeaderChip): number[] | null {
-  if (chip.percents.length === 0) return null;
-  return formatHeaderChipValue(chip) === chip.percents.join("/") ? chip.percents : null;
-}
-
-/** The compact value shown beside the original provider glyph in a status tab. */
-export function formatHeaderChipValue(chip: HeaderChip): string {
-  if (chip.provider?.error?.trim() === "Signed out") return "–";
-  if (chip.provider?.balance && chip.percents.length === 0) {
-    return formatProviderUsageBalance(chip.provider.balance);
-  }
-  if (chip.tokenUsage) {
-    return chip.tokenUsage.day.totalTokens > 0
-      ? formatTokenCount(chip.tokenUsage.day.totalTokens)
-      : "·";
-  }
-  if (chip.provider) return chip.percents.join("/");
-  return "·";
 }
 
 export type ResolvedHeaderProviderAlert =
@@ -509,8 +529,8 @@ export function headerChipHasAlert(
  * The active provider's own reading wins, because it carries the retry schedule
  * ("Updated 5m ago · retrying in 2m") -- the part an operator staring at a stale
  * meter actually needs. Indicators with no usage snapshot of their own (Ollama,
- * Grok, background services) fall back to when the usage sweep last ran, which
- * is the only reading that exists for them.
+ * an xAI API key's Grok tile, background services) fall back to when the usage
+ * sweep last ran, which is the only reading that exists for them.
  *
  * Deliberately blind to whether a refresh is in flight. Letting it through
  * swapped the label to "... · refreshing" and back inside a few hundred

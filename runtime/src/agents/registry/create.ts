@@ -5,8 +5,22 @@ import { promisify } from "util";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
+import {
+  planCreationProfile,
+  profileDefaultDomain,
+  profileRoleText,
+  profiledCreationResult,
+  profiledToolPolicy,
+  seedProfileSkills,
+} from "../agent-profiles/creation.js";
+import type { SectionWrittenAtCreation } from "../agent-record/plugin-state-sections.js";
+import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
@@ -21,8 +35,10 @@ import {
 } from "../skills/declared-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
+import { isCoreAgentId } from "./agent-entry-canon.js";
 import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
+const log = createSubsystemLogger("agent-create");
 
 const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
 
@@ -240,7 +256,7 @@ export function createAgentCreateTool(
         agentId,
         name,
         title,
-        domain,
+        domain: givenDomain,
         description,
         strengths,
         searchKeywords,
@@ -250,11 +266,13 @@ export function createAgentCreateTool(
         admin,
         emoji: emojiOverride,
         ownerAgentId,
+        profile: profileParam,
+        tools: toolsParam,
       } = params as {
         agentId: string;
         name: string;
         title?: string;
-        domain: string;
+        domain?: string;
         description?: string;
         strengths?: string;
         searchKeywords?: string[];
@@ -264,6 +282,8 @@ export function createAgentCreateTool(
         admin?: boolean;
         emoji?: string;
         ownerAgentId?: string;
+        profile?: unknown;
+        tools?: unknown;
       };
 
       // Admin rights over other sandboxes are the operator's to give
@@ -278,6 +298,36 @@ export function createAgentCreateTool(
                 error: "admin_needs_a_request",
                 message:
                   "Admin rights are the operator's to give. Create the agent without admin, then ask for them with permission_request (kind sandbox-admin, agentId set to the new agent); the operator answers on a card.",
+              }),
+            },
+          ],
+        };
+      }
+
+      // The lean profile the creator chose and the tools it took away,
+      // checked here once (agents/agent-profiles/choice.ts). Neither is
+      // creation as it was before profiles, and a sandboxed agent keeps the
+      // jail's rules.
+      const chosen = planCreationProfile({ profile: profileParam, tools: toolsParam, sandbox });
+      if (!chosen.ok) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: chosen.error, message: chosen.message }) }],
+        };
+      }
+      const plan = chosen.plan;
+
+      // The domain is the creator's to name. A profile that has one of its own
+      // (the coding profile's) gives it to a creation that names none.
+      const domain = (typeof givenDomain === "string" ? givenDomain.trim() : "") || profileDefaultDomain(plan?.profile);
+      if (!domain) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "domain_required",
+                message:
+                  "Give the agent a domain, e.g. code, research, creative. Only a creation with profile 'coding' may leave it out.",
               }),
             },
           ],
@@ -315,9 +365,19 @@ export function createAgentCreateTool(
         };
       }
 
-      // Validate agent ID
+      // Validate agent ID. The instance's own agents are never created here:
+      // `main` and the core agents are registered by the boot under fixed ids
+      // (`isCoreAgentId`, which `agent_delete` refuses by too). One of them is
+      // missing from the roster for a boot when its agent.json fails its
+      // schema, and a creation under its id would then register a worker
+      // there and clear what the operator stored for the built-in agent.
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-      if (normalised === "default" || normalised === ENGRAM_AGENT_ID) {
+      if (
+        normalised === "default" ||
+        normalised === DEFAULT_AGENT_ID ||
+        normalised === ENGRAM_AGENT_ID ||
+        isCoreAgentId(normalised)
+      ) {
         return {
           content: [
             {
@@ -491,6 +551,11 @@ export function createAgentCreateTool(
             .filter(Boolean)
         : [];
 
+      // The plugin-state sections this creation writes for the agent before
+      // it registers it. An entry in any other is an earlier agent's, and is
+      // cleared once the registration is durable (agent-record/settle.ts).
+      const storedAtCreation: SectionWrittenAtCreation[] = [];
+
       // Any failure between here and the config write should roll back
       // the OS sandbox provisioning (if we did it) so we don't leave an
       // orphaned oc-<id> user + sshd drop-in around.
@@ -509,16 +574,43 @@ export function createAgentCreateTool(
           ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
           preloadSkills: resolvedPreloadSkills,
         });
-        await persistPreloadSkills(normalised, resolvedPreloadSkills);
+        // A second copy of the list profile.json has just been given, kept for
+        // the boot's hydration. Like the owner, the title and the tool
+        // override below, it is not a reason to fail the creation: a
+        // plugin-state.json that cannot be parsed refuses every write, and
+        // that would stop every creation on the instance for a copy.
+        try {
+          await persistPreloadSkills(normalised, resolvedPreloadSkills);
+          storedAtCreation.push("preloadSkills");
+        } catch (error) {
+          log.warn(
+            `the preload list of new agent ${normalised} was not copied into the plugin state file: ${formatErrorMessage(error)}`,
+          );
+        }
 
         // --- c) Bootstrap workspace with all files + Engram ---
+        // A chosen profile's own role (the coding profile's) is the ROLE.md
+        // the agent starts with, also over the one a deleted agent of this id
+        // left in a kept workspace; the forge writes over it when its creator
+        // gives a role body. A profile with no role of its own (worker) and a
+        // creation without a profile keep a ROLE.md that is already there.
+        const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = await bootstrapAgentWorkspace({
           workspace,
           agentDir: agDir,
           name,
           domain,
           description,
+          ...(roleText ? { roleText } : {}),
         });
+
+        // --- c.0) A chosen profile's skills, in the prompt-config.json the
+        // workspace was just seeded with: the worker's read-time default is
+        // the agent id's, not the profile's, so this is not optional. An exact
+        // profile is read from the agent's row and stores no list.
+        if (plan) {
+          await seedProfileSkills(workspace, plan.profile);
+        }
 
         // --- c.1) Seed prompt-config.json for sandboxed agents ---
         // Sandboxed agents use a minimal kernel (sandbox-agent-core is the
@@ -622,6 +714,7 @@ export function createAgentCreateTool(
         // owner-check helper safely for any agent.
         try {
           await setAgentOwner(normalised, ownerAgentId ?? "main");
+          storedAtCreation.push("owner");
         } catch {
           // Non-fatal: ownership is an authorisation hint, not a security
           // primitive. The CLI + Unix uid still bound sandboxed agents.
@@ -644,7 +737,12 @@ export function createAgentCreateTool(
         // The agent's name, emoji and picture live on its contact card, made
         // here before the registration so the agent is never live without
         // one. A failed write below rolls back through the delete teardown,
-        // which removes it, its picture with it.
+        // which removes it, its picture with it. A card already under the id
+        // is not this creation's: an earlier agent of the id left it, or a
+        // creation of the same id running beside this one made it.
+        // `ensureAgentCard` keeps such a card, so it is replaced below, once
+        // this call is known to be the one that registered the agent.
+        const cardWasThere = readAgentCardName(normalised) !== undefined;
         ensureAgentCard({ agentId: normalised, name, emoji });
         await setDomainAvatar(normalised, domain);
         const agentEntry: Record<string, unknown> = {
@@ -652,7 +750,12 @@ export function createAgentCreateTool(
           workspace,
           agentDir: agDir,
           skills: skillList,
-          tools: sandbox ? sandboxToolConfig : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
+          tools: sandbox
+            ? sandboxToolConfig
+            : plan
+              ? // A chosen profile's group, less the tools the creator took away.
+                profiledToolPolicy(plan)
+              : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
           // Sandboxed agents cannot spawn other agents (no orchestration
           // surface exposed to public-facing LLMs).
           subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
@@ -664,6 +767,7 @@ export function createAgentCreateTool(
           try {
             const { setAgentTitle } = await import("./title.js");
             await setAgentTitle(normalised, title);
+            storedAtCreation.push("title");
           } catch {
             // Non-fatal -- title is a display-only field
           }
@@ -753,6 +857,28 @@ export function createAgentCreateTool(
             ],
           };
         }
+        // Now that the registration is durable and this call is the one that
+        // made it: what an earlier agent of the id left is cleared, and the
+        // agent gets a chosen profile's stored tool override and its row in
+        // agent_profiles (1p.db), or the guessed row of an agent created
+        // without one. Before anything below can throw, so a registered agent
+        // never keeps the row or the override an earlier agent of its id left.
+        const { notes: profileNotStored } = await settleNewAgentRecord(normalised, {
+          ...(plan ? { chosen: { profile: plan.profile, toolOverride: plan.toolConfig } } : {}),
+          storedAtCreation,
+          ...(cardWasThere ? {} : { contactCardWrittenAtCreation: true as const }),
+        });
+        if (cardWasThere) {
+          // The settling took the earlier card away, with its name, emoji and
+          // picture. The agent is registered by now, so a failure is said and
+          // not thrown: it shows its id until it is renamed.
+          try {
+            ensureAgentCard({ agentId: normalised, name, emoji });
+            await setDomainAvatar(normalised, domain);
+          } catch (cardErr) {
+            log.warn(`contact card not made for new agent ${normalised}: ${formatErrorMessage(cardErr)}`);
+          }
+        }
         ensureProjectEntityLinked("agent", normalised, projectIds);
 
         return {
@@ -771,6 +897,7 @@ export function createAgentCreateTool(
                   sandboxUser: sandboxInfo?.user,
                   sandboxUid: sandboxInfo?.uid,
                   admin: !!(sandbox && admin),
+                  ...(plan ? profiledCreationResult(plan, profileNotStored) : {}),
                   message: sandboxInfo
                     ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
                     : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,

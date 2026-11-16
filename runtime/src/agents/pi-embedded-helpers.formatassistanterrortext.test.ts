@@ -122,7 +122,7 @@ describe("formatAssistantErrorText", () => {
       provider: "openai-codex",
     });
     expect(result).toBe(
-      "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Providers.",
+      "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Admin → Accounts.",
     );
     expect(result).not.toContain(raw);
   });
@@ -136,7 +136,7 @@ describe("formatAssistantErrorText", () => {
       provider: "anthropic",
     });
     expect(result).toBe(
-      "Authentication failed for anthropic; its sign-in refreshes automatically. If this repeats, check Settings → Providers.",
+      "Authentication failed for anthropic; its sign-in refreshes automatically. If this repeats, check Admin → Accounts.",
     );
     expect(result).not.toContain(raw);
   });

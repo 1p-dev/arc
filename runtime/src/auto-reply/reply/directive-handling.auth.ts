@@ -4,12 +4,7 @@ import {
   resolveAuthProfileDisplayLabel,
   resolveAuthStorePathForDisplay,
 } from "../../agents/auth-profiles.js";
-import {
-  ensureAuthProfileStore,
-  resolveAuthProfileOrder,
-  resolveEnvApiKey,
-  resolveUsableCustomProviderApiKey,
-} from "../../agents/model-auth.js";
+import { ensureAuthProfileStore, hasStaticProviderAuth, resolveAuthProfileOrder } from "../../agents/model-auth.js";
 import { findNormalizedProviderValue, normalizeProviderId } from "../../agents/model-selection.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
@@ -52,7 +47,7 @@ function formatFlagsSuffix(flags: string[]) {
 export const resolveAuthLabel = async (
   provider: string,
   cfg: PlayerOneConfig,
-  modelsPath: string,
+  _modelsPath: string,
   agentDir?: string,
   mode: ModelAuthDetailMode = "compact",
 ): Promise<{ label: string; source: string }> => {
@@ -191,18 +186,11 @@ export const resolveAuthLabel = async (
     };
   }
 
-  const envKey = resolveEnvApiKey(provider);
-  if (envKey) {
-    const isOAuthEnv = envKey.source.includes("ANTHROPIC_OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth");
-    const label = isOAuthEnv ? "OAuth (env)" : maskApiKey(envKey.apiKey);
-    return { label, source: mode === "verbose" ? envKey.source : "" };
-  }
-  const customKey = resolveUsableCustomProviderApiKey({ cfg, provider })?.apiKey;
-  if (customKey) {
-    return {
-      label: maskApiKey(customKey),
-      source: mode === "verbose" ? `models.json: ${formatPath(modelsPath)}` : "",
-    };
+  // A connection serves chat, or a keyless source (a local server, the host's
+  // cloud identity); an environment or inline config key is never used to call
+  // a provider (plan one-provider-connection, phase 7).
+  if (hasStaticProviderAuth({ provider, cfg })) {
+    return { label: "no key needed", source: mode === "verbose" ? "local server or host credentials" : "" };
   }
   return { label: "missing", source: "missing" };
 };

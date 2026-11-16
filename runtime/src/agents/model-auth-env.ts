@@ -1,25 +1,24 @@
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
-import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
-import { PROVIDER_ENV_API_KEY_CANDIDATES } from "./model-auth-env-vars.js";
-import { GCP_VERTEX_CREDENTIALS_MARKER } from "./model-auth-markers.js";
+import { listKnownProviderEnvApiKeyNames, PROVIDER_ENV_API_KEY_CANDIDATES } from "./model-auth-env-vars.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 
+/**
+ * A provider's key as the environment holds it, found by the names its
+ * manifest declares (`providerAuthEnvVars`): what the Accounts page offers to
+ * import with one click, and what onboarding and the Vault's migration import.
+ * It is NEVER a key to call a provider with (operator, 2026-11-12: a provider
+ * key in the environment is never used to call a provider, and stays
+ * importable with one click; plan one-provider-connection, phase 7): chat's
+ * dispatch (model-auth.ts) and the provider access seam read connections only.
+ * The tree-wide guard (`src/agents/providers/provider-keys.guard.test.ts`)
+ * names the readers allowed to call this.
+ */
 export type EnvApiKeyResult = {
   apiKey: string;
   source: string;
 };
-
-function hasGoogleVertexAdc(env: NodeJS.ProcessEnv): boolean {
-  const explicitCredentialsPath = normalizeOptionalSecretInput(env.GOOGLE_APPLICATION_CREDENTIALS);
-  return explicitCredentialsPath
-    ? existsSync(explicitCredentialsPath)
-    : existsSync(join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
-}
 
 export function resolveEnvApiKey(provider: string, env: NodeJS.ProcessEnv = process.env): EnvApiKeyResult | null {
   const normalized = normalizeProviderIdForAuth(provider);
@@ -53,29 +52,19 @@ export function resolveEnvApiKey(provider: string, env: NodeJS.ProcessEnv = proc
     }
   }
 
-  if (normalized === "google-vertex") {
-    const explicitApiKey = pick("GOOGLE_CLOUD_API_KEY");
-    if (explicitApiKey) {
-      return explicitApiKey;
-    }
-    const hasProject = Boolean(
-      normalizeOptionalSecretInput(env.GOOGLE_CLOUD_PROJECT) || normalizeOptionalSecretInput(env.GCLOUD_PROJECT),
-    );
-    const hasLocation = Boolean(normalizeOptionalSecretInput(env.GOOGLE_CLOUD_LOCATION));
-    if (hasGoogleVertexAdc(env) && hasProject && hasLocation) {
-      return { apiKey: GCP_VERTEX_CREDENTIALS_MARKER, source: "gcloud adc" }; // secret-scan-ok: marker, not credential material
-    }
-    return null;
-  }
-
-  if (normalized === "anthropic-vertex") {
-    // Vertex AI uses GCP credentials (SA JSON or ADC), not API keys.
-    // Return a sentinel so the model resolver still treats this provider as available.
-    if (hasAnthropicVertexAvailableAuth(env)) {
-      return { apiKey: GCP_VERTEX_CREDENTIALS_MARKER, source: "gcloud adc" };
-    }
-    return null;
-  }
-
   return null;
+}
+
+/**
+ * True when `value` is a provider key the environment holds, under any of the
+ * names a provider's key may sit under: a key a lower layer (pi's model
+ * registry) found there itself, which never calls a provider (plan
+ * one-provider-connection, phase 7). Compares values; returns only a yes or no.
+ */
+export function isProviderKeyFromEnvironment(value: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const key = value.trim();
+  if (!key) {
+    return false;
+  }
+  return listKnownProviderEnvApiKeyNames().some((name) => normalizeOptionalSecretInput(env[name]) === key);
 }

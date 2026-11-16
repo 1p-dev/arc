@@ -265,6 +265,66 @@ export function sidebarTitlePatchFromIndexEvent(
   return typeof title === "string" ? { sessionKey: event.entityId, title } : null;
 }
 
+/**
+ * What a read-state event from any client says to clear. `session_index.read`
+ * names one chat; `session_index.read_scope` (Mark all read) names a project,
+ * an agent and the chat kinds it covered, each optional.
+ */
+export type SidebarReadPatch =
+  | { sessionKey: string }
+  | { scope: { projectId?: string; agentId?: string; kinds?: string[] } };
+
+export function sidebarReadPatchFromIndexEvent(
+  event: Pick<OrchestrationEvent, "type" | "entityId" | "payload">,
+): SidebarReadPatch | null {
+  if (event.type === "session_index.read") {
+    return event.entityId && event.entityId !== "*" ? { sessionKey: event.entityId } : null;
+  }
+  if (event.type === "session_index.read_scope") {
+    const raw = (event.payload as { scope?: Record<string, unknown> } | undefined)?.scope ?? {};
+    return {
+      scope: {
+        projectId: typeof raw.projectId === "string" ? raw.projectId : undefined,
+        agentId: typeof raw.agentId === "string" ? raw.agentId : undefined,
+        kinds: Array.isArray(raw.kinds) ? raw.kinds.filter((kind): kind is string => typeof kind === "string") : undefined,
+      },
+    };
+  }
+  return null;
+}
+
+/** Clear the unread mark on every row a Mark all read scope covered. A row stays in place: the loaded pages are never refetched, and a row that is read is simply no longer marked. */
+export function markSidebarRowsReadInScope(
+  rows: SidebarSession[],
+  scope: { projectId?: string; agentId?: string; kinds?: string[] },
+): SidebarSession[] {
+  let changed = false;
+  const next = rows.map((row) => {
+    if (!row.unread && row.unreadAgentCount === 0) return row;
+    if (scope.projectId && row.projectId !== scope.projectId) return row;
+    if (scope.agentId && row.agentId !== scope.agentId) return row;
+    if (scope.kinds && scope.kinds.length > 0 && !scope.kinds.includes(row.kind)) return row;
+    changed = true;
+    return { ...row, unread: false, unreadAgentCount: 0 };
+  });
+  return changed ? next : rows;
+}
+
+export function markSidebarFolderSeedsReadInScope(
+  pages: Record<string, SidebarFolderPageSeed>,
+  scope: { projectId?: string; agentId?: string; kinds?: string[] },
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = markSidebarRowsReadInScope(page.sessions, scope);
+      if (sessions !== page.sessions) changed = true;
+      return [folderId, sessions === page.sessions ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
 export function removeSidebarFolderSeedRows(
   pages: Record<string, SidebarFolderPageSeed>,
   removed: ReadonlySet<string>,

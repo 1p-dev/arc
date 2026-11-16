@@ -56,8 +56,11 @@ export async function sanitizeSessionMessagesImages(
 ): Promise<AgentMessage[]> {
   const sanitizeMode = options?.sanitizeMode ?? "full";
   const allowNonImageSanitization = sanitizeMode === "full";
-  const imageSanitization = {
+  // Every bound the turn's model has, the patch budget included, so history is held to what tool results were.
+  const imageSanitization: ImageSanitizationLimits = {
     maxDimensionPx: options?.maxDimensionPx,
+    maxPixels: options?.maxPixels,
+    patchPx: options?.patchPx,
     maxBytes: options?.maxBytes,
   };
   const shouldSanitizeToolCallIds = options?.sanitizeToolCallIds === true;

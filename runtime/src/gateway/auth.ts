@@ -4,7 +4,13 @@ import type { GatewayAuthConfig, GatewayTailscaleMode, GatewayTrustedProxyConfig
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { readTailscaleWhoisIdentity, type TailscaleWhoisIdentity } from "../infra/tailscale.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
-import { API_KEY_TOKEN_PREFIX, type ApiKeyRecord, resolveApiKeyByToken, touchApiKeyUsage } from "./api-keys-store.js";
+import {
+  API_KEY_TOKEN_PREFIX,
+  type ApiKeyRecord,
+  isKnownSeatKeyToken,
+  resolveApiKeyByToken,
+  touchApiKeyUsage,
+} from "./api-keys-store.js";
 import {
   AUTH_RATE_LIMIT_SCOPE_API_KEY,
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
@@ -487,9 +493,11 @@ export async function authorizeHttpGatewayConnect(
     auth?: ResolvedGatewayAuth;
     requiredApiKeyScope?: ApiKeyScope | readonly ApiKeyScope[];
     allowGatewayAuth?: boolean;
+    /** Which keys of the scope this route serves, when not all (the seat listener: seat keys only). Set in code, never from a request. */
+    acceptApiKey?: (apiKeyId: string) => boolean;
   },
 ): Promise<GatewayAuthResult> {
-  const { requiredApiKeyScope, allowGatewayAuth = true, auth, ...gatewayParams } = params;
+  const { requiredApiKeyScope, allowGatewayAuth = true, auth, acceptApiKey, ...gatewayParams } = params;
   if (requiredApiKeyScope) {
     const acceptedScopes: readonly ApiKeyScope[] =
       typeof requiredApiKeyScope === "string" ? [requiredApiKeyScope] : requiredApiKeyScope;
@@ -512,7 +520,9 @@ export async function authorizeHttpGatewayConnect(
         };
       }
       const record = resolveApiKeyByToken(presented);
-      if (record?.scopes.some((scope) => acceptedScopes.includes(scope))) {
+      // A key the route does not serve (`acceptApiKey`) is refused here, before the reset and
+      // the usage count, so it counts as a failure like any other wrong key.
+      if (record?.scopes.some((scope) => acceptedScopes.includes(scope)) && (acceptApiKey?.(record.id) ?? true)) {
         gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
         try {
           touchApiKeyUsage(record.id);
@@ -528,7 +538,13 @@ export async function authorizeHttpGatewayConnect(
           apiKey: record,
         };
       }
-      gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+      // A seat key that has ended is refused without counting as a guess: a
+      // harness that outlived its seat keeps presenting its key, and behind a
+      // NAT or a proxy its failures would lock every key at that address out
+      // of the endpoint. A live seat key on the wrong route still counts.
+      if (record !== null || !isKnownSeatKeyToken(presented)) {
+        gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+      }
       return { ok: false, reason: "token_mismatch" };
     }
     if (!allowGatewayAuth) {

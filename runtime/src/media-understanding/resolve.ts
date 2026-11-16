@@ -131,6 +131,39 @@ export function resolveModelEntries(params: {
     .map(({ entry }) => entry);
 }
 
+const PICK_ENTRY_FIELDS: ReadonlySet<string> = new Set(["provider", "model", "capabilities", "type"]);
+
+/**
+ * Whether an entry is only a pick: a provider, perhaps a model, and nothing
+ * else. A pick is a row of the kind's list (gateway/kind-lists-seed.ts reads it
+ * there once), and the list orders it. An entry that carries settings of its
+ * own (a pinned account, a language, a prompt, an endpoint's headers, limits)
+ * or runs a command is the operator's hand-made configuration, and it still runs
+ * first, as it always did.
+ */
+export function isPickEntry(entry: MediaUnderstandingModelConfig): boolean {
+  const type = entry.type ?? (entry.command ? "cli" : "provider");
+  return (
+    type === "provider" &&
+    Boolean(entry.provider?.trim()) &&
+    Object.entries(entry).every(([field, value]) => value === undefined || PICK_ENTRY_FIELDS.has(field))
+  );
+}
+
+/**
+ * The entries the operator wrote that are more than a pick: command-line
+ * entries, and provider entries with settings of their own. The picks were
+ * read into the kind's lists once, and the list is what orders providers.
+ */
+export function resolveConfiguredEntries(params: {
+  cfg: PlayerOneConfig;
+  capability: MediaUnderstandingCapability;
+  config?: MediaUnderstandingConfig;
+  providerRegistry: Map<string, { capabilities?: MediaUnderstandingCapability[] }>;
+}): MediaUnderstandingModelConfig[] {
+  return resolveModelEntries(params).filter((entry) => !isPickEntry(entry));
+}
+
 export function resolveConcurrency(cfg: PlayerOneConfig): number {
   const configured = cfg.tools?.media?.concurrency;
   if (typeof configured === "number" && Number.isFinite(configured) && configured > 0) {

@@ -21,6 +21,12 @@ import { migration as publicChatMarks } from "./2026-10-21-public-chat-marks.js"
 import { migration as shareKindsFold } from "./2026-10-26-share-kinds-fold.js";
 import { migration as agentCardFaces } from "./2026-10-27-agent-card-faces.js";
 import { migration as agentCards } from "./2026-10-27-agent-cards.js";
+import { migration as strandedExecApprovals } from "./2026-11-11-stranded-exec-approvals.js";
+import { migration as strandedPluginStateEntries } from "./2026-11-11-stranded-plugin-state-entries.js";
+import { migration as messageOriginStamps } from "./2026-11-13-message-origin-stamps.js";
+import { migration as scheduledJobCreatorOrigins } from "./2026-11-13-scheduled-job-creator-origins.js";
+import { migration as scheduledJobOrigins } from "./2026-11-13-scheduled-job-origins.js";
+import { migration as accountPlacesPerKind } from "./2026-11-14-account-places-per-kind.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -57,4 +63,10 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   shareKindsFold,
   agentCards,
   agentCardFaces,
+  strandedPluginStateEntries,
+  strandedExecApprovals,
+  messageOriginStamps,
+  scheduledJobOrigins,
+  scheduledJobCreatorOrigins,
+  accountPlacesPerKind,
 ];

@@ -144,6 +144,8 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     agentDir,
     // The job's chat's own credential, when its account pins one.
     ...(job?.profileId ? { profileId: job.profileId } : {}),
+    // A background call on the chat's model chooses its account by itself.
+    routableFor: "chat",
   });
   // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs the request.
   const apiKey = requireApiKeyUnlessAwsSdk(resolvedAuth, modelRef.provider); // secret-scan-ok: resolved credential

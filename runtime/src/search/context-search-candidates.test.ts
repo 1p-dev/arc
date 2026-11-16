@@ -11,12 +11,9 @@ import {
   buildCandidates,
   candidateLabel,
   cleanCandidateText,
-  fillBucketBudget,
   formatCandidateDate,
   hasExactName,
   hasExactPhrase,
-  mergeDuplicateCandidates,
-  mergeRankedBuckets,
   prioritiseNameMatches,
   type Candidate,
   type CandidateRoots,
@@ -24,6 +21,8 @@ import {
 import { buildFts5RankFacts } from "./context-search-providers.js";
 import { RANKED_BUCKETS, RANKED_SPARE_SHARE, RANKED_TOTAL_BUDGET, rankedSourceCap } from "./context-search-rankers.js";
 import type { UnifiedResult } from "./context-search-shared.js";
+import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
+import type { SourceBucket } from "./sources/types.js";
 
 const ROOTS: CandidateRoots = {
   foldRoots: new Map([
@@ -1080,12 +1079,68 @@ describe("chats", () => {
   });
 });
 
+describe("chats only meaning found", () => {
+  const LISBON = "agent:main:aa:0d6f2a11-3b4c-4d5e-8f90-112233445566";
+
+  it("a summary is judged, says it matched by meaning, and waits in the full-text bucket", () => {
+    const summary = {
+      ...fts(
+        "compaction_report",
+        { session_key: CHAT, entry_id: "cmp-2", _formatted: { body: "We booked flights to Lisbon." } },
+        "chat:x (compaction_report)",
+        "We booked flights to Lisbon.",
+        { sessionKey: CHAT, entryId: "cmp-2" },
+      ),
+      matchedBy: "meaning" as const,
+      bucket: "full text" as const,
+    };
+    const built = one(summary);
+    expect(built.text).toContain("(summary, matched by meaning)");
+    expect(built.bucket).toBe("full text");
+  });
+
+  it("a chat only its title tied to the question is judged on its title, in the full-text bucket", () => {
+    const titleRow = (matchedBy?: "meaning") => ({
+      ...fts("session", { session_key: LISBON, title: "Lisbon" }, "chat:y", "Lisbon", {
+        sessionKey: LISBON,
+        sessionTitle: "Lisbon",
+      }),
+      ...(matchedBy ? { matchedBy } : {}),
+      bucket: "full text" as const,
+    });
+    const built = one(titleRow("meaning"));
+    expect(built.text).toContain("the chat's title, matched by meaning");
+    // Without its bucket the row waits for whatever places the other buckets leave.
+    expect(built.bucket).toBe("full text");
+    // A title row the words found, with no message, stays unjudgeable as before.
+    expect(dropped(titleRow()).kind).toBe("chat");
+  });
+});
+
+/** The bucket each source declares (`sources/kinds/`). */
+function bucketOf(source: string): SourceBucket | undefined {
+  if (source.startsWith("fold:")) {
+    return "memory";
+  }
+  const buckets: Record<string, SourceBucket> = {
+    fts5: "full text",
+    tools: "tools",
+    skills: "skills",
+    flows: "flows",
+    triggers: "flows",
+    agents: "agents",
+    forge_templates: "agents",
+  };
+  return buckets[source];
+}
+
 function candidate(overrides: Partial<Candidate> & Pick<Candidate, "kind" | "id" | "source">): Candidate {
   return {
     label: overrides.id,
     text: overrides.id,
     sources: [overrides.source],
     budgetSource: overrides.source,
+    bucket: bucketOf(overrides.source),
     ...overrides,
   };
 }
@@ -1185,13 +1240,13 @@ describe("duplicate merging", () => {
   });
 });
 
-describe("query buckets", () => {
+describe("query angles", () => {
   it("interleave by rank, keep the first sighting, and keep two distinct jobs with one title", () => {
     const job = (id: string) =>
       hit({ provider: "fts5", type: "job", path: `job:${id}`, snippet: "Send the daily summary email of new tasks" });
     const fold = (lines: string) =>
       hit({ provider: "fold:player-one-docs", path: `a.md:${lines}`, filePath: "a.md", snippet: lines });
-    const merged = mergeRankedBuckets([
+    const merged = mergeQueryAngles([
       [job("1"), fold("1-9")],
       [job("2"), job("1"), fold("20-30")],
     ]);
@@ -1310,6 +1365,51 @@ describe("the bucket budget", () => {
       ...rows("forge_templates", 5),
     ];
     expect(fillBucketBudget(all, PLAN).sent.map((c) => c.id)).toContain("task_add");
+  });
+
+  it("puts a source it has never heard of in the bucket the source declares", () => {
+    const newcomer = Array.from({ length: 3 }, (_, index) => ({
+      ...candidate({ kind: "chat", id: `chat-meaning-${index + 1}`, source: "chat-meaning", bucket: "memory" }),
+      retrievalScore: 0.5,
+    }));
+    const { sent } = fillBucketBudget([...fiveFoldSources(), ...newcomer], { ...PLAN, total: 24 });
+    // It waits in memory beside the Fold sources, so its top two are in, as
+    // any memory source's are, and its third loses to better Fold rows.
+    expect(sent.map((c) => c.id)).toEqual(expect.arrayContaining(["chat-meaning-1", "chat-meaning-2"]));
+    expect(sent.map((c) => c.id)).not.toContain("chat-meaning-3");
+  });
+
+  it("lets a source that declares no bucket compete for spare places only", () => {
+    const all = [...rows("fts5", 15), ...rows("stray", 5)];
+    // No share: with nothing spare it gets nothing...
+    expect(count(fillBucketBudget(all, { ...PLAN, total: 15 }).sent, (c) => c.budgetSource === "stray")).toBe(0);
+    // ...and it takes the places the others leave.
+    const { sent } = fillBucketBudget(all, { ...PLAN, total: 17 });
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(15);
+    expect(count(sent, (c) => c.budgetSource === "stray")).toBe(2);
+  });
+
+  it("sends every candidate of a source the call named first, out of its own bucket's share", () => {
+    // Roll 60 on mai: the named fold space scored below the caller's own Spaces.
+    const named = rows("fold:named", 15, { score: (i) => 0.2 - i / 100 }).map((c) => ({ ...c, named: true as const }));
+    const { sent, overBudget } = fillBucketBudget(
+      [...fiveFoldSources(), ...named, ...rows("fts5", 15), ...rows("tools", 10)],
+      PLAN,
+    );
+    expect(sent).toHaveLength(80);
+    expect(sent.slice(0, 15).map((c) => c.budgetSource)).toEqual(Array(15).fill("fold:named"));
+    expect(overBudget.some((c) => c.named)).toBe(false);
+    // The other buckets keep their shares: the named source took memory's.
+    expect(count(sent, (c) => c.budgetSource === "fts5")).toBe(15);
+    expect(count(sent, (c) => c.budgetSource === "tools")).toBe(10);
+  });
+
+  it("still holds a named source to its own cap, and a total smaller than what it found", () => {
+    const named = rows("fold:named", 20).map((c) => ({ ...c, named: true as const }));
+    expect(count(fillBucketBudget(named, PLAN).sent, (c) => c.named === true)).toBe(15);
+    const { sent, overBudget } = fillBucketBudget([...named, ...rows("fts5", 5)], { ...PLAN, total: 10 });
+    expect(sent.map((c) => c.budgetSource)).toEqual(Array(10).fill("fold:named"));
+    expect(count(overBudget, (c) => c.budgetSource === "fts5")).toBe(5);
   });
 
   it("alternates the two sources of a shared bucket and still applies each source's own cap", () => {

@@ -1,14 +1,23 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
-import { markInstalledApp } from "./lib/installed-app";
+import { applyChatTextSizeMirror } from "./lib/chat-text-size";
+import { markInstalledApp, markStatusBar } from "./lib/installed-app";
+import { markPhoneFrameHeight } from "./mobile/frame-height";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { relayPlatformReauth } from "./lib/platform-reauth";
 import "./index.css";
 
-// Before the first render: the installed app's fixed shell (index.css, #873).
+// Before the first render: the installed app's class (index.css, #873), and what
+// the iPhone's status bar asks of the page (lib/installed-app.ts).
 markInstalledApp();
+markStatusBar();
+// And the phone's frame sized from the screen in an iPhone's Home Screen app, under whichever status-bar style the
+// icon was added with (mobile/frame-height.ts).
+markPhoneFrameHeight();
+// And the chat's text size this browser last saw, so a chat never paints at the default first (lib/chat-text-size.ts).
+applyChatTextSizeMirror();
 // And drafts and the outbox an older build stored under its own names, moved
 // before anything lists them (lib/legacy-browser-storage.ts).
 migrateLegacyBrowserStorage();

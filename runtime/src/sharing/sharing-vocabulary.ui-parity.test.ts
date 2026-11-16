@@ -17,6 +17,8 @@ import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { SHARE_SYNC_WORDS } from "./files/sync-check.js";
 import { parseShareLink, shareLinkUrl } from "./link.js";
 import { isSharePeerId, shareNameKey, sharePeerId } from "./paths.js";
+import { readonlyToken, readonlyUrl } from "./readonly/link.js";
+import { READONLY_ROUTE_PREFIX, READONLY_WAITING_PARTS } from "./readonly/types.js";
 import { SHARE_SEND_STATES } from "./sends.js";
 import {
   SHARE_DOCUMENT_STATES,
@@ -67,6 +69,9 @@ type UiVocabulary = {
   SHARE_SYNC_STATES: readonly string[];
   SHARE_TOOL_NAME: string;
   SHARE_PERMISSION_ACTIONS: readonly string[];
+  READONLY_COPY_PATH_PREFIX: string;
+  READONLY_WAITING_PARTS: readonly string[];
+  isReadonlyCopyLink: (value: unknown) => boolean;
 };
 
 type UiCopyBox = { a2aCopyBoxesFromToolResult: (toolName: string, result: unknown) => unknown[] };
@@ -116,6 +121,19 @@ describe("the sharing vocabulary and the UI copy agree", () => {
     expect([...ui.SHARE_REQUEST_STATES]).toEqual([...SHARE_REQUEST_STATES]);
     expect([...ui.SHARE_DOCUMENT_STATES]).toEqual([...SHARE_DOCUMENT_STATES]);
     expect([...ui.SHARE_REQUEST_ENTRY_EVENTS]).toEqual([...SHARE_REQUEST_ENTRY_EVENTS]);
+  });
+
+  it("agrees on a read-only copy's page, and draws a real copy link and no share link as one", () => {
+    expect(ui.READONLY_COPY_PATH_PREFIX).toBe(`${READONLY_ROUTE_PREFIX}/`);
+    const token = readonlyToken(UUID_A, 0, Buffer.alloc(32, 7)); // secret-scan-ok: derived from a fixed test secret
+    expect(token).not.toBeNull();
+    expect(ui.isReadonlyCopyLink(readonlyUrl("https://p1.example", token ?? ""))).toBe(true);
+    expect(ui.isReadonlyCopyLink(shareLinkUrl("https://p1.example", token ?? ""))).toBe(false);
+    expect(ui.isReadonlyCopyLink(`${readonlyUrl("https://p1.example", token ?? "")}?x=1`)).toBe(false);
+  });
+
+  it("agrees on what a read-only Copy can say waits for Update copy", () => {
+    expect([...ui.READONLY_WAITING_PARTS]).toEqual([...READONLY_WAITING_PARTS]);
   });
 
   it("agrees on the states a send row can be in", () => {

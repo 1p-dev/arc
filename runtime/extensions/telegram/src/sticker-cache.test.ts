@@ -11,7 +11,7 @@ vi.mock("player-one/plugin-sdk/agent-runtime", () => ({
 }));
 
 vi.mock("player-one/plugin-sdk/media-runtime", () => ({
-  AUTO_IMAGE_KEY_PROVIDERS: ["openai"],
+  autoMediaProviders: () => ["openai"],
   // The image-description default is read when asked; none in these cases.
   defaultImageModelFor: vi.fn(() => undefined),
   resolveAutoImageModel: vi.fn(async () => null),

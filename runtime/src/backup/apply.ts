@@ -67,6 +67,7 @@ const appliers: Record<EntityTypeV7, EntityApplier | null> = {
   contactList: contactListApplier,
   chat: chatApplier,
   projects: null,
+  // Teams arrive with the instance part's rows; a team has no applier of its own.
   [INSTANCE_ENTITY_TYPE]: instanceApplier,
 };
 

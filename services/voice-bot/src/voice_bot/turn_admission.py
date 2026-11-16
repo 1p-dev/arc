@@ -276,9 +276,10 @@ class TranscriptAdmissionProcessor(FrameProcessor):
         generation = self._pending_generation
         age_ms = (time.monotonic() - self._pending_started_at) * 1000
         self._clear_pending()
+        # Content-free on purpose: the length only, never the caller's words.
         logger.info(
-            "voice transcript candidate dropped: text=%r final=%s reason=%s age_ms=%.0f generation=%d",
-            text,
+            "voice transcript candidate dropped: chars=%d final=%s reason=%s age_ms=%.0f generation=%d",
+            len(text),
             final,
             reason,
             age_ms,

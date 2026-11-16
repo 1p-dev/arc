@@ -307,7 +307,7 @@ export const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): Embed
  * define (#504). Seeds the migrated chain into the store as a side effect, so
  * every existing call site keeps working unchanged.
  */
-export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): PlayerOneConfig =>
+export const makeConfig = (opts?: { fallbacks?: string[] }): PlayerOneConfig =>
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -321,7 +321,6 @@ export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): Pl
       providers: {
         openai: {
           api: "openai-responses",
-          apiKey: opts?.apiKey ?? "sk-test",
           baseUrl: "https://example.com",
           models: [
             {

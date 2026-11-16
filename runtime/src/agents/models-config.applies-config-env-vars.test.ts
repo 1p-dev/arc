@@ -13,8 +13,19 @@ installModelsConfigTestHooks();
 
 const TEST_ENV_VAR = "PLAYER_ONE_MODELS_CONFIG_TEST_ENV";
 
+// The openrouter entry the build wrote, if it wrote models.json at all.
+async function readOpenrouterProvider(agentDir: string): Promise<{ apiKey?: string } | undefined> {
+  const raw = await fs.readFile(`${agentDir}/models.json`, "utf8").catch(() => undefined);
+  if (raw === undefined) {
+    return undefined;
+  }
+  return (JSON.parse(raw) as { providers?: { openrouter?: { apiKey?: string } } }).providers?.openrouter;
+}
+
+// A key in the environment, the host's or the config's env.vars, never
+// registers a provider (plan one-provider-connection, phase 7).
 describe("models-config", () => {
-  it("uses config env.vars entries for implicit provider discovery without mutating process.env", async () => {
+  it("registers no provider from a config env.vars key, and does not mutate process.env", async () => {
     await withTempHome(async () => {
       await withTempEnv(["OPENROUTER_API_KEY", TEST_ENV_VAR], async () => {
         unsetEnv(["OPENROUTER_API_KEY", TEST_ENV_VAR]);
@@ -33,15 +44,12 @@ describe("models-config", () => {
         expect(process.env.OPENROUTER_API_KEY).toBeUndefined();
         expect(process.env[TEST_ENV_VAR]).toBeUndefined();
 
-        const modelsJson = JSON.parse(await fs.readFile(`${agentDir}/models.json`, "utf8")) as {
-          providers?: { openrouter?: { apiKey?: string } };
-        };
-        expect(modelsJson.providers?.openrouter?.apiKey).toBe("OPENROUTER_API_KEY");
+        expect(await readOpenrouterProvider(agentDir)).toBeUndefined();
       });
     });
   });
 
-  it("does not overwrite already-set host env vars while ensuring models.json", async () => {
+  it("does not overwrite already-set host env vars, and registers no provider from them", async () => {
     await withTempHome(async () => {
       await withTempEnv(["OPENROUTER_API_KEY", TEST_ENV_VAR], async () => {
         process.env.OPENROUTER_API_KEY = "from-host"; // pragma: allowlist secret
@@ -58,10 +66,7 @@ describe("models-config", () => {
 
         const { agentDir } = await ensurePlayerOneModelsJson(cfg);
 
-        const modelsJson = JSON.parse(await fs.readFile(`${agentDir}/models.json`, "utf8")) as {
-          providers?: { openrouter?: { apiKey?: string } };
-        };
-        expect(modelsJson.providers?.openrouter?.apiKey).toBe("OPENROUTER_API_KEY");
+        expect(await readOpenrouterProvider(agentDir)).toBeUndefined();
         expect(process.env.OPENROUTER_API_KEY).toBe("from-host");
         expect(process.env[TEST_ENV_VAR]).toBe("from-host");
       });

@@ -2,7 +2,7 @@ import type { ApiKeyCredential } from "../../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SecretInput } from "../../../config/types.secrets.js";
 import { applyAuthProfileConfig } from "../../../plugins/provider-auth-helpers.js";
-import { setCloudflareAiGatewayConfig } from "../../../plugins/provider-auth-storage.js";
+import { setCloudflareAiGatewayConfig, setCustomEndpointApiKey } from "../../../plugins/provider-auth-storage.js";
 import type { RuntimeEnv } from "../../../runtime.js";
 import { resolveDefaultSecretProviderAlias } from "../../../secrets/ref-contract.js";
 import { normalizeSecretInputModeInput } from "../../auth-choice.apply-helpers.js";
@@ -43,6 +43,9 @@ export async function applyNonInteractiveAuthChoice(params: {
     return null;
   }
   const apiKeyStorageOptions = requestedSecretInputMode ? { secretInputMode: requestedSecretInputMode } : undefined;
+  // In ref mode the key comes from an environment variable, named here so the
+  // setter imports that variable's key into the Vault (provider-auth-helpers.ts):
+  // a reference to the environment is not stored (operator, 2026-11-13).
   const toStoredSecretInput = (resolved: ResolvedNonInteractiveApiKey): SecretInput | null => {
     const storePlaintextSecret = requestedSecretInputMode !== "ref"; // pragma: allowlist secret
     if (storePlaintextSecret) {
@@ -54,7 +57,7 @@ export async function applyNonInteractiveAuthChoice(params: {
     if (!resolved.envVarName) {
       runtime.error(
         [
-          `Unable to determine which environment variable to store as a ref for provider "${authChoice}".`,
+          `Unable to determine which environment variable to import the key from for provider "${authChoice}".`,
           "Set an explicit provider env var and retry, or use --secret-input-mode plaintext.",
         ].join("\n"),
       );
@@ -80,32 +83,9 @@ export async function applyNonInteractiveAuthChoice(params: {
     email?: string;
     metadata?: Record<string, string>;
   }): ApiKeyCredential | null => {
-    const storeSecretRef = requestedSecretInputMode === "ref" && params.resolved.source === "env"; // pragma: allowlist secret
-    if (storeSecretRef) {
-      if (!params.resolved.envVarName) {
-        runtime.error(
-          [
-            `--secret-input-mode ref requires an explicit environment variable for provider "${params.provider}".`,
-            "Set the provider API key env var and retry, or use --secret-input-mode plaintext.",
-          ].join("\n"),
-        );
-        runtime.exit(1);
-        return null;
-      }
-      return {
-        type: "api_key",
-        provider: params.provider,
-        keyRef: {
-          source: "env",
-          provider: resolveDefaultSecretProviderAlias(baseConfig, "env", {
-            preferFirstProviderForSource: true,
-          }),
-          id: params.resolved.envVarName,
-        },
-        ...(params.email ? { email: params.email } : {}),
-        ...(params.metadata ? { metadata: params.metadata } : {}),
-      };
-    }
+    // In ref mode the key came from the environment (resolveNonInteractiveApiKey),
+    // and it is stored itself, in the Vault: a profile that only references the
+    // environment is not a provider connection (operator, 2026-11-13).
     return {
       type: "api_key",
       provider: params.provider,
@@ -290,6 +270,9 @@ export async function applyNonInteractiveAuthChoice(params: {
         runtime.log(
           `Custom provider ID "${result.providerIdRenamedFrom}" already exists for a different base URL. Using "${result.providerId}".`,
         );
+      }
+      if (result.customEndpointKey && result.providerId) {
+        await setCustomEndpointApiKey(result.providerId, result.customEndpointKey, undefined, apiKeyStorageOptions);
       }
       return result.config;
     } catch (err) {

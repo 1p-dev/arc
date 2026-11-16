@@ -1,11 +1,17 @@
-import { useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bot, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import { ImportedProfileRefresh } from "@/components/agents/ImportedProfileRefresh";
-import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { SectionCount } from "@/components/SectionHeader";
+import {
+  ConnectionsEmpty,
+  ConnectionsList,
+  ConnectionsSection,
+} from "@/components/connections/ConnectionsSection";
+import { refocusSection } from "@/components/connections/refocus-section";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
@@ -21,6 +27,8 @@ import {
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
 import { useAgentList } from "@/monitors/hooks";
+
+import { SHARING_ACTION_CLASS, SHARING_ROW_ACTIONS_CLASS, SHARING_ROW_CLASS } from "./sharing-page-classes";
 
 /**
  * Agents other instances have shared with us, as rows on this page.
@@ -57,7 +65,7 @@ export function ImportedAgentsSection({
 }) {
   const gateway = useGateway();
   const roster = useAgentList();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -77,7 +85,7 @@ export function ImportedAgentsSection({
       toast.success(result.revokedGrant ? `Removed ${what} and ended its access.` : `Removed ${what}.`);
       await onChanged();
       // The row is gone, and the control that had focus went with it.
-      heading.current?.focus();
+      refocusSection(headingId);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -87,22 +95,23 @@ export function ImportedAgentsSection({
 
   return (
     <ConnectionsSection
+      headingId={headingId}
       title="Agents shared with you"
-      description="These sit in your agent list with the rest. They run on the instance that shared them, so their model, tools, files and memory are set there."
-      headingRef={heading}
+      count={imported.length > 0 ? <SectionCount value={imported.length} label={imported.length === 1 ? "agent" : "agents"} /> : undefined}
+      description="These sit in your agent list with the rest. They run on the installation that shared them, so their model, tools, files and memory are set there."
     >
       {imported.length === 0 ? (
         <ConnectionsEmpty icon={Users} title="Nobody has shared an agent with you yet">
           When somebody sends you a link, paste it above and ask. The agent arrives here once they approve you.
         </ConnectionsEmpty>
       ) : (
-        <ul className="space-y-2">
+        <ConnectionsList label="Agents shared with you">
           {imported.map((row) => {
             const unavailable = importedUnavailableReason(row);
             const peer = peerById.get(row.peerId);
             const publication = publicationById.get(row.publicationId);
             return (
-              <li key={row.localAgentId} data-a2a-imported={row.localAgentId}>
+              <li key={row.localAgentId} className={SHARING_ROW_CLASS} data-a2a-imported={row.localAgentId}>
                 {/* The card its operator wrote, with the picture this
                     installation imported and keeps. The same component the
                     person saw before they asked, so what they approved and what
@@ -125,48 +134,47 @@ export function ImportedAgentsSection({
                   card={{ ...publicationCard(publication), displayName: importedAgentName(row, publication, roster) }}
                   agent={importedLocalAgent(row, roster)}
                   direction="import"
+                  className="rounded-none border-0 bg-transparent p-0"
                   footnote={
-                    <>
-                      {peerName(peer, peerHostById.get(row.peerId))}
+                    <div className="space-y-1 pt-0.5 text-xs">
+                      <span className="block">From {peerName(peer, peerHostById.get(row.peerId))}</span>
                       {unavailable ? (
-                        <span className="block" data-a2a-imported-unavailable={row.localAgentId}>
+                        <span className="block text-foreground" data-a2a-imported-unavailable={row.localAgentId}>
                           {unavailable}
                         </span>
                       ) : null}
-                    </>
-                  }
-                  actions={
-                    <>
-                      {/* WHERE IT IS FILED: the agent's own page, in the list
-                          with the rest. A link and not a button, because it
-                          goes somewhere. */}
-                      <RowAction asChild>
-                        <Link to={`/agents/${encodeURIComponent(row.localAgentId)}`}>
-                          <Bot aria-hidden="true" />
-                          View agent
-                        </Link>
-                      </RowAction>
-                      <ImportedProfileRefresh
-                        localAgentId={row.localAgentId}
-                        className="h-11 shrink-0 text-xs sm:h-8"
-                        onRefreshed={() => void onChanged()}
-                      />
-                      <RowAction
-                        destructive
-                        icon={Trash2}
-                        busy={busyId === row.localAgentId}
-                        disabled={busyId === row.localAgentId}
-                        onClick={() => void remove(row)}
-                      >
-                        Remove
-                      </RowAction>
-                    </>
+                    </div>
                   }
                 />
+                <div className={SHARING_ROW_ACTIONS_CLASS}>
+                  {/* WHERE IT IS FILED: the agent's own page, in the list with
+                      the rest. A link and not a button, because it goes
+                      somewhere. */}
+                  <RowAction asChild>
+                    <Link to={`/agents/${encodeURIComponent(row.localAgentId)}`}>
+                      <Bot aria-hidden="true" />
+                      View agent
+                    </Link>
+                  </RowAction>
+                  <ImportedProfileRefresh
+                    localAgentId={row.localAgentId}
+                    className={`${SHARING_ACTION_CLASS} shrink-0`}
+                    onRefreshed={() => void onChanged()}
+                  />
+                  <RowAction
+                    destructive
+                    icon={Trash2}
+                    busy={busyId === row.localAgentId}
+                    disabled={busyId === row.localAgentId}
+                    onClick={() => void remove(row)}
+                  >
+                    Remove
+                  </RowAction>
+                </div>
               </li>
             );
           })}
-        </ul>
+        </ConnectionsList>
       )}
       {dialog}
     </ConnectionsSection>

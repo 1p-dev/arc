@@ -104,7 +104,17 @@ function stage(j: PendingRestoreJournal = journal()): void {
       ui: { theme: "dark" },
       agents: { defaults: { model: "restored-model" }, list: [{ id: "from-archive" }] },
       gateway: { auth: { token: "source-token" } }, // secret-scan-ok: test fixture
-      models: { providers: { acme: { apiKey: SECRET_SENTINEL, baseUrl: "https://acme.example" } } }, // secret-scan-ok: test fixture
+      // An older build's archive: a redacted header, and the retired inline key
+      // (a Vault reference, which redaction keeps) that the merge drops.
+      models: {
+        providers: {
+          acme: {
+            apiKey: { source: "vault", provider: "player-one", id: "fixture-acme-item" },
+            headers: { "X-Tenant": SECRET_SENTINEL }, // secret-scan-ok: test fixture
+            baseUrl: "https://acme.example",
+          },
+        },
+      },
     }),
   );
   write(
@@ -144,7 +154,7 @@ function seedLive(): void {
   liveConfig = {
     gateway: { auth: { token: "target-token" }, port: 18789 }, // secret-scan-ok: test fixture
     agents: { defaults: { model: "fresh-model" }, list: [{ id: "main" }, { id: "restored-agent" }] },
-    models: { providers: { acme: { apiKey: "target-key" } } },
+    models: { providers: { acme: { headers: { "X-Tenant": "target-header" } } } }, // secret-scan-ok: inert fixture
   };
 }
 
@@ -184,8 +194,11 @@ function assertFinished(): void {
   });
   // Instance-bound: the target's gateway config stays, the source's never lands.
   expect(liveConfig.gateway).toEqual({ auth: { token: "target-token" }, port: 18789 }); // secret-scan-ok: test fixture
-  // A redacted secret keeps the live value rather than landing as the sentinel.
-  expect(liveConfig.models).toEqual({ providers: { acme: { apiKey: "target-key", baseUrl: "https://acme.example" } } });
+  // A redacted secret keeps the live value rather than landing as the sentinel,
+  // and the archive's retired inline provider key never lands (phase 7).
+  expect(liveConfig.models).toEqual({
+    providers: { acme: { headers: { "X-Tenant": "target-header" }, baseUrl: "https://acme.example" } }, // secret-scan-ok: inert fixture
+  });
 
   const prefs = databases["1p.db"].prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all();
   expect(prefs).toEqual([
@@ -445,8 +458,10 @@ describe("mergeStagedConfigKeys", () => {
   });
 
   it("never writes the redaction sentinel: a redacted value keeps the target's, or is dropped", () => {
+    // A provider's header is the model-provider secret sample: its inline
+    // apiKey is retired and stripped on restore (one-provider-connection, phase 7).
     const live: Record<string, unknown> = {
-      models: { providers: { acme: { apiKey: "target-key" } } },
+      models: { providers: { acme: { headers: { "X-Tenant": "target-header" } } } }, // secret-scan-ok: inert fixture
       env: { vars: { KEEP: "target" } },
       tools: { web: { keys: ["target-a"] } },
     };
@@ -455,8 +470,8 @@ describe("mergeStagedConfigKeys", () => {
       {
         models: {
           providers: {
-            acme: { apiKey: SECRET_SENTINEL, baseUrl: "https://acme.example" }, // secret-scan-ok: test credential plumbing
-            other: { apiKey: SECRET_SENTINEL },
+            acme: { headers: { "X-Tenant": SECRET_SENTINEL }, baseUrl: "https://acme.example" }, // secret-scan-ok: test credential plumbing
+            other: { headers: { "X-Tenant": SECRET_SENTINEL } }, // secret-scan-ok: test credential plumbing
           },
         },
         env: SECRET_SENTINEL,
@@ -466,7 +481,12 @@ describe("mergeStagedConfigKeys", () => {
       ["models", "env", "tools", "plugins"],
     );
     expect(live).toEqual({
-      models: { providers: { acme: { apiKey: "target-key", baseUrl: "https://acme.example" }, other: {} } },
+      models: {
+        providers: {
+          acme: { headers: { "X-Tenant": "target-header" }, baseUrl: "https://acme.example" }, // secret-scan-ok: inert fixture
+          other: { headers: {} },
+        },
+      },
       env: { vars: { KEEP: "target" } },
       tools: { web: { keys: ["target-a"] }, search: { keys: ["plain"] } },
       plugins: { entries: { x: {} } },
@@ -500,5 +520,103 @@ describe("mergeStagedConfigKeys", () => {
       "tools",
     ]);
     expect(again).toEqual(live);
+  });
+
+  it("drops memory search's retired key settings from an older build's archive, so the merge still applies", () => {
+    const live: Record<string, unknown> = { agents: { list: [{ id: "main" }] } };
+    const staged = {
+      agents: {
+        defaults: {
+          memorySearch: {
+            provider: "gemini",
+            remote: {
+              apiKey: { source: "vault", provider: "player-one", id: "fixture-item" },
+              baseUrl: "https://proxy.example/v1",
+              batch: { enabled: true },
+            },
+          },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["agents"]);
+    expect(live).toEqual({
+      agents: {
+        defaults: { memorySearch: { provider: "gemini", remote: { batch: { enabled: true } } } },
+        list: [{ id: "main" }],
+      },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.agents.defaults.memorySearch.remote.apiKey).toEqual({
+      source: "vault",
+      provider: "player-one",
+      id: "fixture-item",
+    });
+  });
+
+  it("drops web search's retired key and endpoint settings from an older build's archive, so the merge still applies", () => {
+    const vaultRef = { source: "vault", provider: "player-one", id: "fixture-search-item" };
+    const live: Record<string, unknown> = {};
+    const staged = {
+      tools: {
+        web: {
+          search: { provider: "gemini", apiKey: "fixture-inert-key", gemini: { apiKey: vaultRef, model: "m" } }, // secret-scan-ok: inert fixture
+          fetch: { firecrawl: { apiKey: vaultRef, baseUrl: "https://proxy.example", onlyMainContent: true } },
+        },
+      },
+      plugins: {
+        entries: {
+          tavily: { enabled: true, config: { webSearch: { apiKey: vaultRef } } },
+          perplexity: { config: { webSearch: { apiKey: "fixture-inert-key", model: "sonar" } } }, // secret-scan-ok: inert fixture
+          brave: { config: { webSearch: { baseUrl: "https://proxy.example", mode: "web" } } },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["tools", "plugins"]);
+    expect(live).toEqual({
+      tools: {
+        web: {
+          search: { provider: "gemini", gemini: { model: "m" } },
+          fetch: { firecrawl: { onlyMainContent: true } },
+        },
+      },
+      plugins: {
+        entries: {
+          tavily: { enabled: true, config: {} },
+          perplexity: { config: {} },
+          brave: { config: { webSearch: { mode: "web" } } },
+        },
+      },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.plugins.entries.tavily.config.webSearch.apiKey).toEqual(vaultRef);
+    expect(staged.tools.web.search.apiKey).toBe("fixture-inert-key");
+  });
+
+  it("drops media's and image generation's retired endpoint and header settings from an older build's archive", () => {
+    const live: Record<string, unknown> = {};
+    const staged = {
+      tools: {
+        media: {
+          audio: {
+            language: "de",
+            baseUrl: "https://proxy.example",
+            models: [{ provider: "deepgram", headers: { "X-Token": "fixture-inert-token" } }], // secret-scan-ok: inert fixture
+          },
+        },
+      },
+      models: {
+        providers: {
+          myimages: { baseUrl: "https://a.example/v1", imageBaseUrl: "https://proxy.example/v1", models: [] },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["tools", "models"]);
+    expect(live).toEqual({
+      tools: { media: { audio: { language: "de", models: [{ provider: "deepgram" }] } } },
+      models: { providers: { myimages: { baseUrl: "https://a.example/v1", models: [] } } },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.tools.media.audio.baseUrl).toBe("https://proxy.example");
+    expect(staged.models.providers.myimages.imageBaseUrl).toBe("https://proxy.example/v1");
   });
 });

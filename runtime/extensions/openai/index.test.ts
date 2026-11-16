@@ -162,7 +162,6 @@ function createLiveTtsConfig(): ResolvedTtsConfig {
       allowSeed: true,
     },
     elevenlabs: {
-      baseUrl: "https://api.elevenlabs.io",
       voiceId: "",
       modelId: "eleven_multilingual_v2",
       voiceSettings: {
@@ -174,8 +173,6 @@ function createLiveTtsConfig(): ResolvedTtsConfig {
       },
     },
     openai: {
-      apiKey: OPENAI_API_KEY,
-      baseUrl: "https://api.openai.com/v1",
       model: "gpt-4o-mini-tts",
       voice: "alloy",
     },
@@ -319,12 +316,14 @@ describeLive("openai plugin live", () => {
     const cfg = createLiveConfig();
     const ttsConfig = createLiveTtsConfig();
 
+    // The speech provider speaks on the connection the core hands it (one-provider-connection, phase 6).
     // oxlint-disable-next-line typescript/no-explicit-any
     const synthesized = await (speechProvider as any).synthesize({
       text: "Player One integration test OK.",
       cfg,
       config: ttsConfig,
       target: "audio-file",
+      connection: { apiKey: OPENAI_API_KEY, baseUrl: "https://api.openai.com/v1" }, // secret-scan-ok: the live test's own key, read by name
     });
 
     // oxlint-disable-next-line typescript/no-explicit-any

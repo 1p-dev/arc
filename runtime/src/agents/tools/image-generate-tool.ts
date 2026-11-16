@@ -10,13 +10,16 @@ import {
   IMAGE_GENERATION_MAX_INPUT_IMAGES,
   type ImageGenerationRequestShape,
 } from "../../image-generation/capabilities.js";
+import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import {
   discoverCustomImageModels,
+  isKnownNonImageProvider,
   isOpenAiCompatibleImageConnection,
 } from "../../image-generation/openai-compatible-provider.js";
 import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
 import {
   generateImage,
+  isImageGenerationProviderConnected,
   listRuntimeImageGenerationProviders,
   resolveImageGenerationSelectionPlan,
   type ImageGenerationSelectionPlan,
@@ -30,24 +33,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getImageMetadata } from "../../media/image-ops.js";
 import { saveMediaBuffer } from "../../media/store.js";
 import { loadWebMedia } from "../../media/web-media.js";
-import { getProviderEnvVars } from "../../secrets/provider-env-vars.js";
 import { resolveGeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { resolveUserPath } from "../../utils.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
-import {
-  applyImageGenerationModelConfigDefaults,
-  createProtectedMediaSourceReadFile,
-  resolveMediaToolLocalRoots,
-} from "./media-tool-shared.js";
-import {
-  buildToolModelConfigFromCandidates,
-  coerceToolModelConfig,
-  hasAuthForProvider,
-  hasToolModelConfig,
-  resolveDefaultModelRef,
-  type ToolModelConfig,
-} from "./model-config.helpers.js";
+import { createProtectedMediaSourceReadFile, resolveMediaToolLocalRoots } from "./media-tool-shared.js";
+import { type ToolModelConfig } from "./model-config.helpers.js";
 import {
   resolveSandboxedBridgeMediaPath,
   type AnyAgentTool,
@@ -120,55 +111,30 @@ const ImageGenerateToolSchema = Type.Object({
   ),
 });
 
-function getImageGenerationProviderAuthEnvVars(providerId: string): string[] {
-  return getProviderEnvVars(providerId);
+/**
+ * Whether an image provider can generate now: its connection serves (the
+ * provider access seam), or for the ChatGPT sign-in adapter its sign-in. A key
+ * in the environment or the config never counts (plan one-provider-connection,
+ * phase 5).
+ */
+function isConnected(provider: ImageGenerationProvider, cfg: PlayerOneConfig | undefined, agentDir?: string): boolean {
+  return isImageGenerationProviderConnected({ provider, cfg, agentDir });
 }
 
-function resolveImageGenerationModelCandidates(cfg: PlayerOneConfig | undefined): Array<string | undefined> {
-  const providerDefaults = new Map<string, string>();
-  for (const provider of listRuntimeImageGenerationProviders({ config: cfg })) {
-    const providerId = provider.id.trim();
-    const modelId = provider.defaultModel?.trim();
-    if (!providerId || !modelId || providerDefaults.has(providerId)) {
-      continue;
-    }
-    providerDefaults.set(providerId, `${providerId}/${modelId}`);
-  }
-
-  const defaultProvider = resolveDefaultModelRef(cfg)?.provider;
-  const orderedProviders = [
-    ...(defaultProvider ? [defaultProvider] : []),
-    "openai",
-    "google",
-    ...providerDefaults.keys(),
-  ];
-  const orderedRefs: string[] = [];
-  const seen = new Set<string>();
-  for (const providerId of orderedProviders) {
-    const ref = providerDefaults.get(providerId);
-    if (!ref || seen.has(ref)) {
-      continue;
-    }
-    seen.add(ref);
-    orderedRefs.push(ref);
-  }
-  return orderedRefs;
-}
-
+/**
+ * The image-generation models that can serve now, in the Image Models routable
+ * list's order (image-generation/image-kind.ts): the one order for the kind,
+ * whatever the chat model is. Null when none can.
+ */
 export function resolveImageGenerationModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
   agentDir?: string;
 }): ToolModelConfig | null {
-  const explicit = coerceToolModelConfig(params.cfg?.agents?.defaults?.imageGenerationModel);
-  if (hasToolModelConfig(explicit)) {
-    return explicit;
-  }
-  return buildToolModelConfigFromCandidates({
-    explicit,
-    agentDir: params.agentDir,
-    cfg: params.cfg,
-    candidates: resolveImageGenerationModelCandidates(params.cfg),
-  });
+  const cfg = params.cfg ?? loadConfig();
+  const [primary, ...fallbacks] = imageGenerationKindOrder({ cfg, agentDir: params.agentDir }).candidates.map(
+    (row) => row.key,
+  );
+  return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : null;
 }
 
 function resolveAction(args: Record<string, unknown>): "generate" | "list" {
@@ -469,21 +435,18 @@ function buildImageGenerationUnconfiguredResult(cfg: PlayerOneConfig) {
   const providers = listRuntimeImageGenerationProviders({ config: cfg });
   const ids = providers.map((provider) => provider.id).join(", ");
   const text =
-    "Image generation is not configured: no image-generation provider has a key yet. " +
+    "Image generation is not configured: no image-generation provider is connected yet. " +
     (ids
-      ? `Connect one of these (${ids}) with the \`providers\` tool -- ask the user for the key in a secure prompt, then \`providers\` action=connect provider=<id>. It stores the key in auth-profiles and applies live. `
-      : "Connect an image-generation provider (openai, google, fal, xai, openrouter) with the `providers` tool. ") +
-    "Do NOT write the key into env or config via site_admin, and do not restart the gateway to pick it up. " +
+      ? `Connect one of these (${ids}) on the Accounts page (Admin → Accounts), or with the \`providers\` tool -- the user enters the key in a secure prompt, then \`providers\` action=connect provider=<id>. It applies live. `
+      : "Connect an image-generation provider on the Accounts page (Admin → Accounts), or with the `providers` tool. ") +
+    "A key in the environment or the config is never used: do NOT write one there via site_admin, and do not restart the gateway to pick it up. " +
     'Run this tool with action="list" for provider + model details. ' +
     "Tell the user a provider needs connecting; do not retry image_generate until one is.";
   return {
     content: [{ type: "text" as const, text }],
     details: {
       unconfigured: true,
-      providers: providers.map((provider) => ({
-        id: provider.id,
-        authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
-      })),
+      providers: providers.map((provider) => ({ id: provider.id })),
     },
   };
 }
@@ -500,10 +463,6 @@ export function createImageGenerateTool(options?: {
   agentId?: string;
 }): AnyAgentTool {
   const cfg = options?.config ?? loadConfig();
-  const imageGenerationModelConfig = resolveImageGenerationModelConfigForTool({
-    cfg,
-    agentDir: options?.agentDir,
-  });
   // Attach image_generate UNCONDITIONALLY. Returning null when no provider/model
   // resolved (the old behaviour) dropped the tool from the runtime set while the
   // plugin still advertised it as loadable via tools_load: the model loaded it,
@@ -511,9 +470,7 @@ export function createImageGenerateTool(options?: {
   // forever (#91). Keeping it callable lets action="list" report the providers
   // and the auth vars to set, and lets action="generate" return a clear, actionable
   // "configure a provider" message instead of vanishing.
-  const effectiveCfg = imageGenerationModelConfig
-    ? (applyImageGenerationModelConfigDefaults(cfg, imageGenerationModelConfig) ?? cfg)
-    : cfg;
+  const effectiveCfg = cfg;
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
     sessionKey: options?.sessionKey,
@@ -534,7 +491,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the configured or inferred image-generation model. Set agents.defaults.imageGenerationModel.primary to pick a provider/model. If you want openai/*, google/*, fal/*, or another provider, configure that provider auth/API key first. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and auth hints. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the first model in the Image Models routable list that can serve, and the next when it fails; the operator orders that list on the Image Models page. The provider must be connected on the Accounts page (Admin → Accounts); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -545,12 +502,7 @@ export function createImageGenerateTool(options?: {
           ...(provider.label ? { label: provider.label } : {}),
           ...(provider.defaultModel ? { defaultModel: provider.defaultModel } : {}),
           models: provider.models ?? (provider.defaultModel ? [provider.defaultModel] : []),
-          authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
-          connected: hasAuthForProvider({
-            provider: provider.id,
-            agentDir: options?.agentDir,
-            cfg: effectiveCfg,
-          }),
+          connected: isConnected(provider, effectiveCfg, options?.agentDir),
           capabilities: provider.capabilities,
         }));
         const lines = providers.flatMap((provider) => {
@@ -572,26 +524,28 @@ export function createImageGenerateTool(options?: {
           }
           const modelLine = provider.models.length > 0 ? `models: ${provider.models.join(", ")}` : "models: unknown";
           return [
-            `${provider.id}${provider.defaultModel ? ` (default ${provider.defaultModel})` : ""} -- ${provider.connected ? "configured with key" : "needs key configuration"}`,
+            `${provider.id}${provider.defaultModel ? ` (default ${provider.defaultModel})` : ""} -- ${provider.connected ? "connected" : "not connected"}`,
             `  ${modelLine}`,
             ...(provider.connected
               ? []
-              : [`  to configure: connect ${provider.id} with the \`providers\` tool (or Settings -> Providers)`]),
+              : [
+                  `  to connect: ${provider.id} on the Accounts page (Admin → Accounts), or with the \`providers\` tool`,
+                ]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
         });
-        // Lead with which built-in providers can actually generate RIGHT NOW (a
-        // key in env OR an auth profile connected via Settings -> Providers) so the
-        // agent pins a usable one instead of a "needs key configuration" provider.
+        // Lead with which built-in providers can actually generate RIGHT NOW (their
+        // connection, made on Admin → Accounts, can serve) so the agent pins
+        // a usable one instead of a provider that is not connected.
         const configuredIds = providers.filter((provider) => provider.connected).map((p) => p.id);
         const unconfiguredIds = providers.filter((provider) => !provider.connected).map((p) => p.id);
         lines.unshift(
           configuredIds.length > 0
-            ? `Only providers "configured with key" can generate now (${configuredIds.join(", ")}).` +
-                (unconfiguredIds.length > 0 ? ` These "need key configuration": ${unconfiguredIds.join(", ")}.` : "") +
-                ` Pin a model only from a configured provider, or omit "model" to auto-pick one.`
-            : `No built-in providers are "configured with key" yet (need key configuration: ${unconfiguredIds.join(", ")}). ` +
-                `Connect one with the \`providers\` tool (ask the user for the key, then action=connect provider=<id>); do not keep retrying unconfigured providers.`,
+            ? `Only "connected" providers can generate now (${configuredIds.join(", ")}).` +
+                (unconfiguredIds.length > 0 ? ` These are "not connected": ${unconfiguredIds.join(", ")}.` : "") +
+                ` Pin a model only from a connected provider, or omit "model" to auto-pick one.`
+            : `No built-in providers are "connected" yet (not connected: ${unconfiguredIds.join(", ")}). ` +
+                `Connect one on the Accounts page, or with the \`providers\` tool (the user enters the key, then action=connect provider=<id>); do not keep retrying providers that are not connected.`,
         );
         // Custom OpenAI-compatible connections (a baseUrl we have no built-in
         // adapter for): discover their LIVE model list via GET {baseUrl}/models,
@@ -601,13 +555,15 @@ export function createImageGenerateTool(options?: {
         const builtInIds = new Set(providers.map((provider) => provider.id));
         const cfgProviders = (effectiveCfg?.models?.providers ?? {}) as Record<
           string,
-          { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined
+          { baseUrl?: string; api?: string } | undefined
         >;
         // Only OpenAI-compatible custom connections speak the OpenAI Images API
         // (shared predicate with the registry fallback; skips ollama-native /
-        // anthropic / etc. unless an explicit imageBaseUrl opts them in).
+        // anthropic / etc.).
+        // A built-in embedding, search or transcription provider is not a custom image connection either.
         const customIds = Object.keys(cfgProviders).filter(
-          (id) => !builtInIds.has(id) && isOpenAiCompatibleImageConnection(cfgProviders[id]),
+          (id) =>
+            !builtInIds.has(id) && !isKnownNonImageProvider(id) && isOpenAiCompatibleImageConnection(cfgProviders[id]),
         );
         const discoveries = await Promise.all(
           customIds.map(async (id) => ({
@@ -622,9 +578,6 @@ export function createImageGenerateTool(options?: {
         const customDetails: Array<Record<string, unknown>> = [];
         const skipped: string[] = [];
         for (const { id, discovered } of discoveries) {
-          if (!discovered) {
-            continue;
-          }
           if (discovered.imageModels.length > 0) {
             lines.push(
               `${id} (custom OpenAI-compatible @ ${discovered.baseUrl})`,
@@ -663,13 +616,19 @@ export function createImageGenerateTool(options?: {
       // cannot produce an image. Return a clear, terminal, actionable result (NOT a
       // thrown error) so the model stops and relays the fix to the user instead of
       // looping on tools_load (#91).
-      if (!imageGenerationModelConfig) {
+      const model = readStringParam(params, "model");
+      if (model && !parseImageGenerationModelRef(model)) {
+        throw new ToolInputError('model must be "provider/model", for example "openai/gpt-image-2"; see action="list"');
+      }
+      // Asked when the call runs, not when the tool is built: the lists and the connections change between the two.
+      // A call that names its model is a choice on purpose, which works from the Not routable list too: only an
+      // unnamed call needs a row of the routable list that can serve.
+      if (!model && !resolveImageGenerationModelConfigForTool({ cfg: effectiveCfg, agentDir: options?.agentDir })) {
         return buildImageGenerationUnconfiguredResult(effectiveCfg);
       }
 
       const prompt = readStringParam(params, "prompt", { required: true });
       const imageInputs = normalizeReferenceImages(params);
-      const model = readStringParam(params, "model");
       const allowFallback = (params as { allowFallback?: unknown }).allowFallback === true;
       const filename = readStringParam(params, "filename");
       const size = readStringParam(params, "size");
@@ -722,14 +681,7 @@ export function createImageGenerateTool(options?: {
         // failure, and the pinned model is never silently substituted.
         const pinnedRef = parseImageGenerationModelRef(model);
         const pinnedProvider = pinnedRef ? getImageGenerationProvider(pinnedRef.provider, effectiveCfg) : undefined;
-        if (
-          pinnedProvider &&
-          hasAuthForProvider({
-            provider: pinnedProvider.id,
-            agentDir: options?.agentDir,
-            cfg: effectiveCfg,
-          })
-        ) {
+        if (pinnedProvider && isConnected(pinnedProvider, effectiveCfg, options?.agentDir)) {
           // Validate planRequest, not request: an INFERRED resolution is not a
           // caller override, so it must not fail a pinned model that lacks
           // resolution support (the runtime drops the hint for that model).

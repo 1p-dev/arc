@@ -177,3 +177,17 @@ export function useHarnessKeyChoice(initial = "") {
 }
 
 export type HarnessKeyChoice = ReturnType<typeof useHarnessKeyChoice>;
+
+/**
+ * The existing key the page has chosen but holds no secret for, or null: no key
+ * is chosen, a new one is being made, or the chosen key's secret is held. It
+ * lets a tab that is not Access say which key is chosen and why its prompts
+ * still say `<your key>`, rather than looking as if nothing had been chosen.
+ */
+export function chosenKeyWithoutSecret(
+  choice: Pick<HarnessKeyChoice, "choice" | "held" | "heldRecords">,
+  keys: readonly HarnessKeyRecord[] | null,
+): HarnessKeyRecord | null {
+  if (choice.held || !choice.choice || choice.choice === NEW_KEY_CHOICE) return null;
+  return [...choice.heldRecords, ...(keys ?? [])].find((key) => key.id === choice.choice) ?? null;
+}

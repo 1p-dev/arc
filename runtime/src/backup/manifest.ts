@@ -210,6 +210,13 @@ export type ManifestProject = {
   parentSourceId?: string | null;
 };
 
+/**
+ * The project entity types an archive's project graph carries. `team` is a
+ * project entity type of the runtime but not of the archive in this version:
+ * a team's project links are left out of every export (`scope.ts`,
+ * `isCarriedMembership`), and its rows travel only in a full backup's
+ * `instance` part.
+ */
 export type ProjectEntityType = "agent" | "workspace" | "memory" | "job" | "flow" | "scheduled_task" | "contact_list";
 
 export const MANIFEST_GLOBAL_LINK_ENTITY_TYPES = [

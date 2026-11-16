@@ -377,7 +377,6 @@ describe("argv helpers", () => {
       ["node", "1p", "config", "unset", "update"],
       ["node", "1p", "models", "list"],
       ["node", "1p", "models", "status"],
-      ["node", "1p", "memory", "status"],
       ["node", "1p", "update", "status", "--json"],
       ["node", "1p", "agent", "--message", "hi"],
     ] as const;

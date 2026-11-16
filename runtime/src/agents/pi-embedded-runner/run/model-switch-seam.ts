@@ -1,5 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../../auto-reply/thinking.js";
+import { createRunHandlers } from "./run-handlers.js";
 
 /**
  * An agent's own model switch, taking effect inside the running turn
@@ -29,39 +30,25 @@ import type { ThinkLevel } from "../../../auto-reply/thinking.js";
  */
 export type ModelSwitchTarget = { provider: string; model: string; thinkLevel?: ThinkLevel };
 
-/** What the switching tool learns: whether this turn takes the switch. */
-export type ModelSwitchOffer = { accepted: true } | { accepted: false; reason: "no_live_run" | "unchanged" };
+/**
+ * What the switching tool learns: whether this turn takes the switch.
+ * `compaction_pending`: the agent asked this turn to compact first
+ * (agent-compaction-seam.ts); the switch applies from the next run.
+ */
+export type ModelSwitchOffer =
+  | { accepted: true }
+  | { accepted: false; reason: "no_live_run" | "unchanged" | "compaction_pending" };
 
 type Handler = (target: ModelSwitchTarget) => ModelSwitchOffer;
 
-// On globalThis, as the yield triggers are: a bundle split must not leave the
-// tool and the attempt holding two different maps.
-const handlers = ((globalThis as Record<string, unknown>).__g1_runModelSwitchHandlers ??= new Map()) as Map<
-  string,
-  Handler
->;
+const handlers = createRunHandlers<Handler>("__g1_runModelSwitchHandlers");
 
-/**
- * Register a live attempt's handler under its session keys. Returns the
- * cleanup, which removes only this handler (a later attempt may own the key).
- */
-export function registerRunModelSwitch(sessionKeys: readonly string[], handler: Handler): () => void {
-  const keys = [...new Set(sessionKeys.filter((key) => key.trim().length > 0))];
-  for (const key of keys) {
-    handlers.set(key, handler);
-  }
-  return () => {
-    for (const key of keys) {
-      if (handlers.get(key) === handler) {
-        handlers.delete(key);
-      }
-    }
-  };
-}
+/** Register a live attempt's handler under its session keys; returns the cleanup. */
+export const registerRunModelSwitch = handlers.register;
 
 /** Offer a saved switch to the session's running turn. */
 export function offerRunModelSwitch(sessionKey: string, target: ModelSwitchTarget): ModelSwitchOffer {
-  const handler = handlers.get(sessionKey.trim());
+  const handler = handlers.find([sessionKey]);
   return handler ? handler(target) : { accepted: false, reason: "no_live_run" };
 }
 
@@ -139,6 +126,4 @@ export function isModelSwitchRequest(value: unknown): value is ModelSwitchReques
 }
 
 /** For tests. */
-export function resetRunModelSwitchHandlersForTests(): void {
-  handlers.clear();
-}
+export const resetRunModelSwitchHandlersForTests = handlers.clear;
