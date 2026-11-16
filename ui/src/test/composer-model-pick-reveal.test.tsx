@@ -307,6 +307,8 @@ describe("the trigger's room in the real composer (B63)", () => {
     // handoff and the accessible name in any room.
     expect(trigger().querySelector("[data-composer-effort-label]")).toHaveTextContent("High");
     // (The spans are flex items, so jsdom and Chrome both read "Row , High".)
-    expect(trigger()).toHaveAccessibleName(/^Model and effort: Mini-1 Row\s*, High$/);
+    // The chat is pinned, so the chip closes the name with what chose the
+    // model: the operator's own pick, since the pin is this tab's.
+    expect(trigger()).toHaveAccessibleName(/^Model and effort: Mini-1 Row\s*, High\s*, Your pick$/);
   });
 });
