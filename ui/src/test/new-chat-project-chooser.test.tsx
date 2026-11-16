@@ -106,6 +106,10 @@ describe("the New chat project chooser", () => {
     const launch = within(list).getByRole("button", { name: "Client Launch" });
     expect(launch.querySelector("svg")).not.toBeNull();
     expect(within(list).getByRole("button", { name: DEFAULT_PROJECT_NAME })).toBeInTheDocument();
+    // The heading and the list are one column, centred in the page.
+    const column = list.closest("[data-new-chat-column]");
+    expect(column).toHaveClass("mx-auto", "max-w-xl");
+    expect(column).toContainElement(screen.getByRole("heading", { name: "New chat" }));
     // Under All projects no row is the current one.
     expect(within(list).queryByRole("button", { current: true })).toBeNull();
 

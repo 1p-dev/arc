@@ -25,6 +25,7 @@ const phoneBrowser = await chromium.launch({
 });
 const SIZES = [
   ["desktop", 1280, 820, false],
+  ["wide", 1920, 1000, false],
   ["phone", 390, 844, true],
 ];
 const url = (theme, query = "") => `${base}/dev-cards/gallery-new-chat-project.html?theme=${theme}${query}`;
@@ -33,6 +34,11 @@ let failures = 0;
 async function measure(page, touch) {
   return page.evaluate((touch) => {
     const list = document.querySelector("[data-new-chat-project-list]");
+    const column = document.querySelector("[data-new-chat-column]")?.getBoundingClientRect();
+    const main = document.querySelector("[data-shell-page-column]")?.getBoundingClientRect();
+    const heading = document.querySelector("[data-new-chat-column] > :first-child")?.getBoundingClientRect();
+    const search = list?.querySelector("input")?.getBoundingClientRect();
+    const card = list?.getBoundingClientRect();
     const small = [];
     if (touch && list) {
       for (const el of list.querySelectorAll("button, input")) {
@@ -42,6 +48,15 @@ async function measure(page, touch) {
     }
     return {
       list: list ? Math.round(list.getBoundingClientRect().width) : null,
+      // The column's centre against the page column's: 0 when centred.
+      offCentre: column && main ? Math.round(column.left + column.width / 2 - (main.left + main.width / 2)) : null,
+      // The heading's text block and the card share the column's left edge.
+      headingLeft: heading && column ? Math.round(heading.left - column.left) : null,
+      cardLeft: card && column ? Math.round(card.left - column.left) : null,
+      // The search field is the card's first row.
+      searchTop: search && card ? Math.round(search.top - card.top) : null,
+      // The page scrolls a long list (the page column's own scroller, not the card).
+      pageScrolls: (() => { const s = document.querySelector(".page-backdrop"); return s ? s.scrollHeight > s.clientHeight : null; })(),
       rows: list ? list.querySelectorAll("[data-project-tree-depth]").length : 0,
       sidebarProject: document.querySelector("[data-testid='project-selector-trigger']")?.getAttribute("aria-label") ?? null,
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -76,6 +91,12 @@ for (const theme of ["light", "dark"]) {
       await page.goto(url(theme, "&projects=6"), { waitUntil: "networkidle" });
       await page.locator("[data-new-chat-project-list]").waitFor();
       await shoot("chooser");
+      // A long list: the page scrolls it, the search field at the card's top.
+      await page.goto(url(theme, "&projects=40"), { waitUntil: "networkidle" });
+      await page.locator("[data-new-chat-project-list]").waitFor();
+      await shoot("long");
+      await page.goto(url(theme, "&projects=6"), { waitUntil: "networkidle" });
+      await page.locator("[data-new-chat-project-list]").waitFor();
       await page.getByRole("button", { name: "Garden", exact: true }).click();
       await page.locator("[data-gallery-blank-chat]").waitFor();
       await shoot("picked");

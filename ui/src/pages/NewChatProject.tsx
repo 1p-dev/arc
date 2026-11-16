@@ -62,7 +62,9 @@ export default function NewChatProject() {
 
   return (
     <PageShell>
-      <div className="space-y-6">
+      {/* One column, centred in the page (Frank, 2026-11-16: "this can be centered"): the heading, left-aligned, over
+          the list at the same width. */}
+      <div data-new-chat-column className="mx-auto w-full max-w-xl space-y-6">
         <PageHeader
           icon={MessageSquarePlus}
           title="New chat"
@@ -85,7 +87,7 @@ export default function NewChatProject() {
             )}
           />
         ) : (
-          <section aria-label="Projects" data-new-chat-project-list className="max-w-xl">
+          <section aria-label="Projects" data-new-chat-project-list>
             <ProjectPickerPanel
               layout="page"
               projects={projects}
