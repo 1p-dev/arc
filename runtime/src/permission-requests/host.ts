@@ -209,8 +209,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // As the last step of adding the account writes it, or its Used for switches once that step is closed.
           const kinds = (change.routingKinds ?? [change.routingKind]).filter(isRoutingKind);
           const { switchOnAccountUses } = await import("../gateway/server-methods/providers-places.js");
-          if (!(await switchOnAccountUses(change.profileId, kinds))) {
+          const written = await switchOnAccountUses(change.profileId, kinds, { phrase: change.phrase });
+          if (written === "gone") {
             throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
+          }
+          if (written === "changed") {
+            throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);
           }
           return;
         }

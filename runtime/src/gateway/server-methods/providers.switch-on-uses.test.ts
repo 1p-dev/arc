@@ -83,7 +83,7 @@ describe("Allow on the use_for card", () => {
     await confirmAccountPlaces({ profileId: PROFILE, places, agentDir: viaStep });
 
     dirs.agentDir = viaCard;
-    expect(await switchOnAccountUses(PROFILE, ["transcription"])).toBe(true);
+    expect(await switchOnAccountUses(PROFILE, ["transcription"], { phrase: "pay_per_use" })).toBe("ok");
 
     expect(standing(viaCard)).toEqual(standing(viaStep));
     expect(standing(viaCard).stepOpen).toBe(false);
@@ -94,7 +94,9 @@ describe("Allow on the use_for card", () => {
   it("answers false and writes nothing for an account that is gone", async () => {
     dirs.agentDir = path.join(root, "gone");
     seed(dirs.agentDir);
-    expect(await switchOnAccountUses("openai:other", ["transcription"])).toBe(false);
+    expect(await switchOnAccountUses("openai:other", ["transcription"])).toBe("gone");
+    // The account billed otherwise than the card said: nothing is written, and the card says to ask again.
+    expect(await switchOnAccountUses(PROFILE, ["transcription"], { phrase: "in_your_plan" })).toBe("changed");
     expect(standing(dirs.agentDir).stepOpen).toBe(true);
   });
 });

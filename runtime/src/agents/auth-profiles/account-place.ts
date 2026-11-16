@@ -141,10 +141,17 @@ export async function placeAccountForAllowedModel(params: {
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
+      const now = params.now ?? Date.now();
+      // Only the accounts that serve the kind count, and only one the operator has not switched off is placed.
       const ids = profileIdsOfProvider(store, provider).filter(
-        (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], params.now ?? Date.now()),
+        (id) =>
+          !isOperatorDisableActive(store.operatorDisabled?.[id], now) &&
+          servedKindsOfStoredProfile(store, id).includes(params.kind),
       );
-      if (ids.length === 0 || providerHasAccountOn(store, provider, params.kind, params.now ?? Date.now())) {
+      const on = ids.some(
+        (id) => resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(store, id, params.kind) }).routable,
+      );
+      if (ids.length === 0 || on) {
         return false;
       }
       const order = store.order?.[provider] ?? [];

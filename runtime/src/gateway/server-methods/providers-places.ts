@@ -93,18 +93,30 @@ async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
  * (the step then closes, and a held use the card did not name stays off), or as its Used for switches do once it is
  * closed. Returns false when the account is gone.
  */
-export async function switchOnAccountUses(profileId: string, kinds: readonly RoutableKind[]): Promise<boolean> {
+export async function switchOnAccountUses(
+  profileId: string,
+  kinds: readonly RoutableKind[],
+  shown?: { phrase?: string },
+): Promise<"ok" | "gone" | "changed"> {
   const agentDir = resolvePlayerOneCodingAgentDir();
+  // Asked again at Allow: the card was raised a while ago, and the account under its id may have changed since.
+  const rows = accountUsedFor({ store: store(), profileId });
+  if (!rows) {
+    return "gone";
+  }
+  if (kinds.some((kind) => !rows.some((row) => row.kind === kind && (!shown?.phrase || row.phrase === shown.phrase)))) {
+    return "changed";
+  }
   if (store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined) {
     const places = Object.fromEntries(kinds.map((kind) => [kind, "routable" as const]));
     const result = await confirmAccountPlaces({ profileId, places, agentDir });
     if (!result.found) {
-      return false;
+      return "gone";
     }
   } else {
     for (const kind of kinds) {
       if (!(await placeAccountForKind({ profileId, kind, place: "routable", agentDir })).found) {
-        return false;
+        return "gone";
       }
     }
   }
@@ -113,7 +125,7 @@ export async function switchOnAccountUses(profileId: string, kinds: readonly Rou
   placeLog.info(
     `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kinds.join(",")} place=routable via=card`,
   );
-  return true;
+  return "ok";
 }
 
 export const providerPlacesHandlers: GatewayRequestHandlers = {

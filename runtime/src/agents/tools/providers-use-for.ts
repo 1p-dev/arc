@@ -170,7 +170,7 @@ export async function executeUseFor(
       operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey: ctx.sessionKey, agentId: ctx.agentId },
     });
     if (!asking.ok) {
-      return err("operator_only", asking.message);
+      return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
     }
     return ok({
       profileId,
