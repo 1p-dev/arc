@@ -7,7 +7,8 @@ import {
 import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
-import { appendJournalEntry, type JournalServiceDeps } from "./service.js";
+import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
+import { appendJournalEntry, defaultJournalServiceDeps, type JournalServiceDeps } from "./service.js";
 
 /**
  * The journal's system-written task events: when a teammate session's run
@@ -26,6 +27,13 @@ import { appendJournalEntry, type JournalServiceDeps } from "./service.js";
  * session's own row. It is keyed on the session and its run, the key its
  * manager's notice of the end carries (`agents/session-end-notice.ts`), so a
  * run's end told twice is written once.
+ *
+ * A row for each piece of work, not for each turn (protocol test 4: 26 of a
+ * run's 39 rows were a start and a finish for every turn of four sessions):
+ * a session's start once, its finish once, and a stop, a failure or a timeout
+ * whenever it comes, each read against the session's last such row
+ * (`startsOrEndsWork`). The rows are marked as the runtime's, and reads leave
+ * them out unless they ask for them.
  *
  * A convenience: a failure is logged and never reaches the run.
  */
@@ -53,10 +61,10 @@ const STUCK_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
 export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   const phase = event.data?.phase;
   if (phase === "start") {
-    return { note: "Started a task.", urgency: "routine", status: "active" };
+    return { note: NOTES.started, urgency: "routine", status: "active" };
   }
   if (phase === "error") {
-    return { note: "Stuck: the run failed.", urgency: "notable", status: "failed" };
+    return { note: NOTES.failed, urgency: "notable", status: "failed" };
   }
   if (phase !== "end") {
     return null;
@@ -64,21 +72,19 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   if (event.data?.aborted === true) {
     const reason = readAbortReason(event.data.abortReason);
     if (reason === "sessions_yield") {
-      return { note: "Handed off: paused for another task.", urgency: "routine", status: "waiting" };
+      return { note: NOTES.handedOff, urgency: "routine", status: "waiting" };
     }
     if (isStopAbortReason(reason)) {
-      return { note: "Stopped.", urgency: "routine", status: "stopped" };
+      return { note: NOTES.stopped, urgency: "routine", status: "stopped" };
     }
     // A superseded run, a dropped connection, a disk safeguard and the like
     // are not the task being stuck: nothing is recorded for them.
-    return STUCK_REASONS.has(reason)
-      ? { note: "Stuck: the run timed out.", urgency: "notable", status: "blocked" }
-      : null;
+    return STUCK_REASONS.has(reason) ? { note: NOTES.timedOut, urgency: "notable", status: "blocked" } : null;
   }
   if (event.data?.stopReason === "aborted") {
-    return { note: "Stopped.", urgency: "routine", status: "stopped" };
+    return { note: NOTES.stopped, urgency: "routine", status: "stopped" };
   }
-  return { note: "Finished the task.", urgency: "routine", status: "completed" };
+  return { note: NOTES.finished, urgency: "routine", status: "completed" };
 }
 
 /** What a run's end is for the session's manager (`agents/session-end-notice.ts`). */
@@ -123,6 +129,26 @@ export function isPlacedTeammate(entry: Pick<SessionEntry, "arcTeam" | "role"> |
   return Boolean(entry?.arcTeam?.trim() && entry.role?.trim());
 }
 
+/**
+ * Whether a run's task event starts or ends a piece of work, against the
+ * status of the session's last runtime row: a start when the session has
+ * none, or its last was cut short (stopped, failed, stuck); a hand-off or a
+ * finish only after a start; a stop, a failure or a timeout always. A second
+ * turn's start and finish after a finish are the same piece of work.
+ */
+export function startsOrEndsWork(previous: JournalStatus | null, next: JournalStatus): boolean {
+  switch (next) {
+    case "active":
+      return previous === null || previous === "stopped" || previous === "failed" || previous === "blocked";
+    case "waiting":
+      return previous === "active";
+    case "completed":
+      return previous === "active" || previous === "waiting";
+    default:
+      return true;
+  }
+}
+
 export async function writeLifecycleTaskEvent(
   params: {
     sessionKey: string;
@@ -141,6 +167,10 @@ export async function writeLifecycleTaskEvent(
     return;
   }
   try {
+    const journal = deps ?? defaultJournalServiceDeps();
+    if (!startsOrEndsWork(journal.store.latestRuntimeStatus(params.sessionKey), taskEvent.status)) {
+      return;
+    }
     const written = await appendJournalEntry(
       {
         sessionKey: params.sessionKey,
@@ -152,8 +182,9 @@ export async function writeLifecycleTaskEvent(
           note: taskEvent.note,
         },
         idemKey: params.event.runId ? `${params.sessionKey}:${params.event.runId}` : null,
+        runtime: true,
       },
-      deps,
+      journal,
     );
     if (!written.ok) {
       logWarn(`journal: task event not written for a session (${written.code})`);

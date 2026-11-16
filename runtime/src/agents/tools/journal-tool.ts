@@ -47,7 +47,8 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
   "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
   "Every entry is stamped with its writer's project too, and every read keeps to your chat's project unless project names another (its id or exact name) or says all, which an arc over several projects needs. " +
-  "A task's status is its latest entry's: write a new entry with the same taskId to change it (entries are never edited). A read shows currentStatus on an entry a later one of its task superseded, and a status read keeps only each task's latest entry, so status waiting is what still waits. " +
+  "A task's status is its latest entry's: write a new entry with the same taskId to change it (entries are never edited), and give every entry about a piece of work its taskId so the latest says where it stands. A read shows each task's latest entry only, so status waiting is what still waits; history true adds the entries a later one superseded, each with its task's currentStatus. " +
+  "A read also leaves out the runtime's own rows (a teammate's start, and the finish, hand-off, stop or stuck run that ends its work); runtime true adds them. " +
   "A result with nextCursor has more: pass it back as cursor.";
 
 /** The tool's arguments, which a coding harness's `journal` on the Player One MCP takes too (`mcp-server/tools/session-arc.ts`). */
@@ -57,8 +58,7 @@ export const JournalInput = Type.Object(
       description: "write: add an entry for this session. read: list entries.",
     }),
     status: optionalStringEnum(JOURNAL_STATUSES, {
-      description:
-        "write (required): where this session's work stands. read: only entries with this status, each task by its latest entry.",
+      description: "write (required): where this session's work stands. read: only entries with this status.",
     }),
     kind: optionalStringEnum(JOURNAL_KINDS, {
       description: "write (required): status or event. read: only entries of this kind.",
@@ -143,7 +143,17 @@ export const JournalInput = Type.Object(
         description: `read: at most this many entries (default ${JOURNAL_LIMITS.defaultLimit}).`,
       }),
     ),
-    cursor: Type.Optional(Type.String({ maxLength: 32, description: "read: the next value of a previous read." })),
+    runtime: Type.Optional(
+      Type.Boolean({
+        description: "read: true adds the runtime's own rows of each teammate's work starting and ending.",
+      }),
+    ),
+    history: Type.Optional(
+      Type.Boolean({ description: "read: true adds the entries a later entry of their task superseded." }),
+    ),
+    cursor: Type.Optional(
+      Type.String({ maxLength: 32, description: "read: the nextCursor value of a previous read." }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -163,6 +173,8 @@ const READ_ONLY: readonly string[] = [
   "division",
   "role",
   "text",
+  "runtime",
+  "history",
   "limit",
   "cursor",
 ];
@@ -204,6 +216,7 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     ...(entry.arc ? { arc: entry.arc } : {}),
     status: entry.status,
     ...(entry.currentStatus ? { currentStatus: entry.currentStatus } : {}),
+    ...(entry.runtime ? { runtime: true } : {}),
     ...(entry.taskId ? { taskId: entry.taskId } : {}),
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
     note: entry.note,

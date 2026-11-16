@@ -118,6 +118,35 @@ describe("entries written before projects were stamped", () => {
     ]);
   });
 
+  it("an upgraded file marks the runtime's own rows written before, by their fixed notes, and nothing else", () => {
+    open = new DatabaseSync(oldFile());
+    open.exec(`
+      INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale)
+        VALUES (4, 'w1', '${W1}', 'agent:main:main', 'active', 'Started a task.', 'event', 'task'),
+               (5, 'w1', '${W1}', 'agent:main:main', 'completed', 'Finished the task.', 'event', 'task'),
+               (6, 'w1', '${W1}', 'agent:main:main', 'stopped', 'Stopped.', 'status', 'task');
+      INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale, task_id)
+        VALUES (7, 'w1', '${W1}', 'agent:main:main', 'active', 'Started a task.', 'event', 'task', 'T-1');
+    `);
+    ensureJournalSchema(open);
+    expect(open.prepare("SELECT at, runtime FROM journal_entries ORDER BY at").all()).toEqual([
+      { at: 1, runtime: 0 },
+      { at: 2, runtime: 0 },
+      { at: 3, runtime: 0 },
+      { at: 4, runtime: 1 },
+      { at: 5, runtime: 1 },
+      // A status, and an event about a named task, are an agent's, whatever their words.
+      { at: 6, runtime: 0 },
+      { at: 7, runtime: 0 },
+    ]);
+    // Once: an agent's row with those words written after the upgrade stays its own.
+    open.exec(`INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale)
+      VALUES (8, 'w1', '${W1}', 'agent:main:main', 'stopped', 'Stopped.', 'event', 'task')`);
+    open.exec("PRAGMA user_version = 4");
+    ensureJournalSchema(open);
+    expect(open.prepare("SELECT runtime FROM journal_entries WHERE at = 8").get()).toEqual({ runtime: 0 });
+  });
+
   it("one left untagged is read only by a read of every project", () => {
     const { db: journal, store } = memoryJournal();
     journal

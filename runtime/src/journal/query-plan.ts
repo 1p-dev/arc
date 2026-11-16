@@ -45,6 +45,8 @@ export type JournalRow = {
   arc: string | null;
   /** The project the writer's session was filed under; null on an entry not yet tagged. */
   project: string | null;
+  /** 1 on the runtime's own task rows, else 0. */
+  runtime: number;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -59,9 +61,9 @@ export type JournalScanPlan = {
 };
 
 const COLUMNS =
-  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project";
+  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc, project, runtime";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc, e.project, e.runtime";
 
 /** The walks that go through a side table, joined back to the entry: a file name, or a team. */
 const SIDE_WALKS = {
@@ -176,6 +178,7 @@ function keepFor(
     (team === null || parseJournalTeams(row.teams).includes(team)) &&
     (filters.role === null || row.role === filters.role) &&
     (filters.kind === null || row.kind === filters.kind) &&
+    (filters.runtime || row.runtime === 0) &&
     (minScale === 0 || JOURNAL_SCALES.indexOf(row.scale as never) >= minScale) &&
     (minUrgency === 0 || JOURNAL_URGENCIES.indexOf(row.urgency as never) >= minUrgency) &&
     (filters.arc === null || row.arc === filters.arc) &&

@@ -110,6 +110,10 @@ export type JournalReadFilters = {
   team: string | null;
   role: ArcRole | null;
   text: string | null;
+  /** Include the runtime's own task rows, which a read leaves out by default. */
+  runtime: boolean;
+  /** Include entries a later one of their task superseded; a read shows each task's latest only by default. */
+  history: boolean;
   limit: number;
   cursor: JournalCursor | null;
 };

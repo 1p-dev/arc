@@ -160,12 +160,13 @@ describe("a blurb recorded in the journal", () => {
     // The answer reaches the requester, which journals it answered under the same id.
     const later = arcServiceDeps(deps.store, () => 2_000);
     await write(later, ARC.worker1, { ...blurb, status: "completed", note: "Answered: email." });
-    expect(
-      read(later, ARC.manager, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => [
+    const answered = (raw: Record<string, unknown>) =>
+      read(later, ARC.manager, { taskId: "R-a1b2", scope: "tree", ...raw }).page.entries.map((entry) => [
         entry.status,
         entry.currentStatus,
-      ]),
-    ).toEqual([
+      ]);
+    expect(answered({})).toEqual([["completed", null]]);
+    expect(answered({ history: true })).toEqual([
       ["completed", null],
       ["waiting", "completed"],
     ]);

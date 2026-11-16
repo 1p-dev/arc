@@ -20,7 +20,8 @@ import {
  * `journal.query`). Every filter is optional; the scope defaults to the
  * caller's own branch when there is a caller (its tree when it names a team),
  * the project to the caller's own (`service.ts` resolves it), and the limit to
- * twenty.
+ * twenty. A read leaves out the runtime's own task rows and the entries a later
+ * one of their task superseded unless it asks for them (`runtime`, `history`).
  */
 
 const refuse = (field: string, message: string): JournalFieldRefusal => ({ ok: false, field, message });
@@ -62,6 +63,14 @@ function wholeNumber(raw: unknown, field: string, min: number, max: number): Par
   return typeof raw === "number" && Number.isInteger(raw) && raw >= min && raw <= max
     ? { ok: true, value: raw }
     : refuse(field, `${field} must be a whole number from ${min} to ${max}.`);
+}
+
+/** A yes or no; absent is no. */
+function flag(raw: unknown, field: string): Parsed<boolean> {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: false };
+  }
+  return typeof raw === "boolean" ? { ok: true, value: raw } : refuse(field, `${field} must be true or false.`);
 }
 
 function oneOf<T extends string>(raw: unknown, field: string, values: readonly T[]): Parsed<T | null> {
@@ -168,6 +177,14 @@ export function parseJournalRead(
   if (!needle.ok) {
     return needle;
   }
+  const runtime = flag(raw.runtime, "runtime");
+  if (!runtime.ok) {
+    return runtime;
+  }
+  const history = flag(raw.history, "history");
+  if (!history.ok) {
+    return history;
+  }
   const limit = wholeNumber(raw.limit, "limit", 1, JOURNAL_LIMITS.maxLimit);
   if (!limit.ok) {
     return limit;
@@ -204,6 +221,8 @@ export function parseJournalRead(
       team: team.value,
       role: role.value,
       text: needle.value,
+      runtime: runtime.value,
+      history: history.value,
       limit: limit.value ?? JOURNAL_LIMITS.defaultLimit,
       cursor,
     },

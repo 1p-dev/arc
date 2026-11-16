@@ -31,6 +31,7 @@ describe("the journal store", () => {
         arc: null,
         project: "proj-build",
         currentStatus: null,
+        runtime: false,
       },
     ]);
     expect(page.next).toBeNull();

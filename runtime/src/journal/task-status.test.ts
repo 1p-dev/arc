@@ -52,9 +52,15 @@ describe("a task's current status", () => {
     await write(deps, ARC.worker2, "waiting", null, "Waiting on the review");
     await write(deps, ARC.worker1, "completed", "R-a1b2", "Answered: email.");
 
-    expect(read(deps, { taskId: "R-a1b2" })).toEqual([
+    // By default a read shows each task where it stands now; history adds what came before.
+    expect(read(deps, { taskId: "R-a1b2" })).toEqual([["Answered: email.", "completed", null]]);
+    expect(read(deps, { taskId: "R-a1b2", history: true })).toEqual([
       ["Answered: email.", "completed", null],
       ["Asked: email or phone?", "waiting", "completed"],
+    ]);
+    expect(read(deps, {})).toEqual([
+      ["Answered: email.", "completed", null],
+      ["Waiting on the review", "waiting", null],
     ]);
     // What waits now: the request is answered; an entry naming no task keeps its own status.
     expect(read(deps, { status: "waiting" })).toEqual([["Waiting on the review", "waiting", null]]);
@@ -71,7 +77,7 @@ describe("a task's current status", () => {
     await write(deps, ARC.worker1, "blocked", "T-c3d4", "Blocked on the schema");
     await write(deps, ARC.manager, "active", "T-c3d4", "Unblocked: schema agreed");
     expect(read(deps, { status: "blocked" })).toEqual([]);
-    expect(read(deps, { taskId: "T-c3d4" })).toEqual([
+    expect(read(deps, { taskId: "T-c3d4", history: true })).toEqual([
       ["Unblocked: schema agreed", "active", null],
       ["Blocked on the schema", "blocked", "active"],
     ]);
@@ -103,9 +109,12 @@ describe("a task's current status", () => {
     await write(deps, ARC.manager, "active", "T-7", "Reopened: one more case");
     expect(read(deps, { status: "completed" })).toEqual([]);
     // The worker's own branch holds only its entry, which shows where the task stands now.
-    expect(read(deps, { taskId: "T-7", scope: "branch" }, ARC.worker1)).toEqual([["Done", "completed", "active"]]);
+    expect(read(deps, { taskId: "T-7", scope: "branch" }, ARC.worker1)).toEqual([]);
+    expect(read(deps, { taskId: "T-7", scope: "branch", history: true }, ARC.worker1)).toEqual([
+      ["Done", "completed", "active"],
+    ]);
     const tool = createJournalTool({ sessionKey: ARC.worker1.sessionKey }, () => deps);
-    const result = await tool.execute("", { action: "read", taskId: "T-7" });
+    const result = await tool.execute("", { action: "read", taskId: "T-7", history: true });
     const answer = JSON.parse((result.content[0] as { text: string }).text) as { entries: unknown[] };
     expect(answer.entries).toMatchObject([{ status: "completed", currentStatus: "active", taskId: "T-7" }]);
   });
@@ -117,7 +126,7 @@ describe("a task's current status", () => {
     );
     insert.run(1, ARC.worker1.sessionKey, ARC.main.sessionKey, "waiting", "old wait");
     insert.run(2, ARC.worker1.sessionKey, ARC.main.sessionKey, "completed", "old done");
-    expect(read(deps, { taskId: "T-old", project: "all" })).toEqual([
+    expect(read(deps, { taskId: "T-old", project: "all", history: true })).toEqual([
       ["old done", "completed", null],
       ["old wait", "waiting", "completed"],
     ]);

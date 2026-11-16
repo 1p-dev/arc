@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
-import { isPlacedTeammate, lifecycleEndOf, taskEventOf, writeLifecycleTaskEvent } from "./lifecycle-events.js";
-import { queryJournal } from "./service.js";
+import {
+  isPlacedTeammate,
+  lifecycleEndOf,
+  startsOrEndsWork,
+  taskEventOf,
+  writeLifecycleTaskEvent,
+} from "./lifecycle-events.js";
+import { appendJournalEntry, queryJournal } from "./service.js";
 
 /**
  * The system-written task events: a teammate's run starting, finishing, being
@@ -101,12 +107,13 @@ describe("writing the event", () => {
       },
       deps,
     );
-    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
     expect(
-      result.ok && result.page.entries.map((e) => [e.kind, e.scale, e.urgency, e.status, e.who, e.arc, e.teams]),
+      result.ok &&
+        result.page.entries.map((e) => [e.kind, e.scale, e.urgency, e.status, e.who, e.arc, e.teams, e.runtime]),
     ).toEqual([
-      ["event", "task", "notable", "blocked", "worker-one", ARC.worker1.arc, ["team-build"]],
-      ["event", "task", "routine", "active", "worker-one", ARC.worker1.arc, ["team-build"]],
+      ["event", "task", "notable", "blocked", "worker-one", ARC.worker1.arc, ["team-build"], true],
+      ["event", "task", "routine", "active", "worker-one", ARC.worker1.arc, ["team-build"], true],
     ]);
   });
 
@@ -126,7 +133,7 @@ describe("writing the event", () => {
         deps,
       );
     }
-    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
     expect(result.ok && result.page.entries).toEqual([]);
   });
 
@@ -146,11 +153,11 @@ describe("writing the event", () => {
       { sessionKey: ARC.worker1.sessionKey, entry: {}, event: { data: { phase: "start" } }, teammate: false },
       deps,
     );
-    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
     expect(result.ok && result.page.entries.map((e) => [e.status, e.who])).toEqual([["active", "worker-one"]]);
   });
 
-  it("writes one run's end once when it arrives twice, and each run's own", async () => {
+  it("writes one run's end once when it arrives twice, and a later run's after a finish not at all", async () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store);
     const write = (runId: string, phase: string) =>
@@ -161,9 +168,10 @@ describe("writing the event", () => {
     await write("run-1", "start");
     await write("run-1", "end");
     await write("run-1", "end");
+    // A later turn of the same piece of work (protocol test 4): its end is not written.
     await write("run-2", "end");
-    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
-    expect(result.ok && result.page.entries.map((e) => e.status)).toEqual(["completed", "completed", "active"]);
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => e.status)).toEqual(["completed", "active"]);
   });
 
   it("is read by the same scopes as any entry: a sibling's branch never sees it", async () => {
@@ -174,7 +182,10 @@ describe("writing the event", () => {
       deps,
     );
     const read = (reader: string) => {
-      const result = queryJournal({ readerSessionKey: reader, raw: { kind: "event" }, maxBytes: 100_000 }, deps);
+      const result = queryJournal(
+        { readerSessionKey: reader, raw: { kind: "event", runtime: true }, maxBytes: 100_000 },
+        deps,
+      );
       return result.ok ? result.page.entries.length : -1;
     };
     expect(read(ARC.worker1.sessionKey)).toBe(1);
@@ -193,5 +204,69 @@ describe("writing the event", () => {
         deps,
       ),
     ).resolves.toBeUndefined();
+  });
+
+  it("writes a row for each piece of work, not each turn: a start once, a finish once, a stop or a failure always", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    const run = (event: Parameters<typeof writeLifecycleTaskEvent>[0]["event"]) =>
+      writeLifecycleTaskEvent({ sessionKey: ARC.worker1.sessionKey, entry: placed, event }, deps);
+    const START = { data: { phase: "start" } };
+    // Three turns of one piece of work, a failure, then a restart and a stop.
+    for (const event of [START, END(), START, END(), START, END(), START, { data: { phase: "error" } }]) {
+      await run(event);
+    }
+    await run(START);
+    await run(END({ aborted: true, abortReason: "manager_stop" }));
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => e.status).toReversed()).toEqual([
+      "active",
+      "completed",
+      "failed",
+      "active",
+      "stopped",
+    ]);
+  });
+
+  it("is left out of a read that does not ask for the runtime's rows, beside the agents' own", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
+    await appendJournalEntry(
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "Writing part 2" },
+        idemKey: null,
+      },
+      deps,
+    );
+    const notes = (raw: Record<string, unknown>) => {
+      const result = queryJournal({ readerSessionKey: ARC.manager.sessionKey, raw, maxBytes: 100_000 }, deps);
+      return result.ok ? result.page.entries.map((e) => e.note) : [];
+    };
+    expect(notes({})).toEqual(["Writing part 2"]);
+    expect(notes({ runtime: true })).toEqual(["Writing part 2", "Started a task."]);
+  });
+
+  it.each<[string | null, string, boolean]>([
+    [null, "active", true],
+    ["active", "active", false],
+    ["completed", "active", false],
+    ["stopped", "active", true],
+    ["failed", "active", true],
+    ["blocked", "active", true],
+    [null, "completed", false],
+    ["active", "completed", true],
+    ["waiting", "completed", true],
+    ["completed", "completed", false],
+    ["active", "waiting", true],
+    ["completed", "waiting", false],
+    ["completed", "failed", true],
+    ["completed", "stopped", true],
+  ])("after %s, a %s row is written: %s", (previous, next, written) => {
+    expect(startsOrEndsWork(previous as never, next as never)).toBe(written);
   });
 });

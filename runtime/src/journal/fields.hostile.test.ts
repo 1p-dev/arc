@@ -101,6 +101,8 @@ describe("a journal read", () => {
         team: null,
         role: null,
         text: null,
+        runtime: false,
+        history: false,
         limit: JOURNAL_LIMITS.defaultLimit,
         cursor: null,
       },
@@ -135,6 +137,8 @@ describe("a journal read", () => {
     ["cursor", { cursor: MARKER }],
     ["cursor", { cursor: "zzzzzzzzzzzz.1" }],
     ["cursor", { cursor: "1.2.3" }],
+    ["runtime", { runtime: `yes ${MARKER}` }],
+    ["history", { history: 1 }],
   ])("a hostile %s is refused by name without repeating the value", (field, raw) => {
     const parsed = read(raw);
     expect(parsed).toMatchObject({ ok: false, field });

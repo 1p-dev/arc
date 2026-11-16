@@ -45,10 +45,12 @@ export type JournalEntryView = {
   project: string | null;
   /**
    * Its task's current status, when a later entry of the same task has
-   * superseded this one's (`task-status.ts`); null when this is its task's
-   * latest entry, or it names no task.
+   * superseded this one's (`task-status.ts`), which only a read with `history`
+   * returns; null when this is its task's latest entry, or it names no task.
    */
   currentStatus: JournalStatus | null;
+  /** The runtime's own task row (`lifecycle-events.ts`), which only a read with `runtime` returns. */
+  runtime: boolean;
 };
 
 export type JournalPage = {
@@ -86,6 +88,7 @@ function view(row: JournalRow, files: string[], currentStatus: JournalStatus | n
     arc: row.arc,
     project: row.project,
     currentStatus,
+    runtime: row.runtime === 1,
   };
 }
 
@@ -133,9 +136,9 @@ export function readJournalPage(db: DatabaseSync, params: JournalReadParams): Jo
     if (seen.has(row.id) || !plan.keep(row)) {
       continue;
     }
-    // A read by status is a read of where tasks stand now: an entry a
-    // later one of its task superseded no longer says that.
-    if (params.filters.status !== null && row.task_id !== null && latestFor(row)?.id !== row.id) {
+    // A read shows where each task stands now: an entry a later one of its
+    // task superseded no longer says that, and comes back only with history.
+    if (!params.filters.history && row.task_id !== null && latestFor(row)?.id !== row.id) {
       continue;
     }
     seen.add(row.id);

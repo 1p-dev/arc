@@ -61,6 +61,8 @@ const QUERY_PARAMS = new Set([
   "team",
   "role",
   "text",
+  "runtime",
+  "history",
   "limit",
   "cursor",
   "maxBytes",

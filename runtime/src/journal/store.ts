@@ -47,6 +47,8 @@ export type NewJournalEntry = {
   arc: string | null;
   /** The project the writer's session is filed under (`identity.ts`). */
   project: string;
+  /** The runtime's own task row (`lifecycle-events.ts`), which reads leave out unless asked; false for every writer else. */
+  runtime: boolean;
 };
 
 export type JournalStoreDeps = {
@@ -59,6 +61,8 @@ const defaultDeps: JournalStoreDeps = { db: getJournalDb, write: (run) => runJou
 export type JournalStore = {
   append(entry: NewJournalEntry): Promise<{ id: number; at: number; duplicate: boolean }>;
   readPage(params: JournalReadParams): JournalPage;
+  /** The status of the session's latest runtime row, or null when it has none: a read, no write lock. */
+  latestRuntimeStatus(sessionKey: string): JournalStatus | null;
   /** Delete up to `batch` of the entries older than the boundary, oldest first (`prune-batch.ts`); their file rows go with them. */
   pruneBatch(params: JournalPruneBatchParams): Promise<JournalPruneBatchResult>;
   /**
@@ -101,8 +105,8 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
             .prepare(
               `INSERT INTO journal_entries
                  (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams,
-                  kind, scale, urgency, arc, project)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  kind, scale, urgency, arc, project, runtime)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               entry.at,
@@ -122,6 +126,7 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
               entry.urgency,
               entry.arc,
               entry.project,
+              entry.runtime ? 1 : 0,
             );
           const id = Number(inserted.lastInsertRowid);
           const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");
@@ -139,6 +144,18 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
 
     readPage(params) {
       return readJournalPage(deps.db(), params);
+    },
+
+    latestRuntimeStatus(sessionKey) {
+      const row = deps
+        .db()
+        .prepare(
+          `SELECT status FROM journal_entries INDEXED BY idx_journal_entries_session
+            WHERE session_key = ? AND runtime = 1 ORDER BY at DESC, id DESC LIMIT 1`,
+        )
+        .get(sessionKey) as { status: string } | undefined;
+      // The table's CHECK holds the status to the six.
+      return (row?.status as JournalStatus | undefined) ?? null;
     },
 
     capBoundary(maxEntries) {

@@ -136,6 +136,7 @@ export function entry(overrides: Partial<NewJournalEntry> = {}): NewJournalEntry
     teams: [],
     arc: null,
     project: PROJECTS.build.id,
+    runtime: false,
     ...overrides,
   };
 }
@@ -157,6 +158,8 @@ export function readFilters(overrides: Partial<JournalReadFilters> = {}): Journa
     team: null,
     role: null,
     text: null,
+    runtime: false,
+    history: false,
     limit: JOURNAL_LIMITS.defaultLimit,
     cursor: null,
     ...overrides,

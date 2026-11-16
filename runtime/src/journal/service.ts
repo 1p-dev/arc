@@ -42,7 +42,8 @@ function findProjectInStore(idOrName: string): string | null {
 
 let defaultStore: JournalStore | null = null;
 
-function defaultDeps(): JournalServiceDeps {
+/** The journal as the gateway runs it: its store on journal.db, the session store, the clock. */
+export function defaultJournalServiceDeps(): JournalServiceDeps {
   defaultStore ??= createJournalStore();
   return {
     store: defaultStore,
@@ -110,10 +111,14 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
   return `${callerKey}#${digest}`;
 }
 
-/** Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it can name the writer. */
+/**
+ * Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it
+ * can name the writer. `runtime` marks the runtime's own task row, which only
+ * `lifecycle-events.ts` writes: no tool or method can pass it.
+ */
 export async function appendJournalEntry(
-  params: { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null },
-  deps: JournalServiceDeps = defaultDeps(),
+  params: { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null; runtime?: boolean },
+  deps: JournalServiceDeps = defaultJournalServiceDeps(),
 ): Promise<JournalAppendResult> {
   const fields = parseJournalWrite(params.raw);
   if (!fields.ok) {
@@ -141,6 +146,7 @@ export async function appendJournalEntry(
     teams: identity.teams,
     arc: identity.arc,
     project: identity.project,
+    runtime: params.runtime === true,
   });
   return { ok: true, ...written, identity };
 }
@@ -179,7 +185,7 @@ function projectToRead(
  */
 export function queryJournal(
   params: { readerSessionKey: string | null; raw: Record<string, unknown>; maxBytes: number },
-  deps: JournalServiceDeps = defaultDeps(),
+  deps: JournalServiceDeps = defaultJournalServiceDeps(),
 ): JournalQueryResult {
   const filters = parseJournalRead(params.raw, {
     nowMs: deps.now(),

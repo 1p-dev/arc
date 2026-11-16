@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { JOURNAL_RUNTIME_NOTES } from "../journal/runtime-notes.js";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
 export const JOURNAL_DB_SCHEMA_VERSION = 5;
@@ -61,7 +62,11 @@ export const JOURNAL_DB_SCHEMA_VERSION = 5;
  * 1p.db (`journal/identity.ts`), with an index so a read keeps to one project
  * through it. An entry written before has none, and is tagged once from its
  * writer's filing when the journal opens (`journal/project-backfill.ts`); the
- * index covers the untagged rows too, so finding them is one probe.
+ * index covers the untagged rows too, so finding them is one probe. `runtime`
+ * marks the runtime's own task rows (`journal/lifecycle-events.ts`), which
+ * reads leave out unless asked; the rows it wrote before are found once, as
+ * the column is added, by the fixed notes only it writes
+ * (`journal/runtime-notes.ts`).
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -76,6 +81,9 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "urgency", COLUMN_DEFINITIONS.urgency);
   addColumnIfMissing(db, "arc", COLUMN_DEFINITIONS.arc);
   addColumnIfMissing(db, "project", COLUMN_DEFINITIONS.project);
+  if (addColumnIfMissing(db, "runtime", COLUMN_DEFINITIONS.runtime)) {
+    markRuntimeRows(db);
+  }
   rebuildEntriesForStatuses(db);
   ensureEntriesIndexesAndTriggers(db);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
@@ -166,6 +174,7 @@ const COLUMN_DEFINITIONS = {
   urgency: "TEXT NOT NULL DEFAULT 'routine' CHECK (urgency IN ('routine', 'notable', 'major', 'emergency'))",
   arc: "TEXT",
   project: "TEXT",
+  runtime: "INTEGER NOT NULL DEFAULT 0 CHECK (runtime IN (0, 1))",
 } as const;
 
 /** The status CHECK, with every status `journal/fields.ts` takes. */
@@ -202,7 +211,8 @@ const ENTRIES_COLUMNS = `
       scale       ${COLUMN_DEFINITIONS.scale},
       urgency     ${COLUMN_DEFINITIONS.urgency},
       arc         ${COLUMN_DEFINITIONS.arc},
-      project     ${COLUMN_DEFINITIONS.project}
+      project     ${COLUMN_DEFINITIONS.project},
+      runtime     ${COLUMN_DEFINITIONS.runtime}
     `;
 
 /**
@@ -256,10 +266,26 @@ function entriesTableSql(db: DatabaseSync): string | undefined {
   return row?.sql;
 }
 
-/** One step of the upgrade, safe to repeat: an open that died after it runs it again. */
-function addColumnIfMissing(db: DatabaseSync, column: string, definition: string): void {
+/** One step of the upgrade, safe to repeat: an open that died after it runs it again. True when it added the column. */
+function addColumnIfMissing(db: DatabaseSync, column: string, definition: string): boolean {
   const columns = db.prepare("PRAGMA table_info(journal_entries)").all() as Array<{ name: string }>;
-  if (!columns.some((row) => row.name === column)) {
-    db.exec(`ALTER TABLE journal_entries ADD COLUMN ${column} ${definition}`);
+  if (columns.some((row) => row.name === column)) {
+    return false;
   }
+  db.exec(`ALTER TABLE journal_entries ADD COLUMN ${column} ${definition}`);
+  return true;
+}
+
+/**
+ * The runtime's task rows written before they were marked: an event at scale
+ * task with no task id and one of the runtime's own notes. Run once, in the
+ * step that adds the column, so an agent's row written later with the same
+ * words is never taken for one.
+ */
+function markRuntimeRows(db: DatabaseSync): void {
+  db.prepare(
+    `UPDATE journal_entries SET runtime = 1
+      WHERE kind = 'event' AND scale = 'task' AND task_id IS NULL
+        AND note IN (SELECT value FROM json_each(?))`,
+  ).run(JSON.stringify(Object.values(JOURNAL_RUNTIME_NOTES)));
 }
