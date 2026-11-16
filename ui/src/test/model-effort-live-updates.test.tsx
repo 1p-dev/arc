@@ -540,11 +540,15 @@ describe("the picker against the chat's own session", () => {
     expect(actorLabel()).toBe("Your pick");
   });
 
-  it("says what chose a chat that follows routing", async () => {
+  it("says what chose a chat that follows routing, asking the route with the chat's own context", async () => {
     state.routeChosenBy = { by: "agent-models" };
     await renderChat();
     act(() => context!.restoreChatChoice({ sessionKey: SESSION, pin: null, chosenBy: null }));
     await waitFor(() => expect(actorLabel()).toBe("Agent's models"));
+    const asked = state.gateway.request.mock.calls
+      .filter(([method]) => method === "routing.test")
+      .map(([, params]) => (params as { context?: Record<string, unknown> }).context);
+    expect(asked).toContainEqual({ agentId: "main", chatSessionKey: SESSION });
     // Auto's record wins when the operator's route for the work served the chat with nothing pinned.
     act(() =>
       context!.restoreChatChoice({ sessionKey: SESSION, pin: null, chosenBy: { by: "auto", route: "coding" } }),

@@ -386,6 +386,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     },
     [],
   );
+  const chatSessionKey = chatChoice?.sessionKey ?? null;
   const restorePinActor = useCallback((pin: string | null, actor: ModelInitiatedBy | null) => {
     setPinActor(pin && actor ? { pin, actor } : null);
   }, []);
@@ -471,7 +472,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       });
       if (agentId) {
         const myAgentSeq = ++agentSeq;
-        gw.request("routing.test", { context: { agentId } }).then((res) => {
+        // Asked with the chat's own context, as its next turn builds it (the
+        // runtime derives it from the chat's key): a rule on the web chat's
+        // channel or scope, or a worker's kind of work, serves it as it will
+        // serve the turn. Before the chat's key is known, the agent alone.
+        const context = chatSessionKey ? { agentId, chatSessionKey } : { agentId };
+        gw.request("routing.test", { context }).then((res) => {
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedChosenBy(readModelChosenBy((res.payload as { chosenBy?: unknown } | undefined)?.chosenBy));
@@ -499,7 +505,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       agentSeq += 1;
       unsubRevision();
     };
-  }, [gw, agentId]);
+  }, [gw, agentId, chatSessionKey]);
 
   // Fallback for older payloads: the agents monitor used to carry a per-agent
   // model from config; routing.test supersedes it.

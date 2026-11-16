@@ -1,5 +1,6 @@
 import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
+import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
@@ -400,11 +401,23 @@ export const routingHandlers: GatewayRequestHandlers = {
       // Make sure availability/capability data is primed so simulations match
       // live resolution (no-op when already primed).
       await primeRouterCatalog(cfg);
-      const routingContext = jobSimulationContext({
-        cfg,
-        context: sanitizeContext((params as { context?: Record<string, unknown> }).context),
-        readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
-      });
+      const rawContext = (params as { context?: Record<string, unknown> }).context;
+      // A web chat's picker asks what its next turn gets: the context is the
+      // chat's own, as the turn builds it, not what the browser could guess.
+      const chatSessionKey = typeof rawContext?.chatSessionKey === "string" ? rawContext.chatSessionKey.trim() : "";
+      const routingContext = chatSessionKey
+        ? chatRoutingContext({
+            sessionKey: chatSessionKey,
+            ...(typeof rawContext?.agentId === "string" && rawContext.agentId.trim()
+              ? { agentId: rawContext.agentId.trim() }
+              : {}),
+            entry: loadSessionEntry(chatSessionKey).entry,
+          })
+        : jobSimulationContext({
+            cfg,
+            context: sanitizeContext(rawContext),
+            readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
+          });
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)

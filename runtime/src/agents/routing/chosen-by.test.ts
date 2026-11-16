@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
+import { chatRoutingContext } from "./chat-context.js";
 import { routeModelChosenBy, sessionModelChosenBy } from "./chosen-by.js";
 import type { ResolvedRoute } from "./router.js";
 
@@ -65,5 +66,25 @@ describe("routeModelChosenBy", () => {
     expect(routeModelChosenBy(route("need"), rules)).toBeUndefined();
     expect(routeModelChosenBy(route("rule", "gone"), rules)).toBeUndefined();
     expect(routeModelChosenBy({ fallbacks: [], source: "none", reason: "x" } as ResolvedRoute, rules)).toBeUndefined();
+  });
+});
+
+describe("chatRoutingContext", () => {
+  it("is the web chat turn's context: its agent, its key, the web chat's channel and the key's scope", () => {
+    expect(chatRoutingContext({ sessionKey: "agent:writer:aa:1234" })).toEqual({
+      agentId: "writer",
+      sessionId: "agent:writer:aa:1234",
+      messageChannel: "webchat",
+      scope: "aa",
+    });
+  });
+
+  it("keeps the capability scope a worker carries across its runs", () => {
+    expect(
+      chatRoutingContext({
+        sessionKey: "agent:main:subagent:abc",
+        entry: { subagentRoutingScope: "coding" },
+      }),
+    ).toMatchObject({ agentId: "main", scope: "coding", taskKind: "run" });
   });
 });
