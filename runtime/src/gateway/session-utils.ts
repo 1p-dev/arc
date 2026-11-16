@@ -1480,6 +1480,8 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
   const includeDerivedTitles = opts.includeDerivedTitles === true;
   const includeLastMessage = opts.includeLastMessage === true;
   const spawnedBy = typeof opts.spawnedBy === "string" ? opts.spawnedBy : "";
+  // The SQL path's `keys` test, on the merged map's canonical keys.
+  const onlyKeys = opts.keys ? new Set(opts.keys.map((key) => key.trim().toLowerCase())) : undefined;
   const label = typeof opts.label === "string" ? opts.label.trim() : "";
   const agentId = typeof opts.agentId === "string" ? normalizeAgentId(opts.agentId) : "";
   const searchRaw = typeof opts.search === "string" ? opts.search.trim() : "";
@@ -1516,6 +1518,7 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
       }
       return true;
     })
+    .filter(([key]) => !onlyKeys || onlyKeys.has(key.trim().toLowerCase()))
     .filter(([key, entry]) => {
       if (!spawnedBy) {
         return true;
@@ -1843,6 +1846,7 @@ export async function listSessionsPageCooperatively(params: {
     includeUnknown: opts.includeUnknown === true,
     agentId: typeof opts.agentId === "string" && opts.agentId.trim() ? normalizeAgentId(opts.agentId) : undefined,
     spawnedBy: resolveSpawnedByCandidates(cfg, opts.spawnedBy),
+    keys: opts.keys,
     label: typeof opts.label === "string" && opts.label.trim() ? opts.label.trim() : undefined,
     updatedAfter,
     updatedBefore:

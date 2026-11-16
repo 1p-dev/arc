@@ -1948,6 +1948,11 @@ export type SessionCombinedListFilter = {
    * `listSessionsPageCooperatively`.
    */
   spawnedBy?: readonly string[];
+  /**
+   * Only these canonical keys, when set; an empty list matches nothing.
+   * Compared with the canonical key, lower-cased and trimmed as that is.
+   */
+  keys?: readonly string[];
   label?: string;
   updatedAfter?: number;
   updatedBefore?: number;
@@ -2091,6 +2096,15 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
     const placeholders = filter.spawnedBy.map(() => "?").join(", ");
     clauses.push(`(${ck.sql}) NOT IN ('global','unknown') AND (${spawnedByCanonical.sql}) IN (${placeholders})`);
     params.push(...ck.params, ...spawnedByCanonical.params, ...filter.spawnedBy);
+  }
+
+  if (filter.keys) {
+    // A set the caller settled elsewhere (the agent tool's own tree), tested
+    // as `searchKeys` is: one membership test against a set SQLite builds once
+    // per statement, so the page keeps its recency-index scan.
+    const keys = [...new Set(filter.keys.map((key) => key.trim().toLowerCase()).filter(Boolean))];
+    clauses.push(`(${ck.sql}) IN (SELECT value FROM json_each(?))`);
+    params.push(...ck.params, JSON.stringify(keys));
   }
 
   if (filter.label) {

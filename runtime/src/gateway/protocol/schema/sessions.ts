@@ -7,6 +7,7 @@ import {
 } from "../../../config/compaction-settings.js";
 import { TEAM_CHAT_DISPLAY_MODES } from "../../../infra/team-chat-display.js";
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
+import { SESSIONS_LIST_MAX_KEYS } from "../../sessions-list-paging.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
@@ -46,6 +47,13 @@ export const SessionsListParamsSchema = Type.Object(
      * one row asks for it this way instead of searching for its key (#727).
      */
     key: Type.Optional(NonEmptyString),
+    /**
+     * Only these sessions, by canonical key: a filter AND-ed with the others,
+     * then counted and paged like them, so unlike `key` it is not a point
+     * query. An empty list matches nothing. The agent tool's own-tree scope
+     * names the caller's tree this way.
+     */
+    keys: Type.Optional(Type.Array(NonEmptyString, { maxItems: SESSIONS_LIST_MAX_KEYS })),
     label: Type.Optional(SessionLabelString),
     spawnedBy: Type.Optional(NonEmptyString),
     agentId: Type.Optional(NonEmptyString),

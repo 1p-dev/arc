@@ -312,6 +312,57 @@ describe("cursor paging", () => {
   });
 });
 
+describe("the keys filter", () => {
+  // Named out of order, one twice in another spelling, one that does not exist.
+  const named = [
+    "agent:main:sess-3",
+    "agent:codex:sess-700",
+    "AGENT:MAIN:SESS-5 ",
+    "agent:main:sess-5",
+    "agent:main:gone",
+  ];
+  const listed = ["agent:codex:sess-700", "agent:main:sess-5", "agent:main:sess-3"];
+
+  test("lists, counts and pages only the sessions named, newest first", async () => {
+    const first = await listSessionsPageCooperatively({ cfg, opts: { keys: named, limit: 2 } });
+    expect(first.total).toBe(3);
+    expect(first.sessions.map((s) => s.key)).toEqual(listed.slice(0, 2));
+    const rest = await listSessionsPageCooperatively({
+      cfg,
+      opts: { keys: named, limit: 2, cursor: first.nextCursor },
+    });
+    expect(rest.sessions.map((s) => s.key)).toEqual(listed.slice(2));
+    expect(rest.nextCursor).toBeUndefined();
+  });
+
+  test("is AND-ed with the other filters, and an empty list matches nothing", async () => {
+    const codex = await listSessionsPageCooperatively({ cfg, opts: { keys: named, agentId: "codex" } });
+    expect(codex.sessions.map((s) => s.key)).toEqual(["agent:codex:sess-700"]);
+    expect((await listSessionsPageCooperatively({ cfg, opts: { keys: [] } })).total).toBe(0);
+  });
+
+  test("the whole-map fallback applies it the same way", async () => {
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
+    const result = await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: { keys: named } });
+    expect(result.total).toBe(3);
+    expect(result.sessions.map((s) => s.key)).toEqual(listed);
+  });
+
+  test("the RPC takes it", async () => {
+    const respond = vi.fn();
+    const params = { keys: named };
+    await sessionsHandlers["sessions.list"]({
+      req: { type: "req", id: "1", method: "sessions.list", params },
+      params,
+      client: null,
+      isWebchatConnect: () => false,
+      respond,
+      context: {} as never,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ total: 3 }), undefined);
+  });
+});
+
 describe("the transcript usage fallback is bounded per call", () => {
   /** A transcript whose usage the fallback sums, for a row with none stored. */
   function writeUsageTranscript(agentId: string, sessionId: string): void {

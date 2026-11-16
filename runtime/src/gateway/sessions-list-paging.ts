@@ -28,6 +28,13 @@ export const SESSIONS_LIST_MAX_LIMIT = 500;
 export const SESSIONS_LIST_DEFAULT_LIMIT = 100;
 
 /**
+ * The most keys one `sessions.list` `keys` filter may name. The agent tool's
+ * own-tree scope names the caller's tree this way, and a tree read carries at
+ * most the catalogue's tree bound (`MAX_TEAM_TREE_LIMIT`, 1000).
+ */
+export const SESSIONS_LIST_MAX_KEYS = 1000;
+
+/**
  * Full transcript parses one listing may start for its usage fallback.
  *
  * A row whose stored token or cost fields are stale reads its whole transcript
