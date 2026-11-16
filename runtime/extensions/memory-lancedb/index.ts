@@ -186,7 +186,9 @@ class Embeddings {
     });
     if (!access.ok) {
       throw new Error(
-        access.reason === "kept-out" ? MEMORY_EMBEDDING_NEEDS_OK : describeConnectionUnavailable("openai", access.reason),
+        access.reason === "kept-out"
+          ? MEMORY_EMBEDDING_NEEDS_OK
+          : describeConnectionUnavailable("openai", access.reason),
       );
     }
     // The connection's endpoint, never the SDK's own OPENAI_BASE_URL fallback: the key goes only where the connection says.

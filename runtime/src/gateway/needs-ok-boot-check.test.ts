@@ -77,7 +77,13 @@ describe("the startup check for rows that wait for the operator's OK", () => {
 describe("the census of uses gained after an account's places were stored", () => {
   it("counts them and names each provider's use", () => {
     const payload = { revision: 1, purposes: {} } as unknown as ModelPurposesPayload;
-    checkNeedsOkAtBoot({ payload: () => payload, chat: () => [], gained: () => ["xai:live-voice", "google:transcription"] });
-    expect(logged.info).toHaveBeenCalledWith(`evt=${GAINED_KINDS_EVENT} held=2 uses=xai:live-voice,google:transcription`);
+    checkNeedsOkAtBoot({
+      payload: () => payload,
+      chat: () => [],
+      gained: () => ["xai:live-voice", "google:transcription"],
+    });
+    expect(logged.info).toHaveBeenCalledWith(
+      `evt=${GAINED_KINDS_EVENT} held=2 uses=xai:live-voice,google:transcription`,
+    );
   });
 });

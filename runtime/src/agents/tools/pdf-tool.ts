@@ -8,6 +8,7 @@ import { resolveUserPath } from "../../utils.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
+import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import {
@@ -22,7 +23,6 @@ import {
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
-import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { pdfReadingKindOrder } from "./pdf-kind.js";
 import { anthropicAnalyzePdf, geminiAnalyzePdf } from "./pdf-native-providers.js";
 import {

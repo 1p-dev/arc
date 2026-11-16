@@ -10,7 +10,6 @@ import {
   IMAGE_GENERATION_MAX_INPUT_IMAGES,
   type ImageGenerationRequestShape,
 } from "../../image-generation/capabilities.js";
-import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import {
   discoverCustomImageModels,
@@ -36,6 +35,7 @@ import { saveMediaBuffer } from "../../media/store.js";
 import { loadWebMedia } from "../../media/web-media.js";
 import { resolveGeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { resolveUserPath } from "../../utils.js";
+import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
 import { createProtectedMediaSourceReadFile, resolveMediaToolLocalRoots } from "./media-tool-shared.js";

@@ -231,9 +231,10 @@ describe("memory plugin e2e", () => {
       expect(asked[0]).toMatchObject({ provider: "openai", kind: "embedding", onPurpose: false, automatic: true });
       // An OpenAI key not allowed for Embeddings is never used for it: memory search waits for the operator's OK.
       keptOut = true;
-      const held = await recallTool
-        .execute("test-call-held", { query: "hello again" })
-        .then((result: unknown) => JSON.stringify(result), (error: unknown) => String(error));
+      const held = await recallTool.execute("test-call-held", { query: "hello again" }).then(
+        (result: unknown) => JSON.stringify(result),
+        (error: unknown) => String(error),
+      );
       expect(held).toContain("Needs your OK");
       expect(embeddingsCreate).toHaveBeenCalledTimes(1);
     } finally {

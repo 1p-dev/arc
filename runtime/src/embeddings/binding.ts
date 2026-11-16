@@ -1,6 +1,6 @@
-import type { PlayerOneConfig } from "../config/config.js";
 import { noteNeedsOk } from "../agents/routing/consent-held.js";
 import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { embeddingCatalogueProvider } from "./catalogue.js";
 import { offeredDimensions } from "./kind.js";

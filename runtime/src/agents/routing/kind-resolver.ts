@@ -207,7 +207,9 @@ export function turnedOffRefusal(kind: ListedKind, key: string): string {
  */
 export function heldRowOf(order: KindOrder, key: string): KindRowState | undefined {
   const wanted = key.trim().toLowerCase();
-  return wanted ? order.notRoutable.find((state) => state.needsOk && state.row.key.toLowerCase() === wanted) : undefined;
+  return wanted
+    ? order.notRoutable.find((state) => state.needsOk && state.row.key.toLowerCase() === wanted)
+    : undefined;
 }
 
 /**

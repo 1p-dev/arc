@@ -371,7 +371,9 @@ export function otherPlanAccountServesChat(params: {
  * gained after its places were decided, held until the operator's yes (canon `placeOfUnstoredKind`). For the boot
  * census, which says how many there are on an instance. Chat keeps its own field and is never counted.
  */
-export function gainedBillingKinds(store: AuthProfileStore): Array<{ profileId: string; provider: string; kinds: RoutableKind[] }> {
+export function gainedBillingKinds(
+  store: AuthProfileStore,
+): Array<{ profileId: string; provider: string; kinds: RoutableKind[] }> {
   return Object.entries(store.profiles ?? {}).flatMap(([profileId, credential]) => {
     const record = store.accountKindPlaces?.[profileId];
     if (!record || !storedProfileCanBill(store, profileId)) {
