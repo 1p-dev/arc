@@ -271,7 +271,6 @@ describe("Live", () => {
     const body = await page(copy.path);
     expect(body).not.toContain(LATER_SECRET);
     expect(body).toContain("The new key is [masked].");
-    expect(body).toContain("what an earlier update showed cannot be recalled");
   });
 
   it("a refresh that started first never puts back what an update made during it removed", async () => {

@@ -121,17 +121,25 @@ function formatDay(at: number, now: number): string {
 /**
  * The line under the title, for the reader: who shared the chat, and whether
  * it follows the chat ("Shared by Frank · Live: ...") or is a snapshot ("A
- * snapshot shared by Frank on 16 Nov"). Plain text, escaped by the caller; the
- * same words are the link preview's description.
+ * snapshot shared by Frank on 16 Nov"). `text` is the plain words, also the
+ * link preview's description; `html` is the same, escaped, with the date as a
+ * `<time>`.
  */
-function sharedLine(snapshot: ReadonlySnapshot, mode: ReadonlyPageMode): string {
+function sharedLine(snapshot: ReadonlySnapshot, mode: ReadonlyPageMode): { text: string; html: string } {
   const name = snapshot.operatorName;
   if (mode.live) {
-    return `Shared by ${name} · ${LIVE_WORDS}`;
+    const text = `Shared by ${name} · ${LIVE_WORDS}`;
+    return { text, html: escapeHtml(text) };
   }
-  return snapshot.takenAt > 0
-    ? `A snapshot shared by ${name} on ${formatDay(snapshot.takenAt, mode.now ?? Date.now())}`
-    : `A snapshot shared by ${name}`;
+  if (!(snapshot.takenAt > 0)) {
+    const text = `A snapshot shared by ${name}`;
+    return { text, html: escapeHtml(text) };
+  }
+  const day = formatDay(snapshot.takenAt, mode.now ?? Date.now());
+  return {
+    text: `A snapshot shared by ${name} on ${day}`,
+    html: `A snapshot shared by ${escapeHtml(name)} on <time datetime="${new Date(snapshot.takenAt).toISOString()}">${escapeHtml(day)}</time>`,
+  };
 }
 
 function formatBytes(bytes: number): string {
@@ -338,14 +346,14 @@ export function renderReadonlyPage(
   const items = snapshot.items.map((item) => renderItem(ctx, item)).join("\n");
   const title = escapeHtml(snapshot.title);
   const kicker = mode.live ? "Live" : "Snapshot";
-  const line = escapeHtml(sharedLine(snapshot, mode));
-  return `${head(snapshot.title, sharedLine(snapshot, mode), mode)}
+  const line = sharedLine(snapshot, mode);
+  return `${head(snapshot.title, line.text, mode)}
 <body>
 ${mainOpen(mode, "thread")}
 <header class="top">
 <span class="kicker">${kicker}</span>
 <h1>${title}</h1>
-<p class="meta${mode.live ? " live" : ""}">${line}</p>
+<p class="meta${mode.live ? " live" : ""}">${line.html}</p>
 </header>
 ${renderShared(ctx)}
 <div class="thread">
