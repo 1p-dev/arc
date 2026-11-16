@@ -136,10 +136,11 @@ describe("models reorder", () => {
     expect(String(result.note)).not.toContain("can add to a bill");
   });
 
-  it("reorders Live calls, and says when the new first row can add to a bill", async () => {
+  it("reorders no Live calls, whose order decides no call now, and says where a call's choices live", async () => {
     const result = await run({ action: "reorder", kind: "live-voice", order: "elevenlabs" });
-    expect(writes()[0]?.params).toEqual({ kind: "live-voice", order: ["elevenlabs", "openai"] });
-    expect(String(result.note)).toContain("elevenlabs can add to a bill");
+    expect(result).toMatchObject({ error: "list_retired" });
+    expect(String((result as { message?: string }).message)).toContain("Listening on calls");
+    expect(writes()).toEqual([]);
   });
 
   it("refuses a row below the line, a row turned off and a row the list lacks, writing nothing", async () => {

@@ -1637,6 +1637,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await announceKeptOutKeys();
     });
   }
+  // The upgrade that keeps every call's answer (voice routing phase 3): once, at once, before a call starts on the new
+  // lists, then one bell notice once the bell is up (call-answers-notice.ts). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("voice:call-answers", async (signal) => {
+      const { runCallAnswersUpgrade, announceCallAnswers, CALL_ANSWERS_NOTICE_DELAY_MS } =
+        await import("./call-answers-notice.js");
+      await runCallAnswersUpgrade();
+      await sleepWithAbort(CALL_ANSWERS_NOTICE_DELAY_MS, signal);
+      await announceCallAnswers();
+    });
+  }
   // The new-models notice: one bell notice for each catalogue change that
   // brings models to an account used automatically (new-models-notice.ts).
   // At boot it sees a new image's catalogue; a refresh's change runs it too

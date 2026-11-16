@@ -35,9 +35,9 @@ type Allowed = ReadonlyMap<string, `${Category}: ${string}`>;
 
 const RESOLVER_DIR = "src/voice/resolver/";
 
-/** A call's providers and models: the Live calls list's order and the call's own choosers. */
+/** A call's providers and models: its lists' orders (speaking, listening, the retired Live calls) and its choosers. */
 const CALL_CHOICE =
-  /\b(?:chooseLiveVoiceProvider|liveVoiceKindOrder|inferVoiceProvider|chooseCallProviders|liveTranscriptionModel|liveCallSpeechModel)\b/;
+  /\b(?:chooseLiveVoiceProvider|liveVoiceKindOrder|callSpeakingKindOrder|callListeningKindOrder|chooseCallListening|inferVoiceProvider|inferVoiceProviderBy|inferListeningProvider|chooseCallProviders|liveTranscriptionModel|liveCallSpeechModel)\b/;
 /** Whether a call runs realtime, and on which model and voice. */
 const REALTIME_CHOICE = /\b(?:realtimeVoiceEnabled|realtimeVoiceFor|realtimeCallChoice)\b/;
 /** The Spoken replies list's order and its candidates. */
@@ -49,8 +49,21 @@ const MODEL_OR_VOICE_PICK = /\b(?:defaultVoiceModelFor|HOUSE_SPEECH_VOICES)\b/;
 
 const CALLS: Allowed = new Map([
   ["src/voice/live-voice-kind.ts", "list: the Live calls list's own builder"],
+  ["src/voice/call-speaking-order.ts", "list: a chained call's speaking order's own builder, Speech's order for calls"],
+  ["src/voice/call-listening-kind.ts", "list: Listening on calls' own builder"],
+  [
+    "src/voice/call-answers-upgrade.ts",
+    "rule: the upgrade that keeps every answer asks the resolver's choosers for a call's answer before and after",
+  ],
+  [
+    "src/gateway/call-answers-notice.ts",
+    "rule: hands the upgrade the call's lists, before and after, read once at boot",
+  ],
   ["src/voice/voice-models.ts", "rule: which speech model a call can stream, which the resolver asks"],
-  ["src/gateway/server-methods/model-purposes.ts", "not a choice: the Voice Models page's rows of the Live calls list"],
+  [
+    "src/gateway/server-methods/model-purposes.ts",
+    "not a choice: the Voice Models page's rows of Live calls and Listening on calls",
+  ],
   ["src/voice/setup-tool.ts", "not a choice: voice_setup says what calls speak with after it stores a model"],
 ]);
 
@@ -80,6 +93,7 @@ const PICKS: Allowed = new Map([
   ["src/tts/speech-kind.ts", "list: a Speech row's model, for the operator's ignore switch"],
   ["src/canon/voice-speech-models.ts", "rule: the house voices, the canon's"],
   ["src/voice/realtime-kind.ts", "list: the Realtime list's own builder, whose rows are each provider's pick"],
+  ["src/voice/call-listening-kind.ts", "list: Listening on calls' own builder, whose rows are each provider's pick"],
   [
     "src/voice/voice-plan-check.ts",
     "on purpose: the house voice a call speaks with when the ElevenLabs plan refuses the agent's",

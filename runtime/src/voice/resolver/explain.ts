@@ -8,7 +8,7 @@ import { speechRowKey, type SpeechKindDeps } from "../../tts/speech-kind.js";
 import { cannotSpeakWords, readSpeechOrder, resolveTtsConfig } from "../../tts/tts.js";
 import { type AgentVoiceConfig, getAgentVoiceConfig } from "../config.js";
 import { connectedVoiceProviders, voiceConnectionStatus, type VoiceConnectionStatus } from "../connection.js";
-import { hasOwnVoice } from "../own-voice.js";
+import { hasOwnSpeakingVoice } from "../own-voice.js";
 import { voiceBotSupports } from "../tunnel-slot.js";
 import { stepOf, type VoiceAnswer, type VoiceFunction, type VoiceLevel } from "./answer.js";
 import { audioSayVoiceModel, resolveAudioSay } from "./audio-say.js";
@@ -72,7 +72,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const turnedOffMessage = (provider: string) => turnedOffRefusal("spoken-replies", provider);
   const ownProvider = () => normalizeSpeechProviderId(agentVoice?.ttsProvider);
 
-  // A call started from a chat names nothing: the agent's Fast voice switch, its own voice, then the Live calls list.
+  // A call started from a chat names nothing: the call mode, the agent's own settings, then the lists.
   const call = resolveNewChatCall(
     { agentId, agentVoice, connected },
     { cfg, supports: deps.supports ?? voiceBotSupports },
@@ -160,7 +160,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
     : undefined;
   return {
     agentId,
-    ownVoice: hasOwnVoice(agentVoice),
+    ownVoice: hasOwnSpeakingVoice(agentVoice),
     answers: {
       "spoken-reply": spoken,
       "audio-say": clip(),

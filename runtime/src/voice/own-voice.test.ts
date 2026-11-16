@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
-import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "./own-voice.js";
+import { followVoiceLists, hasOwnSpeakingVoice, hasOwnVoice, staleOnProviderChange } from "./own-voice.js";
 
 let root: string;
 const previous = { state: process.env.PLAYER_ONE_STATE_DIR, config: process.env.PLAYER_ONE_CONFIG_PATH };
@@ -54,6 +54,9 @@ describe("an agent's own voice", () => {
       expect(hasOwnVoice(own), JSON.stringify(own)).toBe(true);
     }
     expect(hasOwnVoice({ ttsProvider: "  " })).toBe(false);
+    // A speaking voice is the speech settings alone: what its calls listen with sits beside it (voice routing phase 3).
+    expect(hasOwnSpeakingVoice({ sttProvider: "elevenlabs", sttModel: "scribe_v2_realtime" })).toBe(false);
+    expect(hasOwnSpeakingVoice({ ttsModel: "eleven_v4" })).toBe(true);
   });
 
   it("is cleared by following the lists, on disk, keeping speed, language, instructions and Fast voice", () => {
@@ -124,15 +127,19 @@ describe("a voice moved to another provider", () => {
     expect(staleOnProviderChange(null, { ttsProvider: "xai" })).toEqual([]);
   });
 
-  it("drops a model stored with no provider when its inferred provider is left, and listening that followed it", () => {
+  it("drops a model stored with no provider when its inferred provider is left, and keeps listening, which no longer follows", () => {
     // An ElevenLabs model and voice with no provider stored: the catalogue says whose they are.
     const stored = { ttsModel: "eleven_v4", ttsVoiceId: "isla-id", sttModel: "scribe_v2_realtime" };
+    // The listening model is ElevenLabs' own, and a call listens with it whatever it speaks on (voice routing phase 3).
     expect(staleOnProviderChange(stored, { ttsProvider: "openai", ttsVoiceId: "cedar" }, "elevenlabs")).toEqual([
       "ttsModel",
       "narrationModel",
       "ttsVoiceName",
-      "sttModel",
     ]);
+    // Moving the listening itself still leaves the model behind.
+    expect(staleOnProviderChange(stored, { ttsProvider: "openai", sttProvider: "openai" }, "elevenlabs")).toContain(
+      "sttModel",
+    );
     // On the provider it was already on, nothing goes; with nothing inferred, nothing is known to move.
     expect(staleOnProviderChange(stored, { ttsProvider: "elevenlabs", ttsVoiceId: "other" }, "elevenlabs")).toEqual([]);
     expect(staleOnProviderChange(stored, { ttsProvider: "openai", ttsVoiceId: "cedar" })).toEqual([]);

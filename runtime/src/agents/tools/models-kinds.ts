@@ -75,7 +75,7 @@ export const PURPOSE_KINDS = [
  * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose, and Realtime, a call's
  * own list (`realtime`), the realtime-voice purpose's models in their order.
  */
-export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice", "realtime"] as const;
+export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice", "realtime", "call-listening"] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -110,6 +110,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
   "live-voice": "the Voice Models, Live calls lists (routing store)",
   realtime: "the Voice Models, Live calls, Realtime lists (routing store)",
+  "call-listening": "the Voice Models, Transcription, Listening on calls lists (routing store)",
   embedding: "the Embedding Models lists (routing store)",
   judgement: "the Decision Models lists (routing store)",
 };
@@ -346,9 +347,10 @@ export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: Rou
 }
 
 /** A call's own lists (voice routing plan, section 02), each drawn on a voice purpose: its models, in order. */
-type CallListKind = "realtime";
-const CALL_LIST_PURPOSE: Readonly<Record<CallListKind, "realtime-voice">> = {
+type CallListKind = "realtime" | "call-listening";
+const CALL_LIST_PURPOSE: Readonly<Record<CallListKind, "realtime-voice" | "realtime-transcription">> = {
   realtime: "realtime-voice",
+  "call-listening": "realtime-transcription",
 };
 
 /** One row of a kind's list as the tool says it: its key, how it bills and the level that decided it. */
@@ -383,9 +385,13 @@ function listLiveVoice(payload: ModelPurposesPayload | undefined) {
     notRoutable: lists.notRoutable.map(listRowText),
     ...(lists.off.length > 0 ? { turnedOff: lists.off.map(listRowText) } : {}),
     legend: `Row: provider · how it bills · the level that decided it · what it is used for. ${ROW_DECISION_LEGEND}`,
-    note: "A call starts on the first routable provider that can serve and stays on it. An agent with a voice of its own, or with Fast voice on, does not follow this list: models(action=voice agent=<id>) says what an agent's call uses and why. The models a call listens and speaks with are each provider's realtime-transcription and speech picks (list those kinds). The main agent reorders the list with models(action=reorder kind=live-voice order=[...]).",
+    note: `${LIVE_CALLS_RETIRED} models(action=voice agent=<id>) says what an agent's call uses and why.`,
   });
 }
+
+/** What the Live calls list is now: its order decides no call, its switches still hold for calls. */
+export const LIVE_CALLS_RETIRED =
+  "Calls no longer follow this order (voice routing phase 3): a chained call speaks from Speech's order on the rows that serve a call (kind=spoken-replies) and listens from Listening on calls (kind=call-listening); a realtime call runs on Realtime (kind=realtime). A provider turned off, blocked or allowed here is still so for every step of a call.";
 
 /** `models list` for any kind but chat. */
 export async function executeListKind(params: KindListParams) {
@@ -418,7 +424,7 @@ export async function executeListKind(params: KindListParams) {
     return listLiveVoice(payload);
   }
   // A call's own list is its purpose's models, in its order.
-  const purposeKind = kind === "realtime" ? CALL_LIST_PURPOSE[kind] : kind;
+  const purposeKind = kind === "realtime" || kind === "call-listening" ? CALL_LIST_PURPOSE[kind] : kind;
   const answer: PurposeAnswer | undefined = payload?.purposes?.[purposeKind];
   if (!answer) {
     return err("kind_unavailable", `This runtime does not answer the ${kind} list.`);

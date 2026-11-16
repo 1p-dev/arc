@@ -64,6 +64,7 @@ import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-pr
 import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
+import { callListeningKindOrder } from "../../voice/call-listening-kind.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { realtimeKindOrder } from "../../voice/realtime-kind.js";
 import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
@@ -853,6 +854,14 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     connected: callConnected,
     ...(deps.kindSources ? { sources: deps.kindSources("realtime") } : {}),
   });
+  // Listening on calls, what a chained call listens with (voice/call-listening-kind.ts), on the Transcription tab.
+  const callListeningOrder = callListeningKindOrder({
+    cfg,
+    connected: callConnected,
+    ...(deps.kindSources
+      ? { sources: deps.kindSources("call-listening"), callSources: deps.kindSources("live-voice") }
+      : {}),
+  });
   const withLists = (answer: PurposeAnswer, kind: ListedKind, order: KindOrder): PurposeAnswer => ({
     ...answer,
     lists: purposeLists(kind, order, answer.providers, voiceCalls),
@@ -984,7 +993,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       "web-search": webSearch,
       "audio-description": audioDescription,
       transcription,
-      "realtime-transcription": voiceAnswer("realtime-transcription"),
+      // Listening on calls (voice/call-listening-kind.ts): the streaming transcribers a chained call listens with.
+      "realtime-transcription": withLists(voiceAnswer("realtime-transcription"), "call-listening", callListeningOrder),
       speech: {
         ...voiceAnswer("speech"),
         lists: purposeLists("spoken-replies", speechOrder, speechListProviders, voiceCalls),

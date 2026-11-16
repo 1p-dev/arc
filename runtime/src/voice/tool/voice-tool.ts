@@ -13,7 +13,7 @@
  */
 
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
-import { executeListKind } from "../../agents/tools/models-kinds.js";
+import { executeListKind, LIVE_CALLS_RETIRED } from "../../agents/tools/models-kinds.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -32,8 +32,9 @@ const LISTS = {
   speech: "spoken-replies",
   transcription: "transcription",
   "live-calls": "live-voice",
-  // A call's own list (voice routing phase 3): what a realtime call runs on.
+  // A call's own lists (voice routing phase 3): what a realtime call runs on, and what a chained call listens with.
   realtime: "realtime",
+  "calls-listening": "call-listening",
 } as const;
 type VoiceList = keyof typeof LISTS;
 const LIST_KINDS = {
@@ -41,9 +42,10 @@ const LIST_KINDS = {
   transcription: "transcription",
   "live-calls": "live-voice",
   realtime: "realtime",
+  "calls-listening": "call-listening",
 } as const;
 /** The lists `order` moves rows of: all but Transcription, which is ordered on its page. */
-const ORDERED_LISTS: readonly VoiceList[] = ["speech", "live-calls", "realtime"];
+const ORDERED_LISTS: readonly VoiceList[] = ["speech", "live-calls", "realtime", "calls-listening"];
 
 /** `set`'s jobs, and the `models` setting each writes for one provider. */
 const JOBS = {
@@ -97,7 +99,7 @@ const VoiceInput = {
       type: "string",
       enum: Object.keys(LISTS),
       description:
-        "list, order: speech (Speech), transcription (Transcription, list only), live-calls (Live calls) or realtime (Realtime: the speech-to-speech models a realtime call runs on).",
+        "list, order: speech (Speech: spoken replies, and a chained call's speaking), transcription (Transcription: voice notes and files, list only), calls-listening (Listening on calls: what a chained call listens with), realtime (Realtime: the speech-to-speech models a realtime call runs on) or live-calls (Live calls, list only: its order decides no call now, its switches still hold for calls).",
     },
     order: {
       type: "array",
@@ -201,6 +203,10 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
         }
         case "order": {
           const list = str(params.list) as VoiceList | undefined;
+          // Live calls' order decides no call now; moving a row below the line is a switch, which still holds for calls.
+          if (list === "live-calls" && !str(params.below)) {
+            return fail("list_retired", LIVE_CALLS_RETIRED);
+          }
           if (!list || !ORDERED_LISTS.includes(list)) {
             return fail(
               "invalid_list",

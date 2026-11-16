@@ -85,7 +85,9 @@ describe("explain", () => {
     expect(String(reply.change)).toContain("voice(action=clear_voice, agent=nova)");
     const call = result.functions.call.steps[0];
     expect(call).toMatchObject({ decidedBy: "list", passedBy: [{ key: "elevenlabs", why: "not connected" }] });
-    expect(String(call.change)).toContain("voice(action=order, list=live-calls");
+    // A chained call's speaking reads Speech now (voice routing phase 3).
+    expect(call).toMatchObject({ step: "speaking" });
+    expect(String(call.change)).toContain("voice(action=order, list=speech");
   });
 
   it("points a list-decided transcription at its page, since order moves only Speech and Live calls", async () => {
@@ -127,6 +129,10 @@ describe("the lists go through the models tool's own rules", () => {
       action: "block",
       kind: "live-voice",
       model: "xai",
+    });
+    // Its order decides no call now, so it is not reordered; its switches still hold for calls.
+    expect(await run({ action: "order", list: "live-calls", order: ["openai"] })).toMatchObject({
+      error: "list_retired",
     });
     expect(await run({ action: "order", list: "transcription", order: ["a"] })).toMatchObject({
       error: "invalid_list",

@@ -19,7 +19,7 @@ import {
   voiceConnectionStatuses,
 } from "./connection.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
-import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "./own-voice.js";
+import { followVoiceLists, hasOwnSpeakingVoice, staleOnProviderChange } from "./own-voice.js";
 import { listProviderVoices } from "./provider-voices.js";
 import { inferredOwnSpeechProvider } from "./resolver/call.js";
 import { voiceBotSupports } from "./tunnel-slot.js";
@@ -312,7 +312,7 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
       case "get_config": {
         const agentId = (params.agentId as string) || "main";
         const config = getAgentVoiceConfig(agentId);
-        const ownVoice = hasOwnVoice(config);
+        const ownVoice = hasOwnSpeakingVoice(config);
         return ok({
           agentId,
           config: config || {},

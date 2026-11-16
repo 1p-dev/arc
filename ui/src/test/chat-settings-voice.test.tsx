@@ -283,6 +283,40 @@ describe("All chats › Voice", () => {
     expect(tab("calls").querySelector("[data-agent-voice-answers]")).toBeNull();
   });
 
+  it("names each chained call step's own list: speaking from Speech, listening from Listening on calls", async () => {
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: { agentId: string; route?: boolean }) => {
+      if (method === "voice.config.get" && params.route) {
+        return {
+          ok: true,
+          payload: {
+            config: state.configs[params.agentId] ?? {},
+            route: {
+              answers: {
+                call: {
+                  mode: "chained",
+                  steps: [
+                    { step: "listening", provider: "elevenlabs", decidedBy: "list" },
+                    { step: "speaking", provider: "openai", decidedBy: "list" },
+                  ],
+                },
+              },
+            },
+          },
+        };
+      }
+      return base!(method, params as never);
+    });
+    renderPage();
+    const line = await waitFor(() => {
+      const found = document.querySelector("[data-voice-call-now]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(line).toHaveTextContent("A call speaks with OpenAI (the Speech list)");
+    expect(line).toHaveTextContent("listens with ElevenLabs (the Listening on calls list)");
+  });
+
   // mai, 2026-11-16: a page read before the agent's voice changed elsewhere kept showing the old voice.
   it("reads the agent's voice again when it changes elsewhere, and not for another agent's", async () => {
     renderPage();

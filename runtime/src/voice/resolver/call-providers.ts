@@ -9,15 +9,12 @@ import {
   curatedKindSuccessor,
 } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { callSpeakingKindOrder } from "../call-speaking-order.js";
 import type { AgentVoiceConfig } from "../config.js";
-import {
-  chooseLiveVoiceProvider,
-  liveVoiceKindOrder,
-  liveVoiceOfferedOnly,
-  liveVoiceRowAllowed,
-} from "../live-voice-kind.js";
-import { hasOwnVoice } from "../own-voice.js";
+import { chooseLiveVoiceProvider, liveVoiceOfferedOnly, liveVoiceRowAllowed } from "../live-voice-kind.js";
+import { hasOwnSpeakingVoice } from "../own-voice.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
+import type { InferredListening } from "./call-listening.js";
 
 /**
  * Which provider a live call listens and speaks on, and the level that decided
@@ -28,7 +25,8 @@ import { defaultVoiceModelFor } from "../voice-models.js";
  * - `request`: the call named a provider (the Voice Harness does);
  * - `agent`: the agent's own voice (own-voice.ts);
  * - `call`: a reconnect stays on the providers its call started on;
- * - `list`: the Live calls list, for an agent with no voice of its own.
+ * - `list`: for an agent with no voice of its own, Speech's order on the rows that serve a call (speaking), and
+ *   Listening on calls (listening);
  *
  * The voice resolver (call.ts) asks these for a call's two providers; the
  * call's log line, `voice.config.get` with `route` and the `models` tool's
@@ -65,14 +63,14 @@ export function speechProvidersForVoice(voiceId: string): string[] {
 
 export type InferredVoiceProvider = {
   provider: string | undefined;
-  /** The Live calls list chose it by itself: its account is chosen for live calls. */
+  /** The list chose it by itself: its account is chosen for live calls. */
   automatic: boolean;
   /**
    * The list chose a row the operator allowed: a key kept out of live calls serves it only if it cannot bill
    * (allowing a model is not the yes for an account that bills; Frank, 2026-11-16).
    */
   allowed?: true;
-  /** The agent's own voice named it, or the Live calls list chose it. */
+  /** The agent's own voice named it, or the list chose it. */
   decidedBy: "agent" | "list";
   /** The list's rows passed by on the way to it, with the level that kept each out; absent when the list was not read. */
   passedOver?: KindOrder["passedOver"];
@@ -86,6 +84,21 @@ export type InferredVoiceProvider = {
 export function inferVoiceProvider(
   config: AgentVoiceConfig | null | undefined,
   connected: readonly string[],
+): InferredVoiceProvider {
+  return inferVoiceProviderBy(config, connected, {
+    ownVoice: hasOwnSpeakingVoice,
+    order: () => callSpeakingKindOrder({ connected }),
+  });
+}
+
+/**
+ * The same, with the list and the test for a voice of its own handed in: the upgrade that keeps every answer
+ * (call-answers-upgrade.ts) asks it with what the code before phase 3 read, the Live calls list and any voice setting.
+ */
+export function inferVoiceProviderBy(
+  config: AgentVoiceConfig | null | undefined,
+  connected: readonly string[],
+  read: { ownVoice: (config: AgentVoiceConfig | null | undefined) => boolean; order: () => KindOrder },
 ): InferredVoiceProvider {
   const own = (provider: string | undefined): InferredVoiceProvider => ({
     provider,
@@ -111,14 +124,14 @@ export function inferVoiceProvider(
 
   // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
   // can tell) is never moved: it keeps the one-connected-provider answer it always had, and is otherwise unresolved.
-  if (hasOwnVoice(config)) {
+  if (read.ownVoice(config)) {
     // A provider no call starts on by itself (xAI) is no guess either.
     const guessable = connected.filter((provider) => !liveVoiceOfferedOnly(provider));
     return own(guessable.length === 1 ? guessable[0] : undefined);
   }
-  // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
-  // is read here, before the call starts, so a call's providers are fixed when it starts).
-  const order = liveVoiceKindOrder({ connected });
+  // An agent with no voice of its own calls on the first provider of the list that can serve (the order is read here,
+  // before the call starts, so a call's providers are fixed when it starts).
+  const order = read.order();
   logKindRouteDecision("live-voice", order);
   const provider = chooseLiveVoiceProvider(order);
   return {
@@ -134,10 +147,10 @@ export function inferVoiceProvider(
 export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLevel };
 
 /**
- * A call's speaking and listening providers. Speaking: the request's, else the
- * agent's own, else the started call's (a reconnect), else the inferred one.
- * Listening takes the same steps with its own fields, then follows the
- * speaking provider. Fast voice takes both to OpenAI.
+ * A call's speaking and listening providers, each by its own steps. Speaking: the request's, else the agent's own,
+ * else the started call's (a reconnect), else the inferred one (its voice's, else Speech's order). Listening: the
+ * same, with its own fields, else the agent's "listens with" or Listening on calls (`listening`); it no longer
+ * follows speaking. A realtime call takes both to OpenAI.
  */
 export function chooseCallProviders(input: {
   /** The call runs realtime, chosen by the agent's own call mode (`fast-voice`) or the installation's (`config`). */
@@ -146,30 +159,41 @@ export function chooseCallProviders(input: {
   agentVoice: AgentVoiceConfig | null | undefined;
   call?: { sttProvider?: string; ttsProvider?: string };
   inferred: InferredVoiceProvider;
+  /** What the call listens with when nothing above names it (call-listening.ts). */
+  listening: Pick<InferredListening, "provider" | "decidedBy">;
 }): { tts: CallProviderChoice; stt: CallProviderChoice } {
   if (input.realtime) {
     const openai: CallProviderChoice = { provider: "openai", decidedBy: input.realtime };
     return { tts: openai, stt: openai };
   }
   // Nothing named a provider: the level that should have (an own voice the catalogue cannot place, or an empty list).
-  const first = (steps: ReadonlyArray<readonly [string | undefined, VoiceDecidingLevel]>): CallProviderChoice => {
+  const first = (
+    steps: ReadonlyArray<readonly [string | undefined, VoiceDecidingLevel]>,
+    fallback: VoiceDecidingLevel,
+  ): CallProviderChoice => {
     const step = steps.find(([value]) => Boolean(value));
     return step
       ? { provider: (step[0] as string).toLowerCase(), decidedBy: step[1] }
-      : { provider: "", decidedBy: input.inferred.decidedBy };
+      : { provider: "", decidedBy: fallback };
   };
-  const tts = first([
-    [input.request.ttsProvider, "request"],
-    [input.agentVoice?.ttsProvider, "agent"],
-    [input.call?.ttsProvider, "call"],
-    [input.inferred.provider, input.inferred.decidedBy],
-  ]);
-  const stt = first([
-    [input.request.sttProvider, "request"],
-    [input.agentVoice?.sttProvider, "agent"],
-    [input.call?.sttProvider, "call"],
-    [tts.provider, tts.decidedBy],
-  ]);
+  const tts = first(
+    [
+      [input.request.ttsProvider, "request"],
+      [input.agentVoice?.ttsProvider, "agent"],
+      [input.call?.ttsProvider, "call"],
+      [input.inferred.provider, input.inferred.decidedBy],
+    ],
+    input.inferred.decidedBy,
+  );
+  const stt = first(
+    [
+      [input.request.sttProvider, "request"],
+      [input.agentVoice?.sttProvider, "agent"],
+      [input.call?.sttProvider, "call"],
+      [input.listening.provider, input.listening.decidedBy],
+    ],
+    input.listening.decidedBy,
+  );
   return { tts, stt };
 }
 

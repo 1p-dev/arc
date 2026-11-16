@@ -9,19 +9,27 @@ import type { AgentVoiceExplanation } from "../resolver/explain.js";
  * `voice.config.get` give.
  */
 
-/** The list a function reads, as the `voice` tool names it. */
-function listOf(fn: VoiceFunction): "speech" | "transcription" | "live-calls" {
+/**
+ * The list a step reads, as the `voice` tool names it: a chained call listens from Listening on calls and speaks from
+ * Speech (voice routing phase 3); a realtime call converses on Realtime.
+ */
+function listOf(fn: VoiceFunction, step: VoiceStep): "speech" | "transcription" | "calls-listening" | "realtime" {
   if (fn === "transcription") {
     return "transcription";
   }
-  return fn === "call" ? "live-calls" : "speech";
+  if (fn === "call" && step.step === "listening") {
+    return "calls-listening";
+  }
+  return fn === "call" && step.step === "conversing" ? "realtime" : "speech";
 }
 
 /** The call that changes what decided this step, at that level. */
 function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string {
   switch (step.decidedBy) {
     case "agent":
-      return `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
+      return fn === "call" && step.step === "listening"
+        ? `what its calls listen with is its own (set_voice with a provider sets it to that provider); voice(action=clear_voice, agent=${agentId}, setting=listens-with) leaves it to Listening on calls`
+        : `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
     case "fast-voice":
       return `the agent's call mode, realtime: Fast voice on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. The model is the Realtime list's first: voice(action=order, list=realtime)`;
     case "request":
@@ -31,15 +39,15 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
     case "config":
       // A call that runs realtime by the installation's call mode, or a transcriber the config names.
       return fn === "call"
-        ? `the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Live calls); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own`
+        ? `the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Live calls, Realtime); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own`
         : "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
     case "fixed":
       return "fixed in the code";
     default:
       // Transcription is ordered on its page; the tool reads it.
-      return listOf(fn) === "transcription"
+      return listOf(fn, step) === "transcription"
         ? "the operator orders Transcription on Admin > Voice Models > Transcription; voice(action=list, list=transcription) shows it"
-        : `voice(action=order, list=${listOf(fn)}, order=[...]) moves a row; voice(action=list, list=${listOf(fn)}) shows them`;
+        : `voice(action=order, list=${listOf(fn, step)}, order=[...]) moves a row; voice(action=list, list=${listOf(fn, step)}) shows them`;
   }
 }
 

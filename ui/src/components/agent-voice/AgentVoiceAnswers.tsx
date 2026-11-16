@@ -10,7 +10,8 @@ import type { Answers, Step } from "./useVoiceAnswers";
 function levelWords(step: Step, list: string): string {
   switch (step.decidedBy) {
     case "agent":
-      return "its own voice";
+      // What its calls listen with sits beside the voice (voice routing phase 3).
+      return step.step === "listening" ? "its own setting" : "its own voice";
     case "fast-voice":
       return "Fast voice";
     case "request":
@@ -68,10 +69,13 @@ export function AgentVoiceAnswers({
   const reply = answers["spoken-reply"];
   const clip = answers["audio-say"];
   const rows: Array<[string, string]> = conversing
-    ? [[voiceUseLabel("fast-voice"), stepWords(conversing, "Live calls", names)]]
+    ? [[voiceUseLabel("fast-voice"), stepWords(conversing, "Realtime", names)]]
     : [
-        [voiceUseLabel("calls-listening"), call?.refusal ? call.refusal.message : stepWords(listening, "Live calls", names)],
-        [voiceUseLabel("calls-speaking"), call?.refusal ? call.refusal.message : stepWords(speaking, "Live calls", names)],
+        [
+          voiceUseLabel("calls-listening"),
+          call?.refusal ? call.refusal.message : stepWords(listening, "Listening on calls", names),
+        ],
+        [voiceUseLabel("calls-speaking"), call?.refusal ? call.refusal.message : stepWords(speaking, "Speech", names)],
       ];
   rows.push([voiceUseLabel("spoken-replies"), reply?.refusal ? reply.refusal.message : stepWords(reply?.steps[0], "Speech", names)]);
   // Audio clips and narration read Speech too, and pass by a provider that makes no clips.
@@ -120,9 +124,9 @@ export function CallNow({
     ? `A call would not start: ${call.refusal.message}`
     : conversing
       ? conversing.decidedBy === "config"
-        ? `A call runs realtime now: ${stepWords(conversing, "Live calls", names)}. Calls of an agent with no call mode of its own run realtime on this installation (Voice Models, Live calls).`
-        : `A call runs on Fast voice now: ${stepWords(conversing, "Live calls", names)}. While Fast voice is on it decides every call, whatever voice is chosen below.`
-      : `A call speaks with ${stepWords(speaking, "Live calls", names)} and listens with ${stepWords(listening, "Live calls", names)}.`;
+        ? `A call runs realtime now: ${stepWords(conversing, "Realtime", names)}. Calls of an agent with no call mode of its own run realtime on this installation (Voice Models, Live calls).`
+        : `A call runs on Fast voice now: ${stepWords(conversing, "Realtime", names)}. While Fast voice is on it decides every call, whatever voice is chosen below.`
+      : `A call speaks with ${stepWords(speaking, "Speech", names)} and listens with ${stepWords(listening, "Listening on calls", names)}.`;
   return (
     <p className="text-xs text-muted-foreground" data-voice-call-now>
       {text}

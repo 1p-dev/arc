@@ -17,13 +17,13 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import type { AgentVoiceExplanation } from "../../voice/resolver/explain.js";
 import { turnedOffRefusal } from "../routing/kind-resolver.js";
-import { kindListsOf } from "./models-kinds.js";
+import { kindListsOf, LIVE_CALLS_RETIRED } from "./models-kinds.js";
 
 /**
  * The lists `reorder` writes: the voice lists, Speech and Live calls, whose rows are providers, and Realtime, a call's
  * own list, whose rows are `provider/model`.
  */
-export const REORDERABLE_KINDS = ["spoken-replies", "live-voice", "realtime"] as const;
+export const REORDERABLE_KINDS = ["spoken-replies", "realtime", "call-listening"] as const;
 type ReorderableKind = (typeof REORDERABLE_KINDS)[number];
 
 function ok(data: Record<string, unknown>) {
@@ -46,10 +46,13 @@ function readOrder(value: unknown): string[] {
 /** `reorder`: the rows named come first, in the order named; the other rows used automatically keep theirs after them. */
 export async function executeReorder(params: Record<string, unknown>) {
   const kind = params.kind;
+  if (kind === "live-voice") {
+    return err("list_retired", LIVE_CALLS_RETIRED);
+  }
   if (!isReorderableKind(kind)) {
     return err(
       "invalid_kind",
-      `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech, Live calls or Realtime).`,
+      `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech, Realtime or Listening on calls).`,
     );
   }
   const named = readOrder(params.order);

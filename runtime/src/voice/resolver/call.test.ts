@@ -3,20 +3,32 @@
  * each direction, and the account use it runs on. Frank, 2026-11-16: an
  * agent's stored voice and its Fast voice switch are the operator's own choice
  * under the billing consent guard, so they run on their account as named; a
- * provider the Live calls list chose by itself runs only on an account allowed
- * for live calls. A refused start still says what it chose.
+ * provider a list chose by itself (Speech's order for speaking, Listening on
+ * calls for listening) runs only on an account allowed for live calls. A
+ * refused start still says what it chose.
  */
 import { describe, expect, it, vi } from "vitest";
 
-const list = vi.hoisted(() => ({ provider: "openai" as string | undefined, allowed: false, off: [] as string[] }));
+const list = vi.hoisted(() => ({
+  provider: "openai" as string | undefined,
+  allowed: false,
+  off: [] as string[],
+  listening: { provider: "openai", model: "", allowed: false } as
+    | { provider: string; model: string; allowed: boolean }
+    | undefined,
+}));
+const passedOver = vi.hoisted(() => [
+  { row: { key: "elevenlabs", provider: "elevenlabs" }, drop: "provider_unavailable", detail: "not-connected" },
+]);
 
+vi.mock("../call-speaking-order.js", () => ({
+  callSpeakingKindOrder: () => ({ candidates: [], passedOver }),
+}));
+vi.mock("../call-listening-kind.js", () => ({
+  callListeningKindOrder: () => ({ candidates: [], passedOver: [] }),
+  chooseCallListening: () => list.listening,
+}));
 vi.mock("../live-voice-kind.js", () => ({
-  liveVoiceKindOrder: () => ({
-    candidates: [],
-    passedOver: [
-      { row: { key: "elevenlabs", provider: "elevenlabs" }, drop: "provider_unavailable", detail: "not-connected" },
-    ],
-  }),
   chooseLiveVoiceProvider: () => list.provider,
   liveVoiceRowAllowed: () => list.allowed,
   liveVoiceOfferedOnly: () => false,
@@ -48,11 +60,37 @@ describe("a call's choices", () => {
     expect(speaking?.passedBy).toEqual([{ key: "elevenlabs", why: "not connected" }]);
     expect(speaking?.model).toBeTruthy();
     expect(listening?.model).toBeTruthy();
+    expect(listening?.passedBy).toEqual([]);
 
     list.allowed = true;
     const allowed = ask();
     expect(allowed.ttsUse).toMatchObject({ automatic: true, allowed: true });
     expect(allowed.answer.steps[1]?.candidates[0]?.access).toBe("allowed");
+    // Each direction carries its own list's allow: listening's row was not allowed.
+    expect(allowed.sttUse.allowed).toBeUndefined();
+    list.allowed = false;
+  });
+
+  it("listens from Listening on calls, not on the speaking provider, for an agent whose voice names no listening", () => {
+    list.listening = { provider: "elevenlabs", model: "", allowed: false };
+    const route = ask({ agentVoice: { ttsProvider: "openai", ttsVoiceId: "marin" } });
+    list.listening = { provider: "openai", model: "", allowed: false };
+    const [listening, speaking] = route.answer.steps;
+    expect(speaking).toMatchObject({ provider: "openai", decidedBy: "agent" });
+    expect(listening).toMatchObject({ provider: "elevenlabs", decidedBy: "list" });
+    expect(route.ttsUse).toMatchObject({ automatic: false, onPurpose: true });
+    expect(route.sttUse).toMatchObject({ kind: "live-voice", automatic: true, onPurpose: false });
+  });
+
+  it("keeps the agent's own listening, and a reconnect's, without reading the list", () => {
+    list.listening = undefined;
+    const own = ask({ agentVoice: { sttProvider: "elevenlabs" } });
+    const reconnect = ask({ call: { ttsProvider: "openai", sttProvider: "elevenlabs" } });
+    list.listening = { provider: "openai", model: "", allowed: false };
+    expect(own.answer.steps[0]).toMatchObject({ provider: "elevenlabs", decidedBy: "agent" });
+    // A listening choice alone is no speaking voice: speaking still follows the list.
+    expect(own.answer.steps[1]).toMatchObject({ provider: "openai", decidedBy: "list" });
+    expect(reconnect.answer.steps[0]).toMatchObject({ provider: "elevenlabs", decidedBy: "call" });
   });
 
   it("runs an agent's stored voice on its account as named: the operator's own choice", () => {
@@ -97,8 +135,11 @@ describe("a call's choices", () => {
 
   it("refuses a call nothing can serve, as an incomplete setup", () => {
     list.provider = undefined;
+    const saved = list.listening;
+    list.listening = undefined;
     const route = ask({ connected: [] });
     list.provider = "openai";
+    list.listening = saved;
     expect(route.refusal?.code).toBe("voice_provider_incomplete");
     expect(route.answer.steps.every((step) => step.provider === undefined)).toBe(true);
   });

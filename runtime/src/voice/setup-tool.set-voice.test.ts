@@ -111,7 +111,8 @@ describe("set_voice", () => {
     const elevenModel = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
     getAgentVoiceConfig.mockReturnValue({ ttsModel: elevenModel, narrationModel: elevenModel });
     await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
-    expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel", "ttsVoiceName"]);
+    // Listening sits beside the voice (voice routing phase 3): with none of its own stored, nothing of it is dropped.
+    expect(stored().remove.toSorted()).toEqual(["narrationModel", "ttsModel", "ttsVoiceName"]);
   });
 
   // Voice routing phase 3: the call mode takes the place of the Fast voice switch.

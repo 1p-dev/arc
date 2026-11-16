@@ -1,14 +1,17 @@
 /**
  * The level that chooses a live call's providers, in the order the call reads
- * them: Fast voice, the request, the agent's own voice, the started call (a
- * reconnect), then the inferred provider (the agent's own voice the catalogue
- * can place, or the Live calls list). The call's log line and the `voice` read
- * say these levels, so they are pinned here.
+ * them: the call mode, the request, the agent's own setting, the started call
+ * (a reconnect), then the inferred provider for each direction (the agent's
+ * own voice the catalogue can place, else Speech's order, for speaking; the
+ * agent's "listens with", else Listening on calls, for listening). The call's
+ * log line and the `voice` read say these levels, so they are pinned here.
  */
 import { describe, expect, it } from "vitest";
 import { chooseCallProviders, inferVoiceProvider, type InferredVoiceProvider } from "./call-providers.js";
 
 const fromList: InferredVoiceProvider = { provider: "openai", automatic: true, decidedBy: "list" };
+const listensFromList = { provider: "elevenlabs", decidedBy: "list" } as const;
+const listensWithNothing = { provider: undefined, decidedBy: "list" } as const;
 
 describe("a call's providers and the level that chose them", () => {
   it("runs both directions on OpenAI for Fast voice, whatever else names one", () => {
@@ -18,6 +21,7 @@ describe("a call's providers and the level that chose them", () => {
         request: { ttsProvider: "elevenlabs" },
         agentVoice: { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" },
         inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
+        listening: listensFromList,
       }),
     ).toEqual({
       tts: { provider: "openai", decidedBy: "fast-voice" },
@@ -30,10 +34,11 @@ describe("a call's providers and the level that chose them", () => {
       request: { ttsProvider: "OpenAI" },
       agentVoice: { ttsProvider: "elevenlabs" },
       inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
+      listening: listensFromList,
     });
     expect(tts).toEqual({ provider: "openai", decidedBy: "request" });
-    // Listening names nothing of its own, so it follows the speaking provider and its level.
-    expect(stt).toEqual({ provider: "openai", decidedBy: "request" });
+    // Listening no longer follows speaking: with nothing of its own named, Listening on calls decides it.
+    expect(stt).toEqual({ provider: "elevenlabs", decidedBy: "list" });
   });
 
   it("takes the agent's own voice over the list, which is how Isla outranked Microsoft first on Speech", () => {
@@ -41,6 +46,7 @@ describe("a call's providers and the level that chose them", () => {
       request: {},
       agentVoice: { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" },
       inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
+      listening: { provider: "elevenlabs", decidedBy: "agent" },
     });
     expect(tts).toEqual({ provider: "elevenlabs", decidedBy: "agent" });
     expect(stt).toEqual({ provider: "elevenlabs", decidedBy: "agent" });
@@ -53,6 +59,7 @@ describe("a call's providers and the level that chose them", () => {
         agentVoice: null,
         call: { ttsProvider: "elevenlabs", sttProvider: "openai" },
         inferred: fromList,
+        listening: listensFromList,
       }),
     ).toEqual({
       tts: { provider: "elevenlabs", decidedBy: "call" },
@@ -61,14 +68,17 @@ describe("a call's providers and the level that chose them", () => {
   });
 
   it("says the list chose it for an agent with no voice of its own, and names nothing when nothing can", () => {
-    expect(chooseCallProviders({ request: {}, agentVoice: {}, inferred: fromList })).toEqual({
+    expect(
+      chooseCallProviders({ request: {}, agentVoice: {}, inferred: fromList, listening: listensFromList }),
+    ).toEqual({
       tts: { provider: "openai", decidedBy: "list" },
-      stt: { provider: "openai", decidedBy: "list" },
+      stt: { provider: "elevenlabs", decidedBy: "list" },
     });
     const none = chooseCallProviders({
       request: {},
       agentVoice: {},
       inferred: { provider: undefined, automatic: false, decidedBy: "list" },
+      listening: listensWithNothing,
     });
     expect(none.tts.provider).toBe("");
     expect(none.stt.provider).toBe("");
@@ -80,8 +90,8 @@ describe("a call's providers and the level that chose them", () => {
       automatic: false,
       decidedBy: "agent",
     });
-    // A pin the catalogue cannot place is still the agent's own: it is never moved onto the list.
-    expect(inferVoiceProvider({ sttModel: "a-model-no-one-lists" }, ["openai"])).toEqual({
+    // A speech pin the catalogue cannot place is still the agent's own: it is never moved onto the list.
+    expect(inferVoiceProvider({ ttsModel: "a-model-no-one-lists" }, ["openai"])).toEqual({
       provider: "openai",
       automatic: false,
       decidedBy: "agent",

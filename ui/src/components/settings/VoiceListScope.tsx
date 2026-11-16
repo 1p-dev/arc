@@ -76,17 +76,20 @@ function bypassing(
 
 /**
  * Above a Voice Models list, what it is for (Frank, 2026-11-16: he put Microsoft first on Speech and calls still spoke
- * with ElevenLabs). Speech says it is for spoken replies and audio, not for calls, and links to Live calls.
+ * with ElevenLabs). Speech speaks replies, narration and audio, and since voice routing phase 3 a chained call's
+ * speaking too, on the first row that can serve a call; the call mode and Realtime are on Live calls.
  */
 export function VoiceListScope({ tab }: { tab: "speech" }) {
   return (
     <div data-voice-list-scope={tab}>
       <ListScopeNote scope="speech">
-        This list speaks spoken replies, narration and audio. Calls do not use it: they start on the{" "}
+        This list speaks spoken replies, narration and audio, and the calls of an agent with no voice of its own, on
+        the first row that can serve a call (the free Microsoft voice speaks replies only). The call mode and the
+        Realtime list are on{" "}
         <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
           Live calls
-        </Link>{" "}
-        list.
+        </Link>
+        .
       </ListScopeNote>
     </div>
   );

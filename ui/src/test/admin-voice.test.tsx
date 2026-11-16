@@ -328,6 +328,12 @@ describe("Admin > Voice Models > Transcription", () => {
     expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
   });
 
+  it("puts Listening on calls under Transcription: what a chained call listens with", async () => {
+    renderAt("/admin/voice/transcription");
+    const section = await waitFor(() => screen.getByRole("region", { name: "Listening on calls" }));
+    expect(within(section).getByText(/What a chained call listens with/)).toBeTruthy();
+  });
+
   it("says a transcriber installed on the machine and phone lines do not follow the list", async () => {
     renderAt("/admin/voice/transcription");
     await waitFor(() => upperList());
@@ -412,6 +418,17 @@ describe("Admin > Voice Models > Live calls", () => {
   });
 
   // Voice routing phase 3: the Realtime list and the installation's call mode in place of the Fast voice pick.
+  it("says calls no longer follow the Live calls order, and its switches still hold", async () => {
+    renderAt("/admin/voice/calls");
+    const notice = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-voice-live-calls-retired]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(notice.textContent).toContain("Calls no longer follow this order");
+    expect(notice.textContent).toContain("Listening on calls");
+  });
+
   it("puts Realtime under the list, with the call mode for agents with none of their own, chained by default", async () => {
     renderAt("/admin/voice/calls");
     const section = await waitFor(() => screen.getByRole("region", { name: "Realtime" }));
@@ -676,14 +693,15 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
     state.voiceRoutes = { "fixture-own": ownVoice, "fixture-fast": fastVoice, "fixture-lists": followsLists };
   });
 
-  it("says Speech is for spoken replies and audio, not calls, and links to Live calls", async () => {
+  it("says Speech speaks replies, audio and the calls of agents with no voice, and links to Live calls", async () => {
     renderAt("/admin/voice");
     const scope = await waitFor(() => {
       const found = document.querySelector("[data-voice-list-scope='speech']");
       expect(found).toBeTruthy();
       return found as HTMLElement;
     });
-    expect(scope.textContent).toContain("Calls do not use it");
+    expect(scope.textContent).toContain("the calls of an agent with no voice of its own");
+    expect(scope.textContent).toContain("the free Microsoft voice speaks replies only");
     expect(within(scope).getByRole("link", { name: "Live calls" }).getAttribute("href")).toBe("/admin/voice/calls");
   });
 

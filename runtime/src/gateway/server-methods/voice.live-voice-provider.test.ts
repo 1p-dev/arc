@@ -114,6 +114,16 @@ async function start(extra: Record<string, unknown> = {}): Promise<Outcome> {
 
 const startedOn = () => startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 
+/**
+ * A call placed both ways (voice routing phase 3): Speech's order for its speaking, Live calls for a call's own
+ * switches (a placed row is always used), and each provider's pick row on Listening on calls for its listening.
+ */
+const callRows = (providers: string[]) => ({
+  "spoken-replies": providers,
+  "live-voice": providers,
+  "call-listening": providers.map((provider) => `${provider}/${curatedDefaultFor(provider, "realtime-transcription")}`),
+});
+
 /** The provider the catalogue lists first, which the default order picks when nothing is placed. */
 const catalogueFirst = (providers: string[]) => {
   const ids = curatedProviderIds();
@@ -169,23 +179,32 @@ describe("a call for an agent with no voice of its own", () => {
   });
 
   it("starts on the provider the operator placed first", async () => {
-    await placeKindRows({ "live-voice": ["elevenlabs"] });
+    await placeKindRows(callRows(["elevenlabs"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs", sttProvider: "elevenlabs" });
-    await placeKindRows({ "live-voice": ["openai"] });
+    await placeKindRows(callRows(["openai"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
   });
 
+  it("listens from Listening on calls and speaks from Speech, each in its own order", async () => {
+    await placeKindRows({
+      "spoken-replies": ["elevenlabs"],
+      "call-listening": [`openai/${curatedDefaultFor("openai", "realtime-transcription")}`],
+    });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs", sttProvider: "openai" });
+  });
+
   it("takes the next row when the first cannot serve, and a lone connected provider as before", async () => {
-    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    await placeKindRows(callRows(["elevenlabs", "openai"]));
     connectedVoiceProviders.mockReturnValue(["openai"]);
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai" });
   });
 
   it("fails the start with the first provider's own reason when none can serve, and registers no call", async () => {
-    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    await placeKindRows(callRows(["elevenlabs", "openai"]));
     connectedVoiceProviders.mockReturnValue([]);
     resolveVoiceCallConnections.mockRejectedValue(
       new Error("ElevenLabs is not connected. Connect it on the Accounts page."),
@@ -206,7 +225,7 @@ describe("a call on xAI", () => {
 
   it("starts on xAI both ways, with its live models, when the operator placed it first and it is connected", async () => {
     connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai", "xai"]);
-    await placeKindRows({ "live-voice": ["xai", "openai"] });
+    await placeKindRows(callRows(["xai", "openai"]));
     expect((await start()).ok).toBe(true);
     expect(speaks()).toBeTruthy();
     expect(listens()).toBeTruthy();
@@ -235,7 +254,7 @@ describe("a call on xAI", () => {
   });
 
   it("is passed over for the next row while it is not connected", async () => {
-    await placeKindRows({ "live-voice": ["xai", "openai"] });
+    await placeKindRows(callRows(["xai", "openai"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
   });
@@ -244,10 +263,15 @@ describe("a call on xAI", () => {
     connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai", "xai"]);
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "xai", ttsVoiceId: "rex" });
     expect((await start()).ok).toBe(true);
-    expect(startedOn()).toMatchObject({ ttsProvider: "xai", sttProvider: "xai", ttsVoiceId: "rex" });
+    // Listening no longer follows speaking: with no "listens with" of its own, Listening on calls decides it.
+    expect(startedOn()).toMatchObject({
+      ttsProvider: "xai",
+      sttProvider: catalogueFirst(["elevenlabs", "openai"]),
+      ttsVoiceId: "rex",
+    });
     // Only xAI's speech row lists the voice, so the catalogue says whose it is.
     getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "eve" });
-    await placeKindRows({ "live-voice": ["openai", "elevenlabs"] });
+    await placeKindRows(callRows(["openai", "elevenlabs"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "xai", ttsVoiceId: "eve" });
   });
@@ -267,7 +291,7 @@ describe("an agent with a voice of its own", () => {
     resolveVoiceCallConnections.mockRejectedValue(
       new Error("OpenAI is not connected. Connect it on the Accounts page."),
     );
-    await placeKindRows({ "live-voice": ["elevenlabs"] });
+    await placeKindRows(callRows(["elevenlabs"]));
     const outcome = await start();
     expect(outcome.ok).toBe(false);
     expect(outcome.error?.message).toContain("OpenAI is not connected");
@@ -280,17 +304,15 @@ describe("an agent whose voice is set but names no provider", () => {
   it("is not moved to the list's first provider: a stored voice the catalogue can place stays on its provider", async () => {
     // A voice id no fixed voice list names is an ElevenLabs voice: the agent's own voice, whatever the list puts first.
     getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "a-voice-no-fixed-list-names", ttsInstructions: "warm" });
-    await placeKindRows({ "live-voice": ["openai", "elevenlabs"] });
+    await placeKindRows(callRows(["openai", "elevenlabs"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs" });
   });
 
-  it("is not moved either when nothing tells its provider: it is unresolved, as it was with two providers connected", async () => {
+  it("speaks from the list when only its listening is set: a listening setting alone is no voice (voice routing phase 3)", async () => {
     getAgentVoiceConfig.mockReturnValue({ sttModel: "a-transcription-model-no-one-lists" });
-    const outcome = await start();
-    expect(outcome.ok).toBe(false);
-    expect(outcome.error?.message).toMatch(/Voice provider setup is incomplete/);
-    expect(startVoiceSession).not.toHaveBeenCalled();
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: catalogueFirst(["elevenlabs", "openai"]) });
   });
 });
 
@@ -323,7 +345,7 @@ describe("the account a call runs on", () => {
     calls.existing = undefined;
     // A placed row is also allowed ("always"): the list's own choice, whose kept-out key serves only if it cannot bill
     // (Frank, 2026-11-16: allowing a model is not the yes for an account that bills).
-    await placeKindRows({ "live-voice": ["openai"] });
+    await placeKindRows(callRows(["openai"]));
     expect((await start()).ok).toBe(true);
     const allowedRow = { kind: "live-voice", automatic: true, onPurpose: false, allowed: true };
     expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
@@ -335,7 +357,7 @@ describe("the account a call runs on", () => {
 describe("no failover during a call", () => {
   it("keeps a reconnect on the providers its call started on, whatever the list says now", async () => {
     calls.existing = { ttsProvider: "openai", sttProvider: "openai" };
-    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    await placeKindRows(callRows(["elevenlabs", "openai"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
   });
@@ -358,10 +380,15 @@ describe("no failover during a call", () => {
       }
     };
     walk(src);
-    // The voice resolver chooses (voice/resolver/, which voice.session.start asks); the Voice Models page's answer draws
-    // the same order; the tunnel, the sessions, the voice-bot's path and the reconnect never read it.
+    // The voice resolver chooses (voice/resolver/, which voice.session.start asks); the call's lists take its switches
+    // and its xAI rule; the Voice Models page's answer draws it; the upgrade that keeps every answer reads its order
+    // once; the tunnel, the sessions, the voice-bot's path and the reconnect never read it.
     expect(readers.toSorted()).toEqual([
+      "gateway/call-answers-notice.ts",
       "gateway/server-methods/model-purposes.ts",
+      "voice/call-answers-upgrade.ts",
+      "voice/call-listening-kind.ts",
+      "voice/call-speaking-order.ts",
       "voice/resolver/call-providers.ts",
       "voice/resolver/call.ts",
     ]);
@@ -391,8 +418,8 @@ describe("the call-start line", () => {
     expect(line?.message).toContain("voice=voice-isla");
   });
 
-  it("says the Live calls list chose them for an agent with no voice of its own, and the request when it names one", async () => {
-    await placeKindRows({ "live-voice": ["openai"] });
+  it("says the lists chose them for an agent with no voice of its own, and the request when it names one", async () => {
+    await placeKindRows(callRows(["openai"]));
     expect((await start()).ok).toBe(true);
     expect(routeLine()?.meta).toMatchObject({
       stt: { provider: "openai", decidedBy: "list" },

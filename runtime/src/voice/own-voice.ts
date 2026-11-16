@@ -1,13 +1,16 @@
 import { type AgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
+import { listeningProvidersForModel } from "./resolver/call-listening.js";
 
 /**
  * An agent's own voice: the per-agent settings (`voice-config.json`) that take
  * its voice off the Voice Models lists. A stored speech provider binds its
- * spoken replies and calls to that provider; a stored voice, speech model,
- * speech-to-text provider or model binds its calls, because each names a
- * provider (the voice resolver: resolver/call-providers.ts `inferVoiceProvider`, resolver/speech.ts).
- * An agent with none of them follows the lists: Speech for spoken replies and
- * `audio_say`, Live calls for calls.
+ * spoken replies and calls to that provider; a stored voice or speech model
+ * binds its calls, because each names a provider (the voice resolver:
+ * resolver/call-providers.ts `inferVoiceProvider`, resolver/speech.ts). What
+ * its calls listen with (a speech-to-text provider or model) sits beside the
+ * voice and binds only a call's listening (resolver/call-listening.ts). An
+ * agent with none of them follows the lists: Speech for spoken replies,
+ * `audio_say` and a call's speaking, Listening on calls for a call's listening.
  *
  * "Follow the voice lists" (the agent's voice panel, `voice.config.set` with
  * `followLists`, `voice_setup` `follow_lists`) removes these fields and keeps
@@ -33,6 +36,15 @@ export function hasOwnVoice(config: AgentVoiceConfig | null | undefined): boolea
     config?.sttProvider?.trim() ||
     config?.sttModel?.trim(),
   );
+}
+
+/**
+ * Whether the agent has a speaking voice of its own: a speech provider, voice or model stored. What its calls listen
+ * with sits beside the voice (voice routing plan, section 02), so a listening choice alone leaves its speaking to the
+ * lists, for replies and calls alike.
+ */
+export function hasOwnSpeakingVoice(config: AgentVoiceConfig | null | undefined): boolean {
+  return Boolean(config?.ttsProvider?.trim() || config?.ttsVoiceId?.trim() || config?.ttsModel?.trim());
 }
 
 /** Drops the agent's own provider, voice and model pins, so its voice follows the lists. Safe to repeat. */
@@ -71,12 +83,12 @@ export function staleOnProviderChange(
       }
     }
   }
-  const ownListening = stored?.sttProvider?.trim();
-  const listensOn = ownListening || speaksOn;
-  if (
-    moved(listensOn, patch.sttProvider?.trim() || (ownListening ? undefined : patch.ttsProvider)) &&
-    unnamed("sttModel")
-  ) {
+  // What its calls listen with sits beside the voice (voice routing phase 3): only a move of the listening provider
+  // leaves its model behind, from the provider it names, else the one call provider the model belongs to.
+  const model = stored?.sttModel?.trim();
+  const byModel = model ? listeningProvidersForModel(model) : [];
+  const listensOn = stored?.sttProvider?.trim() || (byModel.length === 1 ? byModel[0] : undefined);
+  if (moved(listensOn, patch.sttProvider?.trim()) && unnamed("sttModel")) {
     stale.push("sttModel");
   }
   return stale;

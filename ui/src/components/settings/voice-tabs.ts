@@ -12,9 +12,9 @@ export const VOICE_SUB_TABS = [
     path: "/admin/voice",
     segment: "",
     description:
-      "The voices your agents' spoken replies and audio use, in the order they are tried, and the model each provider speaks with. Calls use Live calls, and an agent's own voice wins over both.",
+      "The voices your agents' spoken replies, audio and calls speak with, in the order they are tried, and the model each provider speaks with. An agent's own voice wins over it.",
     prompt:
-      "Explain spoken replies: which provider speaks my agents' replies and in what order, which model each provider speaks with, why calls do not use this list, and which agents' own voices win over it.",
+      "Explain spoken replies: which provider speaks my agents' replies and calls and in what order, which model each provider speaks with, why the free Microsoft voice speaks no call, and which agents' own voices win over it.",
   },
   {
     key: "transcription",
@@ -22,9 +22,9 @@ export const VOICE_SUB_TABS = [
     path: "/admin/voice/transcription",
     segment: "transcription",
     description:
-      "The models that turn voice notes, recordings and audio attachments into text, in the order they are tried.",
+      "The models that turn voice notes, recordings and audio attachments into text, in the order they are tried, and what a call listens with.",
     prompt:
-      "Explain transcription: which models turn my voice notes and recordings into text, in what order, and when I would change it.",
+      "Explain transcription: which models turn my voice notes and recordings into text, in what order, what a call listens with, and when I would change it.",
   },
   {
     key: "calls",
@@ -32,9 +32,9 @@ export const VOICE_SUB_TABS = [
     path: "/admin/voice/calls",
     segment: "calls",
     description:
-      "The providers a live call starts on, in the order they are tried, with the models each listens and speaks with, then the realtime models and the call mode. A call stays on its provider until it ends.",
+      "The call mode and the realtime models, and the providers' switches for calls. A chained call speaks from Speech and listens from Listening on calls; a call stays on its choices until it ends.",
     prompt:
-      "Explain live calls: which provider a call starts on, which models it listens and speaks with, what the call mode and the realtime models are, and which agents' own voice or Fast voice wins over this list.",
+      "Explain live calls: what a chained call listens and speaks with and why, what the call mode and the realtime models are, and which agents' own voice or Fast voice decides instead.",
   },
   {
     key: "health",

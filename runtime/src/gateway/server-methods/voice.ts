@@ -57,7 +57,7 @@ import {
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import { voiceLanguageTag } from "../../voice/language-tag.js";
-import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "../../voice/own-voice.js";
+import { followVoiceLists, hasOwnSpeakingVoice, staleOnProviderChange } from "../../voice/own-voice.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import { chainedCallProvider, inferredOwnSpeechProvider, resolveCallRoute } from "../../voice/resolver/call.js";
@@ -941,7 +941,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       agentId,
       config,
       // A voice of its own takes some use off the Voice Models lists (own-voice.ts): the panel's choice reads it.
-      ownVoice: hasOwnVoice(config),
+      ownVoice: hasOwnSpeakingVoice(config),
       voiceEnabled: hasVoiceBotUrl(),
       ...(voicePlan ? { voicePlan } : {}),
       ...(route ? { route } : {}),
@@ -1008,7 +1008,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           : stale.length > 0
             ? setAgentVoiceConfig(agentId, patch, stateDir, { remove: stale })
             : setAgentVoiceConfig(agentId, patch, stateDir);
-      respond(true, { agentId, config: updated, ownVoice: hasOwnVoice(updated) });
+      respond(true, { agentId, config: updated, ownVoice: hasOwnSpeakingVoice(updated) });
     } catch (error) {
       respond(false, undefined, {
         code: "VOICE_CONFIG_SET_FAILED",

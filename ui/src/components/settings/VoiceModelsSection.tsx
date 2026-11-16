@@ -1,4 +1,4 @@
-import type { ModelPurposes, PurposeListRow } from "@/gateway/modelPurposesApi";
+import type { ModelPurposes, PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
@@ -151,6 +151,40 @@ function RealtimeCalls({
   );
 }
 
+/**
+ * Listening on calls (voice routing phase 3, kind `call-listening`): the streaming transcribers a chained call listens
+ * with, each provider's pick first, for an agent with no listening of its own. Read once when a call starts.
+ */
+function CallListening({
+  common,
+  lists,
+}: {
+  common: Omit<ComponentProps<typeof KindLists>, "kind" | "what" | "use" | "label" | "lists">;
+  lists: PurposeLists | undefined;
+}) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="space-y-4 pt-4" data-voice-call-listening>
+      <SubsectionHeader
+        headingId={headingId}
+        title="Listening on calls"
+        description="What a chained call listens with, for an agent with no listening of its own. A call stays on it until it ends."
+      />
+      <KindLists
+        {...common}
+        lists={lists}
+        kind="call-listening"
+        what="the call transcribers"
+        use="Live calls"
+        label="Listening on calls"
+        rightNow={false}
+        automaticHint="A call listens on the first that can serve."
+        pickedHint="Never used by itself. An agent that listens with it still does."
+      />
+    </section>
+  );
+}
+
 /** The open voice tab's list. The page (`pages/admin/AdminVoice.tsx`) owns the strip and the header. */
 export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"> }) {
   useAssistDefinition(VOICE_ASSIST_DEF, "tab");
@@ -203,6 +237,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           automaticHint="Tried in this order. The first that can serve transcribes."
           renderControls={accountTests.controls}
         />
+        <CallListening common={common} lists={answers?.["realtime-transcription"]?.lists} />
       </section>
     );
   }
@@ -211,6 +246,13 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
     return (
       <div className="space-y-10">
         <section className="space-y-6" aria-label="Live call providers">
+          <Notice data-voice-live-calls-retired>
+            <NoticeText>
+              Calls no longer follow this order. A chained call speaks from the Speech list, on the rows that can serve
+              a call, and listens from Listening on calls, on the Transcription tab. A provider turned off, never used
+              or always used here is still so for every step of a call.
+            </NoticeText>
+          </Notice>
           <SavedPickNotes answers={[answers?.["realtime-transcription"], answers?.["realtime-voice"]]} />
           <LiveCallSpeechNotes answer={answers?.speech} tab="calls" />
           <KindLists
@@ -220,7 +262,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
             use="Live calls"
             label="Live call providers"
             rightNowExtra={<VoiceRightNowAgents tab="calls" />}
-            automaticHint="A call starts on the first that can serve, and stays on it until it ends."
+            automaticHint="Its order decides no call now; its switches still hold for calls."
             pickedHint="Never used by itself. An agent whose own voice is on it still calls on it."
             renderControls={(row) => (
               <>
