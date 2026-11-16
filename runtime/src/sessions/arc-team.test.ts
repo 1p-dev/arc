@@ -214,13 +214,63 @@ describe("teammate's arcDivision and role parameters", () => {
     expect(parseArcStart(args)).toMatchObject({ ok: false });
   });
 
-  it("refuse a malformed id naming the field given, with an example in the form div- and four hex characters", () => {
+  it("refuse a malformed id naming the field given, with an example in the form a meaningful prefix and twelve hex characters", () => {
     for (const field of ["arcDivision", "arcTeam"]) {
       const refused = parseArcStart({ [field]: "div a" });
       const message = refused.ok ? "" : refused.message;
       expect(message.startsWith(`${field} must be`)).toBe(true);
-      expect(/"([^"]+)"/.exec(message)?.[1]).toMatch(/^div-[0-9a-f]{4}$/);
+      const example = /"([^"]+)"/.exec(message)?.[1] ?? "";
+      expect(example).toMatch(/^[a-z]+-[0-9a-f]{12}$/);
+      // The example is an id the start takes, so the message never teaches one it would refuse.
+      expect(parseArcStart({ [field]: example })).toEqual({ ok: true, value: { team: example } });
     }
+  });
+});
+
+/**
+ * A division is founded with a meaningful prefix and twelve hex characters, so
+ * that two repos of divisions can be put together without a clash (Frank,
+ * 2026-11-17). The runtime treats the id as opaque, so the new form needs no
+ * code of its own; these pin that, and that an arc already running keeps its
+ * `div-` and `team-` ids with no migration.
+ */
+describe("a division id of a meaningful prefix and twelve hex characters", () => {
+  const FRESH = "leaflet-3f9a1c2e77b0";
+  const OLD = ["div-a1b2", "team-a1b2"];
+
+  it.each([FRESH, ...OLD])("%s is accepted as arcDivision and as arcTeam", (id) => {
+    expect(parseArcStart({ arcDivision: id, role: "manager" })).toEqual({
+      ok: true,
+      value: { team: id, role: "manager" },
+    });
+    expect(parseArcStart({ arcTeam: ` ${id} ` })).toEqual({ ok: true, value: { team: id } });
+  });
+
+  it("the main chat founds a division under it, and a start into it joins it as any id does", () => {
+    expect(decideArcStartTeam({ manager: {}, team: FRESH, role: "manager" })).toEqual(
+      placed({ team: FRESH, role: "manager" }, true),
+    );
+    expect(decideArcStartTeam({ manager: { arcTeam: FRESH, role: "manager" } })).toEqual(
+      placed({ team: FRESH, role: "worker" }),
+    );
+    // A manager that leads it puts an unnamed start there, and a second id is refused naming it.
+    const lead = { arcTeam: "div-a1b2", role: "manager" as const, arcTeamsLed: [FRESH] };
+    expect(decideArcStartTeam({ manager: lead })).toEqual(placed({ team: FRESH, role: "worker" }));
+    expect(decideArcStartTeam({ manager: lead, team: "leaflet-000000000000" })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(`leads ${FRESH}, and a session leads one division`),
+    });
+  });
+
+  it("a division of the new form sits inside one of the old form, and the set of ids reads through both", () => {
+    const rows: Record<string, ArcTeamFields> = {
+      [MAIN]: { arcTeamsLed: ["div-a1b2"] },
+      [LEAD]: { spawnedBy: MAIN, arcTeam: "div-a1b2", role: "manager", arcTeamsLed: [FRESH] },
+      [WORKER]: { spawnedBy: LEAD, arcTeam: FRESH, role: "worker" },
+    };
+    const place = readArcTeamPlace(WORKER, (key) => rows[key]);
+    expect(place).toMatchObject({ team: FRESH, teamsAbove: ["div-a1b2"], parentTeam: "div-a1b2" });
+    expect(place && arcTeamSetOf(place)).toEqual([FRESH, "div-a1b2"]);
   });
 });
 

@@ -24,7 +24,11 @@ vi.mock("../../gateway/session-utils.lookup.js", () => ({
 vi.mock("../../sessions/arc-team-store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/arc-team-store.js")>()),
   readArcTeamEntryFromStore: (sessionKey: string) =>
-    sessionKey === "agent:coder:worker-1" ? { arcTeam: "build" } : { label: "main" },
+    sessionKey === "agent:coder:worker-1"
+      ? { arcTeam: "build" }
+      : sessionKey === "agent:coder:worker-2"
+        ? { arcTeam: "leaflet-3f9a1c2e77b0" }
+        : { label: "main" },
 }));
 
 let scratch = "";
@@ -69,6 +73,15 @@ describe("lock tool", () => {
         reason: "lint #12",
         expiresInMinutes: expect.any(Number),
       }),
+    ]);
+  });
+
+  it("holds a claim for a division id of a meaningful prefix and twelve hex characters, as for an older one", async () => {
+    const tool = createLockTool({ sessionKey: "agent:coder:worker-2" });
+    await tool.execute("t1", { action: "claim", resource: "test-runner", reason: "lint #13", ttl_minutes: 15 });
+    const status = details(await tool.execute("t2", { action: "status" }));
+    expect(status.holders).toEqual([
+      expect.objectContaining({ session: "agent:coder:worker-2", division: "leaflet-3f9a1c2e77b0" }),
     ]);
   });
 

@@ -83,7 +83,7 @@ export function parseArcStart(
   if (team !== undefined && !TEAM_ID.test(team)) {
     return {
       ok: false,
-      message: `${named.field} must be a short id such as "div-a1b2": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.`,
+      message: `${named.field} must be a short id such as "leaflet-3f9a1c2e77b0": 1 to 64 letters, digits, ".", "_" or "-", starting with a letter or a digit.`,
     };
   }
   const role = parseSessionRole(args.role);

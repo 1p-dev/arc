@@ -42,9 +42,9 @@ const ROWS: Record<string, ArcTeamFields> = {
   [HELPER]: { spawnedBy: LEAD },
 };
 
-function arcDeps(): { deps: JournalServiceDeps; db: DatabaseSync } {
+function arcDeps(rows: Record<string, ArcTeamFields> = ROWS): { deps: JournalServiceDeps; db: DatabaseSync } {
   const { db, store } = memoryJournal();
-  const read = (key: string) => ROWS[key];
+  const read = (key: string) => rows[key];
   return {
     db,
     deps: {
@@ -126,6 +126,39 @@ describe("a journal entry's teams and role", () => {
     ).toEqual([API, API_W, UI].toSorted());
     expect(
       writersOf(queryJournal({ readerSessionKey: null, raw: { team: "team-none" }, maxBytes: 64_000 }, deps)),
+    ).toEqual([]);
+  });
+
+  it("a division id of a meaningful prefix and twelve hex characters is stamped and read like an older one, and the two nest", async () => {
+    const fresh = "leaflet-3f9a1c2e77b0";
+    const { deps } = arcDeps({
+      [MAIN]: { arcTeamsLed: ["div-a1b2"] },
+      [LEAD]: { spawnedBy: MAIN, arcTeam: "div-a1b2", role: "manager", arcTeamsLed: [fresh] },
+      [UI_W]: { spawnedBy: LEAD, arcTeam: fresh, role: "worker" },
+    });
+    for (const sessionKey of [LEAD, UI_W]) {
+      await appendJournalEntry(
+        {
+          sessionKey,
+          raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+          idemKey: null,
+        },
+        deps,
+      );
+    }
+    const read = queryJournal({ readerSessionKey: null, raw: { team: fresh }, maxBytes: 64_000 }, deps);
+    expect(read.ok && read.page.entries.map(({ sessionKey, teams }) => ({ sessionKey, teams }))).toEqual([
+      { sessionKey: UI_W, teams: [fresh, "div-a1b2"] },
+      { sessionKey: LEAD, teams: ["div-a1b2", fresh] },
+    ]);
+    expect(
+      writersOf(queryJournal({ readerSessionKey: null, raw: { team: "div-a1b2" }, maxBytes: 64_000 }, deps)),
+    ).toEqual([LEAD, UI_W].toSorted());
+    // A read by an id nobody holds, even one that differs only in its hex, finds nothing.
+    expect(
+      writersOf(
+        queryJournal({ readerSessionKey: null, raw: { team: "leaflet-3f9a1c2e77b1" }, maxBytes: 64_000 }, deps),
+      ),
     ).toEqual([]);
   });
 
