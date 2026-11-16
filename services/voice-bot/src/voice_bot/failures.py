@@ -103,6 +103,13 @@ def _settings_guidance(provider: str | None, action: str) -> str:
         return (
             f"Check the {label} account's credits and billing, then start the call again."
         )
+    if action == "permissions" and provider == "xai":
+        # xAI answers a socket's handshake with a bare 403 both when the key may not use voice and when its team is
+        # out of credit or at its spending limit, and the handshake carries no body to tell them apart.
+        return (
+            "Check the xAI account's credits and spending limit, and that the key may use xAI's "
+            "speech-to-text and text-to-speech, then start the call again."
+        )
     if action == "permissions":
         if provider is None:
             return (
@@ -236,7 +243,11 @@ def classify_voice_failure(
     ):
         return VoiceFailure(
             code="voice_provider_permission_denied",
-            message=f"{label} does not allow this API key to use the selected voice service.",
+            message=(
+                "xAI refused the call: its key may be out of credit or not allowed to use voice."
+                if provider == "xai"
+                else f"{label} does not allow this API key to use the selected voice service."
+            ),
             guidance=_settings_guidance(provider, "permissions"),
             provider=provider,
             terminal=terminal,

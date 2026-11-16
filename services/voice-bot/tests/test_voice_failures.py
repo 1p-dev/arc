@@ -219,6 +219,50 @@ class VoiceFailureClassificationTests(unittest.TestCase):
         self.assertEqual(failure.provider, "elevenlabs")
         self.assertIn("billing", failure.guidance)
 
+    def test_an_xai_403_names_credit_and_permissions(self):
+        # mai, 2026-11-16: xAI refused both sockets of a call with a bare 403, and the key was out of credit; the
+        # message only said to replace the key.
+        session = make_session(
+            stt_provider="xai",
+            stt_model="grok-voice-transcribe-2.0",
+            tts_provider="xai",
+            tts_model="grok-tts",
+        )
+        failure = classify_voice_failure(
+            "Unable to connect to xAI STT: server rejected WebSocket connection: HTTP 403",
+            session,
+        )
+
+        self.assertEqual(failure.code, "voice_provider_permission_denied")
+        self.assertEqual(failure.provider, "xai")
+        self.assertTrue(failure.terminal)
+        self.assertEqual(
+            failure.message,
+            "xAI refused the call: its key may be out of credit or not allowed to use voice.",
+        )
+        self.assertIn("credits and spending limit", failure.guidance)
+        self.assertIn("speech-to-text and text-to-speech", failure.guidance)
+        self.assertNotIn("Replace", failure.guidance)
+
+        # The speaking socket's 403 names no provider; the call's own provider decides.
+        tts = classify_voice_failure(
+            "Unknown error occurred: server rejected WebSocket connection: HTTP 403", session
+        )
+        self.assertEqual(tts.message, failure.message)
+
+    def test_another_providers_403_still_asks_for_a_key_that_can_use_voice(self):
+        failure = classify_voice_failure(
+            "OpenAI returned HTTP 403 forbidden",
+            make_session(),
+        )
+
+        self.assertEqual(failure.code, "voice_provider_permission_denied")
+        self.assertEqual(
+            failure.message,
+            "OpenAI does not allow this API key to use the selected voice service.",
+        )
+        self.assertIn("Replace the OpenAI API key", failure.guidance)
+
     def test_missing_runtime_key_is_terminal(self):
         self.assertTrue(is_terminal_provider_error("Missing STT API key"))
 
