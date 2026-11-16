@@ -10,6 +10,7 @@ import {
   resolveProviderAccess,
   rowUse,
 } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { describeKindDrop, isTurnedOff, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { productionKindSources } from "../agents/routing/kind-sources.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
@@ -232,6 +233,7 @@ export function resolveImageGenerationSelectionPlan(params: {
     authStore: params.authStore,
     ...params.kind,
   });
+  logKindRouteDecision("image-generation", order);
   const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
   const addAndAssess = (raw: string | undefined, source: "chain" | "extension") => {
     const parsed = parseModelRef(raw);

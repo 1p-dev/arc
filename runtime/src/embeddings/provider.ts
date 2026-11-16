@@ -1,4 +1,5 @@
 import { type ProviderAccessUse, rowUse } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { RemoteEmbeddingProviderId } from "./catalogue.js";
@@ -110,6 +111,7 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
       agentDir: options.agentDir,
       blockOf: () => undefined,
     });
+    logKindRouteDecision("embedding", order);
     for (const state of order.routable) {
       if (state.kept?.drop === "model_ignored") {
         continue;

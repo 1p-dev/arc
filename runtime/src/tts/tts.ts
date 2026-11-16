@@ -9,6 +9,7 @@ import {
   resolveProviderAccess,
   rowUse,
 } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
@@ -470,6 +471,7 @@ export function readSpeechOrder(
 } {
   const providers = listSpeechProviders(cfg);
   const order = speechKindOrder({ cfg, config: resolveTtsConfig(cfg), providers, ...deps });
+  logKindRouteDecision("spoken-replies", order);
   return { order, providers, candidates: speechCandidates(order, providers).map(speechRowKey) };
 }
 

@@ -1,3 +1,4 @@
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import {
   curatedKindDispatchId,
@@ -113,6 +114,7 @@ export function inferVoiceProvider(
   // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
   // is read here, before the call starts, so a call's providers are fixed when it starts).
   const order = liveVoiceKindOrder({ connected });
+  logKindRouteDecision("live-voice", order);
   const provider = chooseLiveVoiceProvider(order);
   return {
     provider,

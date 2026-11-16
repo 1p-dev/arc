@@ -6,6 +6,7 @@ import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { type KindStoredLists, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind, productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import type { MsgContext } from "../auto-reply/templating.js";
@@ -381,6 +382,7 @@ async function resolveAutoEntries(params: {
     agentDir,
     registry: providerRegistry,
   });
+  logKindRouteDecision(MEDIA_KIND[capability], order);
   const allowed = new Set(
     order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
   );

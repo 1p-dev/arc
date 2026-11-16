@@ -4,6 +4,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
@@ -152,6 +153,7 @@ export function resolveRecordingTranscribers(
   deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): RecordingTranscriber[] {
   const order = transcriptionKindOrder(cfg, deps);
+  logKindRouteDecision("transcription", order);
   const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
   const allowed = new Set(
     order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),

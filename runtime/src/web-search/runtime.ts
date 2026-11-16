@@ -6,6 +6,7 @@ import {
   type ProviderAccessUse,
   rowUse,
 } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
@@ -119,6 +120,7 @@ export function webSearchCandidates(params: {
   authStore?: AuthProfileStore;
 }): { candidates: PluginWebSearchProviderEntry[]; order: KindOrder } {
   const order = webSearchKindOrder(params);
+  logKindRouteDecision("web-search", order);
   const byId = new Map(params.providers.map((provider) => [provider.id, provider] as const));
   return {
     order,

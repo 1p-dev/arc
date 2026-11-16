@@ -7,6 +7,7 @@ import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relativ
 import { resolveUserPath } from "../../utils.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
+import { logKindRouteDecision } from "../routing/decision-log.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import {
@@ -76,10 +77,12 @@ export function resolvePdfModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
 }): ImageModelConfig | null {
-  const [primary, ...fallbacks] = pdfReadingKindOrder({
+  const order = pdfReadingKindOrder({
     cfg: params.cfg ?? {},
     agentDir: params.agentDir,
-  }).candidates.map((row) => row.key);
+  });
+  logKindRouteDecision("pdf-reading", order);
+  const [primary, ...fallbacks] = order.candidates.map((row) => row.key);
   return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : null;
 }
 

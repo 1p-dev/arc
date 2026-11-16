@@ -8,6 +8,7 @@ import {
   resolveProviderAccess,
   rowUse,
 } from "../agents/providers/provider-access.js";
+import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import {
   describeKindDrop,
@@ -426,7 +427,9 @@ export function judgementCandidates(
 ): JudgementTarget[] {
   const pinned = params.model?.trim();
   if (!pinned) {
-    return judgementKindOrder(deps).candidates.map((candidate) => splitRef(candidate.key));
+    const order = judgementKindOrder(deps);
+    logKindRouteDecision("judgement", order);
+    return order.candidates.map((candidate) => splitRef(candidate.key));
   }
   const usable = usableTargets(deps);
   // Looked up only when a pin needs it.
