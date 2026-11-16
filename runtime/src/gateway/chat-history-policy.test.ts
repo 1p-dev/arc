@@ -43,6 +43,71 @@ describe("chat history policy", () => {
     });
   });
 
+  test("a silent reply with reasoning before it is still hidden, and one with a tool call or an image is kept", () => {
+    const silentAfterThinking = {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "Nothing for me to say here.", thinkingSignature: "sig" },
+        { type: "text", text: "NO_REPLY" },
+      ],
+    };
+    const silentAfterRedactedThinking = {
+      role: "assistant",
+      content: [
+        { type: "redacted_thinking", data: "opaque" },
+        { type: "text", text: "NO_REPLY" },
+      ],
+    };
+    const silentThenToolCall = {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "I'll check the file." },
+        { type: "text", text: "NO_REPLY" },
+        { type: "toolCall", id: "call_1", name: "read", arguments: { path: "plan.md" } },
+      ],
+    };
+    const silentThenImage = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "NO_REPLY" },
+        { type: "image", data: "abcd", mimeType: "image/png" },
+      ],
+    };
+    const reasoningOnly = {
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "Still working." }],
+    };
+    const reasoningThenVisibleText = {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "Say it." },
+        { type: "text", text: "Done. NO_REPLY" },
+      ],
+    };
+
+    const result = sanitizeChatHistoryMessages([
+      silentAfterThinking,
+      silentAfterRedactedThinking,
+      silentThenToolCall,
+      silentThenImage,
+      reasoningOnly,
+      reasoningThenVisibleText,
+    ]) as Array<Record<string, unknown>>;
+
+    expect(result).toHaveLength(4);
+    expect(result[0]?.content).toEqual([
+      { type: "thinking", thinking: "I'll check the file." },
+      { type: "text", text: "NO_REPLY" },
+      { type: "toolCall", id: "call_1", name: "read", arguments: { path: "plan.md" } },
+    ]);
+    expect((result[1]?.content as Array<{ type: string }>).map((block) => block.type)).toEqual(["text", "image"]);
+    expect(result[2]?.content).toEqual([{ type: "thinking", thinking: "Still working." }]);
+    expect(result[3]?.content).toEqual([
+      { type: "thinking", thinking: "Say it." },
+      { type: "text", text: "Done. NO_REPLY" },
+    ]);
+  });
+
   test("bounds content and retains only safe assistant accounting metadata", () => {
     const longText = "x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS + 1);
     const [message] = sanitizeChatHistoryMessages([

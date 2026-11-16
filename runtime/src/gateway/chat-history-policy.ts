@@ -191,6 +191,12 @@ function extractAssistantTextForSilentCheck(message: unknown): string | undefine
       return undefined;
     }
     const typed = block as { type?: unknown; text?: unknown };
+    // Reasoning is not something the agent said, so a row of reasoning plus the
+    // silent token is still a silent reply. Any other block (a tool call, an
+    // image) is real output and keeps the row.
+    if (typed.type === "thinking" || typed.type === "redacted_thinking") {
+      continue;
+    }
     if (typed.type !== "text" || typeof typed.text !== "string") {
       return undefined;
     }
