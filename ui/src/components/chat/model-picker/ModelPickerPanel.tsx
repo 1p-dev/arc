@@ -236,6 +236,9 @@ export function ModelPickerPanel({
   // choice and goes back to it whenever that moves (a Use, or the server).
   const current = currentChoice(state);
   const currentKey = choiceKey(current);
+  // Auto chose this chat's model: its pin is Auto's, so Auto shows as the chat's choice even once the chat has
+  // started, when it can no longer be chosen afresh.
+  const autoChose = current.kind === "auto" && state.chosenBy?.by === "auto" ? state.chosenBy : null;
   const [highlight, setHighlight] = useState<{ seed: string; choice: PickerChoice; lastModel: string | null }>({
     seed: currentKey,
     choice: current,
@@ -286,8 +289,17 @@ export function ModelPickerPanel({
       <>
         <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.
       </>
+    ) : draft.kind === "auto" && autoChose ? (
+      <>
+        Auto chose <b className="font-semibold">{state.label}</b> for this chat from its first message
+        {autoChose.route ? ` (route: ${autoChose.route})` : ""}.
+      </>
     ) : draft.kind === "auto" ? (
       "Reads your first message, then picks the model and effort."
+    ) : autoChose && routingLabel ? (
+      <>
+        Your routing alone gives <b className="font-semibold">{routingLabel}</b> now. Auto chose for this chat instead.
+      </>
     ) : routeIsAutoPick ? (
       "Your routing is an Auto pick: it chooses from your first message."
     ) : routingLabel ? (
@@ -607,8 +619,8 @@ export function ModelPickerPanel({
   const bar = (
     <ModelUseBar
       draft={draft}
-      offerAuto={offerAuto}
-      autoUnavailable={autoUnavailable}
+      offerAuto={offerAuto || autoChose !== null}
+      autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={!draftIsCurrent}
       inUse={draftIsCurrent}

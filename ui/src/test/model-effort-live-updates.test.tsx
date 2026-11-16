@@ -540,6 +540,27 @@ describe("the picker against the chat's own session", () => {
     expect(actorLabel()).toBe("Your pick");
   });
 
+  // The live check of roll 82: the chip said Auto, the picker opened on "This model ... In use". It opens on Auto now,
+  // saying what Auto chose and its route, and Your routing says what routing alone gives.
+  it("opens on Auto for a model Auto chose, naming the model and its route, and Your routing says Auto chose instead", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(OTHER));
+    act(() =>
+      context!.restoreChatChoice({
+        sessionKey: SESSION,
+        pin: ref(OTHER),
+        chosenBy: { by: "auto", model: ref(OTHER), route: "coding" },
+      }),
+    );
+    await waitFor(() => expect(actorLabel()).toBe("Auto (route: coding)"));
+    await openPanel();
+    await waitFor(() => expect(bar()?.textContent).toContain(`Auto chose ${OTHER.name} for this chat from its first message (route: coding).`));
+    expect(within(bar()!).getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+    expect(bar()?.textContent).toContain("In use");
+    fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
+    await waitFor(() => expect(bar()?.textContent).toContain(`Your routing alone gives ${FLAGSHIP.name} now. Auto chose for this chat instead.`));
+  });
+
   it("says what chose a chat that follows routing, asking the route with the chat's own context", async () => {
     state.routeChosenBy = { by: "agent-models" };
     await renderChat();

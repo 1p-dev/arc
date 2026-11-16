@@ -11,9 +11,13 @@ export type PickerChoice = { kind: "model"; ref: string } | { kind: "routing" } 
 
 /** The choice the chat is on now, which the picker opens highlighting. */
 export function currentChoice(
-  state: Pick<ModelEffortState, "activeModel" | "autoModel" | "routeIsAutoPick">,
+  state: Pick<ModelEffortState, "activeModel" | "autoModel" | "routeIsAutoPick" | "chosenBy">,
 ): PickerChoice {
-  if (state.activeModel !== null) return { kind: "model", ref: state.activeModel };
+  // A pin Auto chose is Auto's choice, as the chip says (the runtime's record,
+  // lib/modelChosenBy.ts), so the picker opens on Auto, not on "This model".
+  if (state.activeModel !== null) {
+    return state.chosenBy?.by === "auto" ? { kind: "auto" } : { kind: "model", ref: state.activeModel };
+  }
   // A route that is itself an Auto pick means Auto when the chat follows it,
   // so it reads as routing, not as a second way to be on Auto.
   if (state.autoModel && !state.routeIsAutoPick) return { kind: "auto" };

@@ -21,7 +21,8 @@ const KIND_ICON: Record<Kind, LucideIcon> = { model: Cpu, routing: RouteIcon, au
  *  - This model: the model highlighted in the list, kept for this chat.
  *  - Your routing: the operator's routing chooses, as it does for any chat.
  *  - Auto: a new chat only; the decision model reads the first message and
- *    picks the model and effort.
+ *    picks the model and effort. A chat whose model Auto chose shows it as
+ *    the chat's own choice, saying what Auto chose.
  *
  * The bar sits clear of a phone's home indicator (the safe-area inset).
  */
