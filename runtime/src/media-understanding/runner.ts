@@ -408,7 +408,7 @@ export async function resolveAutoImageModel(params: {
   agentDir?: string;
   /** The Telegram sticker cache still names the chat model; the list alone decides (4.0.30 moves the cache). */
   activeModel?: ActiveMediaModel;
-}): Promise<(ActiveMediaModel & { onPurpose?: true }) | null> {
+}): Promise<(ActiveMediaModel & { allowed?: true }) | null> {
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
   const auto = await resolveAutoEntries({
     cfg: params.cfg,
@@ -420,12 +420,12 @@ export async function resolveAutoImageModel(params: {
   if (first?.type === "cli" || !first?.provider || !first.model) {
     return null;
   }
-  // A row the operator allowed is chosen on purpose, so its account serves it whatever its place (the caller passes
-  // `onPurpose` on to the description).
+  // A row the operator allowed takes a kept-out account only if it cannot bill (the caller passes `allowed` on to the
+  // description).
   return {
     provider: first.provider,
     model: first.model,
-    ...(auto.onPurpose.has(first) ? { onPurpose: true as const } : {}),
+    ...(auto.onPurpose.has(first) ? { allowed: true as const } : {}),
   };
 }
 
