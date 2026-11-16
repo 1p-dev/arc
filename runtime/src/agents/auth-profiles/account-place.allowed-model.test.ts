@@ -42,8 +42,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearRuntimeAuthProfileStoreSnapshots();
-  if (savedSingleStore === undefined) delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
-  else process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
+  if (savedSingleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -60,7 +63,10 @@ describe("allowing a model places the account it bills for the kind", () => {
 
   it("transcription: places the provider's first account in the account order, and only that one", async () => {
     seed(
-      { "elevenlabs:default": { transcription: "not_routable" }, "elevenlabs:second": { transcription: "not_routable" } },
+      {
+        "elevenlabs:default": { transcription: "not_routable" },
+        "elevenlabs:second": { transcription: "not_routable" },
+      },
       { elevenlabs: ["elevenlabs:second", "elevenlabs:default"] },
     );
     expect(await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", agentDir: dir })).toBe(
@@ -71,14 +77,21 @@ describe("allowing a model places the account it bills for the kind", () => {
   });
 
   it("writes nothing when an account of the provider is already on for the kind", async () => {
-    seed({ "elevenlabs:default": { transcription: "routable" }, "elevenlabs:second": { transcription: "not_routable" } });
-    expect(await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", agentDir: dir })).toBeUndefined();
+    seed({
+      "elevenlabs:default": { transcription: "routable" },
+      "elevenlabs:second": { transcription: "not_routable" },
+    });
+    expect(
+      await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", agentDir: dir }),
+    ).toBeUndefined();
     expect(place("elevenlabs:second", "transcription")).toBe("not_routable");
   });
 
   it("leaves a provider with no account, and a fixture provider, alone", async () => {
     seed({});
-    expect(await placeAccountForAllowedModel({ provider: "openai", kind: "transcription", agentDir: dir })).toBeUndefined();
+    expect(
+      await placeAccountForAllowedModel({ provider: "openai", kind: "transcription", agentDir: dir }),
+    ).toBeUndefined();
     expect(
       await placeAccountForAllowedModel({ provider: "player-one-test-harness", kind: "chat", agentDir: dir }),
     ).toBeUndefined();

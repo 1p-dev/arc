@@ -10,6 +10,7 @@ import {
   writeKindLists,
   writeKindOrder,
 } from "../../agents/routing/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   ErrorCodes,
   errorShape,
@@ -19,7 +20,6 @@ import {
   validateRoutingKindSetParams,
   validateRoutingModelSetSwitchParams,
 } from "../protocol/index.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -165,7 +165,9 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       const changed = setModelSwitch(kind, key, modelSwitch);
       // Allowed, its account is placed for the kind as well, so the kind's page and Accounts never disagree.
       const placedAccount =
-        modelSwitch === "always" ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind }) : undefined;
+        modelSwitch === "always"
+          ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind })
+          : undefined;
       if (placedAccount) {
         forgetProviderOrders();
         emitCatalogChanged("routing.model.setSwitch");

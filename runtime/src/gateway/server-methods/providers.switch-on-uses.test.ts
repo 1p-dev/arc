@@ -18,7 +18,8 @@ vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn()
 const { switchOnAccountUses } = await import("./providers-places.js");
 const { confirmAccountPlaces } = await import("../../agents/auth-profiles/account-place.js");
 const { accountUsedFor } = await import("../../agents/auth-profiles/routability.js");
-const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } = await import("../../agents/auth-profiles/store.js");
+const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } =
+  await import("../../agents/auth-profiles/store.js");
 
 const PROFILE = "openai:default";
 
@@ -57,8 +58,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearRuntimeAuthProfileStoreSnapshots();
-  if (savedSingleStore === undefined) delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
-  else process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
+  if (savedSingleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
+  }
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -71,9 +75,10 @@ describe("Allow on the use_for card", () => {
     const before = standing(viaStep);
     expect(before.stepOpen).toBe(true);
 
-    // The page: every row's switch written, transcription on and the rest off, then Done.
+    // The page: the switches start where the step puts them (held uses on, the rest where they stand); the operator
+    // leaves transcription on, switches the other held uses off, and presses Done, which writes every row.
     const places = Object.fromEntries(
-      before.rows.map((row) => [row.kind, row.kind === "transcription" ? "routable" : "not_routable"]),
+      before.rows.map((row) => [row.kind, row.kind === "transcription" || row.place === "routable" ? "routable" : "not_routable"]),
     );
     await confirmAccountPlaces({ profileId: PROFILE, places, agentDir: viaStep });
 

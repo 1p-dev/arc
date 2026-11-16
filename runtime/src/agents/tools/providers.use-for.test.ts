@@ -10,13 +10,36 @@ type Row = { kind: string; place: string; routable: boolean; phrase: string; can
 const ROWS: Record<string, { stepOpen: boolean; rows: Row[] }> = {
   "typesafe:default": {
     stepOpen: true,
-    rows: [{ kind: "judgement", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable" }],
+    rows: [
+      {
+        kind: "judgement",
+        place: "not_routable",
+        routable: false,
+        phrase: "pay_per_use",
+        canBill: true,
+        proposed: "routable",
+      },
+    ],
   },
   "openai:default": {
     stepOpen: true,
     rows: [
-      { kind: "transcription", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable" },
-      { kind: "image-generation", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable" },
+      {
+        kind: "transcription",
+        place: "not_routable",
+        routable: false,
+        phrase: "pay_per_use",
+        canBill: true,
+        proposed: "routable",
+      },
+      {
+        kind: "image-generation",
+        place: "not_routable",
+        routable: false,
+        phrase: "pay_per_use",
+        canBill: true,
+        proposed: "routable",
+      },
     ],
   },
   "anthropic:max": {
@@ -53,8 +76,12 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 const { createProvidersTool } = await import("./providers.js");
 const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } =
   await import("../routing/store.js");
-const { configurePermissionRequests, listPermissionRequests, resetPermissionRequestsForTests, resolvePermissionRequest } =
-  await import("../../permission-requests/registry.js");
+const {
+  configurePermissionRequests,
+  listPermissionRequests,
+  resetPermissionRequestsForTests,
+  resolvePermissionRequest,
+} = await import("../../permission-requests/registry.js");
 
 const CHAT = "agent:main:main";
 const applied: unknown[] = [];
@@ -63,7 +90,12 @@ function tool() {
   return createProvidersTool({
     agentId: "main",
     sessionKey: CHAT,
-    operatorDeviceTurn: { sessionKey: CHAT, agentId: "main", runId: "run-1", origin: { origin: "operator", passedOn: false } },
+    operatorDeviceTurn: {
+      sessionKey: CHAT,
+      agentId: "main",
+      runId: "run-1",
+      origin: { origin: "operator", passedOn: false },
+    },
   });
 }
 async function useFor(params: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -98,14 +130,23 @@ describe("providers tool: use_for", () => {
     const result = await useFor({ profileId: "anthropic:max", kinds: ["pdf-reading"] });
     expect(result).toMatchObject({ status: "ok", switchedOn: ["pdf-reading"] });
     expect(writes()).toEqual([
-      { method: "providers.setAccountPlace", params: { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" } },
+      {
+        method: "providers.setAccountPlace",
+        params: { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
+      },
     ]);
     expect(listPermissionRequests()).toEqual([]);
   });
 
   it("raises the card for a paying account and places nothing before Allow, with the agents' switch off", async () => {
     const result = await useFor({ provider: "typesafe", kinds: ["judgement"] });
-    expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kinds: ["judgement"], billing: "Pay per use" });
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      kinds: ["judgement"],
+      billing: "Pay per use",
+    });
     expect(writes()).toEqual([]);
     const [request] = listPermissionRequests();
     expect(request?.change).toMatchObject({
@@ -120,8 +161,10 @@ describe("providers tool: use_for", () => {
       terms: "https://typesafe.ai/legal/mca",
       dataUse: "https://typesafe.ai/legal/privacy-policy",
     });
-    expect((request?.change as { label?: string }).label).toMatch(/typesafe/i);
-    expect((request?.change as { costs?: string[] }).costs?.[0]).toContain("Jev 1.13");
+    expect(request?.change).toMatchObject({
+      label: expect.stringMatching(/typesafe/i),
+      costs: [expect.stringContaining("Jev 1.13")],
+    });
     expect(request?.question).toContain("decisions, which bills per use");
     expect(applied).toEqual([]);
   });
@@ -129,7 +172,10 @@ describe("providers tool: use_for", () => {
   it("left without kinds, asks for what the last step proposes, and names what stays off", async () => {
     const result = await useFor({ profileId: "openai:default", kinds: ["transcription"] });
     expect(result.status).toBe("ok");
-    expect(listPermissionRequests()[0]?.change).toMatchObject({ routingKinds: ["transcription"], stayOff: ["image-generation"] });
+    expect(listPermissionRequests()[0]?.change).toMatchObject({
+      routingKinds: ["transcription"],
+      stayOff: ["image-generation"],
+    });
     resetPermissionRequestsForTests();
     configurePermissionRequests({
       describeAgent: async (id) => ({ id, name: "Nova", sandboxed: false }),
@@ -151,12 +197,20 @@ describe("providers tool: use_for", () => {
     await useFor({ profileId: "openai:default", kinds: ["transcription"] });
     const pending = listPermissionRequests({ status: "pending" })[0];
     await resolvePermissionRequest({ id: pending?.id ?? "", decision: "approve", resolvedBy: "operator" });
-    expect(applied).toEqual([expect.objectContaining({ kind: "account-place", profileId: "openai:default", routingKinds: ["transcription"] })]);
+    expect(applied).toEqual([
+      expect.objectContaining({ kind: "account-place", profileId: "openai:default", routingKinds: ["transcription"] }),
+    ]);
   });
 
   it("refuses a kind the account does not serve, and an account it does not know, writing nothing", async () => {
-    expect(await useFor({ profileId: "typesafe:default", kinds: ["chat"] })).toMatchObject({ status: "error", error: "invalid_params" });
-    expect(await useFor({ profileId: "nobody:here", kinds: ["chat"] })).toMatchObject({ status: "error", error: "not_found" });
+    expect(await useFor({ profileId: "typesafe:default", kinds: ["chat"] })).toMatchObject({
+      status: "error",
+      error: "invalid_params",
+    });
+    expect(await useFor({ profileId: "nobody:here", kinds: ["chat"] })).toMatchObject({
+      status: "error",
+      error: "not_found",
+    });
     expect(writes()).toEqual([]);
     expect(listPermissionRequests()).toEqual([]);
   });
@@ -169,6 +223,9 @@ describe("providers tool: use_for", () => {
       kind: "transcription",
     })) as Record<string, unknown>;
     expect(result).toMatchObject({ status: "ok", asked: true, kinds: ["transcription"] });
-    expect(listPermissionRequests()[0]?.change).toMatchObject({ kind: "account-place", routingKinds: ["transcription"] });
+    expect(listPermissionRequests()[0]?.change).toMatchObject({
+      kind: "account-place",
+      routingKinds: ["transcription"],
+    });
   });
 });

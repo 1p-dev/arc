@@ -69,6 +69,7 @@
  */
 
 import { ACCOUNT_KINDS, type AccountKind } from "./account-kind.js";
+import { BILLING_PHRASE_LABELS, isBillingPhrase } from "./billing-phrase.js";
 import {
   PERMISSION_APPROVAL_WINDOW_MS,
   PERMISSION_MODE_LABELS,
@@ -81,7 +82,6 @@ import {
   normalizeShareRequestChange,
   type ShareRequestChange,
 } from "./permission-requests-share.js";
-import { BILLING_PHRASE_LABELS, isBillingPhrase } from "./billing-phrase.js";
 import { ROUTING_KIND_LABELS } from "./routing-kinds.js";
 
 export const PERMISSION_REQUEST_KINDS = [
@@ -489,7 +489,10 @@ function normalizeOutsideRoutingChange(
   const terms = normalizeAccountPlaceTerms(raw, routingKind);
   return "reason" in terms
     ? { ok: false, reason: terms.reason }
-    : { ok: true, change: { kind: "account-place", routingKind, profileId, provider, label, ...extra, ...terms.terms } };
+    : {
+        ok: true,
+        change: { kind: "account-place", routingKind, profileId, provider, label, ...extra, ...terms.terms },
+      };
 }
 
 const SHORT_LINE = (value: unknown, max: number): value is string =>
@@ -512,7 +515,9 @@ function normalizeAccountPlaceTerms(
 ): { terms: AccountPlaceTerms } | { reason: string } {
   const terms: AccountPlaceTerms = {};
   const kindList = (value: unknown): string[] | undefined =>
-    Array.isArray(value) && value.length <= 12 && value.every((kind) => typeof kind === "string" && ROUTING_KIND_ID.test(kind))
+    Array.isArray(value) &&
+    value.length <= 12 &&
+    value.every((kind) => typeof kind === "string" && ROUTING_KIND_ID.test(kind))
       ? [...new Set(value as string[])]
       : undefined;
   if (raw.routingKinds !== undefined) {
@@ -539,7 +544,7 @@ function normalizeAccountPlaceTerms(
     if (!Array.isArray(raw.costs) || raw.costs.length > 12 || !raw.costs.every((line) => SHORT_LINE(line, 160))) {
       return { reason: "costs are short lines" };
     }
-    terms.costs = raw.costs as string[];
+    terms.costs = raw.costs.filter((line): line is string => typeof line === "string");
   }
   if (raw.sends !== undefined) {
     if (!SHORT_LINE(raw.sends, 400)) {
@@ -885,7 +890,8 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "model-allow" || change.kind === "account-place") {
     const subject = change.kind === "model-allow" ? change.label : `the account ${change.label}`;
-    const kindWords = change.kind === "model-allow" ? routingKindWords(change.routingKind) : accountPlaceKindWords(change);
+    const kindWords =
+      change.kind === "model-allow" ? routingKindWords(change.routingKind) : accountPlaceKindWords(change);
     switch (status) {
       case "approved":
         return `The operator approved your request: Player One now uses ${subject} by itself for ${kindWords}. Continue the task.`;

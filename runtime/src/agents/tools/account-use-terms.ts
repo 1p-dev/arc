@@ -38,7 +38,10 @@ function listWords(items: readonly string[]): string {
 }
 
 /** The provider's model of a chat-row kind (a chat, decision or image row), when the catalogue names one. */
-function chatRowFor(provider: string, kind: RoutingKind): { name: string; cost?: { input: number; output: number } } | undefined {
+function chatRowFor(
+  provider: string,
+  kind: RoutingKind,
+): { name: string; cost?: { input: number; output: number } } | undefined {
   const rows = curatedRowsForProvider(provider);
   const id =
     kind === "judgement"

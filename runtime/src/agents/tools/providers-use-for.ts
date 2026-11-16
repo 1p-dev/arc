@@ -141,7 +141,9 @@ export async function executeUseFor(
     const switching = toSwitch.map((row) => row.kind as RoutingKind);
     const phrase = toSwitch.find((row) => row.canBill)?.phrase;
     const terms = accountUseTerms(provider, switching);
-    const stayOff = rows.filter((row) => !row.routable && !switching.includes(row.kind as RoutingKind)).map((row) => row.kind);
+    const stayOff = rows
+      .filter((row) => !row.routable && !switching.includes(row.kind as RoutingKind))
+      .map((row) => row.kind);
     const name = accountName(profileId, provider);
     const reason =
       typeof params.reason === "string" && params.reason.trim()
