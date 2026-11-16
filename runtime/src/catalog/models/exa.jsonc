@@ -12,6 +12,10 @@
     "docs": "https://docs.exa.ai/reference/search",
     "keys": "https://dashboard.exa.ai/api-keys",
     "terms": "https://exa.ai/terms",
+    // Exa's privacy policy, read 2026-11-16: "Query Data is used to improve our products and technology, including by
+    // training and fine-tuning models". It gives no retention period, and says it does not cover content Exa processes for
+    // customers under their agreements. Exa's terms (a PDF) and its Zero Data Retention page say nothing more on use.
+    "dataUse": "https://exa.ai/privacy-policy",
   },
   "models": [],
   "superseded": {},

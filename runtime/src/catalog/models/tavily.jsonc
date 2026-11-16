@@ -11,6 +11,10 @@
     "docs": "https://docs.tavily.com/documentation/api-reference/endpoint/search",
     "keys": "https://app.tavily.com/home",
     "terms": "https://www.tavily.com/terms",
+    // Tavily's privacy policy, read 2026-11-16: it collects "your query data", may use "certain portions of your query data
+    // to improve our responses" unless the contract says otherwise, and keeps it "for the period necessary to provide and
+    // improve the Services". Its terms (section 6.5) also let it train on Customer Input and Outputs.
+    "dataUse": "https://www.tavily.com/privacy",
   },
   "models": [],
   "superseded": {},

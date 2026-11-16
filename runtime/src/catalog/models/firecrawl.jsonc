@@ -14,6 +14,10 @@
     "docs": "https://docs.firecrawl.dev/features/search",
     "keys": "https://www.firecrawl.dev/app/api-keys",
     "terms": "https://www.firecrawl.dev/terms-of-service",
+    // Firecrawl's security overview, read 2026-11-16: the one page on what its API keeps. With zero data retention (an
+    // Enterprise feature) "the content you scrape or search is not stored after the request completes"; it does not say
+    // whether Firecrawl trains on customer data, and its privacy policy does not either.
+    "dataUse": "https://docs.firecrawl.dev/security",
   },
   "models": [],
   "superseded": {},

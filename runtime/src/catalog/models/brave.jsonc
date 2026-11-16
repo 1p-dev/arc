@@ -12,6 +12,9 @@
     "docs": "https://api-dashboard.search.brave.com/app/documentation",
     "keys": "https://api-dashboard.search.brave.com/app/keys",
     "terms": "https://api-dashboard.search.brave.com/terms-of-service",
+    // The Search API privacy notice, read 2026-11-16: query logs are kept "90 days" for billing, troubleshooting and abuse
+    // prevention, with "Option for Zero Data Retention (Enterprise clients)". It says nothing about training.
+    "dataUse": "https://api-dashboard.search.brave.com/privacy-policy",
   },
   "models": [],
   "superseded": {},
