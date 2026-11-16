@@ -702,7 +702,7 @@ shared across every job; a stray plan.md there leaks into other coordinators'
 prompts. Workers and planners write to `<basePath>/plan.md`.
 
 For scratch/intermediate files use `workspace_write_file` with `temp: true`
--- goes to the default workspace's `tmp/` folder.
+-- goes to the `tmp/` folder of the current project's workspace.
 
 If a job shares a workspace with other jobs, `workspace_list_files` first to
 see what's there; don't overwrite. If building on another job's output,

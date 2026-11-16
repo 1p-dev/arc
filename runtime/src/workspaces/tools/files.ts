@@ -4,7 +4,7 @@
  * consumer and no seam entry changed.
  */
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import {
@@ -326,10 +326,24 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         let defaultNote: string | null = null;
 
         if (temp) {
-          // Route to default workspace's tmp/ folder
-          const defaultWs = await ensureDefaultWorkspace();
-          effectiveWsId = defaultWs.id;
+          // Scratch files go in the tmp/ folder of the workspace this chat
+          // works in: the project's, else the agent's own. The Default
+          // workspace belongs to the Default Project, so a chat in any other
+          // project is refused there (workspace_in_another_project). Default
+          // is the last resort, for a chat with neither.
+          const chosen = resolveToolWorkspaceId(undefined, context);
+          effectiveWsId = chosen.ok ? chosen.workspaceId : (await ensureDefaultWorkspace()).id;
           effectiveBasePath = "tmp";
+          // A workspace other than Default may have no tmp/ yet, and the base
+          // path check wants the folder to exist. Create it only once the
+          // caller is known to manage the workspace; a refusal here is left to
+          // the access check below, which says it properly.
+          try {
+            const root = await resolveAccessibleRef(effectiveWsId, undefined, context, "manage");
+            mkdirSync(path.join(root.workspaceRoot, "tmp"), { recursive: true });
+          } catch {
+            // The access check below reports the real reason.
+          }
         } else {
           // A session that belongs to a project writes into that project's
           // workspace unless it names another one (#615). The rule is the one

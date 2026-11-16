@@ -1058,7 +1058,7 @@ export const WorkspaceWriteFileInput = {
     temp: {
       type: "boolean",
       description:
-        "Write to the default workspace's tmp/ folder instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> in the default workspace.",
+        "Write a scratch file to the tmp/ folder of this chat's workspace (the current project's workspace, else your own) instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> there.",
     },
   },
 } as const;
