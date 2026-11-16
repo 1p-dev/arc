@@ -24,6 +24,7 @@ import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
   createProject,
+  getProject,
   setProjectLink,
   setSessionProjectId,
   setSystemAgentIds,
@@ -174,31 +175,33 @@ describe("project inspection, navigation, and administration tools", () => {
       description: "Initial",
       avatar_kind: "icon",
       avatar_value: "lucide:briefcase",
-    })) as { project: { id: string; name: string; avatar: { kind: string; value: string } } };
-    expect(created.project.name).toBe("Managed");
-    expect(created.project.avatar).toEqual({ kind: "icon", value: "lucide:briefcase" });
+    })) as { projects: Array<{ id: string; name: string }> };
+    const project = created.projects[0];
+    expect(created).toMatchObject({ ok: true, action: "create", defaultWorkspace: { id: expect.any(String) } });
+    expect(project.name).toBe("Managed");
+    expect(getProject(project.id)?.avatar).toEqual({ kind: "icon", value: "lucide:briefcase" });
 
     const chosen = await workspaceCreate({
       name: "Managed files",
       localPath: join(directory, "managed-files"),
-      projectIds: [created.project.id],
+      projectIds: [project.id],
     });
     setProjectLink({
-      projectId: created.project.id,
+      projectId: project.id,
       entityType: "workspace",
       entityId: chosen.id,
       access: "manage",
     });
     expect(body(await admin.execute("default-workspace", {
       action: "set_default_workspace",
-      project: created.project.id,
+      project: project.id,
       workspace: chosen.name,
     }))).toMatchObject({
-      project: { id: created.project.id, defaultWorkspaceId: chosen.id },
+      projects: [{ id: project.id }],
       defaultWorkspace: { id: chosen.id },
     });
     expect(body(await createProjectGetTool().execute("get", {
-      project: created.project.id,
+      project: project.id,
     }))).toMatchObject({
       project: { defaultWorkspaceId: chosen.id },
       defaultWorkspace: { id: chosen.id },
@@ -206,22 +209,16 @@ describe("project inspection, navigation, and administration tools", () => {
 
     expect(body(await admin.execute("update", {
       action: "update",
-      project: created.project.id,
+      project: project.id,
       name: "Renamed",
       description: "",
       avatar_kind: "initials",
-    }))).toMatchObject({
-      project: {
-        id: created.project.id,
-        name: "Renamed",
-        description: null,
-        avatar: { kind: "initials" },
-      },
-    });
+    }))).toMatchObject({ ok: true, projects: [{ id: project.id, name: "Renamed" }] });
+    expect(getProject(project.id)).toMatchObject({ description: null, avatar: { kind: "initials" } });
 
     expect(body(await admin.execute("delete", {
       action: "delete", project: "Renamed",
-    }))).toMatchObject({ deleted: created.project.id });
+    }))).toMatchObject({ ok: true, action: "delete", projects: [{ id: project.id }], sessionsMoved: 0 });
   });
 
   it("repairs missing reserved tags before restoring main and System agent membership", async () => {
@@ -235,7 +232,8 @@ describe("project inspection, navigation, and administration tools", () => {
     const created = body(await admin.execute("create", {
       action: "create",
       name: "Needs repair",
-    })) as { project: { id: string } };
+    })) as { projects: Array<{ id: string }> };
+    const project = created.projects[0];
 
     getDb().prepare(
       "DELETE FROM agent_tags WHERE agentId = 'coordinator' AND lower(tag) = lower('System')",
@@ -246,8 +244,8 @@ describe("project inspection, navigation, and administration tools", () => {
     setSystemAgentIds([]);
     getPlayerOneDb().prepare(
       "DELETE FROM project_links WHERE project_id = ? AND entity_type = 'agent' AND entity_id = 'main'",
-    ).run(created.project.id);
-    expect(bulkMembership("agent").main).not.toContain(created.project.id);
+    ).run(project.id);
+    expect(bulkMembership("agent").main).not.toContain(project.id);
     expect(getAgentTags("coordinator")).not.toContain("System");
 
     expect(body(await admin.execute("repair", { action: "repair_defaults" }))).toMatchObject({
@@ -265,10 +263,10 @@ describe("project inspection, navigation, and administration tools", () => {
 
     const memberships = bulkMembership("agent");
     expect(getAgentTags("coordinator")).toContain("System");
-    expect(memberships.main).toContain(created.project.id);
-    expect(memberships.coordinator).toContain(created.project.id);
-    expect(memberships["flowdown-compiler"]).toContain(created.project.id);
-    expect(memberships.passthrough).toEqual([DEFAULT_PROJECT_ID, created.project.id]);
+    expect(memberships.main).toContain(project.id);
+    expect(memberships.coordinator).toContain(project.id);
+    expect(memberships["flowdown-compiler"]).toContain(project.id);
+    expect(memberships.passthrough).toEqual([DEFAULT_PROJECT_ID, project.id]);
 
     const beforeSecondRepair = bulkMembership("agent");
     expect(body(await admin.execute("repair-again", { action: "repair_defaults" }))).toMatchObject({

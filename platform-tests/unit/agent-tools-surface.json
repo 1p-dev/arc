@@ -71,7 +71,7 @@
   ],
   "project_admin": [
     "Manage Projects",
-    "253b5d427a3df655",
+    "ea6ebc2e4e82f99d",
     [
       "action",
       "avatar_kind",
@@ -100,8 +100,12 @@
   ],
   "project_list": [
     "List Projects",
-    "2a1df0288e2b86e5",
-    []
+    "02b0da4bdc075d33",
+    [
+      "compact",
+      "name_contains",
+      "name_prefix"
+    ]
   ],
   "project_membership": [
     "Project Membership",
