@@ -3,6 +3,7 @@ import {
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
+  VOICE_TUNNEL_CAPABILITY_VOICE_RESUME,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
 } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
@@ -483,6 +484,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
         instanceIdRequired: supportsPreparationAck,
+        // After a reconnect mid-reply this voice-bot asks for the rest itself and speaks it (voice-resume.ts).
+        ...(!realtime && connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_VOICE_RESUME) ? { voiceResume: true } : {}),
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,

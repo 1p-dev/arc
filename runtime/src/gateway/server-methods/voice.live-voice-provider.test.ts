@@ -23,6 +23,7 @@ const {
   setAgentVoiceConfig,
   voiceLines,
   calls,
+  tunnelCapabilities,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   connectedVoiceProviders: vi.fn(),
@@ -34,6 +35,8 @@ const {
   voiceLines: [] as Array<{ message: string; meta?: Record<string, unknown> }>,
   // The call a reconnect finds in the registry, when a case is a reconnect.
   calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
+  // The capabilities the connected voice-bot announced.
+  tunnelCapabilities: new Set<string>(),
 }));
 
 vi.mock("../../sessions/session-project-change.js", () => ({ assignInitialSessionProject }));
@@ -87,7 +90,7 @@ vi.mock("../../voice/conversation-modes.js", () => ({
 vi.mock("../../voice/tunnel-runtime.js", () => ({
   getVoiceTunnelClient: () => ({
     getGatewayId: () => "gateway-test",
-    supportsCapability: () => false,
+    supportsCapability: (capability: string) => tunnelCapabilities.has(capability),
     isConnected: () => true,
     status: () => ({ configured: true, connected: true }),
     ping: async () => 3,
@@ -428,6 +431,19 @@ describe("the call-start line", () => {
     expect(line?.message).toContain("stt_account=none");
     expect(line?.message).toContain("tts_account=none");
     expect(line?.meta).toMatchObject({ stt: { account: null }, tts: { account: null } });
+  });
+
+  // Frank, 2026-11-16: after a reconnect mid-reply the agent says the rest out loud, through a voice-bot that can.
+  it("marks the call for the voice-bot's own resume only when the voice-bot announces it", async () => {
+    expect((await start()).ok).toBe(true);
+    expect(startedOn().voiceResume).toBeUndefined();
+    tunnelCapabilities.add("voice-resume-v1");
+    try {
+      expect((await start()).ok).toBe(true);
+      expect(startedOn().voiceResume).toBe(true);
+    } finally {
+      tunnelCapabilities.clear();
+    }
   });
 
   it("logs once per start", async () => {

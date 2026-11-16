@@ -13,6 +13,18 @@
  * Only for the call that is live on the chat now, never on a Fast voice call
  * (its own voice model speaks there, not the agent) and never in a chat
  * another installation started.
+ *
+ * SPOKEN, WHEN THE VOICE-BOT CAN (Frank, 2026-11-16: "the agent should say the
+ * rest out loud"). A voice-bot speaks only its own model stream, so a turn the
+ * gateway starts is written in the chat and never heard. A voice-bot that
+ * announces `VOICE_TUNNEL_CAPABILITY_VOICE_RESUME` asks for the continue
+ * itself: one request to `/v1/chat/completions` with `VOICE_RESUME_HEADER`,
+ * which the endpoint runs on the same typed entry (`resolveVoiceBotResume`)
+ * instead of the request's messages, and streams back for the voice-bot to
+ * speak. Such a call is marked when it starts (`voiceResume`, set by
+ * voice.session.start and the tunnel's control.start), so the gateway and the
+ * voice-bot agree on it: the browser's reconnect report then starts nothing
+ * here (`voice_bot`), and the reply is given once.
  */
 
 import type { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
@@ -24,7 +36,17 @@ export const VOICE_RESUME_EVENT = "resume";
 export const VOICE_RESUME_TEXT =
   "The live voice call dropped while you were speaking, and has reconnected. Continue naturally from where you left off. Keep it concise.";
 
-export type VoiceResumeOutcome = "started" | "no_call" | "fast_voice" | "hosted_chat";
+/** The line a resume turn is given as its message; it is never prompted (the typed entry is the input). */
+export const VOICE_RESUME_MESSAGE = "Continue the voice reply the dropped connection cut off, as its typed entry says.";
+
+/** The header the voice-bot sends on its own resume request: the endpoint runs the typed entry, not the messages. */
+export const VOICE_RESUME_HEADER = "x-player-one-voice-resume";
+/** The words the caller last heard before the drop, percent-encoded, which the voice-bot sends with it. */
+export const VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard";
+/** How much of what the caller heard the entry quotes: the end of it, where the reply was cut. */
+const HEARD_MAX_CHARS = 600;
+
+export type VoiceResumeOutcome = "started" | "no_call" | "fast_voice" | "hosted_chat" | "voice_bot";
 
 export type VoiceResumeDeps = {
   subagent: Pick<ReturnType<typeof getGatewaySubagentRuntime>, "run">;
@@ -32,14 +54,24 @@ export type VoiceResumeDeps = {
   isHostedChat: (sessionKey: string) => Promise<boolean>;
 };
 
+async function isHostedChatDefault(sessionKey: string): Promise<boolean> {
+  return (await import("../a2a/conversation/admission.js")).isA2aHostedChat(sessionKey);
+}
+
 async function defaultDeps(): Promise<VoiceResumeDeps> {
   // Loaded on first use, as for ask_agent: the plugin runtime is large.
   const { getGatewaySubagentRuntime } = await import("../plugins/runtime/index.js");
   return {
     subagent: getGatewaySubagentRuntime(),
     getVoiceSession,
-    isHostedChat: async (sessionKey) => (await import("../a2a/conversation/admission.js")).isA2aHostedChat(sessionKey),
+    isHostedChat: isHostedChatDefault,
   };
+}
+
+/** The entry's words: the instruction, and the end of what the caller last heard when it is known. */
+export function voiceResumeText(heard?: string): string {
+  const said = heard?.trim();
+  return said ? `${VOICE_RESUME_TEXT} The caller last heard you say: ${JSON.stringify(said)}` : VOICE_RESUME_TEXT;
 }
 
 /** The typed entry the resume turn runs on. One per call attempt: a repeat of the same reconnect is dropped. */
@@ -50,6 +82,57 @@ export function buildVoiceResumeEntry(call: { callId: string; instanceId: string
     text: VOICE_RESUME_TEXT,
     data: { source: "voice", event: VOICE_RESUME_EVENT, callId: call.callId, instanceId: call.instanceId, attempt },
     idempotencyKey: `voice-resume:${call.callId}:${call.instanceId}:${attempt}`,
+  };
+}
+
+/**
+ * The voice-bot's own resume request (`VOICE_RESUME_HEADER` set): the typed
+ * entry its turn runs on, for the call live on `sessionKey`, or `refused` when
+ * there is no such call, it is a Fast voice call or the chat is another
+ * installation's. A refused request must answer with no reply: run as an
+ * ordinary turn it would replay the caller's last words as new ones. One entry
+ * per request (`runId`). Undefined when the header is not set.
+ */
+export async function resolveVoiceBotResume(
+  params: { header: string | undefined; heard: string | undefined; sessionKey: string; runId: string },
+  deps: Pick<VoiceResumeDeps, "getVoiceSession" | "isHostedChat"> = {
+    getVoiceSession,
+    isHostedChat: isHostedChatDefault,
+  },
+): Promise<{ message: string; entry: InputSystemEntry } | "refused" | undefined> {
+  if (params.header?.trim() !== "1") {
+    return undefined;
+  }
+  const call = deps.getVoiceSession({ sessionKey: params.sessionKey });
+  // Only a call started on a voice-bot that does this (`voiceResume`), which a Fast voice call never is.
+  if (!call || !call.voiceResume || call.realtimeMode || (await deps.isHostedChat(call.sessionKey))) {
+    return "refused";
+  }
+  let heard: string | undefined;
+  try {
+    heard = params.heard ? decodeURIComponent(params.heard).trim() : undefined;
+  } catch {
+    heard = undefined;
+  }
+  if (heard && heard.length > HEARD_MAX_CHARS) {
+    heard = heard.slice(-HEARD_MAX_CHARS);
+  }
+  const idempotencyKey = `voice-resume:${call.callId}:${call.instanceId}:${params.runId}`;
+  return {
+    message: VOICE_RESUME_MESSAGE,
+    entry: {
+      type: "system-notice",
+      severity: "info",
+      text: voiceResumeText(heard),
+      data: {
+        source: "voice",
+        event: VOICE_RESUME_EVENT,
+        callId: call.callId,
+        instanceId: call.instanceId,
+        spoken: true,
+      },
+      idempotencyKey,
+    },
   };
 }
 
@@ -77,11 +160,15 @@ export async function startVoiceResume(
   if (await d.isHostedChat(call.sessionKey)) {
     return "hosted_chat";
   }
+  // A call whose voice-bot asks for the continue itself speaks it; starting one here too would answer twice.
+  if (call.voiceResume) {
+    return "voice_bot";
+  }
   const entry = buildVoiceResumeEntry(call, Math.max(1, Math.floor(params.attempt ?? 1)));
   await d.subagent.run({
     sessionKey: call.sessionKey,
     // The turn's input is the typed entry; this line is never prompted.
-    message: "Continue the voice reply the dropped connection cut off, as its typed entry says.",
+    message: VOICE_RESUME_MESSAGE,
     inputSystemEntry: entry,
     deliver: false,
     idempotencyKey: entry.idempotencyKey,

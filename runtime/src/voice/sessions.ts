@@ -98,6 +98,11 @@ export type VoiceSessionRecord = {
   realtimeOpening?: string;
   /** The recent part of the call's chat (`realtime-context.ts`). Tunnel-only: it carries the chat's text. */
   realtimeContext?: RealtimeVoiceContext;
+  /**
+   * After a reconnect mid-reply the voice-bot asks for the rest itself and speaks it (`voice-resume.ts`): set when
+   * the call started on a voice-bot that announced `VOICE_TUNNEL_CAPABILITY_VOICE_RESUME`, never on a Fast voice call.
+   */
+  voiceResume?: boolean;
   metadata?: Record<string, unknown>;
 };
 
@@ -127,6 +132,7 @@ export type VoiceSessionStartInput = {
   realtimeTools?: FastVoiceTool[];
   realtimeOpening?: string;
   realtimeContext?: RealtimeVoiceContext;
+  voiceResume?: boolean;
   metadata?: Record<string, unknown>;
 };
 
@@ -385,6 +391,7 @@ function buildRecord(
     // one for a genuinely new call (no existing record -> a restart after end).
     instanceId: existing?.instanceId ?? cleanString(input.instanceId) ?? randomUUID(),
     instanceIdRequired: existing?.instanceIdRequired ?? input.instanceIdRequired,
+    ...((existing?.voiceResume ?? input.voiceResume) ? { voiceResume: true } : {}),
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
     sttProvider: cleanString(input.sttProvider) ?? existing?.sttProvider,

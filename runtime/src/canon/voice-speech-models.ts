@@ -116,6 +116,14 @@ export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1
  */
 export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1";
 
+/**
+ * The tunnel capability a voice-bot announces when, after a call reconnects
+ * while the agent was speaking, it asks for the rest of the reply itself and
+ * speaks it (`voice/voice-resume.ts`, `VOICE_RESUME_HEADER`). Without it the
+ * gateway starts that turn, and its reply is only written in the chat.
+ */
+export const VOICE_TUNNEL_CAPABILITY_VOICE_RESUME = "voice-resume-v1";
+
 /** Whether the connected voice-bot announced a tunnel capability. */
 export type VoiceBotSupports = (capability: string) => boolean;
 

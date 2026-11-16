@@ -748,9 +748,11 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (interrupted) {
         client.sendInterruptedTextContext(interrupted);
       }
-      // The continue itself is the gateway's: the reconnect report asks for it (`resume`, recoverCall), and it runs on
-      // a typed entry (runtime voice-resume.ts). It used to be sent from here as "Please continue where you left
-      // off.", a chat message shown as the operator's (2026-11-16).
+      // The rest of the reply is the voice-bot's to ask for and speak (`resume-reply`); a voice-bot that cannot
+      // ignores it, and the reconnect report's `resume` (recoverCall) then has the runtime continue in the chat
+      // (runtime voice-resume.ts). Neither is a chat message: "Please continue where you left off." used to be sent
+      // from here, shown as the operator's (2026-11-16).
+      client.sendResumeReply(interrupted);
     }
   }, []);
 

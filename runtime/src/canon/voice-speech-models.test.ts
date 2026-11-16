@@ -30,6 +30,7 @@ import {
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
+  VOICE_TUNNEL_CAPABILITY_VOICE_RESUME,
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
@@ -231,6 +232,16 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_FAST_VOICE_END_CALL = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_END_CALL[^)]*\)$/m);
     expect(voiceBot("fast_voice_tools.py")).toContain('END_CALL = "end_call"');
+  });
+
+  it("is the capability the voice-bot announces when it asks for a cut-off reply's rest itself and speaks it", () => {
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_VOICE_RESUME = "${VOICE_TUNNEL_CAPABILITY_VOICE_RESUME}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_VOICE_RESUME[^)]*\)$/m);
+    // The headers its resume request carries are the ones the endpoint reads (voice/voice-resume.ts).
+    expect(wire).toContain('VOICE_RESUME_HEADER = "x-player-one-voice-resume"');
+    expect(wire).toContain('VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard"');
   });
 });
 

@@ -58,12 +58,22 @@ CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1"
 # With this one, the runtime offers a Fast voice call end_call, which this
 # voice-bot runs itself (voice_bot/fast_voice_tools.py END_CALL).
 CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1"
+# With this one, a call that reconnects while the agent was speaking asks the
+# runtime for the rest of the reply itself and speaks it (bot.py
+# NonSpeechFilter, chat/player_one.py), instead of the runtime starting a turn
+# whose reply is only written in the chat (runtime voice/voice-resume.ts). The
+# runtime marks such a call (`voiceResume` on the session) and accepts the
+# request by these two headers.
+CAPABILITY_VOICE_RESUME = "voice-resume-v1"
+VOICE_RESUME_HEADER = "x-player-one-voice-resume"
+VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard"
 TUNNEL_CAPABILITIES = (
     CAPABILITY_PREPARATION_ACK,
     CAPABILITY_TEXT_TO_DIALOGUE,
     CAPABILITY_FAST_VOICE_TOOLS,
     CAPABILITY_FAST_VOICE_CONTEXT,
     CAPABILITY_FAST_VOICE_END_CALL,
+    CAPABILITY_VOICE_RESUME,
 )
 
 

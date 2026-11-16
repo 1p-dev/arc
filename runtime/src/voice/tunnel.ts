@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
+import { VOICE_TUNNEL_CAPABILITY_VOICE_RESUME } from "../canon/voice-speech-models.js";
 import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.js";
 /**
  * The runtime's end of the shared voice-bot tunnel.
@@ -428,6 +429,11 @@ export class VoiceTunnelClient {
       const session = startVoiceSession({
         ...peerBody,
         instanceIdRequired: supportsPreparationAck,
+        // This voice-bot asks for a cut-off reply's rest itself (voice-resume.ts); never on a Fast voice call.
+        voiceResume:
+          this.supportsCapability(VOICE_TUNNEL_CAPABILITY_VOICE_RESUME) && peerBody.realtimeMode !== true
+            ? true
+            : undefined,
         sttCredentialId: runtime.sttCredentialId,
         ttsCredentialId: runtime.ttsCredentialId,
       });

@@ -167,6 +167,11 @@ class SessionDescriptor(BaseModel):
     # The recent part of the call's chat, replayed as the conversation's
     # earlier turns (FastVoiceRealtimeLLMService). None for a new chat.
     realtime_context: RealtimeContext | None = None
+    # After a reconnect mid-reply this call asks for the rest itself and speaks
+    # it (wire.CAPABILITY_VOICE_RESUME). Only the runtime sets it, for a call
+    # whose voice-bot announced the capability; a runtime that predates it
+    # never does, so its calls keep the runtime's written continuation.
+    voice_resume: bool = False
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -299,6 +304,7 @@ class SessionDescriptor(BaseModel):
                 else None
             ),
             realtime_context=realtime_context_from_payload(_pick(data, "realtime_context", "realtimeContext")),
+            voice_resume=_pick(data, "voice_resume", "voiceResume") is True,
         )
 
     def public_dict(self) -> dict[str, Any]:

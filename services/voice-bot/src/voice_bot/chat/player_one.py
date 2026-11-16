@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import Any
+from urllib.parse import quote
+
 import httpx
 from openai import AsyncOpenAI
 from pipecat.services.openai.base_llm import OpenAILLMSettings
@@ -7,7 +10,42 @@ from pipecat.services.openai.llm import OpenAILLMService
 
 from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
-from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_player_one_target
+from voice_bot.wire import (
+    TUNNEL_API_KEY,
+    VOICE_RESUME_HEADER,
+    VOICE_RESUME_HEARD_HEADER,
+    gateway_headers,
+    is_player_one_target,
+)
+
+# The user message a resume runs on (bot.py NonSpeechFilter). The runtime never
+# reads it as the caller's words: a request carrying VOICE_RESUME_HEADER runs on
+# its own typed entry, and this voice-bot sends that header only while this
+# message is the context's last user one, so a retry of the same request
+# (FirstTokenTrackerProcessor) carries it too.
+RESUME_PLACEHOLDER = "[[e:voice-resume]]"
+# How much of what the caller last heard the request carries: the end of it.
+RESUME_HEARD_MAX_CHARS = 600
+
+
+def _message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return ""
+
+
+def resume_headers(messages: list[dict[str, Any]] | None, heard: str | None) -> dict[str, str]:
+    """The headers a request carries when it is a resume: its last user message is RESUME_PLACEHOLDER."""
+    last_user = next((m for m in reversed(messages or []) if m.get("role") == "user"), None)
+    if not last_user or _message_text(last_user.get("content")).strip() != RESUME_PLACEHOLDER:
+        return {}
+    headers = {VOICE_RESUME_HEADER: "1"}
+    said = (heard or "").strip()[-RESUME_HEARD_MAX_CHARS:]
+    if said:
+        headers[VOICE_RESUME_HEARD_HEADER] = quote(said, safe="")
+    return headers
 
 
 class TunnelLLMService(OpenAILLMService):
@@ -26,7 +64,19 @@ class TunnelLLMService(OpenAILLMService):
     def __init__(self, gateway_id: str, **kwargs):
         self._gateway_id = gateway_id
         self._interrupting = False
+        self._resume_heard: str | None = None
         super().__init__(**kwargs)
+
+    def set_resume_heard(self, heard: str | None) -> None:
+        """What the caller last heard before the drop, for the resume request that follows."""
+        self._resume_heard = heard
+
+    def build_chat_completion_params(self, params_from_context):
+        params = super().build_chat_completion_params(params_from_context)
+        headers = resume_headers(params.get("messages"), self._resume_heard)
+        if headers:
+            params["extra_headers"] = {**(params.get("extra_headers") or {}), **headers}
+        return params
 
     def _is_interrupting(self) -> bool:
         return self._interrupting

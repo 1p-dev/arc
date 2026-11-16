@@ -495,6 +495,16 @@ export class WebSocketVoiceClient {
     this.sendClientMessage("interrupted-text", { text });
   }
 
+  /**
+   * After a reconnect that cut the agent off mid-reply: a voice-bot that can
+   * asks for the rest itself and speaks it (`resume-reply`, with the last words
+   * the caller heard, empty when none were). An older one ignores it, and the
+   * runtime's own turn is written in the chat.
+   */
+  sendResumeReply(heard: string): void {
+    this.sendClientMessage("resume-reply", { text: heard.trim() });
+  }
+
   // ── Mic capture ─────────────────────────────────────────────────
 
   private async acquireMicStream(binding = false): Promise<MediaStream> {

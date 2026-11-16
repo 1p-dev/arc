@@ -16,6 +16,7 @@ from pipecat.frames.frames import (
     InterimTranscriptionFrame,
     InterruptionFrame,
     LLMContextFrame,
+    LLMMessagesAppendFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     OutputAudioRawFrame,
@@ -51,7 +52,7 @@ from pipecat.transports.websocket.fastapi import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from voice_bot.chat.player_one import build_llm_service
+from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService, build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.player_one import (
     PlayerOneControlError,
@@ -155,11 +156,25 @@ class NonSpeechFilter(FrameProcessor):
     Also intercepts RTVI ``client-message`` frames carrying interrupted-text
     payloads from the browser (the ``on_message_received`` transport event
     does not fire for protobuf-serialized messages, so we catch them here).
+
+    ``resume-reply`` (the browser, after a reconnect that cut the agent off
+    mid-reply) runs one turn on chat/player_one.RESUME_PLACEHOLDER, which the
+    runtime answers with the rest of the reply and this call speaks (Frank,
+    2026-11-16: "the agent should say the rest out loud"). Only on a call the
+    runtime marked (``on_resume`` given, wire.CAPABILITY_VOICE_RESUME); without
+    it the message passes on as before and the runtime's own turn is written in
+    the chat.
     """
 
-    def __init__(self, interrupted_tracker: "_InterruptedTextTracker", **kwargs):
+    def __init__(
+        self,
+        interrupted_tracker: "_InterruptedTextTracker",
+        on_resume: Callable[[str], None] | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self._interrupted_tracker = interrupted_tracker
+        self._on_resume = on_resume
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -190,6 +205,20 @@ class NonSpeechFilter(FrameProcessor):
                                 TTSSpeakFrame(text=text),
                                 FrameDirection.DOWNSTREAM,
                             )
+                        return
+                    elif inner.get("t") == "resume-reply" and self._on_resume is not None:
+                        heard = str((inner.get("d") or {}).get("text", "")).strip()
+                        # The cut-off words go with the resume, not into the caller's next turn.
+                        self._interrupted_tracker.consume()
+                        self._on_resume(heard)
+                        logger.info("resuming a cut-off reply (%d chars heard)", len(heard))
+                        await self.push_frame(
+                            LLMMessagesAppendFrame(
+                                messages=[{"role": "user", "content": RESUME_PLACEHOLDER}],
+                                run_llm=True,
+                            ),
+                            FrameDirection.DOWNSTREAM,
+                        )
                         return
             except Exception:
                 pass
@@ -909,6 +938,9 @@ class MessageBufferProcessor(FrameProcessor):
             if msg.get("role") == "user":
                 has_user = True
                 content = msg["content"]
+                # A resume's turn is the runtime's, not the caller's: nothing is added to it.
+                if content == RESUME_PLACEHOLDER:
+                    break
 
                 # Strip text already flushed to session history.
                 if self._flush_state and self._flush_state.flushed_text:
@@ -964,8 +996,9 @@ class MessageBufferProcessor(FrameProcessor):
                 logger.warning("dropping LLMContextFrame with no user message")
                 return
             frame.context.set_messages(result)
-            # Play send beep so the user knows their message is being processed.
-            if self._send_beep_pcm:
+            # Play send beep so the user knows their message is being processed (a resume has none).
+            resuming = any(m.get("role") == "user" and m.get("content") == RESUME_PLACEHOLDER for m in result)
+            if self._send_beep_pcm and not resuming:
                 await self.push_frame(
                     OutputAudioRawFrame(
                         audio=self._send_beep_pcm,
@@ -2008,7 +2041,9 @@ async def _run_voice_session_pipeline(
     tts = build_tts_service(session, config)
 
     interrupted_tracker = _InterruptedTextTracker()
-    noise_filter = NonSpeechFilter(interrupted_tracker)
+    # A call the runtime marked resumes a reply a drop cut off itself (wire.CAPABILITY_VOICE_RESUME).
+    resume_heard = llm.set_resume_heard if session.voice_resume and isinstance(llm, TunnelLLMService) else None
+    noise_filter = NonSpeechFilter(interrupted_tracker, on_resume=resume_heard)
     assistant_activity = AssistantTurnActivity()
 
     def _report_admission(decision: AdmissionDecision) -> None:

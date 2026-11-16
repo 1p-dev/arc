@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   primeVoiceSession: vi.fn(),
   refreshCredentials: vi.fn(),
   reportVoiceEvent: vi.fn(),
+  resumeReply: vi.fn(),
   startPreparedVoiceBotSession: vi.fn(),
   toastError: vi.fn(),
   voiceSend: vi.fn(),
@@ -54,6 +55,9 @@ vi.mock("@/components/voice/wsClient", () => ({
     }
     sendReconnectNotice() {}
     sendInterruptedTextContext() {}
+    sendResumeReply(heard: string) {
+      state.resumeReply(heard);
+    }
   },
 }));
 
@@ -505,6 +509,8 @@ describe("VoiceOrb call finalisation", () => {
       instanceId: "attempt-resume",
       data: { mode: "bot-speaking" },
     });
+    // The voice-bot is asked to say the rest out loud.
+    expect(state.resumeReply).toHaveBeenCalledTimes(1);
     expect(state.voiceSend).not.toHaveBeenCalled();
   });
 
@@ -536,6 +542,7 @@ describe("VoiceOrb call finalisation", () => {
     );
     const report = state.reportVoiceEvent.mock.calls.find((call) => call[1]?.event === "reconnected")?.[1];
     expect(report?.resume).toBeUndefined();
+    expect(state.resumeReply).not.toHaveBeenCalled();
     expect(state.voiceSend).not.toHaveBeenCalled();
   });
 

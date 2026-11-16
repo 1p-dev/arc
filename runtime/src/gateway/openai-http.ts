@@ -28,6 +28,7 @@ import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import {
   getPhoneLineByApiKeyId,
@@ -38,6 +39,7 @@ import {
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/routing-scope.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
+import { resolveVoiceBotResume, VOICE_RESUME_HEADER, VOICE_RESUME_HEARD_HEADER } from "../voice/voice-resume.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -309,9 +311,12 @@ function buildAgentCommandInput(params: {
   abortSignal: AbortSignal;
   /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
   inputProvenance?: InputProvenance;
+  /** The turn's input is this typed entry, not the request's words (a voice-bot's resume, `voice/voice-resume.ts`). */
+  inputSystemEntry?: InputSystemEntry;
 }) {
   return {
     message: params.prompt.message,
+    ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
     extraSystemPrompt: params.prompt.extraSystemPrompt,
     images: params.prompt.images,
     abortSignal: params.abortSignal,
@@ -1067,6 +1072,37 @@ export async function handleOpenAiHttpRequest(
   const runId = `chatcmpl_${randomUUID()}`;
   const deps = createDefaultDeps();
 
+  // A voice-bot's own resume after a mid-reply reconnect (voice/voice-resume.ts): the turn runs on the typed entry,
+  // never on the request's words, which are the caller's earlier ones. Refused (no live call on the chat, a Fast voice
+  // call, another installation's chat), it answers with no reply rather than replay them as a new turn.
+  const voiceResume = telephony
+    ? undefined
+    : await resolveVoiceBotResume({
+        header: getHeader(req, VOICE_RESUME_HEADER),
+        heard: getHeader(req, VOICE_RESUME_HEARD_HEADER),
+        sessionKey,
+        runId,
+      });
+  if (voiceResume === "refused") {
+    logWarn(`openai-compat: voice resume refused on ${sessionKey}: no live call that can take it`);
+    if (stream) {
+      setSseHeaders(res);
+      writeAssistantRoleChunk(res, { runId, model });
+      writeAssistantContentChunk(res, { runId, model, content: "", finishReason: "stop" });
+      writeDone(res);
+      res.end();
+    } else {
+      sendJson(res, 200, {
+        id: runId,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model,
+        choices: [{ index: 0, message: { role: "assistant", content: "" }, finish_reason: "stop" }],
+      });
+    }
+    return true;
+  }
+
   // The caller going away is the only stop this surface has: a voice caller
   // barging in (the voice tunnel aborts its local fetch on the voice-bot's
   // `cancel`, voice/tunnel-requests.ts; a hang-up or a lost tunnel sends none,
@@ -1103,11 +1139,14 @@ export async function handleOpenAiHttpRequest(
   const mergedExtraSystemPrompt =
     [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
   const commandInput = buildAgentCommandInput({
-    prompt: {
-      message: prompt.message,
-      extraSystemPrompt: mergedExtraSystemPrompt,
-      images: images.length > 0 ? images : undefined,
-    },
+    prompt: voiceResume
+      ? { message: voiceResume.message }
+      : {
+          message: prompt.message,
+          extraSystemPrompt: mergedExtraSystemPrompt,
+          images: images.length > 0 ? images : undefined,
+        },
+    ...(voiceResume ? { inputSystemEntry: voiceResume.entry } : {}),
     sessionKey,
     runId,
     messageChannel,

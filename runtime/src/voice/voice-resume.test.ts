@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
 import type { VoiceSessionRecord } from "./sessions.js";
-import { buildVoiceResumeEntry, startVoiceResume, VOICE_RESUME_TEXT, type VoiceResumeDeps } from "./voice-resume.js";
+import {
+  buildVoiceResumeEntry,
+  resolveVoiceBotResume,
+  startVoiceResume,
+  VOICE_RESUME_MESSAGE,
+  VOICE_RESUME_TEXT,
+  type VoiceResumeDeps,
+} from "./voice-resume.js";
 
 /**
  * A reconnect that cut the agent off mid-reply: the gateway starts the turn
@@ -85,5 +92,77 @@ describe("the resume turn after a reconnect", () => {
         admission: undefined,
       }),
     ).toBe(true);
+  });
+});
+
+// Frank, 2026-11-16: "the agent should say the rest out loud". A voice-bot that asks for the continue itself speaks it.
+describe("the resume a voice-bot asks for itself", () => {
+  const lookups = (record: Partial<VoiceSessionRecord> | undefined, hosted = false) => ({
+    getVoiceSession: vi.fn(() =>
+      record ? ({ ...call, voiceResume: true, ...record } as VoiceSessionRecord) : undefined,
+    ) as unknown as VoiceResumeDeps["getVoiceSession"],
+    isHostedChat: vi.fn(async () => hosted),
+  });
+
+  it("is nothing without the header, so an ordinary turn runs as before", async () => {
+    expect(
+      await resolveVoiceBotResume(
+        { header: undefined, heard: undefined, sessionKey: call.sessionKey, runId: "r1" },
+        lookups({}),
+      ),
+    ).toBeUndefined();
+    expect(
+      await resolveVoiceBotResume(
+        { header: "0", heard: undefined, sessionKey: call.sessionKey, runId: "r1" },
+        lookups({}),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("runs on a typed voice notice with what the caller last heard, one per request", async () => {
+    const answer = await resolveVoiceBotResume(
+      { header: "1", heard: encodeURIComponent("the 3pm slot is"), sessionKey: call.sessionKey, runId: "chatcmpl_1" },
+      lookups({}),
+    );
+    expect(answer).toMatchObject({
+      message: VOICE_RESUME_MESSAGE,
+      entry: {
+        type: "system-notice",
+        data: { source: "voice", event: "resume", callId: "call-1", instanceId: "attempt-1", spoken: true },
+        idempotencyKey: "voice-resume:call-1:attempt-1:chatcmpl_1",
+      },
+    });
+    const entry = (answer as { entry: { text: string } }).entry;
+    expect(entry.text).toBe(`${VOICE_RESUME_TEXT} The caller last heard you say: "the 3pm slot is"`);
+  });
+
+  it("keeps the end of a long or broken heard text, and leaves it out when unreadable", async () => {
+    const long = await resolveVoiceBotResume(
+      { header: "1", heard: encodeURIComponent(`${"a".repeat(700)} end`), sessionKey: call.sessionKey, runId: "r" },
+      lookups({}),
+    );
+    expect((long as { entry: { text: string } }).entry.text).toMatch(/a end"$/);
+    expect((long as { entry: { text: string } }).entry.text.length).toBeLessThan(VOICE_RESUME_TEXT.length + 650);
+    const broken = await resolveVoiceBotResume(
+      { header: "1", heard: "%E0%A4%A", sessionKey: call.sessionKey, runId: "r" },
+      lookups({}),
+    );
+    expect((broken as { entry: { text: string } }).entry.text).toBe(VOICE_RESUME_TEXT);
+  });
+
+  it("is refused without a live call, on a call not marked for it, on a Fast voice call, and in another installation's chat", async () => {
+    const ask = { header: "1", heard: undefined, sessionKey: call.sessionKey, runId: "r" };
+    expect(await resolveVoiceBotResume(ask, lookups(undefined))).toBe("refused");
+    expect(await resolveVoiceBotResume(ask, lookups({ voiceResume: undefined }))).toBe("refused");
+    expect(await resolveVoiceBotResume(ask, lookups({ realtimeMode: true }))).toBe("refused");
+    expect(await resolveVoiceBotResume(ask, lookups({}, true))).toBe("refused");
+  });
+
+  it("leaves the browser's reconnect report starting nothing on a call its voice-bot resumes, so the reply is given once", async () => {
+    const { d, run } = deps({
+      getVoiceSession: vi.fn(() => ({ ...call, voiceResume: true })) as unknown as VoiceResumeDeps["getVoiceSession"],
+    });
+    expect(await startVoiceResume({ sessionKey: call.sessionKey, attempt: 1 }, d)).toBe("voice_bot");
+    expect(run).not.toHaveBeenCalled();
   });
 });
