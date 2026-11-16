@@ -97,7 +97,7 @@ describe("a chain on the routing list", () => {
 
   it("remove drops one entry and keeps the rest in order, levels and all", () => {
     const onChange = renderChain();
-    fireEvent.click(screen.getByRole("button", { name: "Remove model: GPT Terra" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove from order: GPT Terra" }));
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[low]", "openai/gpt-x"]);
   });
 

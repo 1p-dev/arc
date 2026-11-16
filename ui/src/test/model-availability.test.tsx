@@ -419,7 +419,7 @@ describe("chain row opens model info (operator: remove the ⓘ, click the row)",
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // A trailing action still does its own job rather than opening info.
-    fireEvent.click(screen.getByRole("button", { name: "Remove model: Claude Fable" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove from order: Claude Fable" }));
     expect(onChange).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -539,6 +539,40 @@ describe("a model's cooling badge sits in the row's right-hand cluster", () => {
     expect(row.querySelector("[class*='pl-[4.5rem]']")?.textContent ?? "").not.toContain("Cooling");
     // Same compact size as before.
     expect(badge.className).toContain("text-[10px]");
+  });
+});
+
+describe("every order row shows how it bills", () => {
+  it("a model the list lacks still shows its account's phrase: Pay per use for an API key such as Kimi", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["moonshot/kimi-k3"]}
+        onChange={vi.fn()}
+        connectedModels={[]}
+        connectedProviders={[{ provider: "moonshot", source: "profile", type: "api_key", billing: "pay_per_use" }]}
+      />,
+    );
+    expect(document.querySelector("[data-billing='pay_per_use']")).toHaveTextContent("Pay per use");
+  });
+
+  it("the model's own phrase wins over the account's", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["openai/gpt-6-sol"]}
+        onChange={vi.fn()}
+        connectedModels={[{ id: "gpt-6-sol", name: "GPT-6 Sol", provider: "openai", billing: "in_your_plan" } as never]}
+        connectedProviders={[{ provider: "openai", source: "profile", billing: "pay_per_use" }]}
+      />,
+    );
+    expect(document.querySelector("[data-billing]")?.getAttribute("data-billing")).toBe("in_your_plan");
+  });
+
+  it("taking a model out of the order is a minus, labelled Remove from order, not a bin", () => {
+    render(<ModelRoutingEditor modelList={["openai/gpt-6-sol"]} onChange={vi.fn()} connectedModels={[]} />);
+    const button = screen.getByRole("button", { name: "Remove from order: gpt-6-sol" });
+    expect(button).toHaveAttribute("title", "Remove from order");
+    expect(button.querySelector("svg.lucide-minus")).not.toBeNull();
+    expect(button.querySelector("svg.lucide-trash-2")).toBeNull();
   });
 });
 

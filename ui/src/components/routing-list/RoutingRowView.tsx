@@ -1,5 +1,5 @@
 import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { GripVertical, Link2, Minus, Trash2 } from "lucide-react";
+import { GripVertical, Link2, Minus } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -184,9 +184,9 @@ export function RoutingRowView(props: RoutingRowViewProps) {
 
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
           {row.badges ? (
-            <span data-row-badges className="flex flex-wrap items-center justify-end gap-1.5">
+            <div data-row-badges className="flex flex-wrap items-center justify-end gap-1.5">
               {row.badges}
-            </span>
+            </div>
           ) : null}
           {props.controls}
           <BillingChip phrase={row.billing} />
@@ -223,9 +223,9 @@ export function RoutingRowView(props: RoutingRowViewProps) {
               disabled={disabled}
               aria-label={`${props.removeLabel}: ${row.name}`}
               title={props.removeLabel}
-              className={cn(ICON_BUTTON, "hover:bg-destructive/10 hover:text-destructive")}
+              className={ICON_BUTTON}
             >
-              <Trash2 className="size-3.5" aria-hidden="true" />
+              <Minus className="size-4" aria-hidden="true" />
             </button>
           ) : null}
         </div>

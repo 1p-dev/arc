@@ -805,6 +805,8 @@ export interface ProviderMeta {
   catalogueBilling?: unknown;
   /** The provider is the platform's own, provided with Player One. */
   catalogueIncluded?: boolean;
+  /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
+  billing?: unknown;
 }
 
 export interface ConnectedModelsResult {

@@ -44,7 +44,7 @@ export function RoutingList(props: RoutingListProps) {
     compact = false,
     onOpen,
     onRemove,
-    removeLabel = "Remove",
+    removeLabel = "Remove from order",
   } = props;
   const rows = useMemo(() => normaliseRows(given), [given]);
   const upper = useMemo(() => rowsIn(rows, "routable"), [rows]);

@@ -22,6 +22,7 @@ import {
   chatModelBilling,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
+import { billingPhraseFromWire } from "@/lib/billingPhrase";
 import { availabilityToneClasses, nearestAvailabilityDeadline, resolveChainEntryState } from "@/lib/modelAvailability";
 import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
@@ -302,7 +303,8 @@ export function ModelRoutingEditor({
       provider,
       account: provider ? resolveProviderFamily(provider).label : undefined,
       accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
-      billing: chatModelBilling(model),
+      // A model the list lacks still bills as its account does (the runtime's phrase on the account row).
+      billing: chatModelBilling(model) ?? billingPhraseFromWire(providerRow(providerRows, provider ?? "")?.billing),
       badges,
       muted: state.unavailable,
       fix:
@@ -401,7 +403,7 @@ export function ModelRoutingEditor({
             const index = rows.findIndex((r) => r.id === row.id);
             onChange(modelList.filter((_, j) => j !== index));
           }}
-          removeLabel="Remove model"
+          removeLabel="Remove from order"
         />
 
         {refusal && (
