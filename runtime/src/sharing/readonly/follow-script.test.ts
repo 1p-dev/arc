@@ -169,7 +169,7 @@ function open(html: string) {
       answers.push(answer);
       const [id, timer] = [...timers.entries()][0] ?? [];
       expect(timer, "a poll was waiting").toBeDefined();
-      timers.delete(id as number);
+      timers.delete(id);
       timer?.run();
       await settle();
     },
