@@ -156,9 +156,9 @@ describe("cronRoutingContext", () => {
     expect(FIRE).toMatchObject({ agentId: "main", sessionId: "agent:main:cron:nightly", scope: "cron" });
     expect(FIRE.taskKind).toBeUndefined();
     // A job told to run in a chat is still a scheduled job to the router.
-    expect(
-      cronRoutingContext({ agentId: "main", sessionKey: "agent:main:aa:1234", fromScheduler: true }).scope,
-    ).toBe("cron");
+    expect(cronRoutingContext({ agentId: "main", sessionKey: "agent:main:aa:1234", fromScheduler: true }).scope).toBe(
+      "cron",
+    );
   });
 
   it("leaves a webhook's run the scope its own key carries", () => {
