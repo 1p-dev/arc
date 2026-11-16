@@ -148,7 +148,10 @@ export function resolveAudioSay(
   if (explicit) {
     const held = deps.heldRefusal?.(explicit);
     if (held) {
-      return refuse({ code: "needs_ok", message: held, details: { provider: explicit } }, { provider: explicit, decidedBy: "request" });
+      return refuse(
+        { code: "needs_ok", message: held, details: { provider: explicit } },
+        { provider: explicit, decidedBy: "request" },
+      );
     }
     return bound(explicit as AudioSayProvider, "request");
   }
