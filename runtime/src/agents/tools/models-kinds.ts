@@ -48,7 +48,7 @@ import {
   hasGradeBounds,
   matchesGradeBounds,
 } from "./model-grades-view.js";
-import { billingWords, decidingLevelFlag, ROW_DECISION_LEGEND } from "./routing-row-words.js";
+import { billingWords, decidingLevelFlag, NEEDS_OK_FLAG, ROW_DECISION_LEGEND } from "./routing-row-words.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them
@@ -347,7 +347,13 @@ export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: Rou
 function listRowText(row: PurposeListRow): string {
   // A voice list's row ends with what it is used for, as the page's "Used for" line says it.
   const usedFor = row.uses?.length ? `used for ${row.uses.join(", ")}` : undefined;
-  const parts = [row.key, billingWords(row.billing), decidingLevelFlag(row.decidedBy), usedFor].filter(Boolean);
+  const parts = [
+    row.key,
+    billingWords(row.billing),
+    decidingLevelFlag(row.decidedBy),
+    row.needsOk ? NEEDS_OK_FLAG : undefined,
+    usedFor,
+  ].filter(Boolean);
   return `${parts.join(" · ")}${row.usable ? "" : " (cannot serve now)"}`;
 }
 

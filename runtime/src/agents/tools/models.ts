@@ -114,6 +114,7 @@ import {
   DECIDING_LEVEL_WORDS,
   decidingLevelFlag,
   instructionNotCountedNote,
+  NEEDS_OK_FLAG,
   OUTSIDE_ROUTING_INSTRUCTION_PARAM,
   OUTSIDE_ROUTING_TOOL_RULE,
   outsideRoutingSwitchOffRefusal,
@@ -172,7 +173,7 @@ interface CatalogModel {
    *  this model's provider (`level: "account"`) or the model itself, in the
    *  Not routable list on Agent Models (`level: "model"`). Still selectable,
    *  and serves when chosen on purpose; Player One never picks it by itself. */
-  notRoutable?: { level: "account" | "model"; reason: string };
+  notRoutable?: { level: "account" | "model"; reason: string; needsOk?: true; needsOkAccount?: string };
   /** How the row bills, in one of the five phrases (canon `billing-phrase.ts`), as the runtime says it. */
   billing?: BillingPhrase;
   /** The level that decided the row's place, in the canon's order (off, allowed, account, blocked, nothing). */
@@ -345,6 +346,9 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
     flags.push(levelFlag);
   } else if (m.notRoutable) {
     flags.push("not-routable");
+  }
+  if (m.notRoutable?.level === "account" && m.notRoutable.needsOk) {
+    flags.push(NEEDS_OK_FLAG);
   }
   if (m.billing) {
     flags.push(BILLING_FLAGS[m.billing]);
