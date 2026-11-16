@@ -125,7 +125,7 @@ describe("what a chat is shown", () => {
 });
 
 describe("the modal's own list", () => {
-  it("is This chat (Compaction: Settings, History; Pinned items: Pinned, Add; Messages: Between agents), then All chats (Display, Security, Messages, Voice) under its line, opening on This chat", () => {
+  it("is This chat (Compaction: Settings, History; Pinned items: Pinned, Add; Messages: Between agents), then All chats (Display, Security, Messages; Voice: Calls, Voice messages, All agents) under its line, opening on This chat", () => {
     expect(CHAT_SETTINGS_OPENS_ON).toBe("chat");
     expect(
       CHAT_SETTINGS_AREAS.map((area) => [
@@ -145,7 +145,15 @@ describe("the modal's own list", () => {
           ["messages", "Messages", ["agents:Between agents"]],
         ],
       ],
-      ["All chats", true, true, [["all", "All chats", ["display:Display", "security:Security", "messages:Messages", "voice:Voice"]]]],
+      [
+        "All chats",
+        true,
+        true,
+        [
+          ["all", "All chats", ["display:Display", "security:Security", "messages:Messages"]],
+          ["voice", "Voice", ["calls:Calls", "messages:Voice messages", "all-agents:All agents"]],
+        ],
+      ],
     ]);
   });
 
@@ -160,7 +168,10 @@ describe("the modal's own list", () => {
     expect(at("pinned-items")).toBe("pinned/items");
     expect(at("all/display")).toBe("all/display");
     expect(at("all/messages")).toBe("all/messages");
-    expect(at("all/voice")).toBe("all/voice");
+    // All chats › Voice was a page before its tabs: its address opens its first tab.
+    expect(at("all/voice")).toBe("voice/calls");
+    expect(at("voice")).toBe("voice/calls");
+    expect(at("voice/all-agents")).toBe("voice/all-agents");
     expect(at("messages")).toBe("messages/agents");
     expect(at("messages/agents")).toBe("messages/agents");
   });
@@ -177,7 +188,9 @@ describe("the modal's own list", () => {
 
   it("shows All chats to every chat, read-only included", () => {
     const reader = applicableAreas(CHAT_SETTINGS_AREAS, READER);
-    expect(reader.find((area) => area.id === "all")?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "security", "messages", "voice"]);
+    const all = reader.find((area) => area.id === "all");
+    expect(all?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "security", "messages"]);
+    expect(all?.sections[1].pages.map((entry) => entry.id)).toEqual(["calls", "messages", "all-agents"]);
   });
 
   it("shows the new chat page, which has no chat yet, All chats alone, and opens there whatever the address names", () => {
@@ -189,5 +202,22 @@ describe("the modal's own list", () => {
     expect(at("all/security")).toBe("all/security");
     expect(at("compaction/history")).toBe("all/display");
     expect(at("pinned/add")).toBe("all/display");
+  });
+});
+
+describe("a section with tabs among All chats' pages", () => {
+  it("is one item, titled with the area, its pages the tabs; All chats' own pages stay items of their own", () => {
+    const all = applicableAreas(CHAT_SETTINGS_AREAS, WRITER).find((area) => area.id === "all")!;
+    const items = menuItems(all);
+    expect(items.map((item) => [item.key, item.label, item.place])).toEqual([
+      ["all/display", "Display", ["All chats", "Display"]],
+      ["all/security", "Security", ["All chats", "Security"]],
+      ["all/messages", "Messages", ["All chats", "Messages"]],
+      ["voice", "Voice", ["All chats", "Voice"]],
+    ]);
+    expect(items[3].pages.map((entry) => entry.label)).toEqual(["Calls", "Voice messages", "All agents"]);
+    const open = resolvePage([all], "voice/messages", "all")!;
+    expect(menuItemOf(open.area, open.section, open.page)?.key).toBe("voice");
+    expect(assistPlace(open.area, open.section, open.page)).toEqual(["All chats", "Voice", "Voice messages"]);
   });
 });

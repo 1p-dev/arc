@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
 // Chat settings › All chats › Voice (Frank, 2026-11-15: "can we also get voice settings in the settings modal - very
-// usefull to have it there (for the agent ofc) - make a voice menu item"). Its own page after Messages: the chat's
-// agent's own voice, drawn by the agent page's own Voice section (AgentVoiceEditor, on voice.config.get and
-// voice.config.set), then the Global settings line and the language every agent's calls are spoken in, chosen from a
-// list and never typed (a typed 24-character id broke a Fast voice call the same night). The Voice Harness's call
-// profile takes the same picker.
+// usefull to have it there (for the agent ofc) - make a voice menu item", then 2026-11-16: "the voice modal is very
+// messy, it needs tabs i think"). Its own item after Messages, with three tabs: Calls, the chat's agent's own voice,
+// drawn by the agent page's own Voice section (AgentVoiceEditor, on voice.config.get and voice.config.set); Voice
+// messages, the voice options beside the chat input as one list of rows; and All agents, the language every agent's
+// calls are spoken in, chosen from a list and never typed (a typed 24-character id broke a Fast voice call the same
+// night). The Voice Harness's call profile takes the same picker.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -50,8 +51,10 @@ vi.mock("@/hooks/useVoiceConnections", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import AllChatsVoicePage from "@/components/chat-settings/all-chats/AllChatsVoicePage";
-import { ALL_CHATS_SECTION } from "@/components/chat-settings/all-chats/all-chats-section";
+import { ALL_CHATS_SECTION, VOICE_SECTION } from "@/components/chat-settings/all-chats/all-chats-section";
+import VoiceAllAgentsPage from "@/components/chat-settings/all-chats/VoiceAllAgentsPage";
+import VoiceCallsPage from "@/components/chat-settings/all-chats/VoiceCallsPage";
+import VoiceMessagesPage from "@/components/chat-settings/all-chats/VoiceMessagesPage";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 import { defaultVoiceSettings, VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 
@@ -100,19 +103,31 @@ afterEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: originalScrollIntoView });
 });
 
-function renderPage(sessionKey: string | null = "agent:main:chat-2", agentId?: string) {
+/** The three tabs' pages, one after the other (the frame shows one at a time; each loads and saves its own data). */
+function renderPage(sessionKey: string | null = "agent:main:chat-2", agentId?: string, readOnly = false) {
+  const props = { sessionKey, readOnly, agentId };
   return render(
     <MemoryRouter>
       <VoiceSettingsProvider>
-        <AllChatsVoicePage sessionKey={sessionKey} readOnly={false} agentId={agentId} />
+        <div data-tab="calls">
+          <VoiceCallsPage {...props} />
+        </div>
+        <div data-tab="messages">
+          <VoiceMessagesPage {...props} />
+        </div>
+        <div data-tab="all-agents">
+          <VoiceAllAgentsPage />
+        </div>
       </VoiceSettingsProvider>
     </MemoryRouter>,
   );
 }
 
+const tab = (id: string) => document.querySelector(`[data-tab="${id}"]`) as HTMLElement;
+
 const voiceSets = () => state.request.mock.calls.filter(([method]) => method === "voice.config.set").map(([, params]) => params);
 const storedLanguage = () => JSON.parse(window.localStorage.getItem(VOICE_SETTINGS_KEY) ?? "{}").sttLanguage;
-const languagePicker = () => screen.getByRole("combobox", { name: "Language" });
+const languagePicker = () => screen.getByRole("combobox", { name: "Call language" });
 
 async function chooseLanguage(name: string) {
   fireEvent.keyDown(languagePicker(), { key: "ArrowDown" });
@@ -121,18 +136,23 @@ async function chooseLanguage(name: string) {
 }
 
 describe("All chats › Voice", () => {
-  it("is its own item in the menu, after Messages", () => {
+  it("is its own item in the menu, after Messages, with three tabs, and its old address opens Calls", () => {
     expect(ALL_CHATS_SECTION.pages.map((page) => `${page.id}:${page.label}`)).toEqual([
       "display:Display",
       "security:Security",
       "messages:Messages",
-      "voice:Voice",
+    ]);
+    expect(VOICE_SECTION).toMatchObject({ id: "voice", label: "Voice", tabbed: true, formerPages: ["all/voice"] });
+    expect(VOICE_SECTION.pages.map((page) => `${page.id}:${page.label}`)).toEqual([
+      "calls:Calls",
+      "messages:Voice messages",
+      "all-agents:All agents",
     ]);
   });
 
   it("draws the agent page's own voice section for the chat's agent, under the pane's title", async () => {
     renderPage();
-    const heading = screen.getByRole("heading", { level: 3, name: "Calls with Mai" });
+    const heading = screen.getByRole("heading", { level: 3, name: "Mai's voice" });
     const section = screen.getByTestId("agent-voice");
     expect(section).toHaveAttribute("aria-labelledby", heading.id);
     expect(within(section).queryByRole("heading", { level: 2 })).toBeNull();
@@ -145,7 +165,7 @@ describe("All chats › Voice", () => {
 
   it("is, on the new chat page with no chat yet, for the agent the greeting names", async () => {
     renderPage(null, "nova");
-    expect(screen.getByRole("heading", { name: "Calls with Nova" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Nova's voice" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Nina (professional)."));
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "nova", checkPlan: true });
   });
@@ -230,6 +250,8 @@ describe("All chats › Voice", () => {
     });
     expect(line).toHaveTextContent("A call runs on Fast voice now: OpenAI");
     expect(line).toHaveTextContent("While Fast voice is on it decides every call, whatever voice is chosen below.");
+    // The tab keeps to the call: what the agent uses for every use stays on the agent's page.
+    expect(tab("calls").querySelector("[data-agent-voice-answers]")).toBeNull();
   });
 
   it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {
@@ -242,7 +264,7 @@ describe("All chats › Voice", () => {
 
   it("says why for an agent that does not speak here, with no controls and no read of its voice", async () => {
     renderPage("agent:scout:chat-1");
-    expect(screen.getByRole("heading", { name: "Calls with Scout" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Scout's voice" })).toBeInTheDocument();
     expect(document.querySelector('[data-voice-not-voiced="sandboxed"]')).toHaveTextContent("it does not speak replies or take calls");
     cleanup();
     renderPage("agent:far:chat-1");
@@ -251,22 +273,39 @@ describe("All chats › Voice", () => {
     expect(state.request).not.toHaveBeenCalledWith("voice.config.get", expect.anything());
   });
 
-  it("puts the agent's calls first, the voice messages after them, then the Global settings line and the calls' language", async () => {
+  it("keeps each tab to its own: the call voice, the voice messages as one list of rows, and every agent's", async () => {
     renderPage();
-    const agentPart = screen.getByTestId("agent-voice");
-    const line = screen.getByRole("separator", { name: "Global settings" });
-    const calls = screen.getByRole("region", { name: "Every agent's calls" });
-    const messages = screen.getByRole("region", { name: "Voice messages" });
-    expect(agentPart.compareDocumentPosition(messages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(messages.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The voice options beside the chat input, the same body, with where each applies.
-    expect(within(messages).getByRole("checkbox", { name: "Continue listening" })).toBeInTheDocument();
-    expect(within(messages).getByRole("checkbox", { name: "Auto send" })).toBeInTheDocument();
+    // Calls: the agent's voice and what a call uses now; what it uses for every use stays on the agent's page.
+    const calls = tab("calls");
+    expect(within(calls).getByTestId("agent-voice")).toBeInTheDocument();
+    await waitFor(() => expect(calls.querySelector("[data-voice-choice]")).not.toBeNull());
+    expect(calls.querySelector("[data-agent-voice-answers]")).toBeNull();
+    // Voice messages: one line saying where they apply, then the voice options and the playback speed on one surface.
+    const messages = within(tab("messages")).getByRole("region", { name: "Voice messages" });
     expect(within(messages).getByText(/Speak back is this chat's\. The rest are kept in this browser/)).toBeInTheDocument();
-    expect(within(messages).getByRole("group", { name: "Playback speed" })).toBeInTheDocument();
-    expect(line.compareDocumentPosition(calls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(calls).getByRole("combobox", { name: "Language" })).toHaveTextContent("English");
-    expect(within(calls).queryByRole("textbox")).toBeNull();
+    const rows = within(messages).getByTestId("voice-options-body");
+    expect(rows).toHaveAttribute("data-layout", "rows");
+    expect(within(rows).getByRole("checkbox", { name: "Speak back" })).toBeInTheDocument();
+    expect(within(rows).getByRole("checkbox", { name: "Continue listening" })).toBeInTheDocument();
+    expect(within(rows).getByRole("checkbox", { name: "Auto send" })).toBeInTheDocument();
+    expect(within(rows).getByRole("group", { name: "Playback speed" })).toBeInTheDocument();
+    // No heading of its own over the rows: the tab names it.
+    expect(within(messages).queryByRole("heading", { level: 3 })).toBeNull();
+    expect(within(messages).queryByRole("link")).toBeNull();
+    // All agents: the calls' language, chosen from a list, and the way to the voice lists.
+    const all = within(tab("all-agents")).getByRole("region", { name: "All agents" });
+    expect(within(all).getByText("For every agent's calls and voice.")).toBeInTheDocument();
+    expect(within(all).getByRole("combobox", { name: "Call language" })).toHaveTextContent("English");
+    expect(within(all).queryByRole("textbox")).toBeNull();
+    expect(within(all).getByRole("link", { name: "Voice Models" })).toHaveAttribute("href", "/admin/voice");
+    expect(screen.queryByRole("separator", { name: "Global settings" })).toBeNull();
+  });
+
+  it("offers no Speak back in a read-only chat, and says the rest are this browser's", () => {
+    renderPage("agent:main:chat-2", undefined, true);
+    const messages = within(tab("messages")).getByRole("region", { name: "Voice messages" });
+    expect(within(messages).queryByRole("checkbox", { name: "Speak back" })).toBeNull();
+    expect(within(messages).getByText("Kept in this browser, for every chat.")).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The chat settings gallery's stand-in for an agent's voice (Chat settings › All chats › Voice › Voice for <agent>):
+ * The chat settings gallery's stand-in for an agent's voice (Chat settings › All chats › Voice › Calls):
  * `voice.config.get` and `voice.config.set` kept per agent so a choice reads back, `voice.connections` with ElevenLabs
  * and OpenAI connected, ElevenLabs' voices in two groups, and an empty `voice.models` (Mai's provider is set, so the
  * order of the providers decides nothing here; the shell gateway's catch-all `{}` has no `providers`, which the

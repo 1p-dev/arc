@@ -10,12 +10,13 @@ const rateLabel = (rate: number) => `${rate}×`;
  * How fast every voice message and spoken reply plays, as a player's speed button sets it, kept in this browser. One
  * row for both of its places in Chat settings: All chats › Messages and All chats › Voice › Voice messages.
  */
-export function PlaybackSpeedRow() {
+export function PlaybackSpeedRow({ saysWhere = true }: { saysWhere?: boolean } = {}) {
   const [rate, setRate] = useState(() => readAudioPlaybackRate());
   return (
     <ChatWideSettingRow
       title="Playback speed"
-      help="How fast every voice message and spoken reply plays, as a player's speed button sets it. In this browser."
+      // Voice messages says once, over its rows, that they are kept in this browser.
+      help={`How fast every voice message and spoken reply plays, as a player's speed button sets it.${saysWhere ? " In this browser." : ""}`}
       control={() => (
         <SegmentedFilter<string>
           label="Playback speed"

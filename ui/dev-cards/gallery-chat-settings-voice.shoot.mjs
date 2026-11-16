@@ -1,9 +1,11 @@
 /**
  * Shots of the agent's voice, tidied (Frank, 2026-11-16: "it has gotten a bit messy - plus when fast voice is on then
- * most of the rest of the stuff can be hidden"): Chat settings › All chats › Voice (gallery-chat-settings.tsx with
- * gallery-chat-settings-voice.ts) with Fast voice off (Fast voice, then the source, then the picker, its list bounded)
- * and on (Fast voice, then the "Spoken replies (outside calls)" fold, closed and opened), desktop and phone, light and
- * dark; and the agent page's Voice section (gallery-voice.html) both ways. Run vite from `ui/` on a free port first
+ * most of the rest of the stuff can be hidden", then "the voice modal is very messy, it needs tabs i think"): Chat
+ * settings › All chats › Voice (gallery-chat-settings.tsx with gallery-chat-settings-voice.ts), its Calls tab with Fast
+ * voice off (Fast voice, then the source, then the picker, its list bounded) and on (Fast voice, then the "Spoken
+ * replies (outside calls)" fold, closed and opened), then its Voice messages tab (one list of rows whose controls end
+ * at one right edge) and its All agents tab, at 1280 and at 390, light and dark; and the agent page's Voice section
+ * (gallery-voice.html) both ways. Run vite from `ui/` on a free port first
  * (`VITE_NO_HTTPS=1 npx vite --port 3431 --strictPort`), then, from `ui/`:
  *
  *   node dev-cards/gallery-chat-settings-voice.shoot.mjs http://127.0.0.1:3431 ../.local/voice-page-shots
@@ -49,10 +51,64 @@ async function open(context, file, query) {
 
 const shoot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
 
+/** A tab of All chats › Voice that is not Calls, which has no Fast voice switch to wait for. */
+async function openTab(context, query, ready) {
+  const page = await context.newPage();
+  page.on("pageerror", (error) => consoleErrors.push(String(error).slice(0, 300)));
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text().slice(0, 300));
+  });
+  await page.goto(`${base}/dev-cards/gallery-chat-settings.html?${new URLSearchParams(query)}`, {
+    waitUntil: "load",
+    timeout: 60_000,
+  });
+  await page.locator(ready).waitFor({ timeout: 60_000 });
+  await sleep(500);
+  return page;
+}
+
+/** The pane's title, the three tabs under it with `open` chosen, and nothing wider than the window. */
+async function checkTabs(page, name, open) {
+  const dialog = page.locator("[data-chat-settings-dialog]");
+  // The pane's title is drawn on a desktop; a phone's sheet names the open item in its menu instead.
+  if ((await dialog.locator("[data-chat-settings-pane-title]").count()) > 0) {
+    const title = (await dialog.locator("[data-chat-settings-pane-title]").first().innerText()).replace(/\s+/g, " ");
+    check(/All chats\s*›?\s*Voice/.test(title), `${name}: the pane is titled All chats › Voice (${title})`);
+  }
+  // The pane's pages strip: its tabs, which may fold into a More menu on a phone, so their labels are read as written.
+  const strip = dialog.getByRole("navigation", { name: "Voice pages" });
+  // Only the strip's own row: the header also holds a hidden measuring copy of the tabs.
+  const row = strip.locator("[data-tab-header-tabs] [data-chat-settings-page]");
+  const labels = await row.evaluateAll((tabs) => tabs.map((tab) => tab.textContent?.trim()));
+  check(
+    JSON.stringify(labels) === JSON.stringify(["Calls", "Voice messages", "All agents"]),
+    `${name}: three tabs (${labels})`,
+  );
+  const current = await strip.locator('[data-tab-header-tabs] [data-chat-settings-page][aria-current="page"]').evaluateAll((tabs) =>
+    tabs.map((tab) => tab.textContent?.trim()),
+  );
+  check(current.includes(open), `${name}: ${open} is the open tab (${current})`);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 0, `${name}: nothing wider than the window (${overflow}px over)`);
+}
+
+/** Voice messages' rows are one surface, and on a desktop every row's control ends at one right edge. */
+async function checkRowsAligned(page, name, desktop) {
+  const body = page.locator('[data-testid="voice-options-body"]');
+  check((await body.getAttribute("data-layout")) === "rows", `${name}: the voice options are settings rows`);
+  if (!desktop) return;
+  const rights = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-voice-option-control], [data-chat-wide-control]")].map((el) =>
+      Math.round(el.getBoundingClientRect().right),
+    ),
+  );
+  check(rights.length >= 4 && Math.max(...rights) - Math.min(...rights) <= 1, `${name}: controls end at one edge (${rights})`);
+}
+
 async function checkOff(page, name) {
   const section = page.getByTestId("agent-voice");
   await section.locator("[data-voice-choice]").first().waitFor({ timeout: 30_000 });
-  check((await section.getByRole("radio").count()) === 2, `${name}: two source radios`);
+  check((await section.locator("[data-voice-source]").getByRole("radio").count()) === 2, `${name}: two source radios`);
   check((await section.getByText(/either way/).count()) === 0, `${name}: no "either way" note`);
   const order = await section.evaluate((root) => {
     const at = (selector) => {
@@ -87,15 +143,28 @@ try {
       );
       const prefix = device === "desktop" ? "" : "phone-";
 
-      let page = await open(context, "gallery-chat-settings.html", { theme, settings: "all/voice" });
+      let page = await open(context, "gallery-chat-settings.html", { theme, settings: "voice/calls" });
+      await checkTabs(page, `${prefix}calls-${theme}`, "Calls");
       await checkOff(page, `${prefix}off-${theme}`);
+      check(
+        (await page.locator("[data-agent-voice-answers]").count()) === 0,
+        `${prefix}calls-${theme}: no every-use list in the tab`,
+      );
       await shoot(page, `${prefix}voice-fast-off-${theme}`);
-      await page.locator("[data-voice-calls]").scrollIntoViewIfNeeded();
-      await sleep(250);
-      await shoot(page, `${prefix}voice-fast-off-scrolled-${theme}`);
       await page.close();
 
-      page = await open(context, "gallery-chat-settings.html", { theme, settings: "all/voice", fastVoice: "1" });
+      page = await openTab(context, { theme, settings: "voice/messages" }, "[data-voice-messages]");
+      await checkTabs(page, `${prefix}messages-${theme}`, "Voice messages");
+      await checkRowsAligned(page, `${prefix}messages-${theme}`, device === "desktop");
+      await shoot(page, `${prefix}voice-messages-${theme}`);
+      await page.close();
+
+      page = await openTab(context, { theme, settings: "voice/all-agents" }, "[data-voice-all-agents]");
+      await checkTabs(page, `${prefix}all-agents-${theme}`, "All agents");
+      await shoot(page, `${prefix}voice-all-agents-${theme}`);
+      await page.close();
+
+      page = await open(context, "gallery-chat-settings.html", { theme, settings: "voice/calls", fastVoice: "1" });
       const fold = await checkOn(page, `${prefix}on-${theme}`);
       await shoot(page, `${prefix}voice-fast-on-${theme}`);
       await fold.click();

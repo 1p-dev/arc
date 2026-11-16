@@ -16,7 +16,7 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * An agent's voice, in both of its homes: the agent page's Voice section (`/agents/<id>/settings/voice`) and Chat
  * settings › All chats › Voice (`ChatAgentVoice`, Frank, 2026-11-15: "make a voice menu item"); what is read and saved
  * is `useAgentVoice`'s. On the agent page it is the page's section, an `h2` titled Voice; in the dialog, whose frame
- * titles the pane, it is a group under it (`nested`, an `h3` titled "Voice for <agent>").
+ * titles the pane, it is a group under it (`nested`, an `h3` titled "<agent>'s voice", on Chat settings' Calls tab).
  *
  * Ordered by what decides what (Frank, 2026-11-16: "it has gotten a bit messy - plus when fast voice is on then most
  * of the rest of the stuff can be hidden"): the notices, then Fast voice, which decides how calls run while it is on,
@@ -29,7 +29,18 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * agent uses now for each voice use and which level decided it (`AgentVoiceAnswers`). Both read the voice resolver's
  * answer once (`useVoiceAnswers`).
  */
-export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: { agentId: string; title?: string; nested?: boolean }) {
+export function AgentVoiceEditor({
+  agentId,
+  title = "Voice",
+  nested = false,
+  showAnswers = true,
+}: {
+  agentId: string;
+  title?: string;
+  nested?: boolean;
+  /** What the agent uses now for each voice use, at the foot; Chat settings' Calls tab leaves it to the agent's page. */
+  showAnswers?: boolean;
+}) {
   const headingId = useId();
   const header = (description?: ReactNode) =>
     nested ? (
@@ -94,7 +105,7 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
         <VoiceProviderChoice voice={agentVoice} />
         <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />
       </SpokenRepliesFold>
-      <AgentVoiceAnswers answers={answers} voices={voices} saved={saved} nested={nested} />
+      {showAnswers ? <AgentVoiceAnswers answers={answers} voices={voices} saved={saved} nested={nested} /> : null}
     </section>
   );
 }

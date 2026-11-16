@@ -18,7 +18,7 @@ vi.mock("@/components/chat-settings/all-chats/AllChatsDisplayPage", () => ({
 }));
 vi.mock("@/components/chat-settings/all-chats/AllChatsMessagesPage", () => ({ default: () => <p>Messages body</p> }));
 vi.mock("@/components/chat-settings/all-chats/AllChatsSecurityPage", () => ({ default: () => <p>Security body</p> }));
-vi.mock("@/components/chat-settings/all-chats/AllChatsVoicePage", () => ({ default: () => <p>Voice body</p> }));
+vi.mock("@/components/chat-settings/all-chats/VoiceCallsPage", () => ({ default: () => <p>Voice calls body</p> }));
 
 import { NewChatControls } from "@/components/assistant-ui/thread/NewChatControls";
 import { ChatControlsDockContext, type ChatControlsPlacement } from "@/components/assistant-ui/thread/chat-controls-placement";

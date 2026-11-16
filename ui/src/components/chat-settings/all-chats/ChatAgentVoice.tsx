@@ -16,7 +16,7 @@ const NOT_VOICED: Readonly<Record<"remote" | "passthrough" | "sandboxed", { icon
 };
 
 /**
- * Chat settings › All chats › Voice › Voice for <agent> (Frank, 2026-11-15: "can we add voice settings to the all
+ * Chat settings › All chats › Voice › Calls, "<agent>'s voice" (Frank, 2026-11-15: "can we add voice settings to the all
  * chats settings in chat modal popup - for the specific agent we're on ofc", then "make a voice menu item"). The voice
  * is the agent's, so it applies to all of that agent's chats, which is why it stands under All chats. It is the agent
  * page's own Voice section (`AgentVoiceEditor`, nested under the pane's title): the notices, Fast voice, and the
@@ -27,7 +27,7 @@ export function ChatAgentVoice({ sessionKey, agentId: givenAgentId }: { sessionK
   const headingId = useId();
   const { roster, agentId, agent, name } = useChatAgent(sessionKey, givenAgentId);
   // The agent's own voice, which is who speaks on its calls and in its replies, in every chat with it.
-  const title = `Calls with ${name}`;
+  const title = `${name}'s voice`;
   const notVoiced = !agent
     ? null
     : isRemoteAgent(agent)
@@ -38,7 +38,9 @@ export function ChatAgentVoice({ sessionKey, agentId: givenAgentId }: { sessionK
           ? "sandboxed"
           : null;
 
-  if (roster && !notVoiced) return <AgentVoiceEditor key={agentId} agentId={agentId} title={title} nested />;
+  // The tab holds the call voice and what a call uses now; every use's answer stays on the agent's page.
+  if (roster && !notVoiced)
+    return <AgentVoiceEditor key={agentId} agentId={agentId} title={title} nested showAnswers={false} />;
 
   return (
     <section aria-labelledby={headingId} data-chat-agent-voice className="space-y-3">

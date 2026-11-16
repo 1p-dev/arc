@@ -49,6 +49,12 @@ export function resolvePage(
   opensOn: string,
 ): ResolvedPage | null {
   const [sectionId = "", pageId = ""] = (requested ?? "").split("/");
+  // A page that has since become a section of its own ("all/voice") opens that section's first page.
+  for (const area of areas) {
+    const section = area.sections.find((entry) => requested && entry.formerPages?.includes(requested));
+    const page = section?.pages[0];
+    if (section && page) return { area, section, page, address: pageAddress(section, page) };
+  }
   for (const area of areas) {
     const section =
       area.sections.find((entry) => entry.id === sectionId) ??
@@ -66,7 +72,8 @@ export function resolvePage(
 /**
  * One item of the side menu (Frank, 2026-11-16: "move settings / history pinned/add into tabs on the right for those
  * pages", and a flat menu with no sub-lists or group headers): each section is one item, and its pages are tabs over
- * the pane (This chat); in an area whose pages are its items (`pagesInMenu`, All chats), each page is one item. `key`
+ * the pane (This chat); in an area whose pages are its items (`pagesInMenu`, All chats), each page is one item, and a
+ * `tabbed` section one item with its pages as tabs (All chats › Voice). `key`
  * is the item's value in the menu (a section id, or a page's address, which a section id never equals); `pages` the
  * pages it opens, its first when chosen; `place` the pane's title for it.
  */
@@ -81,7 +88,14 @@ export type ChatSettingsMenuItem = {
 /** The items an area lists in the side menu, in order (see `ChatSettingsMenuItem`). */
 export function menuItems(area: ChatSettingsArea): ChatSettingsMenuItem[] {
   if (area.pagesInMenu) {
-    return area.sections.flatMap((section) => section.pages.map((page) => ({
+    return area.sections.flatMap((section) => section.tabbed ? [{
+      key: section.id,
+      label: section.label,
+      section,
+      pages: section.pages,
+      // "All chats › Voice", its pages the tabs under the title.
+      place: [area.label, section.label],
+    }] : section.pages.map((page) => ({
       key: pageAddress(section, page),
       label: page.label,
       section,

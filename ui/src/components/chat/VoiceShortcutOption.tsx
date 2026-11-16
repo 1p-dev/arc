@@ -14,6 +14,8 @@ interface VoiceShortcutOptionProps {
   value: VoiceShortcut | null;
   onChange: (shortcut: VoiceShortcut | null) => void;
   className?: string;
+  /** The Voice options dialog's row (`panel`, the default) or a Chat settings settings row (`rows`; VoiceOptionsBody). */
+  layout?: "panel" | "rows";
 }
 
 const CAPTURE_PROMPT = "Press the key or chord…";
@@ -47,7 +49,7 @@ const actionButtonClass =
  * not close on Escape and the live shortcut listener never sees the key
  * being rebound.
  */
-export function VoiceShortcutOption({ value, onChange, className }: VoiceShortcutOptionProps) {
+export function VoiceShortcutOption({ value, onChange, className, layout = "panel" }: VoiceShortcutOptionProps) {
   const id = useId();
   const titleId = `${id}-title`;
   const [capturing, setCapturing] = useState(false);
@@ -80,6 +82,84 @@ export function VoiceShortcutOption({ value, onChange, className }: VoiceShortcu
     return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
   }, [capturing, onChange]);
 
+  const binding = (
+    <span className="text-xs" data-testid="voice-shortcut-binding">
+      {capturing ? (
+        <span className="text-muted-foreground">{CAPTURE_PROMPT}</span>
+      ) : value ? (
+        <ShortcutKeycaps shortcut={value} />
+      ) : (
+        <span className="text-muted-foreground">Not set</span>
+      )}
+    </span>
+  );
+  const actions = (
+    <span className="flex items-center gap-1">
+      {capturing ? (
+        <button
+          type="button"
+          onClick={() => { setCapturing(false); setRefusal(null); }}
+          className={cn(actionButtonClass, "bg-muted/60 text-foreground hover:bg-muted")}
+        >
+          Cancel
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => { setRefusal(null); setCapturing(true); }}
+          className={cn(actionButtonClass, "bg-muted/60 text-foreground hover:bg-muted")}
+        >
+          {value ? "Change" : "Set"}
+        </button>
+      )}
+      {value && !capturing ? (
+        <button
+          type="button"
+          onClick={() => { onChange(null); setRefusal(null); }}
+          className={cn(actionButtonClass, "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+        >
+          Clear
+        </button>
+      ) : null}
+    </span>
+  );
+  const refusalLine = (
+    <p
+      role="status"
+      className={cn("mt-1 text-xs leading-4 text-destructive", !refusal && "sr-only")}
+      data-testid="voice-shortcut-refusal"
+    >
+      {refusal ?? ""}
+    </p>
+  );
+
+  if (layout === "rows") {
+    // A settings row: the name and what it does at the left, the binding and its buttons at the right.
+    return (
+      <div
+        role="group"
+        aria-labelledby={titleId}
+        data-testid="voice-shortcut-option"
+        data-voice-option-row
+        className={cn("min-w-0 px-5 py-4", className)}
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-60">
+            <span id={titleId} className="block text-sm font-medium leading-5 text-foreground">Shortcut</span>
+            <span className="mt-0.5 block max-w-[30rem] text-xs leading-[18px] text-muted-foreground">
+              Start or stop a voice note from the keyboard.
+            </span>
+          </div>
+          <div className="flex min-h-6 shrink-0 items-center gap-x-3" aria-live="polite">
+            {binding}
+            {actions}
+          </div>
+        </div>
+        {refusalLine}
+      </div>
+    );
+  }
+
   return (
     <div
       role="group"
@@ -97,52 +177,11 @@ export function VoiceShortcutOption({ value, onChange, className }: VoiceShortcu
         </span>
 
         <div className="mt-2 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
-          <span className="text-xs" data-testid="voice-shortcut-binding">
-            {capturing ? (
-              <span className="text-muted-foreground">{CAPTURE_PROMPT}</span>
-            ) : value ? (
-              <ShortcutKeycaps shortcut={value} />
-            ) : (
-              <span className="text-muted-foreground">Not set</span>
-            )}
-          </span>
-          <span className="flex items-center gap-1">
-            {capturing ? (
-              <button
-                type="button"
-                onClick={() => { setCapturing(false); setRefusal(null); }}
-                className={cn(actionButtonClass, "bg-muted/60 text-foreground hover:bg-muted")}
-              >
-                Cancel
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => { setRefusal(null); setCapturing(true); }}
-                className={cn(actionButtonClass, "bg-muted/60 text-foreground hover:bg-muted")}
-              >
-                {value ? "Change" : "Set"}
-              </button>
-            )}
-            {value && !capturing ? (
-              <button
-                type="button"
-                onClick={() => { onChange(null); setRefusal(null); }}
-                className={cn(actionButtonClass, "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
-              >
-                Clear
-              </button>
-            ) : null}
-          </span>
+          {binding}
+          {actions}
         </div>
 
-        <p
-          role="status"
-          className={cn("mt-1 text-xs leading-4 text-destructive", !refusal && "sr-only")}
-          data-testid="voice-shortcut-refusal"
-        >
-          {refusal ?? ""}
-        </p>
+        {refusalLine}
       </div>
     </div>
   );

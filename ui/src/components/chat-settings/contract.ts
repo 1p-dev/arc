@@ -64,6 +64,17 @@ export type ChatSettingsSection = {
   pages: readonly ChatSettingsPage[];
   /** Ids the section was addressed by before, so a link already sent still opens it (`?settings=pinned-items`). */
   formerIds?: readonly string[];
+  /**
+   * Whole addresses (`<section>/<page>`) a page of another section had before it became this section, which open this
+   * section's first page, so a link already sent still opens it (`?settings=all/voice`, All chats › Voice before its tabs).
+   */
+  formerPages?: readonly string[];
+  /**
+   * In an area whose pages are the menu's items (`pagesInMenu`, All chats), this section is one item instead, titled
+   * "<area> › <section>" ("All chats › Voice"), with its pages as tabs over the pane, as a section is elsewhere (Frank,
+   * 2026-11-16: "the voice modal is very messy, it needs tabs").
+   */
+  tabbed?: boolean;
 };
 
 /**

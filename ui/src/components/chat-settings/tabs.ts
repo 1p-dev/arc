@@ -1,4 +1,4 @@
-import { ALL_CHATS_SECTION } from "./all-chats/all-chats-section";
+import { ALL_CHATS_SECTION, VOICE_SECTION } from "./all-chats/all-chats-section";
 import { COMPACTION_SECTION } from "./compaction/compaction-section";
 import type { ChatSettingsArea } from "./contract";
 import { MESSAGES_SECTION } from "./messages/messages-section";
@@ -31,7 +31,7 @@ export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
     description: "These apply to every chat.",
     dividerAbove: true,
     pagesInMenu: true,
-    sections: [ALL_CHATS_SECTION],
+    sections: [ALL_CHATS_SECTION, VOICE_SECTION],
   },
 ];
 
