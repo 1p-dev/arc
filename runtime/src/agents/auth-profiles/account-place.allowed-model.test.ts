@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import { placeAccountForAllowedModel } from "./account-place.js";
 import { readAccountPlace } from "./routability.js";
-import { ensureAuthProfileStore } from "./store.js";
+import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
 
 let dir = "";
 function seed(places: Record<string, Record<string, string>>, order?: Record<string, string[]>) {
@@ -29,14 +29,21 @@ function seed(places: Record<string, Record<string, string>>, order?: Record<str
     ...(order ? { order } : {}),
   };
   fs.writeFileSync(path.join(dir, "auth-profiles.json"), JSON.stringify(store));
+  clearRuntimeAuthProfileStoreSnapshots();
 }
 const place = (profileId: string, kind: RoutableKind) =>
   readAccountPlace(ensureAuthProfileStore(dir, { allowKeychainPrompt: false }), profileId, kind);
 
+const savedSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
 beforeEach(() => {
+  // Each test's store in a folder of its own, not the one store of the process.
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "allowed-model-"));
 });
 afterEach(() => {
+  clearRuntimeAuthProfileStoreSnapshots();
+  if (savedSingleStore === undefined) delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  else process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

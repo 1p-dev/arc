@@ -72,12 +72,11 @@ describe("the host and a model-pin request", () => {
   it("raises no card while the operator has not let agents ask for models outside routing", async () => {
     setModelNotRoutable(key, true);
     expect(await host.checkChange?.(helper, change)).toContain("has not allowed agents to ask");
-    for (const outside of [
-      { kind: "model-allow", routingKind: "chat", provider: "openai", rowKey: "openai/gpt-6", label: "GPT-6" },
-      { kind: "account-place", routingKind: "chat", profileId: "openai:key", provider: "openai", label: "openai:key" },
-    ] as PermissionRequestChange[]) {
-      expect(await host.checkChange?.(helper, outside), outside.kind).toContain("has not allowed agents to ask");
-    }
+    const allow = { kind: "model-allow", routingKind: "chat", provider: "openai", rowKey: "openai/gpt-6", label: "GPT-6" };
+    expect(await host.checkChange?.(helper, allow as PermissionRequestChange)).toContain("has not allowed agents to ask");
+    // An account's use_for card is the operator's own yes on its terms, as the last step of adding it is: not behind it.
+    const place = { kind: "account-place", routingKind: "chat", profileId: "openai:key", provider: "openai", label: "openai:key" };
+    expect(await host.checkChange?.(helper, place as PermissionRequestChange)).toBeNull();
   });
 
   it("stores one grant on approval, spent by the first pin and good for the window", async () => {

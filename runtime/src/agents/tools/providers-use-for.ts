@@ -56,8 +56,9 @@ async function resolveAccount(
   const ids = (status?.providers ?? [])
     .filter((row) => row.source === "profile" && String(row.provider).toLowerCase() === wanted)
     .map((row) => String(row.id));
-  if (ids.length === 1) {
-    return { profileId: ids[0] as string, provider: wanted };
+  const [only] = ids;
+  if (ids.length === 1 && only) {
+    return { profileId: only, provider: wanted };
   }
   return {
     error:

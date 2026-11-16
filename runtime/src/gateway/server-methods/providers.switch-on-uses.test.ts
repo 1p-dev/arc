@@ -18,7 +18,7 @@ vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn()
 const { switchOnAccountUses } = await import("./providers-places.js");
 const { confirmAccountPlaces } = await import("../../agents/auth-profiles/account-place.js");
 const { accountUsedFor } = await import("../../agents/auth-profiles/routability.js");
-const { ensureAuthProfileStore } = await import("../../agents/auth-profiles/store.js");
+const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } = await import("../../agents/auth-profiles/store.js");
 
 const PROFILE = "openai:default";
 
@@ -37,6 +37,7 @@ function seed(dir: string): void {
     },
   };
   fs.writeFileSync(path.join(dir, "auth-profiles.json"), JSON.stringify(store));
+  clearRuntimeAuthProfileStoreSnapshots();
 }
 
 function standing(dir: string) {
@@ -48,10 +49,16 @@ function standing(dir: string) {
 }
 
 let root = "";
+const savedSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
 beforeEach(() => {
+  // Each store in a folder of its own, not the one store of the process.
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
   root = fs.mkdtempSync(path.join(os.tmpdir(), "use-for-allow-"));
 });
 afterEach(() => {
+  clearRuntimeAuthProfileStoreSnapshots();
+  if (savedSingleStore === undefined) delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  else process.env.PLAYER_ONE_AUTH_SINGLE_STORE = savedSingleStore;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

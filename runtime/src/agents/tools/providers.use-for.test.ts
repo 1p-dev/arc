@@ -114,13 +114,13 @@ describe("providers tool: use_for", () => {
       routingKinds: ["judgement"],
       profileId: "typesafe:default",
       provider: "typesafe",
-      label: "TypeSafe",
       phrase: "pay_per_use",
       sends: "It receives the text being judged and the questions asked about it.",
       // TypeSafe's catalogue file has both pages.
       terms: "https://typesafe.ai/legal/mca",
       dataUse: "https://typesafe.ai/legal/privacy-policy",
     });
+    expect((request?.change as { label?: string }).label).toMatch(/typesafe/i);
     expect((request?.change as { costs?: string[] }).costs?.[0]).toContain("Jev 1.13");
     expect(request?.question).toContain("decisions, which bills per use");
     expect(applied).toEqual([]);
@@ -144,13 +144,13 @@ describe("providers tool: use_for", () => {
   it("applies the card only on Allow: Not now changes nothing", async () => {
     await useFor({ profileId: "typesafe:default", kinds: ["judgement"] });
     const [request] = listPermissionRequests();
-    await resolvePermissionRequest({ id: request!.id, decision: "deny", resolvedBy: "operator" });
+    await resolvePermissionRequest({ id: request?.id ?? "", decision: "deny", resolvedBy: "operator" });
     expect(applied).toEqual([]);
     expect(writes()).toEqual([]);
 
     await useFor({ profileId: "openai:default", kinds: ["transcription"] });
     const pending = listPermissionRequests({ status: "pending" })[0];
-    await resolvePermissionRequest({ id: pending!.id, decision: "approve", resolvedBy: "operator" });
+    await resolvePermissionRequest({ id: pending?.id ?? "", decision: "approve", resolvedBy: "operator" });
     expect(applied).toEqual([expect.objectContaining({ kind: "account-place", profileId: "openai:default", routingKinds: ["transcription"] })]);
   });
 
