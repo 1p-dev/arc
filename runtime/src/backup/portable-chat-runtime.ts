@@ -32,6 +32,7 @@ const PORTABLE_RUNTIME_KEYS = [
   "providerOverride",
   "modelOverride",
   "modelInitiatedBy",
+  "modelOnPlan",
   "model",
   "modelProvider",
   "usageModel",

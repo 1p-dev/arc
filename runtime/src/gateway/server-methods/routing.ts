@@ -405,14 +405,10 @@ export const routingHandlers: GatewayRequestHandlers = {
       // A web chat's picker asks what its next turn gets: the context is the
       // chat's own, as the turn builds it, not what the browser could guess.
       const chatSessionKey = typeof rawContext?.chatSessionKey === "string" ? rawContext.chatSessionKey.trim() : "";
-      const routingContext = chatSessionKey
-        ? chatRoutingContext({
-            sessionKey: chatSessionKey,
-            ...(typeof rawContext?.agentId === "string" && rawContext.agentId.trim()
-              ? { agentId: rawContext.agentId.trim() }
-              : {}),
-            entry: loadSessionEntry(chatSessionKey).entry,
-          })
+      // The canonical key, as the turn reads it; its agent is the chat's, whatever the caller names.
+      const chat = chatSessionKey ? loadSessionEntry(chatSessionKey) : undefined;
+      const routingContext = chat
+        ? chatRoutingContext({ sessionKey: chat.canonicalKey ?? chatSessionKey, entry: chat.entry })
         : jobSimulationContext({
             cfg,
             context: sanitizeContext(rawContext),
