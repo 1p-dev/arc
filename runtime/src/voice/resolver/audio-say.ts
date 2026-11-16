@@ -37,6 +37,11 @@ export type AudioSayDeps = {
   speechOrder: () => SpeechOrder;
   turnedOff: (provider: string) => boolean;
   turnedOffMessage: (provider: string) => string;
+  /**
+   * Why a provider the call names is refused, as speech's seam has it (speech.ts `heldRefusal`): the one-call gate's
+   * answer (agents/one-call-model.ts), which the tool asks before this; undefined when the call may go.
+   */
+  heldRefusal?: (provider: string) => string | undefined;
 };
 
 /** A clip that cannot be made: the tool's error code, its sentence and the fields it returns beside them. */
@@ -141,6 +146,10 @@ export function resolveAudioSay(
     }),
   });
   if (explicit) {
+    const held = deps.heldRefusal?.(explicit);
+    if (held) {
+      return refuse({ code: "needs_ok", message: held, details: { provider: explicit } }, { provider: explicit, decidedBy: "request" });
+    }
     return bound(explicit as AudioSayProvider, "request");
   }
   if (own) {

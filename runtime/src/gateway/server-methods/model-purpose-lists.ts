@@ -52,6 +52,10 @@ export type PurposeListRow = {
   needsOk?: true;
   /** The account (an account id) the row's Allow asks to use for the kind. */
   needsOkAccount?: string;
+  /** Kept out by an account that can bill, allowed or not: an agent naming it waits for the account's yes (kind-resolver.ts). */
+  accountBills?: true;
+  /** For such a row: the account that yes is for. */
+  billingAccount?: string;
 };
 
 export type PurposeLists = {
@@ -106,6 +110,8 @@ function rowOf(
     ...(uses ? { uses } : {}),
     ...(state.needsOk ? { needsOk: true as const } : {}),
     ...(state.needsOkAccount ? { needsOkAccount: state.needsOkAccount } : {}),
+    ...(state.accountBills ? { accountBills: true as const } : {}),
+    ...(state.billingAccount ? { billingAccount: state.billingAccount } : {}),
   };
 }
 

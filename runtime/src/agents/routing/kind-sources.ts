@@ -89,6 +89,8 @@ export type KindAccountFacts = {
   /** The account the operator's OK would allow for the kind, for a row held for it. */
   needsOkAccount: (row: Pick<KindRow, "provider">) => string | undefined;
   noteNeedsOk: (row: Pick<KindRow, "key">) => void;
+  /** Whether the credential store could be read: unreadable, every answer above reads "kept nothing out". */
+  storeReadable: () => boolean;
 };
 
 /**
@@ -153,5 +155,6 @@ export function kindAccountFacts(params: {
       return accounts && answer ? needsOkAccountOf(accounts, answer) : undefined;
     },
     noteNeedsOk: (row) => noteNeedsOk(params.kind, row.key),
+    storeReadable: () => readStore() !== undefined,
   };
 }

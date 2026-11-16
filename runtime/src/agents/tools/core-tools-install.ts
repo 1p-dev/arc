@@ -562,7 +562,9 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
-  api.registerTool((ctx: any) => createAudioSayTool(workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) =>
+    createAudioSayTool(workspaceCallerContext(ctx), { runId: typeof ctx?.runId === "string" ? ctx.runId : undefined }),
+  );
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
   api.registerTool((ctx: any) => createSiteAdminTool(typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined));

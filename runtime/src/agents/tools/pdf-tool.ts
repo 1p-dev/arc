@@ -5,10 +5,10 @@ import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-ext
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import { resolveUserPath } from "../../utils.js";
+import { decideOneCallModel } from "../one-call-model.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
 import { logKindRouteDecision } from "../routing/decision-log.js";
-import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import {
@@ -277,6 +277,8 @@ export function createPdfTool(options?: {
   /** The session whose generated media this tool must be able to read back. */
   sessionKey?: string;
   agentId?: string;
+  /** The run calling, so the one-call gate can read the operator's words in it (agents/one-call-model.ts). */
+  runId?: string;
 }): AnyAgentTool | null {
   const agentDir = options?.agentDir?.trim();
   if (!agentDir) {
@@ -370,12 +372,17 @@ export function createPdfTool(options?: {
       }
 
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
-      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16).
-      const heldRow = modelOverride
-        ? heldRowOf(pdfReadingKindOrder({ cfg: options?.config ?? {}, agentDir }), modelOverride)
+      // A model the agent names for this call goes through the one-call gate (agents/one-call-model.ts).
+      const gate = modelOverride
+        ? await decideOneCallModel({
+            kind: "pdf-reading",
+            named: modelOverride,
+            order: pdfReadingKindOrder({ cfg: options?.config ?? {}, agentDir }),
+            caller: { cfg: options?.config, sessionKey: options?.sessionKey, runId: options?.runId },
+          })
         : undefined;
-      if (heldRow) {
-        throw new Error(needsOkRefusal("pdf-reading", heldRow.row.key, heldRow.needsOkAccount));
+      if (gate && !gate.go) {
+        throw new Error(gate.message);
       }
       const maxBytesMbRaw = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytesMb =
@@ -552,7 +559,11 @@ export function createPdfTool(options?: {
               })),
             };
 
-      return buildTextToolResult(result, { native: result.native, ...pdfDetails });
+      return buildTextToolResult(result, {
+        native: result.native,
+        ...pdfDetails,
+        ...(gate?.go && gate.warning ? { warning: gate.warning } : {}),
+      });
     },
   };
 }

@@ -146,6 +146,14 @@ export type KindRowState = {
   needsOk?: true;
   /** For a row held for the operator's OK: the account its Allow asks about (an account id). */
   needsOkAccount?: string;
+  /**
+   * The row is kept out at the account level and its account can bill, whether or not the operator ever allowed the
+   * model (a held row is one): only the operator's yes for that account lets an agent name it, never a one-call card
+   * (the one-call gate, agents/one-call-model.ts; the coordinator's ruling under Frank's, 2026-11-16).
+   */
+  accountBills?: true;
+  /** For such a row: the account the operator's yes is for (an account id), when the store names one. */
+  billingAccount?: string;
 };
 
 export type KindOrder = {
@@ -202,29 +210,106 @@ export function turnedOffRefusal(kind: ListedKind, key: string): string {
 }
 
 /**
- * The row of a kind's order that `key` names, when it waits for the operator's OK (canon `needsOk`): allowed, on an
- * account that bills and was never allowed for the kind. Keys compare as the stores keep them, case aside.
+ * Where a row an agent names stands in its kind's order (the one-call gate, agents/one-call-model.ts): `routable`, or
+ * `unknown` when it names no row and no provider; `off` when turned off for the kind; `bills` when its account is
+ * kept out of the kind and can bill, held for the operator's OK or never allowed; `outside` for any other row used only
+ * when picked (its account kept out but cannot bill, the model blocked, a row offered only on purpose). The name is the
+ * row's key, case aside, or a bare model id; several rows for one bare id are judged by the first that is not used
+ * automatically, so a bare id never slips a row past the gate its full key would meet.
+ *
+ * A name that is no row of the kind but names a provider (`provider/model`, or a provider's id where the kind's rows
+ * are providers) is judged by that provider's account for the kind (`account`), whether the provider has rows or
+ * not: dispatch takes any id on a usable provider, and a connection discovered live (a custom image endpoint) has no
+ * row at all. Kept out by an account that bills, `bills`; kept out otherwise, `outside`; placed, `routable`.
  */
-export function heldRowOf(order: KindOrder, key: string): KindRowState | undefined {
-  const wanted = key.trim().toLowerCase();
-  return wanted
-    ? order.notRoutable.find((state) => state.needsOk && state.row.key.toLowerCase() === wanted)
-    : undefined;
+export type NamedRow = { state: "routable" | "unknown" } | { state: "off" | "bills" | "outside"; row: KindRowState };
+
+/** A provider's account for a kind, as the kind sources read it (kind-sources.ts `kindAccountFacts`). */
+export type KindAccountLevel = {
+  accountReason: (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined;
+  accountCanBill: (row: Pick<KindRow, "provider">) => boolean;
+  needsOkAccount?: (row: Pick<KindRow, "provider">) => string | undefined;
+};
+
+export function namedRowOf(
+  order: Pick<KindOrder, "routable" | "notRoutable" | "off">,
+  named: string,
+  options: { account?: KindAccountLevel; rowsAreProviders?: boolean } = {},
+): NamedRow {
+  const wanted = named.trim().toLowerCase();
+  if (!wanted) {
+    return { state: "unknown" };
+  }
+  const bare = !wanted.includes("/");
+  const matches = (state: KindRowState) => {
+    const key = state.row.key.toLowerCase();
+    return key === wanted || (bare && key.endsWith(`/${wanted}`));
+  };
+  const off = order.off.find(matches);
+  if (off) {
+    return { state: "off", row: off };
+  }
+  const outside = order.notRoutable.find(matches);
+  if (outside) {
+    return { state: outside.needsOk || outside.accountBills ? "bills" : "outside", row: outside };
+  }
+  if (order.routable.some(matches)) {
+    return { state: "routable" };
+  }
+  const provider = options.rowsAreProviders ? named.trim() : bare ? undefined : named.trim().split("/")[0];
+  return provider && options.account ? unlistedRowOf(named.trim(), provider, options.account) : { state: "unknown" };
+}
+
+/** A name no row of the kind lists, judged by its provider's account for the kind. */
+function unlistedRowOf(key: string, provider: string, account: KindAccountLevel): NamedRow {
+  if (!account.accountReason({ provider })) {
+    return { state: "routable" };
+  }
+  const bills = account.accountCanBill({ provider });
+  const billingAccount = bills ? account.needsOkAccount?.({ provider }) : undefined;
+  return {
+    state: bills ? "bills" : "outside",
+    row: {
+      row: { key, provider },
+      placed: false,
+      decidedBy: "account",
+      kept: { drop: "account_not_routable" },
+      ...(bills ? { accountBills: true as const } : {}),
+      ...(billingAccount ? { billingAccount } : {}),
+    },
+  };
 }
 
 /**
- * The refusal for an AGENT that names a row held for the operator's OK in one call (the coordinator's ruling under
- * Frank's, 2026-11-16: an agent naming a model is not the operator's yes). It says what the row waits for, and the way
- * to the yes: `use_for` on the account, not `ask_pin`, which no pin or card for a model can give.
+ * The refusal for an AGENT that names, for one call or a pin, a row whose account can bill and is not allowed for the
+ * kind (the coordinator's ruling under Frank's, 2026-11-16: an agent naming a model is not the operator's yes). It says
+ * what the row waits for, and the way to the yes: `use_for` on the account, not `ask_pin`, which no card for a model
+ * can give. A row the operator allowed (`held`, the default) says so; one never allowed says its account is not
+ * allowed for the kind.
  */
-export function needsOkRefusal(kind: ListedKind, key: string, account?: string): string {
+export function needsOkRefusal(
+  kind: ListedKind,
+  key: string,
+  account?: string,
+  options: { held?: boolean; provider?: string } = {},
+): string {
   const use = ROUTING_KIND_LABELS[kind].toLowerCase();
-  const target = account ? `profileId="${account}"` : "the account";
+  const target = account
+    ? `profileId="${account}"`
+    : options.provider
+      ? `provider="${options.provider}"`
+      : "the account";
+  const held = options.held ?? true;
+  const why = held
+    ? `they chose to use it automatically, but its account bills and was never allowed for ${use}`
+    : `its account bills and is not allowed for ${use}`;
+  const page = held
+    ? `or have them press Allow on its row on ${LISTED_KIND_PAGES[kind]}`
+    : `or have them move its row up on ${LISTED_KIND_PAGES[kind]}, which asks them once`;
   return (
-    `${key} waits for the operator's OK for ${use}: they chose to use it automatically, but its account bills and was ` +
-    `never allowed for ${use}, and an agent naming it is not their yes. Nothing was called. Ask them with ` +
-    `providers(action=use_for, ${target}, kinds=["${kind}"]), which puts the account's terms on a card (ask_pin does ` +
-    `not lift it), or have them press Allow on its row on ${LISTED_KIND_PAGES[kind]}.`
+    `${key} waits for the operator's OK for ${use}: ${why}, and an agent naming it is not their yes. Nothing was ` +
+    `called. Ask them with providers(action=use_for, ${target}, kinds=["${kind}"]), which puts the account's terms on ` +
+    `a card (ask_pin does not lift it), ${page}.`
   );
 }
 
@@ -318,6 +403,14 @@ export function resolveKindOrder(params: {
     const accountOut = !verdict.routable && verdict.drop === "account_not_routable";
     const needsOk = !verdict.routable && verdict.level === "account" && verdict.needsOk === true;
     const needsOkAccount = needsOk ? facts.needsOkAccount?.(row) : undefined;
+    // Kept out by an account that can bill, allowed or not: the one-call gate refuses an agent naming it.
+    const accountBills =
+      needsOk ||
+      (!verdict.routable &&
+        verdict.level === "account" &&
+        accountReason !== undefined &&
+        facts.accountCanBill?.(row) === true);
+    const billingAccount = accountBills ? (needsOkAccount ?? facts.needsOkAccount?.(row)) : undefined;
     if (needsOk) {
       facts.noteNeedsOk?.(row);
     }
@@ -340,6 +433,8 @@ export function resolveKindOrder(params: {
         ...(kept ? { kept } : {}),
         ...(needsOk ? { needsOk: true as const } : {}),
         ...(needsOkAccount ? { needsOkAccount } : {}),
+        ...(accountBills ? { accountBills: true as const } : {}),
+        ...(billingAccount ? { billingAccount } : {}),
       },
       accountOut,
     };

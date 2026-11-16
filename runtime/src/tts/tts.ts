@@ -10,7 +10,7 @@ import {
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
-import { heldRowOf, needsOkRefusal, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
@@ -741,6 +741,11 @@ function planSpeech(params: {
   providerOverride?: TtsProvider;
   /** The override is the agent's own (a directive in its reply): not the operator's yes for an account that bills. */
   overrideByAgent?: boolean;
+  /**
+   * The one-call gate's refusal for the provider the agent named (agents/one-call-model.ts), asked before the plan
+   * since the gate reads the operator's words; the voice resolver returns it at its `heldRefusal` seam.
+   */
+  agentNamedRefusal?: string;
   agentId?: string;
   disableFallback?: boolean;
   fn?: "spoken-reply" | "phone-speech";
@@ -764,11 +769,10 @@ function planSpeech(params: {
       speechOrder: () => readSpeechOrder(params.cfg),
       turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
       turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
-      // A provider the agent names in its reply is not the operator's yes for an account that bills (Frank, 2026-11-16).
-      heldRefusal: (provider) => {
-        const held = heldRowOf(readSpeechOrder(params.cfg).order, provider);
-        return held ? needsOkRefusal("spoken-replies", held.row.key, held.needsOkAccount) : undefined;
-      },
+      // A provider the agent names in its reply goes through the one-call gate, asked by the caller before this plan
+      // (synthesizeSpeech): an account that bills and is not allowed waits for the operator's yes, and any other
+      // provider used only when picked asks first.
+      heldRefusal: (provider) => (provider === named ? params.agentNamedRefusal : undefined),
     },
   );
   if ("refusal" in route) {
@@ -806,6 +810,11 @@ export async function textToSpeech(params: {
   overrides?: TtsDirectiveOverrides;
   /** The provider override is the agent's (a directive in its reply), not the operator's: a held row is refused. */
   overrideByAgent?: boolean;
+  /**
+   * The run and chat an agent-named provider comes from, so the one-call gate can read the operator's words in that
+   * run. A reply's directive is spoken after its run, whose words are released by then, so it passes the chat alone.
+   */
+  caller?: { sessionKey?: string; runId?: string };
   disableFallback?: boolean;
   agentId?: string;
 }): Promise<TtsResult> {
@@ -882,6 +891,17 @@ function failureWords(err: unknown): string {
   return /abort|timed? ?out/i.test(message) ? "timed out" : "its request failed";
 }
 
+/** The one-call gate, loaded only when an agent names a speech provider (agents/one-call-model.runtime.ts). */
+let oneCallGate: Promise<typeof import("../agents/one-call-model.runtime.js")> | undefined;
+function loadOneCallGate() {
+  // A failed load is not kept: the next named provider tries again.
+  oneCallGate ??= import("../agents/one-call-model.runtime.js").catch((error: unknown) => {
+    oneCallGate = undefined;
+    throw error;
+  });
+  return oneCallGate;
+}
+
 export async function synthesizeSpeech(params: {
   text: string;
   cfg: PlayerOneConfig;
@@ -890,15 +910,37 @@ export async function synthesizeSpeech(params: {
   overrides?: TtsDirectiveOverrides;
   /** The provider override is the agent's (a directive in its reply), not the operator's. */
   overrideByAgent?: boolean;
+  /**
+   * The run and chat an agent-named provider comes from, so the one-call gate can read the operator's words in that
+   * run. A reply's directive is spoken after its run, whose words are released by then, so it passes the chat alone.
+   */
+  caller?: { sessionKey?: string; runId?: string };
   disableFallback?: boolean;
   /** The agent speaking: one with a voice of its own is spoken on that voice's provider or not at all. */
   agentId?: string;
 }): Promise<TtsSynthesisResult> {
+  // A provider the agent names in its reply goes through the one-call gate (agents/one-call-model.ts): an account
+  // that bills and is not allowed waits for the operator's yes, and any other provider used only when picked asks
+  // first. The gate is asked here, since it reads the operator's words; the voice resolver returns its refusal at its
+  // `heldRefusal` seam (planSpeech). A turned-off one is the resolver's own refusal, as when anyone names it.
+  const agentNamed = params.overrideByAgent ? normalizeSpeechProviderId(params.overrides?.provider) : undefined;
+  let agentNamedRefusal: string | undefined;
+  if (agentNamed && !isTurnedOffForKind("spoken-replies", agentNamed)) {
+    const { decideOneCallModel } = await loadOneCallGate();
+    const gate = await decideOneCallModel({
+      kind: "spoken-replies",
+      named: agentNamed,
+      order: readSpeechOrder(params.cfg).order,
+      caller: { cfg: params.cfg, ...params.caller },
+    });
+    agentNamedRefusal = gate.go ? undefined : gate.message;
+  }
   const plan = planSpeech({
     text: params.text,
     cfg: params.cfg,
     providerOverride: params.overrides?.provider,
     ...(params.overrideByAgent ? { overrideByAgent: true } : {}),
+    ...(agentNamedRefusal ? { agentNamedRefusal } : {}),
     agentId: params.agentId,
     disableFallback: params.disableFallback,
   });
@@ -1139,6 +1181,8 @@ export async function maybeApplyTtsToPayload(params: {
   ttsAuto?: string;
   /** The chat this reply answers: a long reply's summary runs on that chat's account. */
   session?: TtsSummarySession;
+  /** The chat the reply is for: an agent-named provider in its directive is asked about in that chat. */
+  caller?: { sessionKey?: string; runId?: string };
 }): Promise<SpokenReplyPayload> {
   // Compaction notices are informational UI signals — never synthesise them as speech.
   if (params.payload.isCompactionNotice) {
@@ -1251,6 +1295,7 @@ export async function maybeApplyTtsToPayload(params: {
     overrides: directives.overrides,
     // The directives are the agent's own words in its reply.
     ...(directives.overrides.provider ? { overrideByAgent: true } : {}),
+    ...(params.caller ? { caller: params.caller } : {}),
     ...(params.session?.agentId ? { agentId: params.session.agentId } : {}),
   });
 

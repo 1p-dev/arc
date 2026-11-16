@@ -9,11 +9,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
+import { decideOneCallModel } from "../agents/one-call-model.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import {
-  agentNamedDecisionModelRefusal,
   judge,
   judgementAccountFor,
   judgementKindOrder,
@@ -23,6 +23,21 @@ import {
   type JudgementAccount,
 } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
+
+/** The one-call gate's refusal for a decision model an agent names, or undefined when the call goes. */
+async function agentNamedDecisionModelRefusal(model: string | undefined, deps: JudgeServiceDeps) {
+  if (!model) {
+    return undefined;
+  }
+  const answer = await decideOneCallModel({
+    kind: "judgement",
+    named: model,
+    order: judgementKindOrder(deps),
+    caller: {},
+    ...(deps.accountFacts ? { account: deps.accountFacts } : {}),
+  });
+  return answer.go ? undefined : answer.message;
+}
 
 const LEAD = "player-one-fixture-judge-a";
 const OTHER = "player-one-fixture-judge-b";
@@ -235,7 +250,7 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
     });
 
     // The coordinator's ruling (2026-11-16): an agent naming a model is not the operator's yes.
-    it("refuses an agent's call that names a model held for the operator's OK, pointing to use_for", () => {
+    it("refuses an agent's call that names a model held for the operator's OK, pointing to use_for", async () => {
       writeAuthStore({
         profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider"), [`${LEAD}:default`]: key(LEAD, "lead") },
         accountKindPlaces: keptOut(`${DECIDER}:default`),
@@ -243,12 +258,12 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
       const deps = decisionDeps([fakeAdapter(DECIDER), fakeAdapter(LEAD)], {
         kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
       });
-      const refusal = agentNamedDecisionModelRefusal(DECIDER_ROW, deps);
+      const refusal = await agentNamedDecisionModelRefusal(DECIDER_ROW, deps);
       expect(refusal).toContain("waits for the operator's OK for decisions");
       expect(refusal).toContain(`profileId="${DECIDER}:default"`);
       // A model that is not held, and a call that names none, are not refused here.
-      expect(agentNamedDecisionModelRefusal(`${LEAD}/judge-a-lead`, deps)).toBeUndefined();
-      expect(agentNamedDecisionModelRefusal(undefined, deps)).toBeUndefined();
+      expect(await agentNamedDecisionModelRefusal(`${LEAD}/judge-a-lead`, deps)).toBeUndefined();
+      expect(await agentNamedDecisionModelRefusal(undefined, deps)).toBeUndefined();
       // Allowed for decisions, the same model is not held (read again: a deps reads its store once).
       writeAuthStore({
         profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
@@ -257,7 +272,7 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
       const placed = decisionDeps([fakeAdapter(DECIDER)], {
         kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
       });
-      expect(agentNamedDecisionModelRefusal(DECIDER_ROW, placed)).toBeUndefined();
+      expect(await agentNamedDecisionModelRefusal(DECIDER_ROW, placed)).toBeUndefined();
     });
 
     it("picks the allowed model once its key is allowed for decisions", async () => {

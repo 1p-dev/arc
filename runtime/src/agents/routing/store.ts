@@ -524,6 +524,20 @@ export async function maintainRoutingStoreAsync(params?: { liveSessionKeys?: Rea
   return { expiredActivations, sweptSessionRows, agedUnavailable };
 }
 
+/**
+ * Whether the routing store can be read now. Its readers answer empty or the default when it cannot (a kind's lists
+ * read as the default order, every switch off), which is right for routing's own choices and wrong for a gate that
+ * must know a row is used only when picked: the one-call gate refuses a named model while this is false
+ * (agents/one-call-model.ts).
+ */
+export function isRoutingStoreReadable(): boolean {
+  try {
+    return open() !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Monotonic in-process revision; the compiled-route cache keys on it. */
 export function routingStoreRevision(): number {
   return state?.revision ?? 0;

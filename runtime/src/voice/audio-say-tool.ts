@@ -374,7 +374,22 @@ export function isAudioSaySpokenResult(result: unknown): boolean {
   }
 }
 
-export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
+/** The one-call gate, loaded only when an agent names a speech provider (agents/one-call-model.runtime.ts). */
+let oneCallGate: Promise<typeof import("../agents/one-call-model.runtime.js")> | undefined;
+function loadOneCallGate() {
+  // A failed load is not kept: the next named provider tries again.
+  oneCallGate ??= import("../agents/one-call-model.runtime.js").catch((error: unknown) => {
+    oneCallGate = undefined;
+    throw error;
+  });
+  return oneCallGate;
+}
+
+export function createAudioSayTool(
+  context: WorkspaceCallerContext = {},
+  /** The run calling, so the one-call gate can read the operator's words in it (agents/one-call-model.ts). */
+  run: { runId?: string } = {},
+) {
   return {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
@@ -427,6 +442,22 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       // ever moved to another provider's voice. Anything else follows the one Spoken replies list.
       const agentVoice = getAgentVoiceConfig(agentId);
       const cfg = loadConfig();
+      // A provider the call names goes through the one-call gate (agents/one-call-model.ts): an account that bills and
+      // is not allowed waits for the operator's yes, and any other provider used only when picked asks first. Asked
+      // here, since the gate reads the operator's words; the voice resolver returns its refusal at its `heldRefusal`
+      // seam. A turned-off one is the resolver's own refusal.
+      const namedProvider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+      let namedRefusal: string | undefined;
+      if (namedProvider && !isTurnedOffForKind("spoken-replies", namedProvider)) {
+        const { decideOneCallModel } = await loadOneCallGate();
+        const gate = await decideOneCallModel({
+          kind: "spoken-replies",
+          named: namedProvider,
+          order: readSpeechOrder(cfg).order,
+          caller: { cfg, sessionKey: context.sessionKey, runId: run.runId },
+        });
+        namedRefusal = gate.go ? undefined : gate.message;
+      }
       const request = {
         ...(typeof params.provider === "string" ? { provider: params.provider } : {}),
         ...(typeof params.voiceId === "string" ? { voiceId: params.voiceId } : {}),
@@ -451,6 +482,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
             }),
           turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
           turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
+          heldRefusal: (provider) => (provider === namedProvider ? namedRefusal : undefined),
         },
       );
       if ("refusal" in route) {

@@ -12,9 +12,7 @@ import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import {
   describeKindDrop,
-  heldRowOf,
   isTurnedOff,
-  needsOkRefusal,
   resolveKindOrder,
   turnedOffRefusal,
   type KindOrder,
@@ -226,19 +224,6 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
     ignored: readOperatorIgnoredModelKeys,
     accountFacts: kindAccountFacts({ kind: "judgement", agentDir: params.agentDir }),
   };
-}
-
-/**
- * The refusal for an agent that names, for one call, a decision model held for the operator's OK (canon `needsOk`): an
- * agent naming it is not their yes. Undefined when the model is not held. Operator picks (the page's Test, a helper job
- * of theirs) never ask this.
- */
-export function agentNamedDecisionModelRefusal(model: string | undefined, deps: JudgeServiceDeps): string | undefined {
-  if (!model?.trim()) {
-    return undefined;
-  }
-  const held = heldRowOf(judgementKindOrder(deps), model);
-  return held ? needsOkRefusal("judgement", held.row.key, held.needsOkAccount) : undefined;
 }
 
 /** Why a provider in the chain cannot be used, or undefined when it can. */

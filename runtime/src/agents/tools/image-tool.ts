@@ -7,7 +7,7 @@ import { loadWebMedia } from "../../media/web-media.js";
 import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relative-path.js";
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
-import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
+import { decideOneCallModel } from "../one-call-model.js";
 import {
   coerceImageAssistantText,
   coerceImageModelConfig,
@@ -239,6 +239,8 @@ export function createImageTool(options?: {
   /** The session whose generated media this tool must be able to read back. */
   sessionKey?: string;
   agentId?: string;
+  /** The run calling, so the one-call gate can read the operator's words in it (agents/one-call-model.ts). */
+  runId?: string;
   /** If true, the model has native vision capability and images in the prompt are auto-injected */
   modelHasVision?: boolean;
 }): AnyAgentTool | null {
@@ -335,12 +337,17 @@ export function createImageTool(options?: {
       }
 
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
-      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16).
-      const heldRow = modelOverride
-        ? heldRowOf(mediaKindOrder("image-description", { cfg: options?.config ?? {}, agentDir }), modelOverride)
+      // A model the agent names for this call goes through the one-call gate (agents/one-call-model.ts).
+      const gate = modelOverride
+        ? await decideOneCallModel({
+            kind: "image-description",
+            named: modelOverride,
+            order: mediaKindOrder("image-description", { cfg: options?.config ?? {}, agentDir }),
+            caller: { cfg: options?.config, sessionKey: options?.sessionKey, runId: options?.runId },
+          })
         : undefined;
-      if (heldRow) {
-        throw new Error(needsOkRefusal("image-description", heldRow.row.key, heldRow.needsOkAccount));
+      if (gate && !gate.go) {
+        throw new Error(gate.message);
       }
       const maxBytesMb = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytes = pickMaxBytes(options?.config, maxBytesMb);
@@ -498,7 +505,10 @@ export function createImageTool(options?: {
               })),
             };
 
-      return buildTextToolResult(result, imageDetails);
+      return buildTextToolResult(
+        result,
+        gate?.go && gate.warning ? { ...imageDetails, warning: gate.warning } : imageDetails,
+      );
     },
   };
 }

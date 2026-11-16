@@ -35,7 +35,7 @@ import { saveMediaBuffer } from "../../media/store.js";
 import { loadWebMedia } from "../../media/web-media.js";
 import { resolveGeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { resolveUserPath } from "../../utils.js";
-import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
+import { decideOneCallModel } from "../one-call-model.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
 import { createProtectedMediaSourceReadFile, resolveMediaToolLocalRoots } from "./media-tool-shared.js";
@@ -462,6 +462,8 @@ export function createImageGenerateTool(options?: {
    *  where the chat will keep it rather than somewhere it is moved from. */
   sessionKey?: string;
   agentId?: string;
+  /** The run calling, so the one-call gate can read the operator's words in it (agents/one-call-model.ts). */
+  runId?: string;
 }): AnyAgentTool {
   const cfg = options?.config ?? loadConfig();
   // Attach image_generate UNCONDITIONALLY. Returning null when no provider/model
@@ -621,13 +623,19 @@ export function createImageGenerateTool(options?: {
       if (model && !parseImageGenerationModelRef(model)) {
         throw new ToolInputError('model must be "provider/model", for example "openai/gpt-image-2"; see action="list"');
       }
-      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16): one held for
-      // their OK is refused here, before any provider is called.
-      const heldRow = model
-        ? heldRowOf(imageGenerationKindOrder({ cfg: effectiveCfg, agentDir: options?.agentDir }), model)
+      // A model the agent names for this call goes through the one-call gate (agents/one-call-model.ts), before any
+      // provider is called: one used only when picked asks first, one held for the operator's OK waits for the
+      // account's yes, and one turned off is refused.
+      const gate = model
+        ? await decideOneCallModel({
+            kind: "image-generation",
+            named: model,
+            order: imageGenerationKindOrder({ cfg: effectiveCfg, agentDir: options?.agentDir }),
+            caller: { cfg: effectiveCfg, sessionKey: options?.sessionKey, runId: options?.runId },
+          })
         : undefined;
-      if (heldRow) {
-        throw new ToolInputError(needsOkRefusal("image-generation", heldRow.row.key, heldRow.needsOkAccount));
+      if (gate && !gate.go) {
+        throw new ToolInputError(gate.message);
       }
       // Asked when the call runs, not when the tool is built: the lists and the connections change between the two.
       // A call that names its model is a choice on purpose, which works from the Not routable list too: only an
@@ -843,6 +851,9 @@ export function createImageGenerateTool(options?: {
       }
       for (const revised of revisedPrompts) {
         lines.push(`Revised prompt: ${revised}`);
+      }
+      if (gate?.go && gate.warning) {
+        lines.push(gate.warning);
       }
 
       return {

@@ -636,6 +636,7 @@ export async function dispatchReplyFromConfig(params: {
               return;
             }
             const ttsPayload = await maybeApplyTtsToPayload({
+              caller: { sessionKey },
               payload,
               cfg,
               channel: ttsChannel,
@@ -679,6 +680,7 @@ export async function dispatchReplyFromConfig(params: {
               blockCount++;
             }
             const ttsPayload = await maybeApplyTtsToPayload({
+              caller: { sessionKey },
               payload,
               cfg,
               channel: ttsChannel,
@@ -714,6 +716,7 @@ export async function dispatchReplyFromConfig(params: {
         continue;
       }
       const ttsReply = await maybeApplyTtsToPayload({
+        caller: { sessionKey },
         payload: reply,
         cfg,
         channel: ttsChannel,

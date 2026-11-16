@@ -173,6 +173,7 @@ export function createPlayerOneTools(
         // returns is a path the other accepts (N7, v0.3.193 shakedown).
         sessionKey: options?.agentSessionKey,
         agentId: options?.requesterAgentIdOverride,
+        runId: options?.runId,
         modelHasVision: options?.modelHasVision,
       })
     : null;
@@ -186,6 +187,7 @@ export function createPlayerOneTools(
     // path it returns is still true when the caller reads it back this turn.
     sessionKey: options?.agentSessionKey,
     agentId: options?.requesterAgentIdOverride,
+    runId: options?.runId,
   });
   const pdfTool = options?.agentDir?.trim()
     ? createPdfTool({
@@ -196,6 +198,7 @@ export function createPlayerOneTools(
         fsPolicy: options?.fsPolicy,
         sessionKey: options?.agentSessionKey,
         agentId: options?.requesterAgentIdOverride,
+        runId: options?.runId,
       })
     : null;
   // One picture store for the run's web tools, so the turn's budget of
@@ -435,7 +438,12 @@ export function createPlayerOneTools(
     // Attached unconditionally, like image_generate above and for the same
     // reason (#91): with no judgment provider connected it answers "not
     // connected" rather than vanishing from under a catalogue that lists it.
-    createDecideTool({ config: options?.config, agentDir: options?.agentDir }),
+    createDecideTool({
+      config: options?.config,
+      agentDir: options?.agentDir,
+      sessionKey: options?.agentSessionKey,
+      runId: options?.runId,
+    }),
     // Attached unconditionally for the same reason: with no embedding model it says so and sends nothing.
     // The run's own workspace, unresolved: with none, large vectors are refused rather than written beside the gateway.
     createEmbeddingsTool({ config: options?.config, agentDir: options?.agentDir, workspaceDir: options?.workspaceDir }),
