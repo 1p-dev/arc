@@ -6,7 +6,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { mergeConfigPatches, patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
-import { FieldInput, WhatToSetUp } from "./ConnectDialog";
+import { FieldInput, WhatToSetUp } from "./connect/fields";
 import { PairingRequests } from "./PairingRequests";
 import { firstProblem, initialValues, type ChannelForm, type FieldValues } from "./connection-model";
 
