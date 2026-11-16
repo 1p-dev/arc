@@ -37,6 +37,9 @@ export function registerGetReplyCommonMocks(): void {
       defaultProvider: "openai",
       defaultModel: "gpt-4o-mini",
       aliasIndex: new Map(),
+      // The real answer always carries the route and its context; the channel's Auto ask reads them.
+      route: { primary: { provider: "openai", model: "gpt-4o-mini" }, fallbacks: [], source: "default" },
+      routingContext: {},
     })),
   }));
   vi.mock("./get-reply-run.js", () => ({
