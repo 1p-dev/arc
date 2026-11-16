@@ -167,3 +167,30 @@ describe("an ElevenLabs key switched off for live calls", () => {
     expect(liveVoiceRowAllowed(order, "elevenlabs")).toBe(false);
   });
 });
+
+// The xAI call voice (4.0.34) goes through the same guard (Frank, 2026-11-16): an allowed xAI row whose key was never
+// allowed for live calls waits for the operator's OK, and SuperGrok's sign-in is no answer for a kind only a key serves.
+describe("an xAI key never allowed for live calls, with its row allowed", () => {
+  const xaiStore = (place: "routable" | "not_routable") =>
+    ({
+      version: 1,
+      profiles: {
+        "xai:default": { type: "token", provider: "xai", token: "fixture-token" }, // secret-scan-ok: inert fixture
+        "xai:api-key": { type: "api_key", provider: "xai", key: "fixture-key" }, // secret-scan-ok: inert fixture
+      },
+      accountKindPlaces: { "xai:api-key": { places: { "live-voice": place } } },
+    }) as unknown as AuthProfileStore;
+  const allowed = sources({ routable: ["xai"], notRoutable: [], allowed: ["xai"] }, ["xai"]);
+
+  it("never starts a call on xAI by itself, and does once the key is allowed for live calls", () => {
+    const held = liveVoiceKindOrder({ sources: allowed, connected: ["xai", "openai"], authStore: xaiStore("not_routable") });
+    expect(chooseLiveVoiceProvider(held)).toBe("openai");
+    expect(held.notRoutable.find((state) => state.row.key === "xai")).toMatchObject({
+      needsOk: true,
+      needsOkAccount: "xai:api-key",
+    });
+    const placed = liveVoiceKindOrder({ sources: allowed, connected: ["xai", "openai"], authStore: xaiStore("routable") });
+    expect(chooseLiveVoiceProvider(placed)).toBe("xai");
+    expect(liveVoiceRowAllowed(placed, "xai")).toBe(true);
+  });
+});
