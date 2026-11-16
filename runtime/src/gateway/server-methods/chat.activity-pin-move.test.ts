@@ -58,6 +58,8 @@ vi.mock("../../config/sessions/store.runtime.js", () => ({
   },
 }));
 
+// The move's direction is pinned in sessions/subscription-preferred-pin.test.ts; here the plan cannot bill.
+vi.mock("../../sessions/pin-move-target.js", () => ({ pinMoveTargetCannotBill: () => true }));
 vi.mock("../../agents/model-selection.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/model-selection.js")>()),
   subscriptionAlternativeFor: (ref: { provider: string; model: string }) =>
