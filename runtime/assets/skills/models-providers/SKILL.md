@@ -1,6 +1,6 @@
 ---
 name: models-providers
-description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, what an account is used for and how each use bills, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), see what voice an agent uses and which level decided it, reorder the Speech or Live calls lists, ignore or block a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider, what-is-my-key-used-for or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
+description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, what an account is used for and how each use bills, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), see what voice an agent uses and which level decided it, reorder the Speech or Live calls lists, ignore or block a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Also the one home for placing an account for kinds (providers use_for, which raises the operator's Allow card for a use that bills): connect a provider, use-X-for-decisions, why-isn't-X-used, is-it-pay-per-use, a provider's data terms, and testing an account. Applies to which-models, switch-to-Opus, add-a-provider, what-is-my-key-used-for or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search, transcription, judgement, unignore, gpt, grok]
 metadata:
@@ -169,17 +169,10 @@ switch.
   `billing` says how it bills, `routable` whether it is used automatically,
   `canBill` whether it can add to a bill, and while `stepOpen` a `held` use is
   off until the operator confirms the last step of adding the account.
-- `providers(action=set_place, profileId, place, kind)` sets one account's
-  place for one kind (chat when `kind` is left out). Moving it DOWN
-  (`not_routable`) is yours to do for any kind; when it was the provider's
-  last account on for that kind, the models allowed one by one from it are
-  switched off too, and the answer names them. Moving it UP can bill, so it
-  falls under the operator's switch "Agents can ask to use models outside routing": on, it asks them on a card
-  (`account-place`; pass `reason`), or goes ahead with a billing warning when
-  their message in this turn names the provider; off, it is refused with a
-  link to the Accounts page, where the operator switches it on in the account's
-  Used for panel. The grant the upgrade's notice about kept-out keys puts in
-  the chat its button opens still moves those keys up for chat.
+- **Using an account automatically for a kind: `providers(action=use_for, profileId or provider, kinds, reason)`.** This is how you finish an account's setup when the operator asks ("use TypeSafe for decisions"). A use that cannot bill (in a plan, included, free) is switched on at once. A use that can bill is never yours to switch on: the call raises a card in this chat that shows the account, the kinds, how it bills, a typical cost from the catalogue, what the account receives and the provider's terms and data pages, with Allow and Not now. Nothing changes until Allow, which writes exactly what the last step of adding the account writes; Not now changes nothing, and you are told the answer in the chat. Offer it straight after connecting a paying account the operator wants used, rather than sending them to the Accounts page, and never bypass it. `kinds` left out asks for what the last step proposes. `set_place place=routable` for one kind takes the same path.
+- `providers(action=set_place, profileId, place=not_routable, kind)` moves an account DOWN for one kind (chat when `kind` is left out), which is yours to do; when it was the provider's last account on for that kind, the models allowed one by one from it are switched off too, and the answer names them. The grant the upgrade's notice about kept-out keys puts in the chat its button opens still moves those keys up for chat.
+- **Why isn't X used?** Read its `usedFor` row for the kind: `routable` false with `held` means the last step is still open (offer use_for), `why: plan_covers` that a plan account already covers the kind, `placed_off` that it was placed only when picked. Where a kind comes in its order is on the kind's own list (`models action=list kind=<kind>`). A model allowed for a kind ("Use automatically" on its page, or the `model-allow` card) places its account for that kind too, so a kind's page and Accounts agree.
+- **Data terms.** When you connect or switch on a paying or outside provider, tell the operator what it will receive (the card's "Your data" line says it per kind) and point them to the provider's own pages: the catalogue's `terms` and `dataUse` links (the card shows them), or its help pages. If you can fetch a page, quote only what it says, with the link. Never state a provider's terms as fact from memory; with no page known, say "check <provider>'s terms".
 - A subscription, an included account and a free provider are used
   automatically for every kind they serve. An API key starts only when picked
   for a kind a plan already covers.
@@ -259,11 +252,10 @@ The recipe:
    connection, stores the key in the encrypted vault, grants `provider:<id>` use-only
    access and leaves only a native vault reference in auth-profiles. A `status: ok`
    **is** success: the provider is connected. A new account you connect starts with
-   every use that can bill off (held) until the operator confirms the last step of
-   adding it, on the account's row on the Accounts page: the answer lists what is
-   used automatically now and what is held. Tell the operator and link the page. No
-   call of yours turns on a use that can bill. Linking a key to an existing label
-   keeps the places that account had.
+   every use that can bill off (held): the answer lists what is used automatically
+   now and what is held. When the operator wants the held uses on, call
+   `use_for` (above) and let them answer its card. Linking a key to an existing
+   label keeps the places that account had.
 4. Verify with the model catalogue or `providers action: "list"`. The same native reference can be used for discovery and connect; neither action exposes or consumes it. These trusted server-side actions do not open an agent broker session.
 
 Verify with the `models` catalogue or the `providers` `action: "list"` (the store) —
