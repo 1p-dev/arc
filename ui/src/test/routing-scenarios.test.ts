@@ -33,6 +33,15 @@ describe("routing scenarios", () => {
     expect(predicateValueLabel("scope", "search-ranking")).toBe("Search ranking");
   });
 
+  // Frank, 2026-11-16: a scheduled job runs on its own pin, else its agent's models and the rules for jobs. Every fire
+  // routes as scope "cron" (runtime cron/isolated-agent/model-selection.ts, CRON_ROUTING_SCOPE).
+  it("offers Scheduled jobs, the scope every scheduled job routes under", () => {
+    const scenario = RULE_SCENARIOS.find((candidate) => candidate.id === "scheduled-jobs");
+    expect(scenario).toMatchObject({ label: "Scheduled jobs", when: [{ provider: "scope", value: "cron" }] });
+    expect(scenario && matchScenario(scenario.when)).toBe(scenario);
+    expect(predicateValueLabel("scope", "cron")).toBe("Scheduled jobs");
+  });
+
   it("offers Browser locate, the scope the browser tool's find and steps route under", () => {
     const scenario = RULE_SCENARIOS.find((candidate) => candidate.id === "browser-locate");
     expect(scenario).toMatchObject({

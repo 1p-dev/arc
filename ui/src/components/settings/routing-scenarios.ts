@@ -43,6 +43,16 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     role: "tool-use",
   },
   {
+    // Every fire of a scheduled job routes as scope "cron" with its agent
+    // (runtime cron/isolated-agent/model-selection.ts, cronRoutingContext), so
+    // this rule serves scheduled jobs before their agents' own models. A
+    // model named on the job, or a pin on the chat it runs in, still wins.
+    id: "scheduled-jobs",
+    label: "Scheduled jobs",
+    description: "Every scheduled job without a model of its own",
+    when: [{ provider: "scope", value: "cron" }],
+  },
+  {
     id: "flowdown-planner",
     label: "Flowdown planning",
     description: "Flowdown planner reasoning runs",
@@ -277,6 +287,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   coding: "Coding",
   reasoning: "Research",
   "flowdown-lint": "Flowdown lint",
+  cron: "Scheduled jobs",
 };
 
 /** Friendly display for one predicate value (falls back to the raw value). */
