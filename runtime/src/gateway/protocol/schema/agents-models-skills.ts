@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { ACCOUNT_YES_VIAS } from "../../../canon/account-routability.js";
 import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
 import { BILLING_PHRASES, type BillingPhrase } from "../../../canon/billing-phrase.js";
 import { DECIDING_LEVELS, type DecidingLevel } from "../../../canon/model-routability.js";
@@ -587,8 +588,25 @@ export const AccountUsedForRowSchema = Type.Object(
     reason: Type.Optional(Type.Literal("placed_not_routable")),
     /** The level of the rule that decided the row: the account's place, or nothing above it. */
     decidedBy: Type.Optional(DecidingLevelSchema),
-    /** Why a use is off: the last step holds it, a plan covers the kind, or it was placed off. */
-    why: Type.Optional(Type.Union([Type.Literal("held"), Type.Literal("plan_covers"), Type.Literal("placed_off")])),
+    /**
+     * Why a use is off: the last step holds it, it can bill and waits for the operator's OK (no recorded yes), a plan
+     * covers the kind, or it was placed off.
+     */
+    why: Type.Optional(
+      Type.Union([Type.Literal("held"), Type.Literal("needs_ok"), Type.Literal("plan_covers"), Type.Literal("placed_off")]),
+    ),
+    /** The operator's yes to this use, when one is recorded (canon `AccountYes`). */
+    allowed: Type.Optional(
+      Type.Object(
+        {
+          by: Type.Union([Type.Literal("operator"), Type.Literal("upgrade")]),
+          at: Type.Number(),
+          via: Type.Union(ACCOUNT_YES_VIAS.map((via) => Type.Literal(via))),
+          phrase: BillingPhraseSchema,
+        },
+        { additionalProperties: false },
+      ),
+    ),
     /** The plan accounts that cover the kind, when `why` is `plan_covers` (profile ids). */
     coveredBy: Type.Optional(Type.Array(NonEmptyString)),
     /** Where the account's provider comes in the kind's order of providers, 1 first, while the use is on. */

@@ -4,6 +4,8 @@ import { resolveAuthStorePath } from "./paths.js";
 import {
   coerceAccountKindPlaces,
   coerceAccountPlace,
+  coerceAccountYes,
+  coerceAccountYesSince,
   collectForeignStoreKeys,
   readAuthStoreFileStrict,
   withAuthProfileStoreLock,
@@ -34,6 +36,8 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
       : undefined;
   const accountPlace = coerceAccountPlace(record.accountPlace);
   const accountKindPlaces = coerceAccountKindPlaces(record.accountKindPlaces);
+  const accountYes = coerceAccountYes(record.accountYes);
+  const accountYesSince = coerceAccountYesSince(record.accountYesSince);
 
   return {
     // Plugin-owned keys (e.g. `accounts`) ride along so the upsert save
@@ -48,6 +52,8 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...(operatorDisabled ? { operatorDisabled } : {}),
     ...(accountPlace ? { accountPlace } : {}),
     ...(accountKindPlaces ? { accountKindPlaces } : {}),
+    ...(accountYes ? { accountYes } : {}),
+    ...(accountYesSince !== undefined ? { accountYesSince } : {}),
   };
 }
 

@@ -17,10 +17,12 @@ import type { AccountKind } from "../../canon/account-kind.js";
 import {
   type AccountPlace,
   type AccountRoutability,
+  type AccountYes,
   type NewAccountPlacement,
   type NotRoutableReason,
   placementsForNewAccount,
   placeOfUnstoredKind,
+  placeWithOperatorYes,
   resolveAccountRoutability,
   type RoutableKind,
 } from "../../canon/account-routability.js";
@@ -36,6 +38,7 @@ import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { writeYesInStore, yesRecord } from "./account-yes.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -45,12 +48,29 @@ import type { AuthProfileStore } from "./types.js";
  * other kind's is in `accountKindPlaces`. Nothing else reads either field. A kind
  * an account with stored places has no entry for is one it gained after they were
  * decided: the canon answers for it (`placeOfUnstoredKind`), held while it bills.
+ * Once the instance keeps the operator's yes (`accountYesSince`), a use that bills
+ * is automatic only with one recorded (canon `placeWithOperatorYes`).
  */
 export function readAccountPlace(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
 ): AccountPlace | undefined {
+  return placeWithOperatorYes({
+    place: placeBeforeYes(store, profileId, kind),
+    yesKept: store.accountYesSince !== undefined,
+    hasYes: readAccountYes(store, profileId, kind) !== undefined,
+    canBill: () => storedProfileCanBill(store, profileId),
+  });
+}
+
+/** The operator's yes recorded for an account's use, if any (canon `AccountYes`). */
+export function readAccountYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountYes | undefined {
+  return store.accountYes?.[profileId]?.[kind];
+}
+
+/** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
+function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
   }
@@ -435,7 +455,10 @@ export function newAccountPlacements(params: {
  * Store a newly added API key's places, one for each kind it serves, decided
  * once. Mutates the store in hand (the writer holds the lock). A key that
  * already has a place is left as it is: the add is a reconnect. Returns the
- * placements written.
+ * placements written. A use the add switches on records the operator's yes
+ * (`via: add`) unless the add holds its uses that bill: an agent's add always
+ * holds (gateway `providers.connect`), so an add that does not is the
+ * operator's own, from the page, the command line, a setup flow or the SDK.
  */
 export function writeNewAccountPlacements(params: {
   store: AuthProfileStore;
@@ -465,6 +488,15 @@ export function writeNewAccountPlacements(params: {
       ...(placements.some((placement) => placement.held) ? { stepOpenAt: params.now ?? Date.now() } : {}),
     },
   };
+  if (params.holdBillingUses !== true) {
+    const at = params.now ?? Date.now();
+    const phrase = billingPhraseOfStoredProfile(store, profileId);
+    for (const placement of placements) {
+      if (placement.place === "routable") {
+        writeYesInStore(store, profileId, placement.kind, yesRecord({ via: "add", now: at }, phrase));
+      }
+    }
+  }
   return placements;
 }
 
@@ -538,9 +570,16 @@ export type AccountUsedForRow = {
   why?: UsedForWhy;
   /** The plan accounts that cover the kind, when `why` is `plan_covers`. */
   coveredBy?: string[];
+  /** The operator's yes to this use, when one is recorded: who, when, from where and how it billed then. */
+  allowed?: AccountYes;
 };
 
-export const USED_FOR_WHYS = ["held", "plan_covers", "placed_off"] as const;
+/**
+ * Why a use is off: the last step of adding holds it; it can bill and waits for the operator's OK (placed, or never
+ * placed, but with no recorded yes, or gained after its places were stored); a plan covers the kind; or it was placed
+ * off. Stored nowhere: the page's words read it.
+ */
+export const USED_FOR_WHYS = ["held", "needs_ok", "plan_covers", "placed_off"] as const;
 export type UsedForWhy = (typeof USED_FOR_WHYS)[number];
 
 /**
@@ -572,6 +611,9 @@ export function accountUsedFor(params: {
     const verdict = resolveAccountRoutability({ kind, place });
     const proposed = proposals?.get(kind);
     const held = stepOpen && canBill && proposed === "routable" && place === "not_routable";
+    // Off only for want of the operator's yes: nothing stored keeps it out, and it can bill.
+    const needsOk = !verdict.routable && !held && canBill && storedAccountPlace(store, profileId, kind) !== "not_routable";
+    const allowed = readAccountYes(store, profileId, kind);
     // The rule's own answer for the row at the account's level: its place decides, or nothing above it does.
     const decidedBy = resolveRowRoutability({
       kind,
@@ -586,7 +628,9 @@ export function accountUsedFor(params: {
       ? undefined
       : held
         ? "held"
-        : coveredBy.length > 0
+        : needsOk
+          ? "needs_ok"
+          : coveredBy.length > 0
           ? "plan_covers"
           : "placed_off";
     return {
@@ -601,6 +645,7 @@ export function accountUsedFor(params: {
       decidedBy,
       ...(why ? { why } : {}),
       ...(why === "plan_covers" ? { coveredBy } : {}),
+      ...(allowed ? { allowed } : {}),
     };
   });
 }

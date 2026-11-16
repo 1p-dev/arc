@@ -113,6 +113,20 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
+  // So does the operator's yes: a key added again later under the same id asks again.
+  if (store.accountYes) {
+    for (const profileId of Object.keys(store.accountYes)) {
+      if (!(profileId in store.profiles)) {
+        delete store.accountYes[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.accountYes).length === 0) {
+      store.accountYes = undefined;
+      changed = true;
+    }
+  }
+
   const storeWithAccounts = store as StoreWithAccounts;
   const accounts = storeWithAccounts.accounts;
   if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {

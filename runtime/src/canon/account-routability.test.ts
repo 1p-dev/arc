@@ -9,6 +9,7 @@ import {
   placementForNewAccount,
   placementsForNewAccount,
   placeOfUnstoredKind,
+  placeWithOperatorYes,
   type RoutableKind,
   resolveAccountRoutability,
 } from "./account-routability.js";
@@ -145,5 +146,33 @@ describe("an account's place for a kind it has no stored place for", () => {
     expect(placeOfUnstoredKind({ hasStoredPlaces: true, canBill: true })).toBe("not_routable");
     expect(placeOfUnstoredKind({ hasStoredPlaces: true, canBill: false })).toBeUndefined();
     expect(placeOfUnstoredKind({ hasStoredPlaces: false, canBill: true })).toBeUndefined();
+  });
+});
+
+// Frank, 2026-11-16 (the production sweep's answer 2): once an instance keeps the operator's yes, a use that bills is
+// automatic only with one recorded.
+describe("a use that bills, once the operator's yes is kept", () => {
+  const facts = { yesKept: true, hasYes: false, canBill: () => true };
+
+  it("waits for the operator's OK with no recorded yes, placed or never placed", () => {
+    expect(placeWithOperatorYes({ ...facts, place: "routable" })).toBe("not_routable");
+    expect(placeWithOperatorYes({ ...facts, place: undefined })).toBe("not_routable");
+  });
+
+  it("keeps its place with a yes, when it cannot bill, and before the yes is kept", () => {
+    expect(placeWithOperatorYes({ ...facts, place: "routable", hasYes: true })).toBe("routable");
+    expect(placeWithOperatorYes({ ...facts, place: undefined, canBill: () => false })).toBeUndefined();
+    expect(placeWithOperatorYes({ ...facts, place: "routable", yesKept: false })).toBe("routable");
+  });
+
+  it("never turns a use placed out on, and asks whether it bills only when that decides", () => {
+    let asked = 0;
+    const canBill = () => {
+      asked += 1;
+      return true;
+    };
+    expect(placeWithOperatorYes({ ...facts, place: "not_routable", hasYes: true, canBill })).toBe("not_routable");
+    expect(placeWithOperatorYes({ ...facts, place: "routable", hasYes: true, canBill })).toBe("routable");
+    expect(asked).toBe(0);
   });
 });

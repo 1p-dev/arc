@@ -83,7 +83,7 @@ describe("Allow on the use_for card", () => {
         row.kind === "transcription" || row.place === "routable" ? "routable" : "not_routable",
       ]),
     );
-    await confirmAccountPlaces({ profileId: PROFILE, places, agentDir: viaStep });
+    await confirmAccountPlaces({ profileId: PROFILE, places, via: "add", agentDir: viaStep });
 
     dirs.agentDir = viaCard;
     expect(await switchOnAccountUses(PROFILE, ["transcription"], { phrase: "pay_per_use" })).toBe("ok");

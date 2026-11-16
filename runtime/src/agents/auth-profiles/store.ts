@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { isAccountPlace } from "../../canon/account-routability.js";
+import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
+import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
-import { isRoutingKind } from "../../canon/routing-kinds.js";
+import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
@@ -54,6 +55,8 @@ const GATEWAY_STORE_KEYS = new Set([
   "operatorDisabled",
   "accountPlace",
   "accountKindPlaces",
+  "accountYes",
+  "accountYesSince",
 ]);
 
 /**
@@ -440,7 +443,56 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
     accountPlace: coerceAccountPlace(record.accountPlace),
     accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
+    accountYes: coerceAccountYes(record.accountYes),
+    accountYesSince: coerceAccountYesSince(record.accountYesSince),
   };
+}
+
+/** One well-formed yes, or undefined: a malformed record is no yes, so a use that bills waits for the operator. */
+function coerceOneYes(raw: unknown): AccountYes | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  if (
+    (record.by !== "operator" && record.by !== "upgrade") ||
+    typeof record.at !== "number" ||
+    !Number.isFinite(record.at) ||
+    !isAccountYesVia(record.via) ||
+    !isBillingPhrase(record.phrase)
+  ) {
+    return undefined;
+  }
+  return { by: record.by, at: record.at, via: record.via, phrase: record.phrase };
+}
+
+/** Keep only well-formed yes records, kind by kind; a malformed one is dropped, never a failed load. */
+export function coerceAccountYes(raw: unknown): AuthProfileStore["accountYes"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["accountYes"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const kinds: Partial<Record<RoutingKind, AccountYes>> = {};
+    for (const [kind, yes] of Object.entries(value as Record<string, unknown>)) {
+      const coerced = isRoutingKind(kind) ? coerceOneYes(yes) : undefined;
+      if (coerced && isRoutingKind(kind)) {
+        kinds[kind] = coerced;
+      }
+    }
+    if (Object.keys(kinds).length > 0) {
+      entries[profileId] = kinds;
+    }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
+/** The time the upgrade recorded every automatic use, or undefined when it has not run. */
+export function coerceAccountYesSince(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
 }
 
 /** Keep only well-formed places; a malformed one degrades to "never placed", never a failed load. */
@@ -537,7 +589,9 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.usageStats &&
     !override.operatorDisabled &&
     !override.accountPlace &&
-    !override.accountKindPlaces
+    !override.accountKindPlaces &&
+    !override.accountYes &&
+    override.accountYesSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -553,6 +607,9 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     operatorDisabled: mergeRecord(base.operatorDisabled, override.operatorDisabled),
     accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
+    accountYes: mergeRecord(base.accountYes, override.accountYes),
+    // The main store's upgrade decides for every agent: the records are the instance's.
+    accountYesSince: base.accountYesSince ?? override.accountYesSince,
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1081,6 +1138,8 @@ function overlayFreshAvailabilityState(
     // runs; the frozen snapshot must not keep answering with the old one.
     target.accountPlace = fresh.accountPlace;
     target.accountKindPlaces = fresh.accountKindPlaces;
+    target.accountYes = fresh.accountYes;
+    target.accountYesSince = fresh.accountYesSince;
   } catch {
     // Keep the snapshot's values on any read failure -- never blank cooldowns
     // or resurrect/drop a disable from a failed read.
@@ -1132,6 +1191,8 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     operatorDisabled: store.operatorDisabled ?? undefined,
     accountPlace: store.accountPlace ?? undefined,
     accountKindPlaces: store.accountKindPlaces ?? undefined,
+    accountYes: store.accountYes ?? undefined,
+    accountYesSince: store.accountYesSince ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

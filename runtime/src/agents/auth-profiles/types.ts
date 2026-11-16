@@ -1,4 +1,4 @@
-import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -222,6 +222,17 @@ export type AuthProfileStore = {
    * reasons: not inside `usageStats`, and not the switch.
    */
   accountKindPlaces?: Record<string, AccountKindPlaces>;
+  /**
+   * The operator's yes to each account's uses, kind by kind (production sweep, phase 2: Frank, 2026-11-16, the yes to
+   * every use that bills is recorded): who, when, from where and how the use billed then (canon `AccountYes`). Written
+   * only by the place writer (account-place.ts) and the upgrade (account-yes.ts); read by `readAccountPlace`.
+   */
+  accountYes?: Record<string, Partial<Record<RoutableKind, AccountYes>>>;
+  /**
+   * When the upgrade recorded every use already automatic (ms). From then on a use that bills is automatic only with
+   * a recorded yes (canon `placeWithOperatorYes`); absent, the places alone answer, as before.
+   */
+  accountYesSince?: number;
 };
 
 /** One account's entry in {@link AuthProfileStore.accountKindPlaces}. */

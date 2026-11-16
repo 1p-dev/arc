@@ -21,26 +21,55 @@
  * accounts), and the answer says which.
  */
 
-import { type AccountPlace, resolveAccountRoutability, type RoutableKind } from "../../canon/account-routability.js";
+import {
+  type AccountPlace,
+  type AccountYesVia,
+  resolveAccountRoutability,
+  type RoutableKind,
+} from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
 import {
+  billingPhraseOfStoredProfile,
   profileIdsOfProvider,
   readAccountPlace,
   servedKindsOfStoredProfile,
   storedAccountPlace,
 } from "./routability.js";
+import { dropYesInStore, writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 /** What a place write did: whether the account exists, and the models the cascade switched off. */
 export type PlaceWriteResult = { found: boolean; clearedAllowed: string[] };
 
-/** Put one account's place for one kind into the store in hand (the caller holds the lock). `undefined` takes it back to the default. */
+export type { YesSource };
+
+/**
+ * Put one account's place for one kind into the store in hand (the caller holds the lock). `undefined` takes it back
+ * to the default. THE ONE WRITER of the operator's yes too (production sweep, phase 2): a use switched on with `yes`
+ * records who, when, from where and how it bills now; a use moved down or back to the default loses its yes, so
+ * switching it on again asks again; a use switched on without `yes` keeps the yes it has, if any.
+ */
 export function writePlaceInStore(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  place: AccountPlace | undefined,
+  yes?: YesSource,
+): void {
+  writePlaceOnly(store, profileId, kind, place);
+  if (place !== "routable") {
+    dropYesInStore(store, profileId, kind);
+  } else if (yes) {
+    writeYesInStore(store, profileId, kind, yesRecord(yes, billingPhraseOfStoredProfile(store, profileId)));
+  }
+}
+
+function writePlaceOnly(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
@@ -95,6 +124,8 @@ export async function placeAccountForKind(params: {
   profileId: string;
   kind?: RoutableKind;
   place: AccountPlace | undefined;
+  /** The operator's yes, when this write is theirs: recorded with a use switched on. */
+  yes?: YesSource;
   agentDir?: string;
   now?: number;
 }): Promise<PlaceWriteResult> {
@@ -109,7 +140,7 @@ export async function placeAccountForKind(params: {
         return false;
       }
       found = true;
-      writePlaceInStore(store, params.profileId, kind, params.place);
+      writePlaceInStore(store, params.profileId, kind, params.place, params.yes);
       provider = store.profiles[params.profileId]?.provider;
       lastOff =
         params.place === "not_routable" &&
@@ -135,6 +166,8 @@ export async function placeAccountForKind(params: {
 export async function placeAccountForAllowedModel(params: {
   provider: string;
   kind: RoutableKind;
+  /** Where the operator allowed the model: the model-allow card, or the kind page's switch. */
+  via: Extract<AccountYesVia, "model-allow" | "page">;
   agentDir?: string;
   now?: number;
 }): Promise<string | undefined> {
@@ -165,7 +198,7 @@ export async function placeAccountForAllowedModel(params: {
       if (!placed) {
         return false;
       }
-      writePlaceInStore(store, placed, params.kind, "routable");
+      writePlaceInStore(store, placed, params.kind, "routable", { via: params.via, now });
       return true;
     },
   });
@@ -178,6 +211,7 @@ export async function setAccountPlace(params: {
   profileId: string;
   place: AccountPlace;
   kind?: RoutableKind;
+  yes?: YesSource;
   agentDir?: string;
 }): Promise<boolean> {
   return (await placeAccountForKind(params)).found;
@@ -225,7 +259,10 @@ export type ConfirmPlacesResult = {
 export async function confirmAccountPlaces(params: {
   profileId: string;
   places: Partial<Record<RoutableKind, AccountPlace>>;
+  /** Where the operator confirmed: the last step of adding, or the use_for card while that step was open. */
+  via: Extract<AccountYesVia, "add" | "use-for">;
   agentDir?: string;
+  now?: number;
 }): Promise<ConfirmPlacesResult> {
   let found = false;
   let closed = false;
@@ -240,7 +277,7 @@ export async function confirmAccountPlaces(params: {
       for (const kind of servedKindsOfStoredProfile(store, params.profileId)) {
         const chosen = params.places[kind];
         if (chosen) {
-          writePlaceInStore(store, params.profileId, kind, chosen);
+          writePlaceInStore(store, params.profileId, kind, chosen, { via: params.via, now: params.now });
         }
         standing[kind] = readAccountPlace(store, params.profileId, kind) ?? "routable";
       }

@@ -57,7 +57,7 @@ describe("allowing a model places the account it bills for the kind", () => {
     { kind: "judgement" as const, provider: "typesafe", profileId: "typesafe:default" },
   ])("$kind: an account not placed for it is placed", async ({ kind, provider, profileId }) => {
     seed({ [profileId]: { [kind]: "not_routable" } });
-    expect(await placeAccountForAllowedModel({ provider, kind, agentDir: dir })).toBe(profileId);
+    expect(await placeAccountForAllowedModel({ provider, kind, via: "page", agentDir: dir })).toBe(profileId);
     expect(place(profileId, kind)).toBe("routable");
   });
 
@@ -69,7 +69,7 @@ describe("allowing a model places the account it bills for the kind", () => {
       },
       { elevenlabs: ["elevenlabs:second", "elevenlabs:default"] },
     );
-    expect(await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", agentDir: dir })).toBe(
+    expect(await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", via: "page", agentDir: dir })).toBe(
       "elevenlabs:second",
     );
     expect(place("elevenlabs:second", "transcription")).toBe("routable");
@@ -82,7 +82,7 @@ describe("allowing a model places the account it bills for the kind", () => {
       "elevenlabs:second": { transcription: "not_routable" },
     });
     expect(
-      await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", agentDir: dir }),
+      await placeAccountForAllowedModel({ provider: "elevenlabs", kind: "transcription", via: "page", agentDir: dir }),
     ).toBeUndefined();
     expect(place("elevenlabs:second", "transcription")).toBe("not_routable");
   });
@@ -90,10 +90,10 @@ describe("allowing a model places the account it bills for the kind", () => {
   it("leaves a provider with no account, and a fixture provider, alone", async () => {
     seed({});
     expect(
-      await placeAccountForAllowedModel({ provider: "openai", kind: "transcription", agentDir: dir }),
+      await placeAccountForAllowedModel({ provider: "openai", kind: "transcription", via: "page", agentDir: dir }),
     ).toBeUndefined();
     expect(
-      await placeAccountForAllowedModel({ provider: "player-one-test-harness", kind: "chat", agentDir: dir }),
+      await placeAccountForAllowedModel({ provider: "player-one-test-harness", kind: "chat", via: "page", agentDir: dir }),
     ).toBeUndefined();
   });
 });

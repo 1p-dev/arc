@@ -94,6 +94,50 @@ export function placeOfUnstoredKind(facts: { hasStoredPlaces: boolean; canBill: 
 }
 
 /**
+ * Where the operator's yes to one account use came from (Frank, 2026-11-16: the operator's yes to every use that
+ * bills is recorded): the last step of adding the account (or an add that did not hold its uses), a switch on a page,
+ * the use_for card, the model-allow card, the upgrade notice's grant, or the upgrade that recorded every use already
+ * automatic, so no instance changed. Stored data: a value is never renamed.
+ */
+export const ACCOUNT_YES_VIAS = ["add", "page", "use-for", "model-allow", "grant", "upgrade"] as const;
+export type AccountYesVia = (typeof ACCOUNT_YES_VIAS)[number];
+
+export function isAccountYesVia(value: unknown): value is AccountYesVia {
+  return typeof value === "string" && (ACCOUNT_YES_VIAS as readonly string[]).includes(value);
+}
+
+/**
+ * The operator's yes to one account's use for one kind, kept beside its place: who (the operator, or the upgrade that
+ * recorded what was already automatic), when (ms), from where, and how the use billed when they said it.
+ */
+export type AccountYes = {
+  by: "operator" | "upgrade";
+  at: number;
+  via: AccountYesVia;
+  phrase: BillingPhrase;
+};
+
+/**
+ * THE RULE for a use that bills, once an instance keeps the operator's yes (`yesKept`, set by the upgrade that
+ * recorded every use already automatic): an account placed for a use, or never placed, is used automatically for it
+ * only with a recorded yes while the use can bill. Without one it waits for the operator's OK, whatever wrote the
+ * place: a key a path stored with no place, a use switched on by something that is not the operator. A use that
+ * cannot bill needs no yes. Before the records are kept the place alone answers, with `placeOfUnstoredKind` for a
+ * kind an account gained later, so the upgrade holds nothing it did not. `canBill` is asked only when it decides.
+ */
+export function placeWithOperatorYes(facts: {
+  place: AccountPlace | undefined;
+  yesKept: boolean;
+  hasYes: boolean;
+  canBill: () => boolean;
+}): AccountPlace | undefined {
+  if (facts.place === "not_routable" || !facts.yesKept || facts.hasYes) {
+    return facts.place;
+  }
+  return facts.canBill() ? "not_routable" : facts.place;
+}
+
+/**
  * The rule for an account's place for one kind: the stored place (the
  * operator's, or the add-time placement) is the whole answer. `kind` names the
  * use the place was stored for; the reader that found `place` asked for it.

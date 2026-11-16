@@ -166,7 +166,7 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       // Allowed, its account is placed for the kind as well, so the kind's page and Accounts never disagree.
       const placedAccount =
         modelSwitch === "always"
-          ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind })
+          ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind, via: "page" })
           : undefined;
       if (placedAccount) {
         forgetProviderOrders();

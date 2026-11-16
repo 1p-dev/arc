@@ -109,13 +109,13 @@ export async function switchOnAccountUses(
   }
   if (store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined) {
     const places = Object.fromEntries(kinds.map((kind) => [kind, "routable" as const]));
-    const result = await confirmAccountPlaces({ profileId, places, agentDir });
+    const result = await confirmAccountPlaces({ profileId, places, via: "use-for", agentDir });
     if (!result.found) {
       return "gone";
     }
   } else {
     for (const kind of kinds) {
-      if (!(await placeAccountForKind({ profileId, kind, place: "routable", agentDir })).found) {
+      if (!(await placeAccountForKind({ profileId, kind, place: "routable", yes: { via: "use-for" }, agentDir })).found) {
         return "gone";
       }
     }
@@ -159,7 +159,14 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       if (place === null) {
         await clearAccountPlace({ profileId, kind, agentDir });
       } else {
-        const written = await placeAccountForKind({ profileId, kind, place, agentDir });
+        // The operator's switch is their yes; anyone else may only switch on a use that cannot bill, which needs none.
+        const written = await placeAccountForKind({
+          profileId,
+          kind,
+          place,
+          ...(isOperatorCaller(client) ? { yes: { via: "page" as const } } : {}),
+          agentDir,
+        });
         if (!written.found) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
           return;
@@ -235,7 +242,12 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
       }
-      const result = await confirmAccountPlaces({ profileId, places, agentDir: resolvePlayerOneCodingAgentDir() });
+      const result = await confirmAccountPlaces({
+        profileId,
+        places,
+        via: "add",
+        agentDir: resolvePlayerOneCodingAgentDir(),
+      });
       if (!result.found) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
         return;
@@ -290,6 +302,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         profileId,
         kind: "chat",
         place: "routable",
+        yes: { via: "grant" },
         agentDir: resolvePlayerOneCodingAgentDir(),
       });
       if (!written.found) {

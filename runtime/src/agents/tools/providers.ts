@@ -200,6 +200,10 @@ type UsedForRow = {
   reason?: string;
   /** The models of this provider the operator turned off for the kind, on the kind's page: they serve nothing there. */
   turnedOff?: string[];
+  /** Why a use is off: held by the last step, needs_ok (it bills and waits for the operator's yes), plan_covers, placed_off. */
+  why?: string;
+  /** The operator's yes to this use, when recorded: who, when (ms), from where and how it billed then. */
+  allowed?: { by: string; at: number; via: string; phrase: string };
 };
 
 /** An account's Used for answer, as the Accounts page draws it. */
@@ -207,8 +211,17 @@ export type AccountUsedFor = {
   profileId: string;
   /** The last step of adding the account is open: its uses that can bill are held off until the operator confirms them. */
   stepOpen: boolean;
-  rows: Array<UsedForRow & { label: string; billing: string }>;
+  rows: Array<Omit<UsedForRow, "allowed"> & { label: string; billing: string; allowed?: AllowedAnswer }>;
 };
+
+/** The operator's yes as an agent reads it: who said it, on which day, and from where. */
+type AllowedAnswer = { by: string; on: string; via: string };
+
+function allowedAnswer(allowed: UsedForRow["allowed"]): AllowedAnswer | undefined {
+  return allowed && Number.isFinite(allowed.at)
+    ? { by: allowed.by, on: new Date(allowed.at).toISOString(), via: allowed.via }
+    : undefined;
+}
 
 /**
  * What an account is used for, kind by kind: the runtime's own rows
@@ -227,11 +240,15 @@ async function askUsedFor(
     return {
       profileId,
       stepOpen: answer?.stepOpen === true,
-      rows: (answer?.rows ?? []).map((row) => ({
-        ...row,
-        label: isRoutingKind(row.kind) ? ROUTING_KIND_LABELS[row.kind] : row.kind,
-        billing: isBillingPhrase(row.phrase) ? BILLING_PHRASE_LABELS[row.phrase] : row.phrase,
-      })),
+      rows: (answer?.rows ?? []).map(({ allowed, ...row }) => {
+        const yes = allowedAnswer(allowed);
+        return {
+          ...row,
+          label: isRoutingKind(row.kind) ? ROUTING_KIND_LABELS[row.kind] : row.kind,
+          billing: isBillingPhrase(row.phrase) ? BILLING_PHRASE_LABELS[row.phrase] : row.phrase,
+          ...(yes ? { allowed: yes } : {}),
+        };
+      }),
     };
   } catch (error) {
     return { failed: error instanceof Error ? error.message : String(error) };

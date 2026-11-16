@@ -1628,6 +1628,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // The placement is at once, so no turn routes on a key before it has its
       // place; the notice waits for the bell.
       await placeExistingKeys();
+      // Then the operator's yes is kept: once, every use automatic now is recorded as the upgrade's, so nothing
+      // changes, and from then on a use that bills is automatic only with a recorded yes (account-yes-upgrade.ts).
+      const { recordYesForAutomaticUses } = await import("../agents/auth-profiles/account-yes-upgrade.js");
+      await recordYesForAutomaticUses({ log: log.child("account-yes") });
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
     });

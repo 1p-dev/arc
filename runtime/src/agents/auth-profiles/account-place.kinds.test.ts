@@ -217,7 +217,7 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     expect(used.find((row) => row.kind === "chat")?.held).toBeUndefined();
 
     // Closing the step early (nothing confirmed) leaves everything that bills off.
-    expect(await confirmAccountPlaces({ profileId: KEY, places: {}, agentDir })).toMatchObject({
+    expect(await confirmAccountPlaces({ profileId: KEY, places: {}, via: "add", agentDir })).toMatchObject({
       found: true,
       closed: true,
     });
@@ -231,6 +231,7 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     const result = await confirmAccountPlaces({
       profileId: KEY,
       places: { "spoken-replies": "routable", transcription: "routable" },
+      via: "add",
       agentDir,
     });
     expect(result.places).toMatchObject({
@@ -240,7 +241,7 @@ describe("a place stored, switched, cascaded and confirmed, against a real crede
     });
     const store = ensureAuthProfileStore(agentDir);
     expect(readAccountPlace(store, KEY, "judgement")).toBe("not_routable");
-    expect(await confirmAccountPlaces({ profileId: "missing:one", places: {}, agentDir })).toMatchObject({
+    expect(await confirmAccountPlaces({ profileId: "missing:one", places: {}, via: "add", agentDir })).toMatchObject({
       found: false,
     });
   });
