@@ -12,6 +12,7 @@ import { VoiceGroup, VoiceReadout, VoiceSection } from "@/components/voice/Voice
 import { VoiceTranscript, type TranscriptEntry } from "@/components/voice/VoiceTranscript";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import {
@@ -201,6 +202,8 @@ export default function VoicePage() {
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
+  // A new call's chat is filed in the sidebar's project, as a new text chat is (none under All projects).
+  const callProjectId = useProjectOptional()?.scopeProjectId;
   const voiceModels = useVoiceModels();
   // The voice providers' connections (Admin → Accounts): voice keeps no key of its own.
   const {
@@ -440,6 +443,7 @@ export default function VoicePage() {
     const requestData: VoiceStartRequest = {
       ...normaliseForm(form),
       deferPrime: true,
+      ...(callProjectId ? { projectId: callProjectId } : {}),
     };
 
     const validationError = validateVoiceRequest(requestData, voiceModels);
@@ -539,7 +543,7 @@ export default function VoicePage() {
     } finally {
       if (callGenerationRef.current === generation) setBusy(false);
     }
-  }, [endCallResources, ensureClient, form, gateway, ready, refreshStatus, voiceModels]);
+  }, [callProjectId, endCallResources, ensureClient, form, gateway, ready, refreshStatus, voiceModels]);
 
   const toggleMute = useCallback(() => {
     const client = clientRef.current;

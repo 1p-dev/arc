@@ -12,6 +12,8 @@ export interface VoiceStartRequest {
   ttsVoiceId?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
+  /** The project a new call's chat is filed in: the sidebar's, when one is chosen (not All projects). */
+  projectId?: string;
 }
 
 export interface VoiceStartResponse {

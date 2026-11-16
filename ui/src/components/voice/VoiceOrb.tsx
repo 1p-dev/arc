@@ -18,6 +18,7 @@ import {
   useChatModelOptional,
   type SessionOverridesDraft,
 } from "@/contexts/ChatModelContext";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
@@ -521,6 +522,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
 
   const { settings: form, update: updateVoiceSettings } = useVoiceSettings();
+  // A new call's chat is filed in the sidebar's project, as a new text chat is (none under All projects).
+  const callProjectId = useProjectOptional()?.scopeProjectId;
   // Read through a ref inside the client factory: the client is built once per
   // call, and must not be rebuilt just because the mic preference changed
   // (`setInputDevice` applies that to the live call instead).
@@ -751,6 +754,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       ...request,
       sessionKey,
       deferPrime: true,
+      ...(callProjectId ? { projectId: callProjectId } : {}),
       // Route the call through the agent this chat is bound to. Clear the
       // standalone form's speech overrides so the server resolves the whole
       // STT/TTS stack from that agent's validated voice configuration.
@@ -766,7 +770,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           }
         : {}),
     };
-  }, [agentIdOverride, form, sessionKey]);
+  }, [agentIdOverride, callProjectId, form, sessionKey]);
 
   const ensureClient = useCallback((generation: number) => {
     if (clientRef.current) {

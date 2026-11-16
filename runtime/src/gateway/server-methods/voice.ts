@@ -732,6 +732,24 @@ export const voiceHandlers: GatewayRequestHandlers = {
         `voice.session.start ${session.sessionKey} agent=${session.agentId}${session.realtimeMode ? ` realtime=${session.realtimeModel}` : ""}`,
       );
 
+      // A new call's chat belongs to the project it was started from (Frank,
+      // 2026-11-16): the browser sends the sidebar's project, and the chat is
+      // filed there before its first entry, as a new text chat is. A chat that
+      // has started keeps its own project, and a call sent no project (All
+      // projects, an older browser) stays in Default, as before. Filing never
+      // stops the call.
+      const projectId = readVoiceParam(params, "projectId", "project_id");
+      if (!preexistingCall && typeof projectId === "string" && projectId.trim()) {
+        try {
+          const { assignInitialSessionProject } = await import("../../sessions/session-project-change.js");
+          await assignInitialSessionProject(session.sessionKey, projectId.trim());
+        } catch (error) {
+          logVoice.info(
+            `voice.session.start ${session.sessionKey} not filed in its project: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+
       // New UI clients defer the prime until their pending chat-model settings
       // have been applied to this newly-created session. Compatibility callers
       // prime here. Either path uses the typed call-start entry itself as the

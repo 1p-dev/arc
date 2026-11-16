@@ -14,15 +14,24 @@ import { writeKindLists } from "../../agents/routing/store.js";
 import { curatedProviderIds } from "../../catalog/curated-models.js";
 import { placeKindRows } from "../../test-utils/kind-lists.js";
 
-const { getAgentVoiceConfig, connectedVoiceProviders, resolveVoiceCallConnections, startVoiceSession, calls } =
-  vi.hoisted(() => ({
-    getAgentVoiceConfig: vi.fn(),
-    connectedVoiceProviders: vi.fn(),
-    resolveVoiceCallConnections: vi.fn(),
-    startVoiceSession: vi.fn(),
-    // The call a reconnect finds in the registry, when a case is a reconnect.
-    calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
-  }));
+const {
+  getAgentVoiceConfig,
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  startVoiceSession,
+  assignInitialSessionProject,
+  calls,
+} = vi.hoisted(() => ({
+  getAgentVoiceConfig: vi.fn(),
+  connectedVoiceProviders: vi.fn(),
+  resolveVoiceCallConnections: vi.fn(),
+  startVoiceSession: vi.fn(),
+  assignInitialSessionProject: vi.fn(),
+  // The call a reconnect finds in the registry, when a case is a reconnect.
+  calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
+}));
+
+vi.mock("../../sessions/session-project-change.js", () => ({ assignInitialSessionProject }));
 
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession: vi.fn(async () => undefined) }));
@@ -69,10 +78,10 @@ const { voiceHandlers } = await import("./voice.js");
 
 type Outcome = { ok: boolean; error?: { code?: string; message?: string } };
 
-async function start(): Promise<Outcome> {
+async function start(extra: Record<string, unknown> = {}): Promise<Outcome> {
   let outcome: Outcome = { ok: false };
   await voiceHandlers["voice.session.start"]({
-    params: { agentId: "main", sessionKey: "agent:main:aa:live-voice" },
+    params: { agentId: "main", sessionKey: "agent:main:aa:live-voice", ...extra },
     respond(success: boolean, _payload?: unknown, failure?: Outcome["error"]) {
       outcome = { ok: success, error: failure };
     },
@@ -98,7 +107,29 @@ beforeEach(async () => {
     sessionKey: "agent:main:aa:live-voice",
     callId: "call-1",
   }));
+  assignInitialSessionProject.mockReset().mockResolvedValue({});
   await placeKindRows({});
+});
+
+describe("the project a call's chat is filed in (Frank, 2026-11-16)", () => {
+  it("files a new call's chat in the project it was started from", async () => {
+    expect((await start({ projectId: "generation-one" })).ok).toBe(true);
+    expect(assignInitialSessionProject).toHaveBeenCalledWith("agent:main:aa:live-voice", "generation-one");
+  });
+
+  it("leaves a call with no project, and a reconnect, where they are", async () => {
+    expect((await start()).ok).toBe(true);
+    expect(assignInitialSessionProject).not.toHaveBeenCalled();
+    calls.existing = { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" };
+    expect((await start({ projectId: "generation-one" })).ok).toBe(true);
+    expect(assignInitialSessionProject).not.toHaveBeenCalled();
+  });
+
+  it("starts the call when the chat cannot be filed, as for a chat that has started in another project", async () => {
+    assignInitialSessionProject.mockRejectedValue(new Error("session_already_started_use_set_project"));
+    expect((await start({ projectId: "generation-one" })).ok).toBe(true);
+    expect(startVoiceSession).toHaveBeenCalled();
+  });
 });
 
 describe("a call for an agent with no voice of its own", () => {
