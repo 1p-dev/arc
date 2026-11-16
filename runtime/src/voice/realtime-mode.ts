@@ -260,7 +260,7 @@ export function fastVoiceHandling(agentName: string, withTools: boolean, endCall
     "- Keep replies short and spoken: no lists, headings or markdown.",
     ...fastVoiceAnswering(agentName, withTools),
     withTools
-      ? `- Never make up a fact, a name, a number, or something ${agentName} did. When you do not know, ask ${agentName} with ask_agent.`
+      ? `- Never make up a fact, a name, a number, or something ${agentName} did. When you do not know, ask ${agentName} with ask_agent, rather than telling the caller to find it out themselves.`
       : `- Say plainly when you do not know. Never make up a fact, a name, a number, or something ${agentName} did.`,
     ...(withTools
       ? [
@@ -279,6 +279,7 @@ function localTimeIn(timeZone: string, now: Date): string | undefined {
       weekday: "long",
       day: "numeric",
       month: "long",
+      year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
     }).format(now);
@@ -288,20 +289,40 @@ function localTimeIn(timeZone: string, now: Date): string | undefined {
 }
 
 /**
+ * The date and time when the call was set up, given on every call: the time
+ * is not private (ARC for Frank, 2026-11-16, after a call that told the caller
+ * to check their own clock). It is in the operator's zone (the card's, or
+ * their browser's marked as a hint) wherever the agent's own prompt may read
+ * it, and otherwise in UTC, never the server's zone ("the system timezone is
+ * cloud hosted usually", operator, 2026-09-23; `operatorTimeZoneForTurn`).
+ */
+function callTimeSection(params: { agentId: string; sessionKey: string; now: Date }): string {
+  const withheld = withholdsOperatorFacts({ agentId: params.agentId, sessionKey: params.sessionKey || undefined });
+  const zone = withheld ? undefined : resolveOperatorTimeZone();
+  const localTime = zone ? localTimeIn(zone.timeZone, params.now) : undefined;
+  const line =
+    zone && localTime
+      ? zone.source === "card"
+        ? `When this call was set up it was ${localTime} for the caller (${zone.timeZone}).`
+        : `When this call was set up it was about ${localTime} for the caller, by their browser's zone (${zone.timeZone}), which their card does not confirm.`
+      : `When this call was set up it was ${localTimeIn("UTC", params.now)} UTC. You are not given the caller's own time zone, so say a time is UTC when you give it.`;
+  return ["## The date and time", `${line} Answer the date and time from this, without a tool.`].join("\n\n");
+}
+
+/**
  * Who the caller is, from their contact card, as the agent's own prompt has it
- * (`agents/prompt/operator-section.ts`): the name, the local time in their
- * zone (the card's, or their browser's marked as a hint), and the card's
- * notes for agents, up to `notesMax`. Where the agent's prompt withholds the
- * card (a sandboxed agent, a chat hosted for another instance, whose speaker
- * may be somebody else), it says only who the operator is, as that prompt
- * does, or nothing. Nothing else from memory is given.
+ * (`agents/prompt/operator-section.ts`): the name and the card's notes for
+ * agents, up to `notesMax`; the date and time are `callTimeSection`'s. Where
+ * the agent's prompt withholds the card (a sandboxed agent, a chat hosted for
+ * another instance, whose speaker may be somebody else), it says only who the
+ * operator is, as that prompt does, or nothing. Nothing else from memory is
+ * given.
  */
 function contactCardSection(params: {
   agentId: string;
   sessionKey: string;
   agentName: string;
   withTools: boolean;
-  now: Date;
   notesMax: number;
 }): string {
   const facts = readOperatorCardFacts();
@@ -313,15 +334,6 @@ function contactCardSection(params: {
       ? `You are talking with ${facts.name}, the operator of this instance. Call them by the name they go by.`
       : "You are talking with the operator of this instance. Their name is not on their contact card yet.",
   ];
-  const zone = resolveOperatorTimeZone();
-  const localTime = zone ? localTimeIn(zone.timeZone, params.now) : undefined;
-  if (zone && localTime) {
-    lines.push(
-      zone.source === "card"
-        ? `When this call was set up it was ${localTime} for them (${zone.timeZone}).`
-        : `When this call was set up it was about ${localTime} for them, by their browser's zone (${zone.timeZone}), which their card does not confirm.`,
-    );
-  }
   const notes = facts?.agentNotes?.trim();
   if (notes && params.notesMax >= MIN_PART_CHARS) {
     lines.push(`From their contact card:\n\n${clip(masked(notes), params.notesMax)}`);
@@ -404,6 +416,7 @@ export async function buildRealtimeVoiceInstructions(params: {
       withTools,
     }),
     fastVoiceHandling(agentName, withTools, params.endCall === true),
+    callTimeSection({ agentId: params.agentId, sessionKey, now: params.now ?? new Date() }),
   ];
   // The card's notes get what the rest of the fixed part leaves, up to their
   // own ceiling, with room kept for the card's other lines.
@@ -417,7 +430,6 @@ export async function buildRealtimeVoiceInstructions(params: {
     sessionKey,
     agentName,
     withTools,
-    now: params.now ?? new Date(),
     notesMax,
   });
   const recent = params.context ? recentChatSection(params.context, agentName, withTools) : "";

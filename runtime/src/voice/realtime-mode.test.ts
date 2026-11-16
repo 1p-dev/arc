@@ -345,6 +345,9 @@ describe("what the Realtime session is told", () => {
     expect(text).not.toContain("Answer who they are");
     expect(text).not.toContain("Private detail.");
     expect(text).not.toContain("Europe/Malta");
+    // The date and time are not private: given in UTC, never the operator's zone or the server's.
+    expect(text).toContain("## The date and time");
+    expect(text).toMatch(/When this call was set up it was [^.]+ UTC\. You are not given the caller's own time zone/);
 
     // With no name on the card, nothing about the operator at all.
     cardFacts.readOperatorCardFacts.mockReturnValue({ agentNotes: "Private detail." });
@@ -453,13 +456,16 @@ describe("what the Realtime session is told", () => {
   });
 
   it("hands what the voice does not know to the agent with tools, and passes nothing on without", () => {
-    expect(fastVoiceHandling("Ada", true)).toContain("When you do not know, ask Ada with ask_agent.");
+    // What it cannot see goes to the agent; the caller is never sent off to find it out (ARC for Frank, 2026-11-16).
+    expect(fastVoiceHandling("Ada", true)).toContain(
+      "When you do not know, ask Ada with ask_agent, rather than telling the caller to find it out themselves.",
+    );
     expect(fastVoiceHandling("Ada", true)).toContain("repeat it back and wait for a clear yes");
     expect(fastVoiceHandling("Ada", false)).toContain("Say plainly when you do not know.");
     expect(fastVoiceHandling("Ada", false)).not.toContain("pass on");
   });
 
-  it("tells the voice who the caller is from their card, with their local time, and to answer that without a tool", async () => {
+  it("tells the voice who the caller is from their card, and the date and time on every call, to answer without a tool", async () => {
     cardFacts.readOperatorCardFacts.mockReturnValue({ name: "contributor", agentNotes: "Goes by Frank." });
     timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
     const now = new Date("2026-11-15T21:30:00Z");
@@ -468,7 +474,9 @@ describe("what the Realtime session is told", () => {
     expect(withTools).toContain("## Who you are talking to");
     expect(withTools).toContain("You are talking with contributor, the operator of this instance.");
     expect(withTools).toContain("Goes by Frank.");
-    expect(withTools).toContain("Sunday 15 November at 22:30 for them (Europe/Malta)");
+    expect(withTools).toContain(
+      "## The date and time\n\nWhen this call was set up it was Sunday, 15 November 2026 at 22:30 for the caller (Europe/Malta). Answer the date and time from this, without a tool.",
+    );
     expect(withTools).toContain(
       "Answer who they are from this card, without a tool. Anything else about them goes to Ada with ask_agent.",
     );
@@ -482,12 +490,22 @@ describe("what the Realtime session is told", () => {
     const hinted = await buildRealtimeVoiceInstructions({ agentId: "ada", now });
     expect(hinted).toContain("by their browser's zone (Europe/Malta), which their card does not confirm");
 
-    // No card at all still says who is calling, and no zone means no time line.
+    // No card at all still says who is calling, and no zone still gives the time, in UTC, saying so.
     cardFacts.readOperatorCardFacts.mockReturnValue(undefined);
     timeZone.resolveOperatorTimeZone.mockReturnValue(undefined);
     const bare = await buildRealtimeVoiceInstructions({ agentId: "ada", now });
     expect(bare).toContain("Their name is not on their contact card yet.");
-    expect(bare).not.toContain("When this call was set up");
+    expect(bare).toContain(
+      "When this call was set up it was Sunday, 15 November 2026 at 21:30 UTC. You are not given the caller's own time zone, so say a time is UTC when you give it.",
+    );
+
+    // Wherever the agent's own prompt withholds the card, the time is still given, in UTC, not the operator's zone.
+    timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
+    operator.withholdsOperatorFacts.mockReturnValue(true);
+    const withheld = await buildRealtimeVoiceInstructions({ agentId: "jailed", withTools: true, now });
+    expect(withheld).toContain("When this call was set up it was Sunday, 15 November 2026 at 21:30 UTC.");
+    expect(withheld).not.toContain("Europe/Malta");
+    expect(withheld).not.toContain("22:30");
   });
 
   it("masks secrets in the agent's files and the card's notes", async () => {
