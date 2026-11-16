@@ -74,7 +74,7 @@ type GatewayCaller = typeof callGateway;
 
 const SESSIONS_LIST_DESCRIPTION =
   "Lists sessions. By default your own tree: the sessions below you (the ones you started, and theirs) at " +
-  "every depth, one line each with its state, and how many are running. `scope: \"instance\"` lists every " +
+  'every depth, one line each with its state, and how many are running. `scope: "instance"` lists every ' +
   "session you may see instead, for finding a chat elsewhere by its title or time; it is refused where your " +
   "visibility is your own tree. `full: true` returns every field of each row as JSON (model, token counts, " +
   "cost, `transcriptPath`, child sessions); `messageLimit` implies it. " +

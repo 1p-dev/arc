@@ -2,7 +2,7 @@ import { readStringArrayParam } from "./common.js";
 import { readSessionsListScope, type SessionsListScope } from "./sessions-list-scope.js";
 
 /** The kinds `sessions_list` can filter on, as `classifySessionKind` names them. */
-const LISTABLE_KINDS = ["main", "group", "cron", "hook", "node", "other"];
+const LISTABLE_KINDS = new Set(["main", "group", "cron", "hook", "node", "other"]);
 
 /** The most messages one row attaches. */
 const SESSIONS_LIST_MAX_MESSAGES = 20;
@@ -52,7 +52,7 @@ export function readSessionsListParams(
 ): SessionsListParams {
   const kinds = (readStringArrayParam(params, "kinds") ?? [])
     .map((value) => value.trim().toLowerCase())
-    .filter((value) => LISTABLE_KINDS.includes(value));
+    .filter((value) => LISTABLE_KINDS.has(value));
   const messageLimit = Math.min(wholeNumber(params.messageLimit, 0) ?? 0, SESSIONS_LIST_MAX_MESSAGES);
   return {
     scope: readSessionsListScope(params.scope),
