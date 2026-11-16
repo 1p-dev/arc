@@ -129,6 +129,7 @@ Each account serves some kinds (Chat, Decisions, Web search, Making images, Desc
 - A model allowed for a kind ("Use automatically" on its page, or the `model-allow` card) places its account for that kind too, so a kind's page and Accounts agree; one allowed before that, on an account that bills, says `needs-ok` instead of being used.
 - **Data terms.** When you connect or switch on a paying or outside provider, tell the operator what it will receive (the card's "Your data" line says it per kind) and point them to the provider's own pages: the catalogue's `terms` and `dataUse` links (the card shows them), or its help pages. If you can fetch a page, quote only what it says, with the link. Never state a provider's terms as fact from memory; with no page known, say "check <provider>'s terms".
 - A subscription, an included account and a free provider are used automatically for every kind they serve. An API key starts only when picked for a kind a plan already covers.
+- **A use an account gained later waits for the yes.** When a key's provider starts serving a kind after the key's places were stored (a catalogue update, a new call voice), that use is off (its Used for row reads off) and nothing uses it by itself until the operator switches it on or answers `use_for`'s card. An account stored before Used for existed, with no places at all, keeps the old answer. The gateway counts them at boot (`evt=account_kinds_gained`).
 
 ## Connecting a provider for the operator
 
