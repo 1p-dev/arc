@@ -55,8 +55,7 @@ function copyRow(overrides: Record<string, unknown> = {}): Record<string, unknow
       lastViewedAt: null,
       operatorLabel: "name",
       live: false,
-      includeFiles: false,
-      files: null,
+      files: [],
     },
     ...overrides,
   });
@@ -174,8 +173,6 @@ describe("a read-only copy", () => {
         expiresInDays: 7,
         operatorLabel: "operator",
         live: false,
-        includeFiles: false,
-        files: null,
       },
     ]);
   });
@@ -222,11 +219,11 @@ describe("a read-only copy", () => {
   });
 
   it("a Copy with something waiting names it, and fills Update copy", async () => {
-    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), operatorLabel: "operator", includeFiles: true, waitingFor: ["operator_name", "files"] } })]);
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), operatorLabel: "operator", waitingFor: ["operator_name"] } })]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
     expect(dialog.querySelector("[data-share-copy-pending]")).toHaveTextContent(
-      "Waiting for Update copy: your name and files. Update copy shows them, with the chat as it is now.",
+      "Waiting for Update copy: your name. Update copy shows them, with the chat as it is now.",
     );
     expect(within(dialog).getByRole("button", { name: "Update copy" }).className).toContain("bg-primary");
   });
@@ -392,33 +389,35 @@ describe("Copy or Live, and the files", () => {
     expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { live: false } }]);
   });
 
-  it("Include files offers the chat's files, the ones in its tabs ticked, and a tick picks them", async () => {
-    gatewayWith([], [], {
-      "shares.readonly.files": () => ({
-        ok: true,
-        files: [
-          { workspaceId: "ws-1", path: "docs/plan.md", name: "plan.md", source: "tab", inPanel: true },
-          { workspaceId: "ws-1", path: "out/report.pdf", name: "report.pdf", source: "agent", inPanel: false },
-        ],
-      }),
-      "shares.create": () => ({ ok: true, share: copyRow(), link: COPY_LINK }),
-    });
+  it("a new copy has no file picking: it says the chat's shared files go with it", async () => {
+    gatewayWith([], []);
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Include files" }));
-    const plan = await within(dialog).findByRole("checkbox", { name: "Offer plan.md" });
-    expect(plan).toHaveAttribute("aria-checked", "true");
-    expect(within(dialog).getByRole("checkbox", { name: "Offer report.pdf" })).toHaveAttribute("aria-checked", "false");
-    expect(dialog).toHaveTextContent("The files open in this chat's tabs, as they change.");
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Offer report.pdf" }));
+    expect(within(dialog).queryByRole("switch", { name: "Include files" })).toBeNull();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(dialog.querySelector("[data-share-copy-files-line]")).toHaveTextContent(
+      "Readers can open the chat's shared files: the ones open in its tabs and the ones the agent links.",
+    );
+  });
+
+  it("an existing copy lists its shared files, and Don't share or Share saves the list at once", async () => {
+    const files = [
+      { id: "plan-id", name: "plan.md", excluded: false },
+      { id: "notes-id", name: "notes.txt", excluded: true },
+    ];
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), files } })]);
+    const dialog = await openDialog();
+    await within(dialog).findByText(COPY_LINK);
+    const rows = [...dialog.querySelectorAll("[data-share-copy-file]")];
+    expect(rows.map((row) => row.textContent)).toEqual(["plan.mdDon't share", "notes.txtNot sharedShare"]);
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Make link" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Don't share plan.md" }));
     });
-    expect(state.gateway.calls("shares.create")[0]).toMatchObject({
-      includeFiles: true,
-      files: [
-        { workspaceId: "ws-1", path: "docs/plan.md" },
-        { workspaceId: "ws-1", path: "out/report.pdf" },
-      ],
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Share notes.txt" }));
     });
+    expect(state.gateway.calls("shares.update")).toEqual([
+      { shareId: COPY_ID, readonly: { excluded: ["notes-id", "plan-id"] } },
+      { shareId: COPY_ID, readonly: { excluded: [] } },
+    ]);
   });
 });

@@ -67,8 +67,7 @@ export const SHARES_RPC_METHODS = {
   send: "shares.send",
   wake: "shares.wake",
   sendsList: "shares.sends.list",
-  /** A read-only copy: the chat's files the dialog offers to include, and a signed-in reader's way in. */
-  readonlyFiles: "shares.readonly.files",
+  /** A read-only copy: a signed-in reader's way in. */
   readonlySignin: "shares.readonly.signin",
 } as const;
 export type SharesRpcMethod = (typeof SHARES_RPC_METHODS)[keyof typeof SHARES_RPC_METHODS];
@@ -79,7 +78,6 @@ export const SHARES_READ_RPC_METHODS: readonly SharesRpcMethod[] = [
   SHARES_RPC_METHODS.get,
   SHARES_RPC_METHODS.requestsList,
   SHARES_RPC_METHODS.sendsList,
-  SHARES_RPC_METHODS.readonlyFiles,
   SHARES_RPC_METHODS.readonlySignin,
 ];
 
@@ -359,14 +357,17 @@ export type ReadonlyShareViewSlot = {
   operatorLabel: "name" | "operator";
   /** Live follows the chat after each turn; false is a snapshot until Update copy. */
   live: boolean;
-  includeFiles: boolean;
-  /** The files offered for preview, or null for the chat's own file tabs. */
-  files: Array<{ workspaceId: string; path: string }> | null;
+  /**
+   * The chat's shared files the copy offers (its file tabs and the files its
+   * agent links), by id and name, each with whether the operator does not
+   * share it: hidden from readers and refused, until shared again.
+   */
+  files: Array<{ id: string; name: string; excluded: boolean }>;
   /**
    * What a Copy's settings show readers that its snapshot does not yet, each
    * waiting for Update copy (`readonly/retake-rule.ts`); empty when nothing waits.
    */
-  waitingFor: Array<"operator_name" | "files">;
+  waitingFor: Array<"operator_name">;
 };
 
 export type ShareView = {

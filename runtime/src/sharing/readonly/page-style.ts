@@ -3,7 +3,7 @@
  * `index.css`: the warm neutral page and card, the near-black primary, 16px
  * corners, light and dark by the reader's setting). Inline and fixed, so the
  * page's Content-Security-Policy allows exactly this text by its hash and no
- * other style, and no script at all.
+ * other style.
  */
 
 import { createHash } from "node:crypto";
@@ -56,7 +56,25 @@ a.back{display:inline-block;font-size:12px;color:var(--muted-fg);text-decoration
 .follow .pill.on{opacity:1;visibility:visible;transform:none;transition:opacity .18s cubic-bezier(.22,1,.36,1),transform .18s cubic-bezier(.22,1,.36,1)}
 .follow .pill:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
 .follow .note{pointer-events:auto;margin:0;max-width:min(36rem,100%);font-size:13px;color:var(--fg);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px 14px;box-shadow:var(--shadow);text-align:center}
-@media (prefers-reduced-motion:reduce){.follow .pill,.follow .pill.on{transition:none;transform:none}}
+.viewer{position:fixed;z-index:10;display:flex;flex-direction:column;background:var(--bg);opacity:0;transition:opacity .2s cubic-bezier(.22,1,.36,1),transform .2s cubic-bezier(.22,1,.36,1)}
+.viewer[hidden]{display:none}
+.viewer.on{opacity:1;transform:none}
+.viewer-bar{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--border);background:var(--card)}
+.viewer-tabs{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto}
+.viewer-tab{display:inline-flex;align-items:center;gap:6px;max-width:16rem;flex:none;font:500 13px/1.2 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--muted-fg);background:none;border:0;border-radius:8px;padding:6px 8px 6px 10px;cursor:pointer}
+.viewer-tab span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.viewer-tab .x{font-size:15px;line-height:1;opacity:.6}
+.viewer-tab[aria-selected=true]{color:var(--fg);background:var(--muted)}
+.viewer-tab:hover .x{opacity:1}
+.viewer-close{flex:none;width:32px;height:32px;font-size:20px;line-height:1;color:var(--muted-fg);background:none;border:0;border-radius:8px;cursor:pointer}
+.viewer-close:hover,.viewer-tab:hover{background:var(--muted);color:var(--fg)}
+.viewer-tab:focus-visible,.viewer-close:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}
+.viewer-body{flex:1;min-height:0;overflow:auto;padding:16px}
+.viewer-body .preview>.files{margin:0 0 16px}
+.viewer-body .images img{max-width:100%}
+@media (min-width:1100px){.viewer{top:0;right:0;bottom:0;width:min(46vw,720px);border-left:1px solid var(--border);transform:translateX(32px)}body.viewing{padding-right:min(46vw,720px)}body.viewing .follow{right:min(46vw,720px)}}
+@media (max-width:1099.98px){.viewer{inset:0;transform:translateY(32px)}body.viewing{overflow:hidden}}
+@media (prefers-reduced-motion:reduce){.follow .pill,.follow .pill.on,.viewer,.viewer.on{transition:none;transform:none}}
 `.trim();
 
 /** The CSP source that allows exactly this stylesheet. */

@@ -1010,7 +1010,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `shares.join` | `operator.write` |  | `sharing/rpc.ts` |  |
 | `shares.leave` | `operator.write` |  | `sharing/rpc.ts` |  |
 | `shares.list` | `operator.read` |  | `sharing/rpc.ts` |  |
-| `shares.readonly.files` | `operator.read` |  | `sharing/rpc.ts` |  |
 | `shares.readonly.signin` | `operator.read` |  | `sharing/rpc.ts` |  |
 | `shares.requests.answer` | `operator.write` |  | `sharing/rpc.ts` |  |
 | `shares.requests.list` | `operator.read` |  | `sharing/rpc.ts` |  |

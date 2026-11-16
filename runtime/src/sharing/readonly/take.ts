@@ -23,7 +23,7 @@ import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
 import { readonlyFileId } from "./file-id.js";
-import { admitReadonlyFiles, panelFilePicks } from "./files.js";
+import { admitReadonlyFiles, linkedFilePicks, panelFilePicks } from "./files.js";
 import { buildReadonlyItems, readonlyAgentMessagesOf } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
 import {
@@ -36,6 +36,7 @@ import {
   READONLY_SNAPSHOT_MAX_BYTES,
   type ReadonlyAgentMessages,
   type ReadonlyFilePick,
+  type ReadonlyOfferedFile,
   type ReadonlyOperatorLabel,
   type ReadonlySnapshot,
 } from "./types.js";
@@ -49,9 +50,6 @@ export type TakeReadonlyInput = {
   title?: string;
   /** Live: the page follows the chat, and says so. */
   live?: boolean;
-  /** Offer files for preview: these picks, or the chat's file tabs when null. */
-  includeFiles?: boolean;
-  files?: readonly ReadonlyFilePick[] | null;
   now: number;
 };
 
@@ -66,9 +64,9 @@ export type TakeReadonlyDeps = {
   workspaceRoot?: (workspaceId: string) => Promise<string | null>;
   /** Throws when the copied chat's agent may not use an upload; the check `chat.send` makes by default. */
   access?: (ref: { workspaceId: string; path: string }) => Promise<void>;
-  /** The chat's file tabs now, for "Include files" with no picks. */
+  /** The chat's file tabs now: the first of the files the copy offers. */
   panelFiles?: (sessionKey: string, now: number) => ReadonlyFilePick[];
-  /** The files share's admission of a picked file. */
+  /** The files share's admission of each file the copy would offer. */
   admitFiles?: (
     picks: readonly ReadonlyFilePick[],
     caller: { agentId: string; sessionKey: string },
@@ -120,7 +118,13 @@ function operatorNameFor(input: TakeReadonlyInput, deps: TakeReadonlyDeps): stri
   return external ? `${external[0]?.toUpperCase() ?? ""}${external.slice(1)}` : deps.operatorName();
 }
 
-export type TakenReadonly = { takenAt: number; messages: number; title: string };
+export type TakenReadonly = {
+  takenAt: number;
+  messages: number;
+  title: string;
+  /** The files the snapshot offers, by id and name, for the dialog's list. */
+  offered: ReadonlyOfferedFile[];
+};
 
 /** Take the copy's snapshot now and put it in place, or refuse with nothing changed. */
 export async function takeReadonlySnapshot(
@@ -142,23 +146,26 @@ export async function takeReadonlySnapshot(
     { mask, agentNameOf: deps.agentName },
   );
   const title = mask(input.title?.trim() || deps.chatTitle(input.sessionKey) || `Chat with ${agentName}`).slice(0, 200);
-  // "Include files": each picked file, admitted as a files share admits one, after the messages' own files.
+  // The chat's shared files: its file tabs, then the files the agent links, each admitted as a files
+  // share admits one, after the messages' own files. Which of them the operator does not share is the
+  // route's to apply at each request (`excluded`), never the snapshot's.
   const shared: number[] = [];
-  if (input.includeFiles) {
-    const picks = input.files ?? (deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now);
-    const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
-      agentId: input.agentId,
-      sessionKey: input.sessionKey,
+  const picks = [
+    ...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now),
+    ...linkedFilePicks(messages),
+  ];
+  const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
+    agentId: input.agentId,
+    sessionKey: input.sessionKey,
+  });
+  for (const pick of admitted) {
+    const name = pick.path.split("/").filter(Boolean).at(-1) ?? pick.path;
+    shared.push(built.files.length);
+    built.files.push({
+      kind: "ref",
+      ref: { workspaceId: pick.workspaceId, path: pick.path, fileName: name, mimeType: "", size: 0 },
+      name: mask(name),
     });
-    for (const pick of admitted) {
-      const name = pick.path.split("/").filter(Boolean).at(-1) ?? pick.path;
-      shared.push(built.files.length);
-      built.files.push({
-        kind: "ref",
-        ref: { workspaceId: pick.workspaceId, path: pick.path, fileName: name, mimeType: "", size: 0 },
-        name: mask(name),
-      });
-    }
   }
   const { stage, filesDir } = await openReadonlyStage(input.localId);
   try {
@@ -192,7 +199,11 @@ export async function takeReadonlySnapshot(
       return { ok: false, code: "too_large", message: "This chat is too long to copy." };
     }
     await commitReadonlyStage(input.localId, stage);
-    return { ok: true, taken: { takenAt: input.now, messages: built.items.length, title } };
+    const offered = shared.flatMap((index) => {
+      const file = files[index];
+      return file && !file.left && file.id ? [{ id: file.id, name: file.name }] : [];
+    });
+    return { ok: true, taken: { takenAt: input.now, messages: built.items.length, title, offered } };
   } catch (error) {
     await discardReadonlyStage(stage);
     throw error;

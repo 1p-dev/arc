@@ -52,8 +52,7 @@ const COPY = {
     lastViewedAt: null,
     operatorLabel: "name",
     live: false,
-    includeFiles: true,
-    files: null,
+    files: [{ id: "plan-id", name: "plan.md", excluded: false }],
   },
 };
 

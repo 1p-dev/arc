@@ -100,6 +100,9 @@ export type ShareView = {
   readonlyCopy?: ReadonlyCopySlot;
 };
 
+/** A file a read-only copy offers: its address on the page, its name, and whether the operator does not share it. */
+export type ReadonlyCopyFile = { id: string; name: string; excluded: boolean };
+
 /** A read-only copy of a chat: when it was taken, what it holds and how often it was read. Never its link. */
 export type ReadonlyCopySlot = {
   takenAt: number | null;
@@ -109,9 +112,8 @@ export type ReadonlyCopySlot = {
   operatorLabel: "name" | "operator";
   /** Live follows the chat after each turn; false is a snapshot until Update copy. */
   live: boolean;
-  includeFiles: boolean;
-  /** The files picked for preview, or null for the chat's own file tabs as they change. */
-  files: Array<{ workspaceId: string; path: string }> | null;
+  /** The chat's shared files the copy offers, each with whether the operator does not share it. */
+  files: ReadonlyCopyFile[];
   /** What a Copy's settings show readers that its snapshot does not yet, each waiting for Update copy. */
   waitingFor: ReadonlyWaitingPart[];
 };
@@ -126,15 +128,14 @@ export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
     lastViewedAt: readFinite(row.lastViewedAt),
     operatorLabel: row.operatorLabel === "operator" ? "operator" : "name",
     live: row.live === true,
-    includeFiles: row.includeFiles === true,
     files: Array.isArray(row.files)
       ? row.files.flatMap((item) => {
           const file = asRow(item);
-          const workspaceId = file ? readId(file.workspaceId) : null;
-          const path = file ? readId(file.path) : null;
-          return workspaceId && path ? [{ workspaceId, path }] : [];
+          const id = file ? readId(file.id) : null;
+          const name = file && typeof file.name === "string" ? file.name : null;
+          return id && name ? [{ id, name, excluded: file?.excluded === true }] : [];
         })
-      : null,
+      : [],
     waitingFor: Array.isArray(row.waitingFor)
       ? READONLY_WAITING_PARTS.filter((part) => (row.waitingFor as unknown[]).includes(part))
       : [],

@@ -31,26 +31,31 @@ export const READONLY_LIVE_REFRESH_MS = 15_000;
 export const READONLY_LIVE_POLL_MS = 10_000;
 /** How often a Live page reloads itself when its reader's browser runs no script (a `<noscript>` meta refresh). */
 export const READONLY_LIVE_PAGE_REFRESH_SECONDS = 20;
-/** The most files a copy offers for preview. */
+/** The most files a copy offers: the chat's file tabs and the files its agent links, in that order. */
 export const READONLY_SHARED_FILES_MAX = 50;
 
-/** A file the operator picked to offer for preview, by its workspace path. */
+/** A workspace file a copy may offer, by its workspace and path (never shown to a reader). */
 export type ReadonlyFilePick = { workspaceId: string; path: string };
 
 /**
  * The settings that change what a copy holds, beyond the chat itself
  * (`retake-rule.ts`): on a Copy, one that shows readers less applies to the
  * stored snapshot at once, and one that shows them more waits for Update copy.
- * Who may open it and how long its link works are read at each request instead.
+ * Who may open it, how long its link works and which files are not shared are
+ * read at each request instead.
  */
 export type ReadonlyContentSettings = {
   operatorLabel: ReadonlyOperatorLabel;
-  includeFiles: boolean;
-  files: ReadonlyFilePick[] | null;
 };
 
+/** A file a copy offers, as the dialog lists it: its address on the page and its name. */
+export type ReadonlyOfferedFile = { id: string; name: string };
+
+/** The most files a copy's operator may mark as not shared. */
+export const READONLY_EXCLUDED_MAX = 500;
+
 /** What a Copy's settings show that its snapshot does not yet: each waits for Update copy. UI copy pinned by the parity test. */
-export const READONLY_WAITING_PARTS = ["operator_name", "files"] as const;
+export const READONLY_WAITING_PARTS = ["operator_name"] as const;
 export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
 
 export const READONLY_STATES = ["active", "ended", "expired"] as const;

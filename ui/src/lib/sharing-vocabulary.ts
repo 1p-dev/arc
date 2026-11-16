@@ -54,7 +54,6 @@ export const SHARES_RPC_METHODS = {
   send: "shares.send",
   wake: "shares.wake",
   sendsList: "shares.sends.list",
-  readonlyFiles: "shares.readonly.files",
   readonlySignin: "shares.readonly.signin",
 } as const;
 

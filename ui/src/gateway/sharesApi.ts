@@ -149,36 +149,14 @@ export async function updateShare(gateway: SharesGateway, shareId: string, patch
   return shareOrThrow(await call(gateway, M.update, { shareId, ...patch }));
 }
 
-/** How a read-only copy is taken: what it shows, whether it follows the chat, its files. */
+/** How a read-only copy is taken: what it shows and whether it follows the chat. */
 export type ReadonlyCopySettings = {
   operatorLabel: "name" | "operator";
   live: boolean;
-  includeFiles: boolean;
-  /** The files picked for preview, or null for the chat's own file tabs as they change. */
-  files: Array<{ workspaceId: string; path: string }> | null;
 };
 
-/** A file of the chat a copy may offer for preview. */
-export type ReadonlyFileCandidate = {
-  workspaceId: string;
-  path: string;
-  name: string;
-  source: "tab" | "attachment" | "agent";
-  /** Open in the chat's tabs now: offered when nothing is picked. */
-  inPanel: boolean;
-};
-
-/** The chat's files a read-only copy may offer: its tabs, its attachments and the files its agent wrote. */
-export async function listReadonlyFiles(gateway: SharesGateway, sessionKey: string): Promise<ReadonlyFileCandidate[]> {
-  const answer = await call(gateway, M.readonlyFiles, { sessionKey });
-  return readRows(answer.files, (row) => {
-    const workspaceId = typeof row.workspaceId === "string" ? row.workspaceId : "";
-    const path = typeof row.path === "string" ? row.path : "";
-    if (!workspaceId || !path) return null;
-    const source = row.source === "attachment" || row.source === "agent" ? row.source : "tab";
-    return { workspaceId, path, name: typeof row.name === "string" ? row.name : path, source, inPanel: row.inPanel === true };
-  });
-}
+/** A change to an existing copy: its settings, or the ids of its files the operator does not share. */
+export type ReadonlyCopyChange = Partial<ReadonlyCopySettings> & { excluded?: string[] };
 
 /** For a copy open only to people signed in here: the path, with a one-time code, this browser goes to. */
 export async function readonlySigninPath(gateway: SharesGateway, token: string): Promise<string | null> {
@@ -191,7 +169,7 @@ export async function readonlySigninPath(gateway: SharesGateway, token: string):
 export async function updateReadonlyCopy(
   gateway: SharesGateway,
   shareId: string,
-  settings: Partial<ReadonlyCopySettings> = {},
+  settings: ReadonlyCopyChange = {},
 ): Promise<ShareView> {
   return shareOrThrow(await call(gateway, M.update, { shareId, readonly: settings }));
 }

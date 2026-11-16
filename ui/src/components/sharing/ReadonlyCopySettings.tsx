@@ -1,133 +1,98 @@
 /**
  * A read-only copy's settings, for a new copy and an existing one alike:
- * Copy or Live, what readers see, and the files it offers to preview. Anyone
- * with the link can read it: "Only people signed in here" was taken out
- * before release (Frank, 16 Nov). On a new one they wait for Make link. On an
- * existing one each is saved at once: Copy or Live takes it again (Live to
- * Copy freezes it at that moment), and what readers see applies at once to a
- * Live copy. On a Copy, turning something off applies
- * at once to the snapshot it has, and turning something on waits for Update
- * copy, which the panel then names.
+ * Copy or Live and what readers see. Anyone with the link can read it: "Only
+ * people signed in here" was taken out before release (Frank, 16 Nov). On a
+ * new one they wait for Make link. On an existing one each is saved at once:
+ * Copy or Live takes it again (Live to Copy freezes it at that moment), and
+ * what readers see applies at once to a Live copy. On a Copy, turning
+ * something off applies at once to the snapshot it has, and turning something
+ * on waits for Update copy, which the panel then names.
+ *
+ * The files are not picked (Frank, 2026-11-16): a copy offers the chat's
+ * shared files, those open in its tabs and those its agent links. An existing
+ * copy lists them (`ReadonlyCopyFiles`), each with a quiet Don't share or
+ * Share that applies at once, Copy or Live; a file the agent shares later is
+ * shared unless the operator stops it.
  */
 
-import { useEffect, useState } from "react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
-import { useGateway } from "@/gateway/hooks";
-import { listReadonlyFiles, type ReadonlyCopySettings, type ReadonlyFileCandidate, type SharesGateway } from "@/gateway/sharesApi";
+import type { ReadonlyCopySettings } from "@/gateway/sharesApi";
 import type { ReadonlyWaitingPart } from "@/lib/sharing-vocabulary";
 import {
   READONLY_COPY_CHANGE_LINE,
   READONLY_COPY_LINE,
+  READONLY_FILES_LINE,
   READONLY_LIVE_CHANGE_LINE,
   READONLY_LIVE_LINE,
   readonlyWaitingLine,
 } from "./readonly-copy-words";
+import type { ReadonlyCopyFile } from "./share-types";
 import { ShareSection, ShareSettingRow } from "./ShareSection";
 
 type Follow = "copy" | "live";
 
-const SOURCE_WORDS: Readonly<Record<ReadonlyFileCandidate["source"], string>> = {
-  tab: "Open in a tab",
-  attachment: "Attached",
-  agent: "Written by the agent",
-};
-
-function key(file: { workspaceId: string; path: string }): string {
-  return `${file.workspaceId}\u0000${file.path}`;
-}
-
-/** The chat's files a copy may offer, read once the operator turns files on. */
-function useFileCandidates(sessionKey: string, wanted: boolean): ReadonlyFileCandidate[] | null {
-  const gateway = useGateway() as unknown as SharesGateway | null;
-  const [files, setFiles] = useState<ReadonlyFileCandidate[] | null>(null);
-  useEffect(() => {
-    if (!wanted || !gateway || typeof gateway.request !== "function") return;
-    let live = true;
-    listReadonlyFiles(gateway, sessionKey)
-      .then((found) => live && setFiles(found))
-      .catch(() => live && setFiles([]));
-    return () => {
-      live = false;
-    };
-  }, [gateway, sessionKey, wanted]);
-  return files;
-}
-
-function FilePicker({
-  sessionKey,
-  settings,
+/** An existing copy's files: the chat's shared ones, each with a quiet Don't share or Share, applied at once. */
+export function ReadonlyCopyFiles({
+  files,
+  live,
   busy,
-  onChange,
+  onExclude,
 }: {
-  sessionKey: string;
-  settings: ReadonlyCopySettings;
+  files: readonly ReadonlyCopyFile[];
+  live: boolean;
   busy: boolean;
-  onChange: (next: Partial<ReadonlyCopySettings>) => void;
+  onExclude: (excluded: string[]) => void;
 }) {
-  const candidates = useFileCandidates(sessionKey, settings.includeFiles);
-  if (!settings.includeFiles) return null;
-  if (candidates === null) return <p className="py-1 text-xs text-muted-foreground">Reading the chat's files…</p>;
-  if (candidates.length === 0) {
-    return <p className="py-1 text-xs text-muted-foreground">This chat has no files to offer yet: open one in a tab.</p>;
-  }
-  const following = settings.files === null;
-  const chosen = new Set((following ? candidates.filter((file) => file.inPanel) : (settings.files ?? [])).map(key));
-  const toggle = (file: ReadonlyFileCandidate, on: boolean) => {
-    const next = candidates.filter((candidate) => (key(candidate) === key(file) ? on : chosen.has(key(candidate))));
-    onChange({ files: next.map(({ workspaceId, path }) => ({ workspaceId, path })) });
-  };
+  const excluded = files.filter((file) => file.excluded).map((file) => file.id);
+  const toggle = (file: ReadonlyCopyFile) =>
+    onExclude(file.excluded ? excluded.filter((id) => id !== file.id) : [...excluded, file.id]);
   return (
-    <div data-share-copy-files className="min-w-0 space-y-1 py-1">
+    <ShareSection title="Files">
+      {files.length === 0 ? (
+        <p data-share-copy-files-empty className="text-xs leading-4 text-muted-foreground">
+          No files are shared in this chat yet. Files open in its tabs, and files the agent links, show here.
+        </p>
+      ) : (
+        <ul data-share-copy-files className="min-w-0 divide-y divide-border">
+          {files.map((file) => (
+            <li key={file.id} data-share-copy-file={file.id} className="flex min-w-0 items-center gap-3 py-1.5">
+              <div className="min-w-0 flex-1">
+                <p
+                  className={`min-w-0 truncate text-sm ${file.excluded ? "text-muted-foreground line-through" : "text-foreground"}`}
+                  translate="no"
+                >
+                  {file.name}
+                </p>
+                {file.excluded ? <p className="text-xs leading-4 text-muted-foreground">Not shared</p> : null}
+              </div>
+              <button
+                type="button"
+                aria-label={`${file.excluded ? "Share" : "Don't share"} ${file.name}`}
+                className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                disabled={busy}
+                onClick={() => toggle(file)}
+              >
+                {file.excluded ? "Share" : "Don't share"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="text-xs leading-4 text-muted-foreground">
-        {following
-          ? "The files open in this chat's tabs, as they change."
-          : "The files ticked below."}{" "}
-        {following ? null : (
-          <button
-            type="button"
-            className="underline underline-offset-2 hover:text-foreground"
-            disabled={busy}
-            onClick={() => onChange({ files: null })}
-          >
-            Follow the chat's tabs instead
-          </button>
-        )}
+        {READONLY_FILES_LINE} {live ? "New ones are shared as the agent shares them." : "Update copy brings in new ones."}
       </p>
-      <ul className="min-w-0 divide-y divide-border">
-        {candidates.map((file) => (
-          <li key={key(file)} data-share-copy-file={file.path} className="flex min-w-0 items-center gap-3 py-2">
-            <Checkbox
-              aria-label={`Offer ${file.name}`}
-              checked={chosen.has(key(file))}
-              disabled={busy}
-              onCheckedChange={(on) => toggle(file, on === true)}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="min-w-0 truncate text-sm text-foreground" translate="no">
-                {file.name}
-              </p>
-              <p className="min-w-0 truncate text-xs text-muted-foreground" title={file.path} translate="no">
-                {SOURCE_WORDS[file.source]} · {file.path}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+    </ShareSection>
   );
 }
 
 export function ReadonlyCopySettingsSections({
-  sessionKey,
   settings,
   busy,
   existing,
   waiting = [],
   onChange,
 }: {
-  sessionKey: string;
   settings: ReadonlyCopySettings;
   busy: boolean;
   /** An existing copy: each change is saved at once. */
@@ -169,19 +134,11 @@ export function ReadonlyCopySettingsSections({
             />
           }
         />
-        <ShareSettingRow
-          title="Include files"
-          description="Readers can open the chat's files in a preview."
-          control={
-            <Switch
-              aria-label="Include files"
-              checked={settings.includeFiles}
-              disabled={busy}
-              onCheckedChange={(on) => onChange({ includeFiles: on })}
-            />
-          }
-        />
-        <FilePicker sessionKey={sessionKey} settings={settings} busy={busy} onChange={onChange} />
+        {existing ? null : (
+          <p data-share-copy-files-line className="text-xs leading-4 text-muted-foreground">
+            {READONLY_FILES_LINE} Once the link is made, you can stop sharing any of them.
+          </p>
+        )}
         <p data-share-copy-note className="text-xs leading-4 text-muted-foreground">
           Stored secrets are always hidden, at every update. Images and files other than text are copied as they are.
           {existing ? ` ${settings.live ? READONLY_LIVE_CHANGE_LINE : READONLY_COPY_CHANGE_LINE}` : ""}

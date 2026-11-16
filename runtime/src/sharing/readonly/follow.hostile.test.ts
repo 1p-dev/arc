@@ -55,6 +55,8 @@ let base: string;
 let workspace: string;
 let messages: unknown[];
 let secrets: string[];
+/** The chat's file tabs, as the panel would answer them. */
+let tabs: Array<{ workspaceId: string; path: string }>;
 
 const deps: TakeReadonlyDeps = {
   readMessages: async () => messages,
@@ -65,7 +67,7 @@ const deps: TakeReadonlyDeps = {
   chatTitle: () => "Spring shoot",
   workspaceRoot: async () => workspace,
   access: async () => undefined,
-  panelFiles: () => [{ workspaceId: "ws-1", path: "docs/plan.md" }],
+  panelFiles: () => tabs,
   admitFiles: async (picks) => [...picks],
 };
 
@@ -94,6 +96,7 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(workspace, "docs", "header.txt"), "%PDF-1.4 is how a PDF starts, this is a note");
   messages = [];
   secrets = [];
+  tabs = [{ workspaceId: "ws-1", path: "docs/plan.md" }];
   say("user", "Plan the shoot");
   say("assistant", "Here is the first plan.");
   server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -175,7 +178,7 @@ describe("Live", () => {
     expect(await page(copy.path)).toContain("A second plan, after another turn.");
   });
 
-  it("carries its one script only while Live, allowed by its hash, with a reload for a browser that runs none", async () => {
+  it("carries its one script, allowed by its hash, and only a Live page follows or reloads without script", async () => {
     const copy = await made({ live: true });
     const live = await get(copy.path);
     const body = await live.text();
@@ -190,16 +193,18 @@ describe("Live", () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain("unsafe-inline");
     expect(body).toContain('<noscript><meta http-equiv="refresh" content="20"></noscript>');
+    expect(body).toContain('<main class="page" data-live="thread"');
     // The script stands outside <main>, so content swapped in can never carry it.
     expect(body.indexOf("<script>")).toBeGreaterThan(body.indexOf("</main>"));
 
+    // A Copy has the same script, for its file panel, and nothing that follows the chat.
     await updateReadonlyShare(PERSON, { shareId: copy.id, live: false }, tick(), deps);
     const frozen = await get(copy.path);
     const frozenBody = await frozen.text();
-    expect(frozenBody).not.toContain("<script");
+    expect([...frozenBody.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])).toEqual(scripts);
     expect(frozenBody).not.toContain("refresh");
-    expect(frozen.headers.get("content-security-policy")).not.toContain("script-src");
-    expect(frozen.headers.get("content-security-policy")).not.toContain("connect-src");
+    expect(frozenBody).toContain('<main class="page">');
+    expect(frozen.headers.get("content-security-policy")).toBe(csp);
   });
 
   it("answers a page asking with the version it holds by a 304 until the copy is taken again, never as a view", async () => {
@@ -311,7 +316,6 @@ describe("Live", () => {
 });
 
 describe("A Copy takes in no newer message unasked", () => {
-  const NOTES = { workspaceId: "ws-1", path: "docs/notes.txt" };
   const PLAN = { workspaceId: "ws-1", path: "docs/plan.md" };
 
   /** A copy of a chat with a tool step in it, then a turn the copy must not take in. */
@@ -369,42 +373,14 @@ describe("A Copy takes in no newer message unasked", () => {
       expect(body).not.toContain("Frank");
     });
 
-    it("Include files off: the files' previews and downloads stop", async () => {
-      const copy = await frozen({ includeFiles: true });
-      const plan = previewOf(await page(copy.path), "plan.md");
-      expect(await change(copy, { includeFiles: false })).toMatchObject({ messages: 2, waitingFor: [] });
-      expect(await asTaken(copy)).not.toContain("plan.md");
-      expect((await get(plan)).status).toBe(404);
-      expect((await get(bytesOf(plan))).status).toBe(404);
-    });
-
-    it("a file taken off the picks goes, and the files that stay keep their addresses", async () => {
-      const copy = await frozen({ includeFiles: true, files: [NOTES, PLAN] });
-      const before = await page(copy.path);
-      const notes = previewOf(before, "notes.txt");
-      const plan = previewOf(before, "plan.md");
-      expect(await change(copy, { files: [PLAN] })).toMatchObject({ messages: 2, waitingFor: [] });
-      const body = await asTaken(copy);
-      expect(body).not.toContain("notes.txt");
-      expect(previewOf(body, "plan.md")).toBe(plan);
-      expect(await page(plan)).toContain("<h1>Shoot plan</h1>");
-      expect((await get(notes)).status).toBe(404);
-      expect((await get(bytesOf(notes))).status).toBe(404);
-      // Ticking off the last one leaves none.
-      expect(await change(copy, { files: [] })).toMatchObject({ messages: 2, waitingFor: [] });
-      expect((await get(plan)).status).toBe(404);
-    });
-
     it("masks again with the stored secrets as they are now, as every update does, the files too", async () => {
       say("assistant", `The new key is ${LATER_SECRET}.`);
-      const copy = await frozen({
-        includeFiles: true,
-        files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }, PLAN],
-      });
+      tabs = [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }, PLAN];
+      const copy = await frozen();
       const keyed = previewOf(await page(copy.path), "keyed.pdf");
       expect(await (await get(bytesOf(keyed))).text()).toContain(LATER_SECRET);
       secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, now stored
-      await change(copy, { files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }] });
+      await change(copy, { operatorLabel: "operator" });
       const body = await asTaken(copy);
       expect(body).toContain("The new key is [masked].");
       expect(body).not.toContain(LATER_SECRET);
@@ -426,36 +402,9 @@ describe("A Copy takes in no newer message unasked", () => {
       expect(body).not.toContain("Frank");
     });
 
-    it("Include files on", async () => {
-      const copy = await frozen();
-      expect(await change(copy, { includeFiles: true })).toMatchObject({ messages: 2, waitingFor: ["files"] });
-      expect(await asTaken(copy)).not.toContain("plan.md");
-    });
-
-    it("a file added to the picks", async () => {
-      const copy = await frozen({ includeFiles: true, files: [PLAN] });
-      expect(await change(copy, { files: [PLAN, NOTES] })).toMatchObject({ messages: 2, waitingFor: ["files"] });
-      const body = await asTaken(copy);
-      expect(previewOf(body, "plan.md")).toMatch(/\/p\//);
-      expect(body).not.toContain("notes.txt");
-    });
-
-    it("a change that does both applies its narrowing now and leaves the rest waiting", async () => {
-      const copy = await frozen({ includeFiles: true, files: [NOTES] });
-      const notes = previewOf(await page(copy.path), "notes.txt");
-      expect(await change(copy, { files: [PLAN] })).toMatchObject({ messages: 2, waitingFor: ["files"] });
-      const body = await asTaken(copy);
-      expect(body).not.toContain("notes.txt");
-      expect(body).not.toContain("plan.md");
-      expect((await get(notes)).status).toBe(404);
-    });
-
     it("Update copy shows what waits, with the chat as it is now", async () => {
       const copy = await frozen({ operatorLabel: "operator" });
-      await change(copy, { operatorLabel: "name" });
-      expect(await change(copy, { includeFiles: true })).toMatchObject({
-        waitingFor: ["operator_name", "files"],
-      });
+      expect(await change(copy, { operatorLabel: "name" })).toMatchObject({ waitingFor: ["operator_name"] });
       expect(await change(copy, {})).toMatchObject({ messages: 4, waitingFor: [] });
       const body = await page(copy.path);
       expect(body).not.toContain("tool output");
@@ -475,9 +424,9 @@ describe("A Copy takes in no newer message unasked", () => {
   });
 });
 
-describe("Include files", () => {
-  it("offers the chat's file tabs by default, each previewed on the server and inert", async () => {
-    const copy = await made({ includeFiles: true });
+describe("The chat's shared files", () => {
+  it("are offered with no choosing: the chat's file tabs, each previewed on the server and inert", async () => {
+    const copy = await made();
     const body = await page(copy.path);
     const preview = await get(previewOf(body, "plan.md"));
     expect(preview.headers.get("content-security-policy")).toMatch(/default-src 'none'/);
@@ -488,13 +437,11 @@ describe("Include files", () => {
   });
 
   it("shows text as text, and offers a PDF and anything else only as a download", async () => {
-    const copy = await made({
-      includeFiles: true,
-      files: [
-        { workspaceId: "ws-1", path: "docs/notes.txt" },
-        { workspaceId: "ws-1", path: "docs/contract.pdf" },
-      ],
-    });
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+      { workspaceId: "ws-1", path: "docs/contract.pdf" },
+    ];
+    const copy = await made();
     const body = await page(copy.path);
     expect(await page(previewOf(body, "notes.txt"))).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
     const pdf = previewOf(body, "contract.pdf");
@@ -506,13 +453,11 @@ describe("Include files", () => {
   });
 
   it("offers an all-ASCII PDF as a download too, by its first bytes and its name, never as its source text", async () => {
-    const copy = await made({
-      includeFiles: true,
-      files: [
-        { workspaceId: "ws-1", path: "docs/plain.pdf" },
-        { workspaceId: "ws-1", path: "docs/header.txt" },
-      ],
-    });
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/plain.pdf" },
+      { workspaceId: "ws-1", path: "docs/header.txt" },
+    ];
+    const copy = await made();
     const body = await page(copy.path);
     const pdf = previewOf(body, "plain.pdf");
     const shown = await page(pdf);
@@ -528,7 +473,8 @@ describe("Include files", () => {
 
   it("still masks an all-ASCII PDF, as it masks all text", async () => {
     secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, stored
-    const copy = await made({ includeFiles: true, files: [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }] });
+    tabs = [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }];
+    const copy = await made();
     const pdf = previewOf(await page(copy.path), "keyed.pdf");
     expect(await page(pdf)).toContain("This file cannot be shown here. Download it to open it.");
     const raw = await (await get(bytesOf(pdf))).text();
@@ -536,7 +482,8 @@ describe("Include files", () => {
     expect(raw).not.toContain(LATER_SECRET);
   });
 
-  it("only offers what the files share's admission lets through", async () => {
+  it("only offers what the files share's admission lets through, tabs and linked files alike", async () => {
+    say("assistant", "And [a note](workspace://ws-1/docs/notes.txt).");
     const admitted: Array<{ picks: unknown; caller: unknown }> = [];
     const strict: TakeReadonlyDeps = {
       ...deps,
@@ -545,18 +492,30 @@ describe("Include files", () => {
         return [];
       },
     };
-    const result = await createReadonlyShare(PERSON, { sessionKey: CHAT, includeFiles: true }, tick(), strict);
+    const result = await createReadonlyShare(PERSON, { sessionKey: CHAT }, tick(), strict);
     if (!result.ok || !result.link) {
       throw new Error("no copy");
     }
     expect(admitted).toEqual([
-      { picks: [{ workspaceId: "ws-1", path: "docs/plan.md" }], caller: { agentId: "general", sessionKey: CHAT } },
+      {
+        picks: [
+          { workspaceId: "ws-1", path: "docs/plan.md" },
+          { workspaceId: "ws-1", path: "docs/notes.txt" },
+        ],
+        caller: { agentId: "general", sessionKey: CHAT },
+      },
     ]);
-    expect((await get(`${new URL(result.link).pathname}/p/0`)).status).toBe(404);
+    const pagePath = new URL(result.link).pathname;
+    expect((await get(`${pagePath}/p/0`)).status).toBe(404);
+    // A link to a file the copy does not offer is its text alone, never a link and never the path.
+    const body = await page(pagePath);
+    expect(body).toContain("And a note.");
+    expect(body).not.toContain("workspace://");
+    expect(body).not.toContain("data-file");
   });
 
   it("follows the file in Live: its contents change with the next refresh", async () => {
-    const copy = await made({ live: true, includeFiles: true });
+    const copy = await made({ live: true });
     const preview = previewOf(await page(copy.path), "plan.md");
     fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Plan, version two");
     await refreshLiveReadonlyCopy(copy.id, tick(), deps);
@@ -564,9 +523,8 @@ describe("Include files", () => {
   });
 
   it("keeps a file's address its own: a refresh that adds a file before it leaves the link on it (roll 61)", async () => {
-    let tabs = [{ workspaceId: "ws-1", path: "docs/plan.md" }];
-    const following: TakeReadonlyDeps = { ...deps, panelFiles: () => tabs };
-    const copy = await made({ live: true, includeFiles: true }, following);
+    const following = deps;
+    const copy = await made({ live: true }, following);
     const plan = previewOf(await page(copy.path), "plan.md");
     // A turn brings an image in, and another tab opens before the plan: both come before it in the snapshot.
     messages.push({ role: "assistant", content: [{ type: "image", data: PNG, mimeType: "image/png" }] });
@@ -588,6 +546,81 @@ describe("Include files", () => {
     expect(gone.status).toBe(404);
     expect(await gone.text()).toBe(await page(`/__a2a__/read/${"Z".repeat(43)}`));
     expect((await get(bytesOf(plan))).status).toBe(404);
+  });
+});
+
+describe("A file the agent links, and a file the operator does not share", () => {
+  /** A file's id on the page, from its preview path. */
+  const idOf = (preview: string) => preview.split("/").at(-1) ?? "";
+
+  it("offers a file the agent links in a reply, and the link opens it in the page's panel or its preview", async () => {
+    tabs = [];
+    say("assistant", "The notes are in [notes.txt](workspace://ws-1/docs/notes.txt).");
+    const copy = await made();
+    const body = await page(copy.path);
+    const notes = previewOf(body, "notes.txt");
+    expect(body).toContain(
+      `<a class="file-ref" href="${notes}" data-file="${idOf(notes)}">notes.txt</a>`,
+    );
+    expect(body).not.toContain("workspace://");
+    expect(await page(notes)).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
+  });
+
+  it("is hidden and refused at once when the operator stops sharing it, and back at once when shared again (a Copy)", async () => {
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/plan.md" },
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+    ];
+    say("assistant", "See [the plan](workspace://ws-1/docs/plan.md).");
+    const copy = await made();
+    const takenAt = getReadonlyCopy(copy.id)?.snapshotAt;
+    const plan = previewOf(await page(copy.path), "plan.md");
+    const id = idOf(plan);
+    const off = await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [id] }, tick(), deps);
+    expect(off).toMatchObject({ ok: true });
+    expect(off.ok && off.view.readonlyCopy?.files).toEqual([
+      { id, name: "plan.md", excluded: true },
+      { id: expect.any(String), name: "notes.txt", excluded: false },
+    ]);
+    const hidden = await page(copy.path);
+    expect(hidden).not.toContain(`data-file="${id}"`);
+    expect(hidden).toContain("See the plan.");
+    expect(previewOf(hidden, "notes.txt")).toMatch(/\/p\//);
+    expect((await get(plan)).status).toBe(404);
+    expect((await get(bytesOf(plan))).status).toBe(404);
+    // Not taken again: the same snapshot, with no newer message.
+    expect(getReadonlyCopy(copy.id)?.snapshotAt).toBe(takenAt);
+
+    const on = await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [] }, tick(), deps);
+    expect(on.ok && on.view.readonlyCopy?.files[0]).toEqual({ id, name: "plan.md", excluded: false });
+    expect(previewOf(await page(copy.path), "plan.md")).toBe(plan);
+    expect(await page(plan)).toContain("<h1>Shoot plan</h1>");
+    expect(getReadonlyCopy(copy.id)?.snapshotAt).toBe(takenAt);
+  });
+
+  it("shares a file the agent shares later in Live, and keeps one the operator stopped hidden through every refresh", async () => {
+    const copy = await made({ live: true });
+    const plan = previewOf(await page(copy.path), "plan.md");
+    await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [idOf(plan)] }, tick(), deps);
+    tabs = [...tabs, { workspaceId: "ws-1", path: "docs/notes.txt" }];
+    say("assistant", "Another turn.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    const body = await page(copy.path);
+    expect(previewOf(body, "notes.txt")).toMatch(/\/p\//);
+    expect(body).not.toContain(`data-file="${idOf(plan)}"`);
+    expect((await get(plan)).status).toBe(404);
+  });
+
+  it("keeps only file addresses in the list, each once", async () => {
+    const copy = await made();
+    const updated = await updateReadonlyShare(
+      PERSON,
+      { shareId: copy.id, excluded: ["../etc/passwd", "ok-id", "ok-id", "%2e%2e", ""] },
+      tick(),
+      deps,
+    );
+    expect(updated).toMatchObject({ ok: true });
+    expect(getReadonlyCopy(copy.id)?.excluded).toEqual(["ok-id"]);
   });
 });
 

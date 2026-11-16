@@ -40,7 +40,7 @@ import {
   type ReadonlyCopyRecord,
 } from "./store.js";
 import { readonlySecretValues, takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
-import type { ReadonlyFilePick, ReadonlyOperatorLabel } from "./types.js";
+import { READONLY_EXCLUDED_MAX, type ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
 
@@ -76,8 +76,8 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       lastViewedAt: copy.lastViewedAt,
       operatorLabel: copy.operatorLabel,
       live: copy.live,
-      includeFiles: copy.includeFiles,
-      files: copy.files,
+      // The files the snapshot offers, each with whether the operator does not share it.
+      files: copy.offered.map((file) => ({ ...file, excluded: copy.excluded.includes(file.id) })),
       waitingFor: readonlyWaitingFor(readonlyContentOf(copy), copy.taken),
     },
     rev: copy.rev,
@@ -132,8 +132,6 @@ export type ReadonlyCreateInput = {
   expiresInDays?: number | null;
   operatorLabel?: ReadonlyOperatorLabel;
   live?: boolean;
-  includeFiles?: boolean;
-  files?: ReadonlyFilePick[] | null;
 };
 
 /** Make a read-only copy of a chat now: widening. Answers its view and its link. */
@@ -165,8 +163,6 @@ export async function createReadonlyShare(
   }
   const operatorLabel = input.operatorLabel ?? "name";
   const live = input.live === true;
-  const includeFiles = input.includeFiles === true;
-  const files = input.files ?? null;
   const taken = await takeReadonlySnapshot(
     {
       localId,
@@ -175,8 +171,6 @@ export async function createReadonlyShare(
       operatorLabel,
       ...(input.name ? { title: input.name } : {}),
       live,
-      includeFiles,
-      files,
       now,
     },
     deps,
@@ -196,9 +190,8 @@ export async function createReadonlyShare(
       live,
       // Open to anyone with the link: "Only people signed in here" was taken out before release (Frank, 16 Nov).
       access: "anyone",
-      includeFiles,
-      files,
-      taken: readonlyContentOf({ operatorLabel, includeFiles, files }),
+      offered: taken.taken.offered,
+      taken: readonlyContentOf({ operatorLabel }),
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       now,
@@ -222,9 +215,18 @@ export type ReadonlyUpdateInput = {
   expiresInDays?: number | null;
   /** Live follows the chat; Copy freezes it at this moment. Either takes the copy again now. */
   live?: boolean;
-  includeFiles?: boolean;
-  files?: ReadonlyFilePick[] | null;
+  /**
+   * The offered files the operator does not share, by id: hidden and refused
+   * at once, Copy or Live, and shown again at once when taken off the list; a
+   * file the agent shares later is shared unless it is added here.
+   */
+  excluded?: string[];
 };
+
+/** The excluded ids as kept: each a file address, once, at most `READONLY_EXCLUDED_MAX`. */
+function excludedList(ids: readonly string[]): string[] {
+  return [...new Set(ids.filter((id) => /^[A-Za-z0-9_-]{1,22}$/.test(id)))].slice(0, READONLY_EXCLUDED_MAX);
+}
 
 /** Update copy is the change that names no setting at all. */
 function namesNoSetting(input: ReadonlyUpdateInput): boolean {
@@ -232,8 +234,7 @@ function namesNoSetting(input: ReadonlyUpdateInput): boolean {
     input.operatorLabel === undefined &&
     input.expiresInDays === undefined &&
     input.live === undefined &&
-    input.includeFiles === undefined &&
-    input.files === undefined
+    input.excluded === undefined
   );
 }
 
@@ -272,11 +273,9 @@ async function updateLocked(
   const settings = {
     operatorLabel: input.operatorLabel ?? copy.operatorLabel,
     live: input.live ?? copy.live,
-    includeFiles: input.includeFiles ?? copy.includeFiles,
-    files: input.files !== undefined ? input.files : copy.files,
   };
   const retaking = retakesOnUpdate(copy, settings, namesNoSetting(input));
-  let snapshot: Pick<ReadonlyCopyPatch, "taken" | "snapshotAt" | "snapshotMessages"> | null = null;
+  let snapshot: Pick<ReadonlyCopyPatch, "taken" | "snapshotAt" | "snapshotMessages" | "offered"> | null = null;
   let wrote = retaking;
   if (retaking) {
     const taken = await retake(copy, settings, now, deps);
@@ -287,6 +286,7 @@ async function updateLocked(
       taken: readonlyContentOf(settings),
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
+      offered: taken.taken.offered,
     };
   } else {
     // A copy from before `taken` was kept was taken with the row's settings as they stood.
@@ -307,6 +307,7 @@ async function updateLocked(
     {
       ...settings,
       ...snapshot,
+      ...(input.excluded !== undefined ? { excluded: excludedList(input.excluded) } : {}),
       ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
     },
     now,
@@ -322,7 +323,7 @@ async function updateLocked(
   return { ok: true, view: readonlyShareView(updated, now) };
 }
 
-type ReadonlySettings = Pick<ReadonlyCopyRecord, "operatorLabel" | "live" | "includeFiles" | "files">;
+type ReadonlySettings = Pick<ReadonlyCopyRecord, "operatorLabel" | "live">;
 
 /** Take a copy again with these settings, through the same rules every time. */
 function retake(copy: ReadonlyCopyRecord, settings: ReadonlySettings, now: number, deps?: TakeReadonlyDeps) {
@@ -334,8 +335,6 @@ function retake(copy: ReadonlyCopyRecord, settings: ReadonlySettings, now: numbe
       operatorLabel: settings.operatorLabel,
       title: copy.name,
       live: settings.live,
-      includeFiles: settings.includeFiles,
-      files: settings.files,
       now,
     },
     deps,
@@ -367,7 +366,12 @@ async function refreshLocked(localId: string, now: number, deps?: TakeReadonlyDe
   }
   const updated = await updateReadonlyCopy(
     copy.localId,
-    { taken: readonlyContentOf(copy), snapshotAt: taken.taken.takenAt, snapshotMessages: taken.taken.messages },
+    {
+      taken: readonlyContentOf(copy),
+      snapshotAt: taken.taken.takenAt,
+      snapshotMessages: taken.taken.messages,
+      offered: taken.taken.offered,
+    },
     now,
   );
   if (!updated || updated.state !== "active") {

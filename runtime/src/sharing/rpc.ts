@@ -32,7 +32,7 @@ import {
   rotateReadonlyShare,
   updateReadonlyShare,
 } from "./readonly/arm.js";
-import { listReadonlyFileCandidates, readonlySigninPath } from "./readonly/reader.js";
+import { readonlySigninPath } from "./readonly/reader.js";
 import { getReadonlyCopy, listReadonlyCopies, listReadonlyCopiesForSession } from "./readonly/store.js";
 import { SHARES_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
 import * as service from "./service.js";
@@ -185,8 +185,6 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
           ...(p.operatorLabel !== undefined ? { operatorLabel: p.operatorLabel } : {}),
           ...(p.live !== undefined ? { live: p.live } : {}),
-          ...(p.includeFiles !== undefined ? { includeFiles: p.includeFiles } : {}),
-          ...(p.files !== undefined ? { files: p.files } : {}),
         });
         return made.ok ? { ok: true, share: made.view, link: made.link } : made;
       }
@@ -220,8 +218,7 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           shareId: p.shareId,
           ...(p.readonly?.operatorLabel !== undefined ? { operatorLabel: p.readonly.operatorLabel } : {}),
           ...(p.readonly?.live !== undefined ? { live: p.readonly.live } : {}),
-          ...(p.readonly?.includeFiles !== undefined ? { includeFiles: p.readonly.includeFiles } : {}),
-          ...(p.readonly?.files !== undefined ? { files: p.readonly.files } : {}),
+          ...(p.readonly?.excluded !== undefined ? { excluded: p.readonly.excluded } : {}),
           ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
         });
         return updated.ok ? { ok: true, share: updated.view } : updated;
@@ -344,12 +341,6 @@ export function createSharesHandlers(): GatewayRequestHandlers {
       const sessionKey = sessionKeyOf(p.sessionKey);
       return sessionKey
         ? await service.wakeChat({ authority, sessionKey })
-        : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
-    }),
-    [M.readonlyFiles]: handler(M.readonlyFiles, PARAMS.readonlyFiles, async (p) => {
-      const sessionKey = sessionKeyOf(p.sessionKey);
-      return sessionKey
-        ? { ok: true, files: await listReadonlyFileCandidates(sessionKey) }
         : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
     }),
     [M.readonlySignin]: handler(M.readonlySignin, PARAMS.readonlySignin, (p) => {

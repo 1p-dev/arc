@@ -78,9 +78,6 @@ export type ShareRequestChange =
       expiresInDays: number | null;
       /** Live: the page follows the chat after each turn. Only ever on through this card. */
       live: boolean;
-      /** Offer files for preview: these, the chat's file tabs when the agent asked, fixed on the card. */
-      includeFiles: boolean;
-      files: Array<{ workspaceId: string; path: string }>;
     }
   | { kind: "share"; action: "add"; shareId: string; shareName: string; documents: ShareDocumentPick[] }
   | { kind: "share"; action: "invite"; shareId: string; shareName: string; to: ShareInviteTarget }
@@ -308,29 +305,15 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
         if (raw.operatorLabel !== "name" && raw.operatorLabel !== "operator") {
           return refuse("a read-only copy names the operator by name or as Operator");
         }
-        // Absent on a card raised before these settings existed: a snapshot with no files.
+        // Absent on a card raised before these settings existed: a snapshot. A copy offers the chat's shared
+        // files with no picking (Frank, 2026-11-16), so a card names none.
         const live = raw.live === undefined ? false : raw.live;
-        const includeFiles = raw.includeFiles === undefined ? false : raw.includeFiles;
-        if (typeof live !== "boolean" || typeof includeFiles !== "boolean") {
-          return refuse("a read-only copy is Live or a copy, with files or not");
+        if (typeof live !== "boolean") {
+          return refuse("a read-only copy is Live or a copy");
         }
         // A card that asked for fewer readers is refused, never approved into an open copy (Frank, 16 Nov).
         if (raw.access !== undefined && raw.access !== "anyone") {
           return refuse("a read-only copy is open to anyone with its link");
-        }
-        // The files are fixed on the card, so what the operator approves is what is published, whatever tabs open later.
-        const rawFiles = raw.files === undefined ? [] : raw.files;
-        if (!Array.isArray(rawFiles) || rawFiles.length > MAX_PICKS || (!includeFiles && rawFiles.length > 0)) {
-          return refuse("a read-only copy's files are a list of workspace paths, and only with files included");
-        }
-        const files: Array<{ workspaceId: string; path: string }> = [];
-        for (const item of rawFiles as unknown[]) {
-          const file = item as Record<string, unknown> | null;
-          const filePath = plainPath(file?.path);
-          if (!file || typeof file.workspaceId !== "string" || !IDENT.test(file.workspaceId) || !filePath) {
-            return refuse("each file of a read-only copy is a workspace and a plain path inside it");
-          }
-          files.push({ workspaceId: file.workspaceId, path: filePath });
         }
         return {
           ok: true,
@@ -342,8 +325,6 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
             operatorLabel: raw.operatorLabel,
             expiresInDays: days,
             live,
-            includeFiles,
-            files,
           },
         };
       }
@@ -521,16 +502,7 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
         return `open the sandboxed agent ${q(change.agentId)} to anyone with its address, as ${q(change.name)}${termsPhrase(change.terms)}`;
       }
       if (change.shareKind === "readonly") {
-        return `make a ${change.live ? "Live " : ""}read-only copy of this chat that anyone with its link can read${change.live ? ", following the chat as it goes on" : ""}${
-          change.includeFiles
-            ? change.files.length > 0
-              ? `, with ${listed(
-                  change.files.map((file) => file.path),
-                  "file",
-                )} to preview`
-              : ", with no files to preview yet"
-            : ""
-        }, as ${q(change.name)}, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
+        return `make a ${change.live ? "Live " : ""}read-only copy of this chat that anyone with its link can read${change.live ? ", following the chat as it goes on" : ""}, with the files shared in it, as ${q(change.name)}, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
           change.expiresInDays === null
             ? ", with no end date"
             : `, for ${change.expiresInDays} day${change.expiresInDays === 1 ? "" : "s"}`

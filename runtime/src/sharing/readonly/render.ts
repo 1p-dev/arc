@@ -1,17 +1,22 @@
 /**
  * A read-only copy as one HTML page: the snapshot and nothing else, readable
- * and inert. No form, no outside request, and no script but a Live page's one
- * fixed script that follows the chat in place (`follow-script.ts`), allowed by
- * its hash: every string is escaped,
+ * and inert. No form, no outside request, and no script but the page's one
+ * fixed script (`follow-script.ts`), allowed by its hash, which opens the
+ * copy's files in a panel and, on a Live page, follows the chat in place:
+ * every string is escaped,
  * the agent's Markdown is rendered with raw HTML off and only `http(s)` and
- * `mailto` links, a Markdown image becomes a plain link, and the snapshot's
- * own images and files are the only things the page fetches, from this route.
+ * `mailto` links, a `workspace://` link to a file the copy offers becomes a
+ * link to that file's preview here (any other is plain text), a Markdown
+ * image becomes a plain link, and the snapshot's own images and files are the
+ * only things the page fetches, from this route. A file the operator does not
+ * share is named and never linked.
  * The response headers (`route.ts`) back this with a strict CSP.
  */
 
 import MarkdownIt from "markdown-it";
-import { readonlyFileAddress } from "./file-id.js";
-import { READONLY_FOLLOW_SCRIPT } from "./follow-script.js";
+import { readonlyFileAddress, readonlyRefId } from "./file-id.js";
+import { workspaceLinkPick } from "./files.js";
+import { READONLY_PAGE_SCRIPT } from "./page-script.js";
 import { READONLY_PAGE_CSS } from "./page-style.js";
 import {
   READONLY_INLINE_IMAGE_TYPES,
@@ -23,6 +28,10 @@ import {
 } from "./types.js";
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
+const WORKSPACE_LINK = /^workspace:\/\//i;
+
+/** What the Markdown renderer needs of the page: where a `workspace://` link goes, if anywhere. */
+type MarkdownEnv = { fileLink?: (href: string) => { href: string; id: string } | null };
 
 function escapeHtml(text: string): string {
   return text
@@ -35,19 +44,55 @@ function escapeHtml(text: string): string {
 
 function createMarkdown(): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
-  md.validateLink = (url: string) => SAFE_LINK.test(url.trim());
+  md.validateLink = (url: string) => SAFE_LINK.test(url.trim()) || WORKSPACE_LINK.test(url.trim());
   const defaultLinkOpen =
     md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
-  md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-    tokens[idx]?.attrSet("rel", "noopener noreferrer nofollow ugc");
-    tokens[idx]?.attrSet("target", "_blank");
+  const defaultLinkClose =
+    md.renderer.rules.link_close ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  md.renderer.rules.link_open = (tokens, idx, options, env: MarkdownEnv, self) => {
+    const link = tokens[idx];
+    const href = link?.attrGet("href") ?? "";
+    if (WORKSPACE_LINK.test(href)) {
+      // A file the copy offers opens here; any other workspace link is its text alone.
+      const target = env?.fileLink?.(href) ?? null;
+      if (!target) {
+        link?.attrSet("data-dropped", "1");
+        return "";
+      }
+      return `<a class="file-ref" href="${escapeHtml(target.href)}" data-file="${escapeHtml(target.id)}">`;
+    }
+    link?.attrSet("rel", "noopener noreferrer nofollow ugc");
+    link?.attrSet("target", "_blank");
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
-  // A Markdown image would be a request to somewhere else: it is drawn as a link to it.
-  md.renderer.rules.image = (tokens, idx) => {
+  md.renderer.rules.link_close = (tokens, idx, options, env: MarkdownEnv, self) => {
+    // The open that matches this close is the nearest unmatched one before it.
+    let depth = 0;
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      const prior = tokens[i];
+      if (prior?.type === "link_close") {
+        depth += 1;
+      } else if (prior?.type === "link_open") {
+        if (depth === 0) {
+          return prior.attrGet("data-dropped") ? "" : defaultLinkClose(tokens, idx, options, env, self);
+        }
+        depth -= 1;
+      }
+    }
+    return defaultLinkClose(tokens, idx, options, env, self);
+  };
+  // A Markdown image would be a request to somewhere else: it is drawn as a link to it, or to the
+  // file's preview here when it names a file the copy offers.
+  md.renderer.rules.image = (tokens, idx, _options, env: MarkdownEnv) => {
     const image = tokens[idx];
     const src = image?.attrGet("src") ?? "";
     const alt = escapeHtml(image?.content || src);
+    if (WORKSPACE_LINK.test(src)) {
+      const target = env?.fileLink?.(src) ?? null;
+      return target
+        ? `<a class="file-ref" href="${escapeHtml(target.href)}" data-file="${escapeHtml(target.id)}">${alt}</a>`
+        : alt;
+    }
     return SAFE_LINK.test(src)
       ? `<a href="${escapeHtml(src)}" rel="noopener noreferrer nofollow ugc" target="_blank">${alt}</a>`
       : alt;
@@ -100,7 +145,36 @@ function previewHref(token: string, address: string): string {
   return `${READONLY_ROUTE_PREFIX}/${token}/p/${address}`;
 }
 
-function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[], token: string): string {
+/** What drawing one page of a copy needs beyond the snapshot. */
+type PageContext = {
+  snapshot: ReadonlySnapshot;
+  token: string;
+  /** The files the operator does not share, by address: named, never linked. */
+  excluded: ReadonlySet<string>;
+  env: MarkdownEnv;
+};
+
+function contextOf(snapshot: ReadonlySnapshot, token: string, mode: ReadonlyPageMode): PageContext {
+  const excluded = new Set(mode.excluded ?? []);
+  // A workspace link opens the file it names when the copy offers it and it is shared.
+  const offered = new Set(
+    (snapshot.shared ?? []).flatMap((index) => {
+      const file = snapshot.files[index];
+      return file && !file.left ? [readonlyFileAddress(snapshot.files, index)] : [];
+    }),
+  );
+  const localId = mode.localId;
+  const fileLink = (href: string) => {
+    const pick = localId ? workspaceLinkPick(href) : null;
+    const id = pick && localId ? readonlyRefId(localId, pick) : null;
+    return id && offered.has(id) && !excluded.has(id) ? { href: previewHref(token, id), id } : null;
+  };
+  return { snapshot, token, excluded, env: { fileLink } };
+}
+
+function renderFiles(indexes: readonly number[], ctx: PageContext): string {
+  const { snapshot, token } = ctx;
+  const files = snapshot.files;
   const images: string[] = [];
   const others: string[] = [];
   for (const index of indexes) {
@@ -112,11 +186,13 @@ function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[],
     const address = readonlyFileAddress(files, index);
     if (file.left) {
       others.push(`<span class="file">${name} <span class="size">(not included)</span></span>`);
+    } else if (ctx.excluded.has(address)) {
+      others.push(`<span class="file">${name} <span class="size">(not shared)</span></span>`);
     } else if (READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
       images.push(`<img src="${fileHref(token, address)}" alt="${name}" loading="lazy" decoding="async">`);
     } else {
       others.push(
-        `<a class="file" href="${previewHref(token, address)}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+        `<a class="file" href="${previewHref(token, address)}" data-file="${escapeHtml(address)}">${name} <span class="size">${formatBytes(file.bytes)}</span></a>`,
       );
     }
   }
@@ -126,20 +202,21 @@ function renderFiles(indexes: readonly number[], files: readonly ReadonlyFile[],
   ].join("");
 }
 
-function renderItem(snapshot: ReadonlySnapshot, item: ReadonlySnapshot["items"][number], token: string): string {
+function renderItem(ctx: PageContext, item: ReadonlySnapshot["items"][number]): string {
+  const { snapshot } = ctx;
   switch (item.kind) {
     case "operator":
       return `<section class="op" aria-label="${escapeHtml(snapshot.operatorName)}">${who(snapshot.operatorName)}${
         item.text ? `<div class="bubble">${escapeHtml(item.text)}</div>` : ""
-      }${renderFiles(item.files, snapshot.files, token)}</section>`;
+      }${renderFiles(item.files, ctx)}</section>`;
     case "agent": {
       // Text and images only: a tool step an older build kept in a snapshot is never drawn.
       const chunks: string[] = [];
       for (const part of item.parts) {
         if (part.type === "text") {
-          chunks.push(markdown.render(part.text));
+          chunks.push(markdown.render(part.text, ctx.env));
         } else if (part.type === "image") {
-          chunks.push(renderFiles([part.file], snapshot.files, token));
+          chunks.push(renderFiles([part.file], ctx));
         }
       }
       if (chunks.length === 0) {
@@ -158,11 +235,19 @@ function renderItem(snapshot: ReadonlySnapshot, item: ReadonlySnapshot["items"][
 }
 
 /**
- * How a copy is opened and whether it follows the chat: read from the copy at
- * each request, never from the snapshot. `version` names what the page was
- * drawn from (the route's ETag), so a Live page asks only for a newer one.
+ * How a copy is opened, whether it follows the chat and which of its files
+ * are not shared: read from the copy at each request, never from the
+ * snapshot. `version` names what the page was drawn from (the route's ETag),
+ * so a Live page asks only for a newer one; `localId` maps a message's
+ * `workspace://` link to the file's address in this copy.
  */
-export type ReadonlyPageMode = { live: boolean; access: ReadonlyAccess; version?: string };
+export type ReadonlyPageMode = {
+  live: boolean;
+  access: ReadonlyAccess;
+  version?: string;
+  excluded?: readonly string[];
+  localId?: string;
+};
 
 const ACCESS_WORDS: Readonly<Record<ReadonlyAccess, string>> = {
   anyone: "Anyone with the link can read this",
@@ -194,23 +279,25 @@ function mainOpen(mode: ReadonlyPageMode, follows: "thread" | "file"): string {
 }
 
 /** The one script, after `<main>` and never inside it, so the content it swaps in can never carry it. */
-function followScript(mode: ReadonlyPageMode): string {
-  return mode.live ? `<script>${READONLY_FOLLOW_SCRIPT}</script>\n` : "";
+function followScript(): string {
+  return `<script>${READONLY_PAGE_SCRIPT}</script>\n`;
 }
 
 function pageHref(token: string): string {
   return `${READONLY_ROUTE_PREFIX}/${token}`;
 }
 
-/** The files offered for preview, each opening its own preview page. */
-function renderShared(snapshot: ReadonlySnapshot, token: string): string {
+/** The chat's shared files, each opening in the page's panel (or its own preview page with no script). */
+function renderShared(ctx: PageContext): string {
+  const { snapshot, token } = ctx;
   const rows = (snapshot.shared ?? []).flatMap((index) => {
     const file = snapshot.files[index];
-    if (!file || file.left) {
+    const address = readonlyFileAddress(snapshot.files, index);
+    if (!file || file.left || ctx.excluded.has(address)) {
       return [];
     }
     return [
-      `<a class="file" href="${previewHref(token, readonlyFileAddress(snapshot.files, index))}">${escapeHtml(file.name)} <span class="size">${formatBytes(file.bytes)}</span></a>`,
+      `<a class="file" href="${previewHref(token, address)}" data-file="${escapeHtml(address)}">${escapeHtml(file.name)} <span class="size">${formatBytes(file.bytes)}</span></a>`,
     ];
   });
   return rows.length > 0
@@ -224,7 +311,8 @@ export function renderReadonlyPage(
   token: string,
   mode: ReadonlyPageMode = { live: false, access: "anyone" },
 ): string {
-  const items = snapshot.items.map((item) => renderItem(snapshot, item, token)).join("\n");
+  const ctx = contextOf(snapshot, token, mode);
+  const items = snapshot.items.map((item) => renderItem(ctx, item)).join("\n");
   const title = escapeHtml(snapshot.title);
   const kicker = mode.live ? "Live" : "Read-only copy";
   const taken = mode.live ? "Updated" : "Copied";
@@ -237,7 +325,7 @@ ${mainOpen(mode, "thread")}
 <p class="meta">${escapeHtml(snapshot.operatorName)} with ${escapeHtml(snapshot.agentName)} · ${taken} ${formatTime(snapshot.takenAt)}</p>
 ${mode.live ? '<p class="meta live">Live: new messages appear here as the chat goes on.</p>\n' : ""}<p class="meta">${ACCESS_WORDS[mode.access]}. Replies are not possible here.</p>
 </header>
-${renderShared(snapshot, token)}
+${renderShared(ctx)}
 <div class="thread">
 ${items || '<p class="empty">This copy holds no messages.</p>'}
 </div>
@@ -247,7 +335,7 @@ ${items || '<p class="empty">This copy holds no messages.</p>'}
       : "A copy of a Player One chat, as it was when it was copied. Stored secrets are hidden."
   }</footer>
 </main>
-${followScript(mode)}</body>
+${followScript()}</body>
 </html>
 `;
 }
@@ -287,11 +375,12 @@ ${mainOpen(mode, "file")}
 <header class="top">
 <a class="back" href="${pageHref(token)}">Back to ${escapeHtml(snapshot.title)}</a>
 <h1>${name}</h1>
-${mode.live ? '<p class="meta live">Live: this file follows the chat as it changes.</p>\n' : ""}<div class="files">${download}</div>
-</header>
+${mode.live ? '<p class="meta live">Live: this file follows the chat as it changes.</p>\n' : ""}</header>
+<div class="preview"><div class="files">${download}</div>
 ${body}
+</div>
 </main>
-${followScript(mode)}</body>
+${followScript()}</body>
 </html>
 `;
 }

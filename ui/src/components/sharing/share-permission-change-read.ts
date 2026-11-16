@@ -21,8 +21,6 @@ export type ShareChange =
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
       live: boolean;
-      includeFiles: boolean;
-      files: SharePick[];
     }
   | { action: "add"; shareName: string; documents: SharePick[] }
   | { action: "invite"; shareName: string; to: { kind: "member" | "paired"; name: string } }
@@ -99,8 +97,6 @@ export function readShareChange(value: unknown): ShareChange | null {
           operatorLabel: raw.operatorLabel === "operator" ? "operator" : "name",
           expiresInDays: days(raw.expiresInDays),
           live: raw.live === true,
-          includeFiles: raw.includeFiles === true,
-          files: readPicks(raw.files),
         };
       }
       if (raw.shareKind === "agent") {

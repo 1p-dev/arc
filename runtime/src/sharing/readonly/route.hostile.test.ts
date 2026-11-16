@@ -23,6 +23,7 @@ import {
   sweepExpiredReadonlyCopies,
   updateReadonlyShare,
 } from "./arm.js";
+import { READONLY_PAGE_SCRIPT_HASH } from "./page-script.js";
 import { readonlyHttpHandler, resetReadonlyReadLimitForTests } from "./route.js";
 import { readonlyRoot } from "./snapshot-store.js";
 import { getReadonlyCopy } from "./store.js";
@@ -175,9 +176,14 @@ describe("the page", () => {
     expect(body).toContain("Here is the plan, key [masked]");
     expect(body).toContain("<strong>Looks good.</strong>");
     expect(body).not.toContain(SECRET);
-    expect(body).not.toMatch(/<script/i);
+    // One script, the page's own (its file panel), outside the content, and nothing from the chat runs:
+    // the agent's "<script>" is text.
+    expect(body.match(/<script/gi)).toHaveLength(1);
+    expect(body.indexOf("<script>")).toBeGreaterThan(body.indexOf("</main>"));
+    expect(body).toContain("&lt;script&gt;alert(2)&lt;/script&gt;");
     expect(res.headers.get("content-security-policy")).toMatch(/default-src 'none'/);
-    expect(res.headers.get("content-security-policy")).not.toMatch(/script-src/);
+    expect(res.headers.get("content-security-policy")).toContain(`script-src ${READONLY_PAGE_SCRIPT_HASH}`);
+    expect(res.headers.get("content-security-policy")).not.toContain("unsafe-inline");
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("cache-control")).toBe("no-store");

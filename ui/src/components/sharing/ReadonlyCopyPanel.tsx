@@ -2,14 +2,15 @@
  * "Share a read-only copy": a page people can read, made from this chat: a
  * Copy (a snapshot until Update copy) or Live (taken again after each turn).
  * Anyone with the link can read it. Before there is one, its settings (Copy
- * or Live, what readers see, its files) and how long its link works, and Make
- * link; once there is one, its link with Copy and New link (the link itself
- * copies on a click), when it was taken and how often it was read, and its
- * settings: a change to what readers see applies at once to a Live copy; on a
- * Copy, what shows readers less applies at once and what shows them more waits
- * for Update copy (the runtime's `retake-rule.ts`). Update copy stands in the
- * dialog's footer (`ReadonlyCopyFooter`), and Stop sharing on the choice
- * above (`ShareStopSharing`).
+ * or Live, what readers see) and how long its link works, and Make link; once
+ * there is one, its link with Copy and New link (the link itself copies on a
+ * click), when it was taken and how often it was read, its settings, and the
+ * chat's shared files it offers, each with Share or Don't share (applied at
+ * once, Copy or Live): a change to what readers see applies at once to a Live
+ * copy; on a Copy, what shows readers less applies at once and what shows
+ * them more waits for Update copy (the runtime's `retake-rule.ts`). Update
+ * copy stands in the dialog's footer (`ReadonlyCopyFooter`), and Stop sharing
+ * on the choice above (`ShareStopSharing`).
  *
  * Making, updating and ending a copy are a person's own calls from this page
  * (`shares.create`, `shares.update`, `shares.end`); an agent only suggests one
@@ -22,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { createShare, updateReadonlyCopy, type ReadonlyCopySettings } from "@/gateway/sharesApi";
 import { PeerText } from "./PeerText";
 import { ShareExpiryField } from "./ShareExpiryField";
-import { ReadonlyCopySettingsSections } from "./ReadonlyCopySettings";
+import { ReadonlyCopyFiles, ReadonlyCopySettingsSections } from "./ReadonlyCopySettings";
 import { ShareLinkBlock } from "./ShareLinkBlock";
 import { SHARE_SMALL_BUTTON, ShareFailure, ShareSection } from "./ShareSection";
 import { readonlyCopyFacts, type ReadonlyCopyDraft } from "./readonly-copy-words";
@@ -78,7 +79,6 @@ export function ReadonlyCopyPanel({
     return (
       <div data-share-copy-panel="new" className="min-w-0 divide-y divide-border">
         <ReadonlyCopySettingsSections
-          sessionKey={sessionKey}
           settings={draft.settings}
           busy={false}
           existing={false}
@@ -95,8 +95,6 @@ export function ReadonlyCopyPanel({
   const settings: ReadonlyCopySettings = {
     operatorLabel: slot?.operatorLabel ?? "name",
     live: slot?.live ?? false,
-    includeFiles: slot?.includeFiles ?? false,
-    files: slot?.files ?? null,
   };
   return (
     <div ref={panel} data-share-copy-panel="live" data-share-copy={copy.shareId} className="min-w-0 divide-y divide-border">
@@ -117,12 +115,17 @@ export function ReadonlyCopyPanel({
         />
       </ShareSection>
       <ReadonlyCopySettingsSections
-        sessionKey={sessionKey}
         settings={settings}
         busy={action.busy}
         existing
         waiting={slot?.waitingFor ?? []}
         onChange={(next) => void action.run((gw) => updateReadonlyCopy(gw, copy.shareId, next))}
+      />
+      <ReadonlyCopyFiles
+        files={slot?.files ?? []}
+        live={settings.live}
+        busy={action.busy}
+        onExclude={(excluded) => void action.run((gw) => updateReadonlyCopy(gw, copy.shareId, { excluded }))}
       />
       <ShareFailure sentence={action.failure?.sentence} />
     </div>

@@ -320,7 +320,6 @@ const ADVERTISED = [
   "shares.join",
   "shares.leave",
   "shares.list",
-  "shares.readonly.files",
   "shares.readonly.signin",
   "shares.requests.answer",
   "shares.requests.list",

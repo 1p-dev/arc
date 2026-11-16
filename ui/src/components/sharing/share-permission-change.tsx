@@ -151,13 +151,6 @@ export function ShareChangeDetail({ change }: { change: ShareChange }) {
               <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
               <Chip>{expiryWords(change.expiresInDays)}</Chip>
             </div>
-            {change.includeFiles && change.files.length > 0 ? (
-              <ul className="mt-1 space-y-0.5" aria-label="Files to preview">
-                {change.files.map((pick) => (
-                  <SharePickRow key={`${pick.workspaceId}:${pick.path}`} pick={pick} />
-                ))}
-              </ul>
-            ) : null}
           </div>
         );
       }

@@ -109,8 +109,14 @@ const COPY = {
     lastViewedAt: NOW - 600_000,
     operatorLabel: "name",
     live: scenario === "live",
-    includeFiles: scenario === "live",
-    files: null,
+    files:
+      scenario === "live"
+        ? [
+            { id: "lease-id", name: "lease.md", excluded: false },
+            { id: "notes-id", name: "notes.md", excluded: false },
+            { id: "map-id", name: "site-map.png", excluded: true },
+          ]
+        : [],
   },
 };
 
@@ -151,17 +157,6 @@ function answer(method: string, p: Record<string, unknown>): unknown {
     };
   }
   if (method === "shares.requests.list") return { ok: true, requests: scenario === "agents" ? [REQUEST] : [] };
-  if (method === "shares.readonly.files") {
-    return {
-      ok: true,
-      files: [
-        { workspaceId: "ws-1", path: "docs/lease.md", name: "lease.md", source: "tab", inPanel: true },
-        { workspaceId: "ws-1", path: "docs/notes.md", name: "notes.md", source: "tab", inPanel: true },
-        { workspaceId: "ws-1", path: "uploads/site-map.png", name: "site-map.png", source: "attachment", inPanel: false },
-        { workspaceId: "ws-1", path: "out/call-sheet.pdf", name: "call-sheet.pdf", source: "agent", inPanel: false },
-      ],
-    };
-  }
   if (method === "panels.get") return { state: { v: 1, tabs: scenario === "hosted" ? [] : TABS, activeTabId: "t1", nextId: 3, rev: 1 } };
   if (method === "shares.get") {
     const copy = p.shareId === COPY.shareId;

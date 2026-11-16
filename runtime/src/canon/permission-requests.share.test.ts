@@ -89,23 +89,21 @@ describe("the share permission kind", () => {
       expiresInDays: null,
     };
     const normalized = normalizePermissionRequestChange(readonly);
-    // A card raised before Live and the files existed reads as a snapshot with no files.
-    expect(normalized).toEqual({
-      ok: true,
-      change: { ...readonly, live: false, includeFiles: false, files: [] },
-    });
+    // A card raised before Live existed reads as a snapshot. A copy offers the chat's shared files with no
+    // picking (Frank, 16 Nov), so a card names none, and files an older card named are not carried.
+    expect(normalized).toEqual({ ok: true, change: { ...readonly, live: false } });
     const live = normalizePermissionRequestChange({
       ...readonly,
       live: true,
       includeFiles: true,
       files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
     });
-    expect(live).toMatchObject({ ok: true, change: { live: true, includeFiles: true } });
+    expect(live).toEqual({ ok: true, change: { ...readonly, live: true } });
     if (live.ok) {
       // Open to anyone with its link, always: the signed-in-only choice was taken out (Frank, 16 Nov).
       expect("access" in live.change).toBe(false);
       expect(describePermissionRequest(PARTIES, live.change)).toMatch(
-        /Live read-only copy.*anyone with its link.*following the chat.*docs\/plan\.md to preview/,
+        /Live read-only copy.*anyone with its link.*following the chat, with the files shared in it/,
       );
     }
     if (normalized.ok) {
@@ -118,9 +116,6 @@ describe("the share permission kind", () => {
       { ...readonly, sessionKey: "agent:other:web:x" },
       { ...readonly, live: "yes" },
       { ...readonly, access: "signed_in" },
-      { ...readonly, includeFiles: 1 },
-      { ...readonly, files: [{ workspaceId: "ws-1", path: "a.md" }] },
-      { ...readonly, includeFiles: true, files: [{ workspaceId: "ws-1", path: "../secret.md" }] },
     ]) {
       expect(normalizePermissionRequestChange(bad).ok, JSON.stringify(bad)).toBe(false);
     }

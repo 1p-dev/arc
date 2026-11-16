@@ -233,8 +233,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "shares.get",
     "shares.requests.list",
     "shares.sends.list",
-    // A read-only copy: the files a chat could include, and a signed-in reader's one-time code.
-    "shares.readonly.files",
+    // A read-only copy: a signed-in reader's one-time code.
     "shares.readonly.signin",
     // Teams (private-repo/1p/plans/teams/PLAN.md): read as `project.list` and
     // `project.get` are; every change is WRITE below (`teams/rpc.ts`).

@@ -13,20 +13,10 @@ const Tabs = Type.Array(Type.Object({ tabId: Type.String({ minLength: 1, maxLeng
 const OperatorLabel = Type.Union([Type.Literal("name"), Type.Literal("operator")]);
 /** A read-only copy's link segment: 43 base64url characters. */
 const CopyLinkSegment = Type.String({ minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" });
-/** A read-only copy's picked files, or null for the chat's own file tabs. */
-const ReadonlyFiles = Type.Union([
-  Type.Array(
-    Type.Object(
-      {
-        workspaceId: Type.String({ minLength: 1, maxLength: 128 }),
-        path: Type.String({ minLength: 1, maxLength: 1024 }),
-      },
-      { additionalProperties: false },
-    ),
-    { maxItems: 50 },
-  ),
-  Type.Null(),
-]);
+/** The ids of a read-only copy's offered files the operator does not share. */
+const ReadonlyExcluded = Type.Array(Type.String({ minLength: 1, maxLength: 22, pattern: "^[A-Za-z0-9_-]{1,22}$" }), {
+  maxItems: 500,
+});
 const ExpiresInDays = Type.Union([Type.Number({ exclusiveMinimum: 0, maximum: 3650 }), Type.Null()]);
 
 export const SHARES_RPC_PARAMS = {
@@ -52,8 +42,6 @@ export const SHARES_RPC_PARAMS = {
     live: Type.Optional(Type.Boolean()),
     // No choice of who can open it (Frank, 16 Nov): an ask for one is refused, never made into an open copy.
     access: Type.Optional(Type.Never()),
-    includeFiles: Type.Optional(Type.Boolean()),
-    files: Type.Optional(ReadonlyFiles),
   }),
   update: Type.Union([
     Type.Object(
@@ -79,8 +67,7 @@ export const SHARES_RPC_PARAMS = {
             {
               operatorLabel: Type.Optional(OperatorLabel),
               live: Type.Optional(Type.Boolean()),
-              includeFiles: Type.Optional(Type.Boolean()),
-              files: Type.Optional(ReadonlyFiles),
+              excluded: Type.Optional(ReadonlyExcluded),
             },
             { additionalProperties: false },
           ),
@@ -127,6 +114,5 @@ export const SHARES_RPC_PARAMS = {
   }),
   wake: Type.Object({ sessionKey: SessionKeyParam }),
   sendsList: Type.Object({ sessionKey: SessionKeyParam, shareId: ShareId, filename: Type.Optional(Type.String()) }),
-  readonlyFiles: Type.Object({ sessionKey: SessionKeyParam }),
   readonlySignin: Type.Object({ token: CopyLinkSegment }), // secret-scan-ok: a shape, not a value
 } as const;

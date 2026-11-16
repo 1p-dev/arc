@@ -7,13 +7,15 @@
  *   stays put and is offered "New messages ↓", which takes them down.
  * - An unchanged copy (304) changes nothing; an ended one (404) stops the page
  *   and says so; a hidden tab asks nothing until it is shown.
- * - A Copy carries no script and never asks.
+ * - The page's files open in a panel beside the chat, from their previews,
+ *   one tab each; Escape closes it and gives focus back (Frank, 2026-11-16).
+ * - A Copy carries the same script for its panel and never asks for updates.
  */
 
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { READONLY_FOLLOW_NEAR_PX } from "./follow-script.js";
-import { renderReadonlyPage } from "./render.js";
+import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
 import { READONLY_LIVE_POLL_MS, type ReadonlySnapshot } from "./types.js";
 
 type PageWindow = Window & typeof globalThis;
@@ -47,13 +49,29 @@ function snapshot(replies: number): ReadonlySnapshot {
   };
 }
 
-function livePage(replies: number, version: string, offered = false): string {
+function withFiles(replies: number, offered: boolean): ReadonlySnapshot {
   const taken = snapshot(replies);
   if (offered) {
-    taken.files = [{ id: "plan", name: "plan.md", mimeType: "text/plain", bytes: 12 }];
-    taken.shared = [0];
+    taken.files = [
+      { id: "plan", name: "plan.md", mimeType: "text/plain", bytes: 12 },
+      { id: "notes", name: "notes.txt", mimeType: "text/plain", bytes: 9 },
+    ];
+    taken.shared = [0, 1];
   }
-  return renderReadonlyPage(taken, TOKEN, { live: true, access: "anyone", version });
+  return taken;
+}
+
+function livePage(replies: number, version: string, offered = false): string {
+  return renderReadonlyPage(withFiles(replies, offered), TOKEN, { live: true, access: "anyone", version });
+}
+
+function copyPage(): string {
+  return renderReadonlyPage(withFiles(2, true), TOKEN, { live: false, access: "anyone" });
+}
+
+/** A file's preview page, as the route draws it. */
+function previewPage(index: number, text: string): string {
+  return renderReadonlyPreview(withFiles(2, true), index, TOKEN, Buffer.from(text, "utf8"));
 }
 
 type Answer = { status: number; body?: string; type?: string };
@@ -98,6 +116,10 @@ function open(html: string) {
       } as typeof window.HTMLElement.prototype.scrollTo;
       Object.defineProperty(window.document, "hidden", { configurable: true, get: () => view.hidden });
       window.matchMedia = ((query: string) => ({ matches: false, media: query })) as typeof window.matchMedia;
+      window.requestAnimationFrame = ((run: FrameRequestCallback) => {
+        run(0);
+        return 0;
+      }) as typeof window.requestAnimationFrame;
       window.setTimeout = ((run: () => void, ms: number) => {
         const id = nextTimer++;
         timers.set(id, { run, ms });
@@ -144,6 +166,12 @@ function open(html: string) {
       expect(timer, "a poll was waiting").toBeDefined();
       timers.delete(id as number);
       timer?.run();
+      await settle();
+    },
+    /** The reader presses a link, its next ask answered with this. */
+    async press(link: Element | null, answer: Answer, init: MouseEventInit = {}) {
+      answers.push(answer);
+      link?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
       await settle();
     },
     async setHidden(hidden: boolean) {
@@ -286,11 +314,69 @@ describe("a Live page follows the chat in place", () => {
   });
 });
 
+describe("the file panel", () => {
+  it("opens a shared file in a tab beside the chat, from its preview, and Escape closes it and gives focus back", async () => {
+    const page = open(copyPage());
+    const link = page.doc.querySelector<HTMLAnchorElement>('.shared a[data-file="plan"]');
+    link?.focus();
+    await page.press(link, { status: 200, body: previewPage(0, "# Shoot plan") });
+    expect(page.asks).toEqual([{ path: `${URL_PATH}/p/plan`, version: null }]);
+    const viewer = page.doc.querySelector<HTMLElement>(".viewer");
+    expect(viewer?.hidden).toBe(false);
+    expect(page.doc.body.classList.contains("viewing")).toBe(true);
+    const tab = page.doc.querySelector('.viewer-tab[data-file="plan"]');
+    expect(tab?.getAttribute("aria-selected")).toBe("true");
+    expect(tab?.textContent).toContain("plan.md");
+    expect(page.doc.querySelector(".viewer-body h1")?.textContent).toBe("Shoot plan");
+    // The page itself is not left for the preview.
+    expect(page.doc.querySelector("main .thread")).not.toBeNull();
+    page.doc.dispatchEvent(new page.doc.defaultView!.KeyboardEvent("keydown", { key: "Escape" }));
+    expect(viewer?.hidden).toBe(true);
+    expect(page.doc.querySelectorAll(".viewer-tab")).toHaveLength(0);
+    expect(page.doc.activeElement).toBe(link);
+  });
+
+  it("opens a second file in a second tab, and closing the last tab closes the panel", async () => {
+    const page = open(copyPage());
+    await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), {
+      status: 200,
+      body: previewPage(0, "# Shoot plan"),
+    });
+    await page.press(page.doc.querySelector('.shared a[data-file="notes"]'), {
+      status: 200,
+      body: previewPage(1, "<b>not bold</b>"),
+    });
+    const tabs = [...page.doc.querySelectorAll(".viewer-tab")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+    expect(page.doc.querySelector(".viewer-body pre")?.textContent).toBe("<b>not bold</b>");
+    expect(page.doc.querySelector(".viewer-body b")).toBeNull();
+    for (const tab of tabs) {
+      tab.querySelector(".x")?.dispatchEvent(new page.doc.defaultView!.MouseEvent("click", { bubbles: true }));
+      await settle();
+    }
+    expect(page.doc.querySelector<HTMLElement>(".viewer")?.hidden).toBe(true);
+  });
+
+  it("says a file is no longer shared when its preview is the one 404", async () => {
+    const page = open(copyPage());
+    await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), { status: 404 });
+    expect(page.doc.querySelector(".viewer-body")?.textContent).toBe("This file is no longer shared.");
+  });
+
+  it("leaves a click with a modifier key to the browser", async () => {
+    const page = open(copyPage());
+    await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), { status: 200 }, { ctrlKey: true });
+    expect(page.asks).toHaveLength(0);
+    expect(page.doc.querySelector<HTMLElement>(".viewer")?.hidden).toBe(true);
+  });
+});
+
 describe("a Copy", () => {
-  it("carries no script and never asks", async () => {
+  it("carries the panel's script and never asks for an update", async () => {
     const page = open(renderReadonlyPage(snapshot(2), TOKEN, { live: false, access: "anyone" }));
-    expect(page.doc.querySelector("script")).toBeNull();
+    expect(page.doc.querySelectorAll("script")).toHaveLength(1);
     expect(page.doc.querySelector(".follow")).toBeNull();
+    expect(page.doc.querySelector(".viewer")).not.toBeNull();
     expect(page.pending()).toBe(0);
     expect(page.view.top).toBe(0);
     await settle();

@@ -18,9 +18,7 @@
  */
 
 import { getChat } from "../../../chat-catalog/store.js";
-import { readPanels } from "../../../panels/store.js";
 import { holdShareAskLink, shareAskLinkDigest } from "../../../permission-requests/share-ask-links.js";
-import { shareableTabFile } from "../../../sharing/documents.js";
 import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
 import { SHARE_DEFAULT_EXPIRY_DAYS } from "../../../sharing/types.js";
@@ -156,19 +154,8 @@ async function shareCreateReadonly(ctx: ShareToolContext, sessionKey: string, ar
       shareKind: "readonly",
       name: (text(args.name) ?? chatTitle(sessionKey) ?? `Chat with ${agentName}`).slice(0, 200),
       operatorLabel: args.operatorLabel === "operator" ? "operator" : "name",
-      // Live and the files only ever turn on through this card, which the operator answers.
+      // Live only ever turns on through this card, which the operator answers.
       live: args.live === true,
-      includeFiles: args.includeFiles === true,
-      // The chat's file tabs now, fixed on the card: the operator approves these files and no later tab.
-      files:
-        args.includeFiles === true
-          ? readPanels(sessionKey, Date.now())
-              .state.tabs.flatMap((tab) => {
-                const file = shareableTabFile(tab);
-                return file ? [{ workspaceId: file.workspaceId, path: file.path }] : [];
-              })
-              .slice(0, 50)
-          : [],
       expiresInDays: args.noExpiry === true || typeof args.expiresInDays !== "number" ? null : args.expiresInDays,
     },
     args,

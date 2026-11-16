@@ -1,7 +1,8 @@
 /**
- * The one script a Live page carries: it follows the chat in place, so a
- * reader keeps their place (Frank, 2026-11-16: "the browser should scroll
- * down when it receives new text").
+ * How a Live page follows the chat in place, so a reader keeps their place
+ * (Frank, 2026-11-16: "the browser should scroll down when it receives new
+ * text"). A part of the page's one script (`page-script.ts`), run only on a
+ * Live page, after the file panel's part, in the same scope.
  *
  * Every `READONLY_LIVE_POLL_MS` it asks the page's own address again with the
  * version the page was drawn at (`If-None-Match`): an unchanged copy is a 304
@@ -14,14 +15,11 @@
  * scrolled up stays put and is offered "New messages ↓". The page stops
  * following, and says so, when its link stops working (ended, expired, New
  * link) or a signed-in reader's session runs out, and when the copy is made a
- * Copy. A hidden tab asks nothing until it is shown again.
- *
- * Fixed text, never built per page, so the page's CSP allows exactly it by its
- * hash and no other script; the page is inert without it (a `<noscript>` meta
- * refresh stands in). It reads nothing from the page but its own markup.
+ * Copy. A hidden tab asks nothing until it is shown again. After taking in an
+ * update it tells the file panel (`viewerChanged`), so an open file follows
+ * too. Without script a `<noscript>` meta refresh stands in.
  */
 
-import { createHash } from "node:crypto";
 import { READONLY_LIVE_POLL_MS } from "./types.js";
 
 /** How close to the bottom, in CSS pixels, counts as reading the newest message. */
@@ -29,12 +27,9 @@ export const READONLY_FOLLOW_NEAR_PX = 80;
 /** The longest wait between asks after failures (a 429, a 5xx, the network). */
 const MAX_BACKOFF_MS = 60_000;
 
-export const READONLY_FOLLOW_SCRIPT = `(() => {
-"use strict";
+export const READONLY_FOLLOW_PART = `
 const POLL = ${READONLY_LIVE_POLL_MS}, MAX = ${MAX_BACKOFF_MS}, NEAR = ${READONLY_FOLLOW_NEAR_PX};
-const doc = document, root = doc.scrollingElement || doc.documentElement;
-const page = doc.querySelector("main.page[data-live]");
-if (!page) return;
+const root = doc.scrollingElement || doc.documentElement;
 const thread = () => page.querySelector(".thread");
 const chat = page.dataset.live === "thread";
 const served = new WeakMap();
@@ -53,10 +48,10 @@ const pill = doc.createElement("button");
 pill.type = "button";
 pill.className = "pill";
 pill.textContent = "New messages \\u2193";
-const note = doc.createElement("p");
-note.className = "note";
-note.hidden = true;
-bar.append(pill, note);
+const said = doc.createElement("p");
+said.className = "note";
+said.hidden = true;
+bar.append(pill, said);
 doc.body.append(bar);
 const showPill = (on) => { pill.classList.toggle("on", on); pill.tabIndex = on ? 0 : -1; };
 showPill(false);
@@ -108,8 +103,8 @@ const stop = (words) => {
   clearTimeout(timer);
   showPill(false);
   if (words) {
-    note.textContent = words;
-    note.hidden = false;
+    said.textContent = words;
+    said.hidden = false;
     const line = page.querySelector(".meta.live");
     if (line) line.textContent = words;
   }
@@ -123,6 +118,7 @@ const apply = (next) => {
   const last = list && list.lastElementChild ? served.get(list.lastElementChild) : null;
   const atEnd = following || near();
   sync(page, next);
+  viewerChanged();
   version = next.dataset.version || "";
   const after = thread();
   const grew = !!after && (after.children.length > count || (after.lastElementChild ? served.get(after.lastElementChild) : null) !== last);
@@ -159,7 +155,4 @@ doc.addEventListener("visibilitychange", () => {
 });
 if (chat) toEnd(false);
 schedule(POLL);
-})();`;
-
-/** The CSP source that allows exactly this script. */
-export const READONLY_FOLLOW_SCRIPT_HASH = `'sha256-${createHash("sha256").update(READONLY_FOLLOW_SCRIPT).digest("base64")}'`;
+`;

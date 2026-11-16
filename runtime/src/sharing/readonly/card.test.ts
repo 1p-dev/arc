@@ -61,8 +61,6 @@ describe("a Live copy an agent suggested", () => {
       operatorLabel: "name",
       expiresInDays: null,
       live: true,
-      includeFiles: true,
-      files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
     };
     const applied = await applyShareRequest(record(change), change);
     expect(created).toEqual([
@@ -71,8 +69,6 @@ describe("a Live copy an agent suggested", () => {
         input: expect.objectContaining({
           sessionKey: CHAT,
           live: true,
-          includeFiles: true,
-          files: [{ workspaceId: "ws-1", path: "docs/plan.md" }],
         }),
       },
     ]);

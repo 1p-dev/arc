@@ -49,12 +49,16 @@ export function ensureShareReadonlyTable(db: DatabaseSync): void {
 }
 
 /**
- * Live or Copy, who may open it, and the files it offers for preview (Frank,
- * 2026-11-15): four columns added after the table first shipped, so each is a
- * PRAGMA-guarded ALTER that leaves every copy as it was (a snapshot, open to
- * anyone with the link, no files). A fifth, `taken_json`, keeps what the
- * snapshot in place was taken with, so a Copy can hold a changed setting
- * until Update copy applies it (`sharing/readonly/retake-rule.ts`).
+ * Live or Copy and who may open it (Frank, 2026-11-15), added after the table
+ * first shipped, so each is a PRAGMA-guarded ALTER that leaves every copy as
+ * it was (a snapshot, open to anyone with the link). `taken_json` keeps what
+ * the snapshot in place was taken with, so a Copy can hold a changed setting
+ * until Update copy applies it (`sharing/readonly/retake-rule.ts`). The files
+ * (Frank, 2026-11-16): `offered_json` is the files the snapshot in place
+ * offers, by id and name, for the dialog's list, and `excluded_json` the ids
+ * the operator does not share, read at each request like who may open it. A
+ * table an older build made keeps `include_files` and `files_json`, unread
+ * (the files were not yet released, so nothing migrates).
  */
 function ensureShareReadonlyFollowColumns(db: DatabaseSync): void {
   const columns = new Set(
@@ -69,12 +73,13 @@ function ensureShareReadonlyFollowColumns(db: DatabaseSync): void {
   };
   add("live", "live INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1))");
   add("access", "access TEXT NOT NULL DEFAULT 'anyone' CHECK (access IN ('anyone', 'signed_in'))");
-  add("include_files", "include_files INTEGER NOT NULL DEFAULT 0 CHECK (include_files IN (0, 1))");
-  // The files the operator picked, as a JSON array of { workspaceId, path }; NULL is the chat's own tabs.
-  add("files_json", "files_json TEXT CHECK (files_json IS NULL OR json_valid(files_json))");
   // The reader-facing settings the snapshot in place was taken with, as JSON; NULL on a copy from
   // before this column, whose snapshot was taken with the row's own settings.
   add("taken_json", "taken_json TEXT CHECK (taken_json IS NULL OR json_valid(taken_json))");
+  // The files the snapshot offers, as a JSON array of { id, name }; NULL before the first take that kept it.
+  add("offered_json", "offered_json TEXT CHECK (offered_json IS NULL OR json_valid(offered_json))");
+  // The ids of the offered files the operator does not share, as a JSON array; NULL is none.
+  add("excluded_json", "excluded_json TEXT CHECK (excluded_json IS NULL OR json_valid(excluded_json))");
 }
 
 /** The table `ensureShareReadonlyTable` creates, for the census and the migration test. */

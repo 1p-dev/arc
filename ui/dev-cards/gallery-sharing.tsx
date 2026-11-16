@@ -190,8 +190,10 @@ const SHARES = [
       lastViewedAt: NOW - HOUR,
       operatorLabel: "name",
       live: true,
-      includeFiles: true,
-      files: null,
+      files: [
+        { id: "lease-id", name: "lease.md", excluded: false },
+        { id: "map-id", name: "site-map.png", excluded: true },
+      ],
     },
   },
   {
