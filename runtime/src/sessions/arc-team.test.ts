@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  arcTeamSetOf,
-  decideArcStartTeam,
-  parseArcStart,
-  readArcTeamPlace,
-  type ArcTeamFields,
-} from "./arc-team.js";
+import { arcTeamSetOf, decideArcStartTeam, parseArcStart, readArcTeamPlace, type ArcTeamFields } from "./arc-team.js";
 
 /**
  * Arc's teams: a team is the sessions a manager adds below it, led by that

@@ -288,7 +288,7 @@ describe("a start that names no agent", () => {
   it.each([
     ["with no agent", { team: "team-ui" }],
     ["beside a named agent", { team: "team-ui", agentId: "lex" }],
-  ])("is refused when team names no team (%s), pointing to arcTeam, and nothing is created", async (_case, extra) => {
+  ])("is refused when team names no team (%s), pointing to arcDivision, nothing created", async (_case, extra) => {
     const { execute, created } = harness();
     const result = await execute(start(extra));
     expect(result.details).toMatchObject({
