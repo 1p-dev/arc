@@ -21,8 +21,12 @@ export type EmbeddingUnavailable =
    */
   | { reason: "index-bound"; provider: string; model: string; cause: BoundCause };
 
-/** Why the model an index is bound to cannot serve: a reason a provider gives, or that the catalogue now serves the model under another id. */
-export type BoundCause = ProviderAccessReason | "does-not-embed" | "model-changed";
+/**
+ * Why the model an index is bound to cannot serve: a reason a provider gives, that the catalogue now serves the model
+ * under another id, or `needs-ok`: its account bills and is not allowed for embeddings, so searches by meaning wait for
+ * the operator's OK (Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes).
+ */
+export type BoundCause = ProviderAccessReason | "does-not-embed" | "model-changed" | "needs-ok";
 
 /** The provider's name on the Accounts page, else its id. */
 function providerName(provider: string): string {
@@ -53,10 +57,14 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       "kept-out": `${name}'s account is not used automatically for embeddings`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
+      "needs-ok": `${name}'s account bills and is not allowed for embeddings, so searching by meaning waits for your OK`,
     };
     return {
       cause: `The index is built on ${unavailable.model}, and ${why[unavailable.cause]}`,
-      fix: "Fix that on the Accounts page. An index is never moved to another model by itself.",
+      fix:
+        unavailable.cause === "needs-ok"
+          ? "Allow Embeddings in the account's Used for panel on the Accounts page. Keyword search keeps working, and nothing is re-embedded."
+          : "Fix that on the Accounts page. An index is never moved to another model by itself.",
     };
   }
   const name = providerName(unavailable.provider);

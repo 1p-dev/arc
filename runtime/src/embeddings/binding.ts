@@ -1,4 +1,6 @@
 import type { PlayerOneConfig } from "../config/config.js";
+import { noteNeedsOk } from "../agents/routing/consent-held.js";
+import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { embeddingCatalogueProvider } from "./catalogue.js";
 import { offeredDimensions } from "./kind.js";
@@ -63,6 +65,8 @@ export async function loadEmbeddingProvider(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   binding: EmbeddingBinding | null;
+  /** The account level for embeddings. Absent: the agent's own store (`kindAccountFacts`). */
+  account?: Pick<KindAccountFacts, "accountReason" | "accountCanBill">;
 }): Promise<EmbeddingProviderResult> {
   const { cfg, agentDir, binding } = params;
   if (!binding) {
@@ -83,6 +87,14 @@ export async function loadEmbeddingProvider(params: {
       providerUnavailableReason: message ?? describeEmbeddingUnavailable(unavailable),
     };
   };
+  // Searching an index runs by itself, so its model is not named on purpose by anyone each time: an account that bills
+  // and is not allowed for embeddings is not used for it (Frank, 2026-11-16). The index stays bound; nothing re-embeds.
+  const account = params.account ?? kindAccountFacts({ kind: "embedding", agentDir });
+  const accountRow = { provider: embeddingCatalogueProvider(binding.provider) };
+  if (account.accountReason(accountRow) && account.accountCanBill(accountRow)) {
+    noteNeedsOk("embedding", `${accountRow.provider}/${binding.model}`);
+    return held("needs-ok");
+  }
   let result: EmbeddingProviderResult;
   try {
     result = await createEmbeddingProvider({

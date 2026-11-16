@@ -115,3 +115,38 @@ describe("the same embedding model", () => {
     expect(sameEmbeddingModel({ provider: "openai", model: "a" }, { provider: "voyage", model: "a" })).toBe(false);
   });
 });
+
+// Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. Searching an
+// index runs by itself, so an index whose account bills and is not allowed for embeddings waits for the operator's OK.
+describe("an index whose embedding account waits for the operator's OK", () => {
+  const OPENAI_MODEL = defaultEmbeddingModelFor("openai") ?? "";
+  const bound = { provider: "openai", model: OPENAI_MODEL };
+
+  it("pauses searching by meaning: no provider, the needs-ok cause, nothing asked of the provider and nothing re-embedded", async () => {
+    const result = await loadEmbeddingProvider({
+      cfg: {} as PlayerOneConfig,
+      binding: bound,
+      account: { accountReason: () => "placed_not_routable", accountCanBill: () => true },
+    });
+    expect(result.provider).toBeNull();
+    expect(result.unavailable).toMatchObject({ reason: "index-bound", model: OPENAI_MODEL, cause: "needs-ok" });
+    expect(result.providerUnavailableReason).toContain("waits for your OK");
+    expect(result.providerUnavailableReason).toContain("Keyword search keeps working");
+    expect(made.requests).toEqual([]);
+  });
+
+  it("serves as before on a kept-out account that cannot bill, and once the account is allowed for embeddings", async () => {
+    const free = await loadEmbeddingProvider({
+      cfg: {} as PlayerOneConfig,
+      binding: bound,
+      account: { accountReason: () => "placed_not_routable", accountCanBill: () => false },
+    });
+    expect(free.provider).toMatchObject({ id: "openai", model: OPENAI_MODEL });
+    const allowed = await loadEmbeddingProvider({
+      cfg: {} as PlayerOneConfig,
+      binding: bound,
+      account: { accountReason: () => undefined, accountCanBill: () => true },
+    });
+    expect(allowed.provider).toMatchObject({ id: "openai", model: OPENAI_MODEL });
+  });
+});
