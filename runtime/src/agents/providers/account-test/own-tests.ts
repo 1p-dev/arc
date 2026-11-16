@@ -1,9 +1,8 @@
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { listImageGenerationProviders } from "../../../image-generation/provider-registry.js";
 import { buildMediaUnderstandingRegistry } from "../../../media-understanding/provider-registry.js";
-import { resolveBundledPluginWebSearchProviders } from "../../../plugins/web-search-providers.js";
-import { resolveRuntimeWebSearchProviders } from "../../../plugins/web-search-providers.runtime.js";
 import { listSpeechProviders } from "../../../tts/provider-registry.js";
+import { listBundledWebSearchProvidersForSearch, listWebSearchProviders } from "../../../web-search/runtime.js";
 import { normalizeProviderIdForAuth } from "../../model-selection.js";
 import type { ProviderAccountTest } from "./contract.js";
 import { CORE_ACCOUNT_TESTS } from "./core-tests.js";
@@ -27,13 +26,14 @@ export function findProviderOwnTest(provider: string, cfg?: PlayerOneConfig): Pr
     return core;
   }
   // Each kind's own list, cheapest first, read only until one answers. Search providers are found as a search
-  // finds them (web-search/runtime.ts), with the bundled allowlist compatibility, so a `plugins.allow` that leaves
+  // finds them, through web search's own lists (web-search/runtime.ts, the one plumbing allowed to read the
+  // bundled search registry), with the bundled allowlist compatibility, so a `plugins.allow` that leaves
   // Brave out hides its test no more than its searches (roll 69 on mai: Brave's Test fell to the address check
   // while Brave searched); a plugin the operator denied or switched off stays out, as it does for a search. The
   // runtime's search list can load plugins, so it is read last.
   const sources: ReadonlyArray<() => Iterable<{ testAccount?: ProviderAccountTest; matches: boolean }>> = [
     () =>
-      resolveBundledPluginWebSearchProviders({ config: cfg, bundledAllowlistCompat: true }).map((search) => ({
+      listBundledWebSearchProvidersForSearch({ config: cfg }).map((search) => ({
         testAccount: search.testAccount,
         matches: same(search.connection),
       })),
@@ -47,7 +47,7 @@ export function findProviderOwnTest(provider: string, cfg?: PlayerOneConfig): Pr
     () =>
       listImageGenerationProviders(cfg).map((image) => ({ testAccount: image.testAccount, matches: same(image.id) })),
     () =>
-      resolveRuntimeWebSearchProviders({ config: cfg, bundledAllowlistCompat: true }).map((search) => ({
+      listWebSearchProviders({ config: cfg }).map((search) => ({
         testAccount: search.testAccount,
         matches: same(search.connection),
       })),

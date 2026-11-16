@@ -5,7 +5,8 @@ import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../.
 import { findProviderOwnTest } from "./own-tests.js";
 
 // mai (roll 69): the active registry holds no search provider, and its fallback reads the allowlist strictly.
-vi.mock("../../../plugins/web-search-providers.runtime.js", () => ({
+vi.mock("../../../plugins/web-search-providers.runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../plugins/web-search-providers.runtime.js")>()),
   resolveRuntimeWebSearchProviders: () => [],
 }));
 // No plugin is loaded from disk here: the bundled builders and the bundled search registrations are what is read.

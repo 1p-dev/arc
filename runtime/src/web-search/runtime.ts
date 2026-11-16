@@ -78,6 +78,22 @@ export function listWebSearchProviders(params?: { config?: PlayerOneConfig }): P
   });
 }
 
+/**
+ * The bundled search providers a search reads when it is handed none
+ * (`resolveWebSearchProviderId`, `resolveWebSearchDefinition`), under the same
+ * allowlist compatibility: a `plugins.allow` that leaves a bundled search
+ * plugin out keeps it, and one the operator denied or switched off stays out.
+ * Built from the bundled registrations, so it loads no plugin.
+ */
+export function listBundledWebSearchProvidersForSearch(params?: {
+  config?: PlayerOneConfig;
+}): PluginWebSearchProviderEntry[] {
+  return resolveBundledPluginWebSearchProviders({
+    config: params?.config,
+    bundledAllowlistCompat: true,
+  });
+}
+
 export function listConfiguredWebSearchProviders(params?: {
   config?: PlayerOneConfig;
 }): PluginWebSearchProviderEntry[] {
