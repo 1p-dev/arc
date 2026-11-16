@@ -1,7 +1,8 @@
 /**
  * The read-only copy's public page: `GET /__a2a__/read/<token>` draws the
- * snapshot, `GET /__a2a__/read/<token>/f/<id>` serves one of its files and
- * `/p/<id>` previews it. A file's id is the same at every snapshot of the copy
+ * snapshot, `GET /__a2a__/read/<token>/f/<id>` serves one of its files,
+ * `/p/<id>` previews it and `/v/<id>` serves a PDF to the browser's own
+ * viewer. A file's id is the same at every snapshot of the copy
  * (`file-id.ts`), so a saved link never opens a different file.
  *
  * THIS ROUTE SERVES ONE SNAPSHOT AND NOTHING ELSE. It resolves a copy only by
@@ -22,8 +23,8 @@
  *
  * Every answer carries `noindex`, `no-referrer` and `no-store`; the page's
  * Content-Security-Policy allows its one stylesheet by hash, images from this
- * origin, its one fixed script by hash, and asks of this origin alone (no
- * form, no frame). The script opens the copy's files in a panel from their
+ * origin, its one fixed script by hash, asks of this origin alone, and frames
+ * this origin alone (a PDF's viewer, below; no form). The script opens the copy's files in a panel from their
  * previews here, and on a Live page asks this same address, nothing else, for
  * a newer update: the page carries the version it was drawn at, and a request
  * naming it (`If-None-Match`) while it is still current is a 304 with no body.
@@ -33,6 +34,14 @@
  * sandboxed, and only plain image types are served inline, every other type
  * as an `application/octet-stream` download, so an uploaded SVG or HTML file
  * can never run on this origin.
+ *
+ * THE ONE UNSANDBOXED FILE IS A VERIFIED PDF, on `/v/` alone (Frank,
+ * 2026-11-16: the sharer is trusted; `pdf.ts`). The browser's PDF viewer will
+ * not run in a sandboxed response, so `/v/` serves it inline under a CSP that
+ * allows nothing but being framed by this origin, and is the one 404 for any
+ * file that is not a verified PDF. Its bytes are the stored file `/f/`
+ * downloads, masked as the take masked them: the viewer shows nothing the
+ * download does not.
  */
 
 import { createHash } from "node:crypto";
@@ -52,6 +61,7 @@ import { findReadonlyFile } from "./file-id.js";
 import { parseReadonlyPath, readonlySigninCode, type ReadonlyRequest } from "./link.js";
 import { READONLY_PAGE_SCRIPT_HASH } from "./page-script.js";
 import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
+import { isViewablePdf, READONLY_PDF_TYPE } from "./pdf.js";
 import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
 import { hasReadonlySession, readonlySessionCookie, redeemReadonlySigninCode } from "./signin.js";
 import { readReadonlyFile, readReadonlySnapshot } from "./snapshot-store.js";
@@ -81,12 +91,17 @@ const PAGE_CSP = [
   `style-src ${READONLY_PAGE_STYLE_HASH}`,
   `script-src ${READONLY_PAGE_SCRIPT_HASH}`,
   "connect-src 'self'",
+  // A PDF preview frames its `/v/` address, under its own CSP below.
+  "frame-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
 
 const FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'";
+
+/** A verified PDF for the browser's viewer: no sandbox, which the viewer will not run in, and framed by this origin alone. */
+const PDF_CSP = "default-src 'none'; frame-ancestors 'self'";
 
 const NOT_FOUND_BODY =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not available · Player One</title></head><body><p>This share has ended, or the link is wrong. Ask whoever sent it to you for a new link.</p></body></html>';
@@ -259,7 +274,7 @@ function signedInGate(
   if (hasReadonlySession(req.headers.cookie, copy, now)) {
     return false;
   }
-  if (parsed.kind === "file") {
+  if (parsed.kind === "file" || parsed.kind === "view") {
     return notFound(req, res, head, false);
   }
   return redirect(res, `/read/${parsed.token}`, head);
@@ -373,6 +388,24 @@ export async function readonlyHttpHandler(req: IncomingMessage, res: ServerRespo
       200,
       { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP, ETag: etag },
       renderReadonlyPreview(snapshot, index, parsed.token, bytes, mode),
+      head,
+    );
+  }
+  if (parsed.kind === "view") {
+    // Only a verified PDF, asked of the very bytes sent; any other file is the one 404 here.
+    if (!isViewablePdf(file, bytes)) {
+      return notFound(req, res, head, false);
+    }
+    return send(
+      res,
+      200,
+      {
+        "Content-Type": READONLY_PDF_TYPE,
+        "Content-Disposition": buildContentDisposition(file.name, "inline"),
+        "Content-Security-Policy": PDF_CSP,
+        "X-Frame-Options": "SAMEORIGIN",
+      },
+      bytes,
       head,
     );
   }

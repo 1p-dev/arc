@@ -13,7 +13,8 @@
  * What a file IS is decided from its bytes, never from the type a message
  * declared: a file is an image the page shows only when its bytes start like
  * that image, a PDF when its bytes start `%PDF-` and its name ends `.pdf`
- * (a download, even when every byte is ASCII), and text when they read as
+ * (shown in the reader's browser viewer, `pdf.ts`, never as its source, even
+ * when every byte is ASCII), and text when they read as
  * text. Text is masked like every other text in the copy, and text too large
  * to mask is left out. Images and other binaries cannot be masked, which the
  * dialog's words say.
@@ -27,6 +28,7 @@ import { containedPath } from "../../sessions/chat-attachment-files.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
+import { READONLY_PDF_TYPE, startsLikePdf } from "./pdf.js";
 import type { ReadonlyFileRequest } from "./snapshot-build.js";
 import { readonlyStageFile } from "./snapshot-store.js";
 import {
@@ -74,11 +76,11 @@ const PDF_NAME = /\.pdf$/i;
 /**
  * A PDF by its first bytes and its name together: an all-ASCII PDF reads as
  * text by its bytes alone, and was previewed as its source (roll 61). Asked
- * before the text check, so it is a download like every other PDF. A text
- * file that happens to start `%PDF-` under another name is still text.
+ * before the text check, so it is a PDF like every other. A text file that
+ * happens to start `%PDF-` under another name is still text.
  */
 function isPdf(bytes: Buffer, names: readonly string[]): boolean {
-  return bytes.subarray(0, 5).toString("latin1") === "%PDF-" && names.some((name) => PDF_NAME.test(name));
+  return startsLikePdf(bytes) && names.some((name) => PDF_NAME.test(name));
 }
 
 /** The names a file goes by: the one the copy shows, and an upload's own path. */
@@ -178,16 +180,16 @@ function maskedText(bytes: Buffer, mask: (text: string) => string, mimeType: str
     : { bytes: Buffer.from(mask(bytes.toString("utf8")), "utf8"), mimeType };
 }
 
-/** What a file is to the page, from its bytes: an image to show, a PDF or other download, or text (masked). */
+/** What a file is to the page, from its bytes: an image to show, a PDF, text (masked), or another download. */
 function settle(bytes: Buffer, names: readonly string[], mask: (text: string) => string): Settled | null {
   const image = sniffImageType(bytes);
   if (image) {
     return { bytes, mimeType: image };
   }
   if (isPdf(bytes, names)) {
-    // A download, never shown as its source. One whose bytes read as text is masked as all text
-    // is, so a stored secret in an uncompressed PDF is hidden as it was when it was taken as text.
-    return looksLikeText(bytes) ? maskedText(bytes, mask, "application/pdf") : { bytes, mimeType: "application/pdf" };
+    // Never shown as its source. One whose bytes read as text is masked as all text is, so a stored
+    // secret in an uncompressed PDF is hidden from its viewer and its download alike (one stored file).
+    return looksLikeText(bytes) ? maskedText(bytes, mask, READONLY_PDF_TYPE) : { bytes, mimeType: READONLY_PDF_TYPE };
   }
   if (looksLikeText(bytes)) {
     return maskedText(bytes, mask, "text/plain");

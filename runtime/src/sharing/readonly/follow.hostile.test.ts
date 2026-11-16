@@ -12,8 +12,9 @@
  *   the snapshot it has, and one that shows them more waits for Update copy,
  *   named; a Live copy shows any change at once (`retake-rule.ts`).
  * - "Include files" previews each picked file on the server, inert: Markdown
- *   rendered with raw HTML off, text as text, a PDF (even an all-ASCII one)
- *   and anything else a download. A file's address is its own, the same at
+ *   rendered with raw HTML off, text as text, a verified PDF (even an
+ *   all-ASCII one) in the browser's own viewer from `/v/`, the one unsandboxed
+ *   answer (Frank, 2026-11-16), and anything else a download. A file's address is its own, the same at
  *   every snapshot, and one that left the copy is the one 404.
  * - A copy for people signed in here needs its own cookie, set only by a
  *   one-time code; an anyone-link never reads a cookie at all.
@@ -94,6 +95,9 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(workspace, "docs", "plain.pdf"), ASCII_PDF);
   fs.writeFileSync(path.join(workspace, "docs", "keyed.pdf"), `%PDF-1.4\nBT (key ${LATER_SECRET}) Tj ET\n%%EOF\n`);
   fs.writeFileSync(path.join(workspace, "docs", "header.txt"), "%PDF-1.4 is how a PDF starts, this is a note");
+  // Named as PDFs, and none is one: an HTML page, and binary bytes that do not start like a PDF.
+  fs.writeFileSync(path.join(workspace, "docs", "page.pdf"), "<html><script>alert(4)</script></html>");
+  fs.writeFileSync(path.join(workspace, "docs", "blob.pdf"), Buffer.from([0x00, 0x01, 0x02, 0xff, 0x25, 0x50]));
   messages = [];
   secrets = [];
   tabs = [{ workspaceId: "ws-1", path: "docs/plan.md" }];
@@ -166,6 +170,31 @@ function previewOf(body: string, name: string): string {
 /** The same file's bytes, beside its preview. */
 function bytesOf(preview: string): string {
   return preview.replace(/\/p\/([^/]+)$/, "/f/$1");
+}
+
+/** The same file for the browser's PDF viewer. */
+function viewOf(preview: string): string {
+  return preview.replace(/\/p\/([^/]+)$/, "/v/$1");
+}
+
+/** The one unsandboxed answer: a verified PDF, inline, framed by this origin alone. */
+function expectPdfView(res: Response) {
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("application/pdf");
+  expect(res.headers.get("content-disposition")).toMatch(/^inline/);
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'self'");
+  expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  expect(res.headers.get("cache-control")).toBe("no-store");
+}
+
+/** Every other file's bytes: the sandboxed download, as before PDFs were shown. */
+function expectSandboxedDownload(res: Response) {
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("application/octet-stream");
+  expect(res.headers.get("content-disposition")).toMatch(/^attachment/);
+  expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
+  expect(res.headers.get("x-frame-options")).toBe("DENY");
 }
 
 describe("Live", () => {
@@ -453,7 +482,7 @@ describe("The chat's shared files", () => {
     expect(html.indexOf("<script>")).toBeGreaterThan(html.indexOf("</main>"));
   });
 
-  it("shows text as text, and offers a PDF and anything else only as a download", async () => {
+  it('shows text as text, and a PDF in the browser\'s own viewer, with its download as before (Frank, 2026-11-16: "just add a simple pdf viewer")', async () => {
     tabs = [
       { workspaceId: "ws-1", path: "docs/notes.txt" },
       { workspaceId: "ws-1", path: "docs/contract.pdf" },
@@ -462,14 +491,31 @@ describe("The chat's shared files", () => {
     const body = await page(copy.path);
     expect(await page(previewOf(body, "notes.txt"))).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
     const pdf = previewOf(body, "contract.pdf");
-    expect(await page(pdf)).toContain("No preview for this file. Download it to open it.");
+    const preview = await get(pdf);
+    // The preview frames this origin alone, and is framed by nobody.
+    const csp = preview.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toMatch(/object-src|child-src/);
+    const shown = await preview.text();
+    expect(shown).toContain(`<iframe src="${viewOf(pdf)}" title="contract.pdf"></iframe>`);
+    expect(shown).toContain(
+      `<a class="file" href="${viewOf(pdf)}" target="_blank" rel="noopener noreferrer">Open in a new tab</a>`,
+    );
+    expect(shown).toContain(`href="${bytesOf(pdf)}" download="contract.pdf">Download contract.pdf`);
+    const view = await get(viewOf(pdf));
+    expectPdfView(view);
+    const viewed = Buffer.from(await view.arrayBuffer());
+    // The download keeps its sandbox, and is the very bytes the viewer shows.
     const raw = await get(bytesOf(pdf));
-    expect(raw.headers.get("content-type")).toBe("application/octet-stream");
-    expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
-    expect(raw.headers.get("content-security-policy")).toContain("sandbox");
+    expectSandboxedDownload(raw);
+    expect(Buffer.from(await raw.arrayBuffer()).equals(viewed)).toBe(true);
+    expect((await fetch(`${base}${viewOf(pdf)}`, { method: "HEAD" })).headers.get("content-type")).toBe(
+      "application/pdf",
+    );
   });
 
-  it("offers an all-ASCII PDF as a download too, by its first bytes and its name, never as its source text", async () => {
+  it("shows an all-ASCII PDF in the viewer too, by its first bytes and its name, never as its source text", async () => {
     tabs = [
       { workspaceId: "ws-1", path: "docs/plain.pdf" },
       { workspaceId: "ws-1", path: "docs/header.txt" },
@@ -478,25 +524,68 @@ describe("The chat's shared files", () => {
     const body = await page(copy.path);
     const pdf = previewOf(body, "plain.pdf");
     const shown = await page(pdf);
-    expect(shown).toContain("No preview for this file. Download it to open it.");
+    expect(shown).toContain(`<iframe src="${viewOf(pdf)}"`);
     expect(shown).not.toContain("/Catalog");
-    const raw = await get(bytesOf(pdf));
-    expect(raw.headers.get("content-type")).toBe("application/octet-stream");
-    expect(raw.headers.get("content-disposition")).toMatch(/^attachment/);
-    expect(await raw.text()).toBe(ASCII_PDF);
-    // The bytes rule stands: a note that starts like a PDF under another name is text.
-    expect(await page(previewOf(body, "header.txt"))).toContain("<pre><code>%PDF-1.4 is how a PDF starts");
+    const view = await get(viewOf(pdf));
+    expectPdfView(view);
+    expect(await view.text()).toBe(ASCII_PDF);
+    expectSandboxedDownload(await get(bytesOf(pdf)));
+    // The bytes rule stands: a note that starts like a PDF under another name is text, and no PDF to view.
+    const note = previewOf(body, "header.txt");
+    expect(await page(note)).toContain("<pre><code>%PDF-1.4 is how a PDF starts");
+    expect((await get(viewOf(note))).status).toBe(404);
   });
 
-  it("still masks an all-ASCII PDF, as it masks all text", async () => {
+  it("still masks an all-ASCII PDF, as it masks all text: the viewer and the download serve the same masked bytes", async () => {
     secrets = [LATER_SECRET]; // secret-scan-ok: the made-up value above, stored
     tabs = [{ workspaceId: "ws-1", path: "docs/keyed.pdf" }];
     const copy = await made();
     const pdf = previewOf(await page(copy.path), "keyed.pdf");
-    expect(await page(pdf)).toContain("No preview for this file. Download it to open it.");
+    expect(await page(pdf)).toContain("<iframe src=");
     const raw = await (await get(bytesOf(pdf))).text();
     expect(raw).toContain("BT (key [masked]) Tj ET");
     expect(raw).not.toContain(LATER_SECRET);
+    expect(await (await get(viewOf(pdf))).text()).toBe(raw);
+  });
+
+  it("serves nothing unsandboxed but a verified PDF: a file named .pdf with other bytes, text and an image are the one 404 on /v/, and keep their sandbox", async () => {
+    tabs = [
+      { workspaceId: "ws-1", path: "docs/page.pdf" },
+      { workspaceId: "ws-1", path: "docs/blob.pdf" },
+      { workspaceId: "ws-1", path: "docs/notes.txt" },
+    ];
+    say("user", "And a picture.");
+    messages.push({
+      role: "user",
+      content: [{ type: "image", data: PNG, mimeType: "image/png", fileName: "dot.png" }],
+    });
+    const copy = await made();
+    const body = await page(copy.path);
+    for (const name of ["page.pdf", "blob.pdf", "notes.txt"]) {
+      const preview = previewOf(body, name);
+      const shown = await page(preview);
+      expect(shown, name).not.toContain("<iframe");
+      expect(shown, name).not.toContain("Open in a new tab");
+      const view = await get(viewOf(preview));
+      expect(view.status, name).toBe(404);
+      expect(await view.text(), name).toContain("This share has ended, or the link is wrong.");
+    }
+    // An HTML page named .pdf is text by its bytes: shown as text, its download sandboxed.
+    expect(await page(previewOf(body, "page.pdf"))).toContain("&lt;script&gt;alert(4)&lt;/script&gt;");
+    expectSandboxedDownload(await get(bytesOf(previewOf(body, "blob.pdf"))));
+    const image = /src="(\/__a2a__\/read\/[^"/]+\/f\/[A-Za-z0-9_-]+)"/.exec(body)?.[1] ?? "";
+    expect((await get(image)).headers.get("content-type")).toBe("image/png");
+    expect((await get(image.replace("/f/", "/v/"))).status).toBe(404);
+  });
+
+  it("a PDF the operator does not share is the one 404 on /v/ as well", async () => {
+    tabs = [{ workspaceId: "ws-1", path: "docs/contract.pdf" }];
+    const copy = await made();
+    const pdf = previewOf(await page(copy.path), "contract.pdf");
+    expectPdfView(await get(viewOf(pdf)));
+    await updateReadonlyShare(PERSON, { shareId: copy.id, excluded: [pdf.split("/").at(-1) ?? ""] }, tick(), deps);
+    expect((await get(viewOf(pdf))).status).toBe(404);
+    expect((await get(bytesOf(pdf))).status).toBe(404);
   });
 
   it("only offers what the files share's admission lets through, tabs and linked files alike", async () => {
@@ -683,6 +772,7 @@ describe("A copy stored as open only to people signed in here", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`/read/${copy.token}`);
     expect((await get(`${copy.path}/f/0`)).status).toBe(404);
+    expect((await get(`${copy.path}/v/0`)).status).toBe(404);
     expect((await get(`/__a2a__/read/${"Z".repeat(43)}`)).status).toBe(404);
   });
 

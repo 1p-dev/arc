@@ -9,6 +9,9 @@
  *   and says so; a hidden tab asks nothing until it is shown.
  * - The page's files open in a panel beside the chat, from their previews,
  *   one tab each; Escape closes it and gives focus back (Frank, 2026-11-16).
+ *   A PDF opens in the browser's own viewer there, or as a line and its links
+ *   where the browser shows none in a page, and a Live update that did not
+ *   change it keeps the viewer.
  * - A Copy carries the same script for its panel and never asks for updates.
  */
 
@@ -67,6 +70,25 @@ function livePage(replies: number, version: string, offered = false): string {
 
 function copyPage(): string {
   return renderReadonlyPage(withFiles(2, true), TOKEN, { live: false, access: "anyone" });
+}
+
+// A PDF's header and the binary comment real ones carry; built from bytes, never typed as text.
+const PDF_BYTES = Buffer.concat([Buffer.from("%PDF-1.4\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a])]);
+
+function withPdf(replies: number): ReadonlySnapshot {
+  const taken = snapshot(replies);
+  taken.files = [{ id: "brief", name: "brief.pdf", mimeType: "application/pdf", bytes: PDF_BYTES.length }];
+  taken.shared = [0];
+  return taken;
+}
+
+function pdfPage(live: boolean, replies = 2, version = "v1"): string {
+  return renderReadonlyPage(withPdf(replies), TOKEN, { live, access: "anyone", version });
+}
+
+/** The PDF's preview page, as the route draws it from these bytes. */
+function pdfPreview(bytes = PDF_BYTES): string {
+  return renderReadonlyPreview(withPdf(2), 0, TOKEN, bytes);
 }
 
 /** A file's preview page, as the route draws it. */
@@ -164,9 +186,9 @@ function open(html: string) {
       view.top = top;
       window.dispatchEvent(new window.Event("scroll"));
     },
-    /** The next ask is answered with this; the waiting timer fires, and the page applies the answer. */
-    async poll(answer: Answer) {
-      answers.push(answer);
+    /** The next ask is answered with this (and the asks after it with `then`); the waiting timer fires, and the page applies the answer. */
+    async poll(answer: Answer, ...then: Answer[]) {
+      answers.push(answer, ...then);
       const [id, timer] = [...timers.entries()][0] ?? [];
       expect(timer, "a poll was waiting").toBeDefined();
       timers.delete(id);
@@ -366,6 +388,52 @@ describe("the file panel", () => {
     const page = open(copyPage());
     await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), { status: 404 });
     expect(page.doc.querySelector(".viewer-body")?.textContent).toBe("This file is no longer shared.");
+  });
+
+  it("shows a PDF in the browser's own viewer, with Open in a new tab and Download beside it", async () => {
+    const page = open(pdfPage(false));
+    await page.press(page.doc.querySelector('.shared a[data-file="brief"]'), { status: 200, body: pdfPreview() });
+    expect(page.asks).toEqual([{ path: `${URL_PATH}/p/brief`, version: null }]);
+    const frame = page.doc.querySelector<HTMLIFrameElement>(".viewer-body .pdf iframe");
+    expect(frame?.getAttribute("src")).toBe(`${URL_PATH}/v/brief`);
+    expect(frame?.title).toBe("brief.pdf");
+    const tab = page.doc.querySelector<HTMLAnchorElement>('.viewer-body a[target="_blank"]');
+    expect(tab?.getAttribute("href")).toBe(`${URL_PATH}/v/brief`);
+    expect(tab?.textContent).toBe("Open in a new tab");
+    const download = page.doc.querySelector<HTMLAnchorElement>(".viewer-body a[download]");
+    expect(download?.getAttribute("href")).toBe(`${URL_PATH}/f/brief`);
+    expect(download?.getAttribute("download")).toBe("brief.pdf");
+  });
+
+  it("gives a browser that shows no PDF in a page a line and the PDF's own tab instead of the frame", async () => {
+    const page = open(pdfPage(false));
+    Object.defineProperty(page.doc.defaultView!.navigator, "pdfViewerEnabled", {
+      configurable: true,
+      get: () => false,
+    });
+    await page.press(page.doc.querySelector('.shared a[data-file="brief"]'), { status: 200, body: pdfPreview() });
+    expect(page.doc.querySelector(".viewer-body iframe")).toBeNull();
+    expect(page.doc.querySelector(".viewer-body .empty")?.textContent).toBe(
+      "This browser cannot show a PDF here. Open it in a new tab or download it.",
+    );
+    expect(page.doc.querySelector('.viewer-body a[target="_blank"]')?.getAttribute("href")).toBe(`${URL_PATH}/v/brief`);
+    expect(page.doc.querySelector(".viewer-body a[download]")).not.toBeNull();
+  });
+
+  it("keeps the PDF's viewer, and the reader's place in it, through a Live update that did not change it", async () => {
+    const page = open(pdfPage(true));
+    await page.press(page.doc.querySelector('.shared a[data-file="brief"]'), { status: 200, body: pdfPreview() });
+    const frame = page.doc.querySelector(".viewer-body .pdf iframe");
+    expect(frame).not.toBeNull();
+    await page.poll({ status: 200, body: pdfPage(true, 3, "v2") }, { status: 200, body: pdfPreview() });
+    expect(page.asks.filter((ask) => ask.path.endsWith("/p/brief"))).toHaveLength(2);
+    expect(page.doc.querySelector(".viewer-body .pdf iframe")).toBe(frame);
+    // Its bytes changed: the viewer is drawn again, on the new bytes.
+    const changed = Buffer.concat([PDF_BYTES, Buffer.from("1 0 obj\n<<>>\nendobj\n")]);
+    await page.poll({ status: 200, body: pdfPage(true, 4, "v3") }, { status: 200, body: pdfPreview(changed) });
+    const redrawn = page.doc.querySelector(".viewer-body .pdf iframe");
+    expect(redrawn).not.toBeNull();
+    expect(redrawn).not.toBe(frame);
   });
 
   it("leaves a click with a modifier key to the browser", async () => {

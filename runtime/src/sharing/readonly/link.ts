@@ -46,15 +46,19 @@ export function deriveReadonlyLink(
 const FILE_ADDRESS_SHAPE = /^[A-Za-z0-9_-]{1,22}$/;
 
 /**
- * What a request on the route asks for: the page, one file's bytes, one
- * file's preview, or a signed-in reader's way in. A file is named by its
+ * What a request on the route asks for: the page, one file's bytes (`/f/`,
+ * its download), one file's preview (`/p/`), a PDF for the browser's viewer
+ * (`/v/`, `pdf.ts`), or a signed-in reader's way in. A file is named by its
  * address, never by its place in the snapshot.
  */
 export type ReadonlyRequest =
   | { token: string; kind: "page" }
   | { token: string; kind: "file"; address: string }
   | { token: string; kind: "preview"; address: string }
+  | { token: string; kind: "view"; address: string }
   | { token: string; kind: "signin" };
+
+const FILE_KINDS = { f: "file", p: "preview", v: "view" } as const;
 
 /** A request path on the route, or null for anything else. */
 export function parseReadonlyPath(rawUrl: string | undefined): ReadonlyRequest | null {
@@ -74,8 +78,8 @@ export function parseReadonlyPath(rawUrl: string | undefined): ReadonlyRequest |
   if (kind === "signin" && address === undefined) {
     return { token, kind: "signin" };
   }
-  if ((kind === "f" || kind === "p") && address !== undefined && FILE_ADDRESS_SHAPE.test(address)) {
-    return { token, kind: kind === "f" ? "file" : "preview", address };
+  if ((kind === "f" || kind === "p" || kind === "v") && address !== undefined && FILE_ADDRESS_SHAPE.test(address)) {
+    return { token, kind: FILE_KINDS[kind], address };
   }
   return null;
 }

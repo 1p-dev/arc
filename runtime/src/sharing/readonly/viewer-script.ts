@@ -11,6 +11,13 @@
  * target with no script, or with a modifier key. A file the operator stopped
  * sharing says so. Escape or Close closes the panel and gives focus back.
  *
+ * A PDF's preview frames the browser's own viewer (`pdf.ts`). A browser that
+ * says it shows no PDF in a page (`navigator.pdfViewerEnabled` false, as on
+ * Android) gets a line instead of the frame, beside the preview's Open in a
+ * new tab and Download; a phone's Safari, which says it can, gets the frame
+ * full screen in the panel, with the same two links above it. A Live update
+ * whose PDF bytes did not change keeps the viewer, and the reader's place.
+ *
  * A part of the page's one script (`page-script.ts`), run before the follow
  * part, in the same scope: it reads `doc` and `page`, and gives the follow
  * part `viewerChanged` to call after the page took in an update.
@@ -57,6 +64,14 @@ const load = async (id, keep) => {
       const got = new DOMParser().parseFromString(await res.text(), "text/html").querySelector("main .preview");
       if (current !== id) return;
       if (got) {
+        const pdf = got.querySelector(".pdf"), shown = vbody.querySelector(".pdf");
+        if (keep && pdf && shown && pdf.dataset.version === shown.dataset.version) return;
+        if (pdf && navigator.pdfViewerEnabled === false) {
+          const line = got.ownerDocument.createElement("p");
+          line.className = "empty";
+          line.textContent = "This browser cannot show a PDF here. Open it in a new tab or download it.";
+          pdf.replaceWith(line);
+        }
         vbody.replaceChildren(doc.importNode(got, true));
         vbody.scrollTop = top;
         return;

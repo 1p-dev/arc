@@ -5,7 +5,10 @@
  * the version it holds and gets a 304 while nothing changed, follows a new
  * message at the bottom, offers New messages to a reader who scrolled up,
  * opens a shared file in the panel beside the chat, and says so when the copy
- * is ended. Skipped, saying so, on a host without Chromium.
+ * is ended. A shared PDF opens in Chromium's own viewer in the panel, full
+ * screen on a phone, under the headers the route sends it with (Frank,
+ * 2026-11-16), and its Download still downloads. Skipped, saying so, on a host
+ * without Chromium.
  */
 
 import fs from "node:fs";
@@ -52,6 +55,41 @@ const deps: TakeReadonlyDeps = {
   admitFiles: async (picks) => [...picks],
 };
 
+/** A small, real PDF: one page saying `text`, with the byte offsets its cross-reference table needs. */
+function onePagePdf(text: string): Buffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${`BT /F1 18 Tf 24 120 Td (${text}) Tj ET`.length} >>\nstream\nBT /F1 18 Tf 24 120 Td (${text}) Tj ET\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  // The binary comment every real PDF carries after its header, as bytes.
+  const parts: Buffer[] = [Buffer.from("%PDF-1.4\n%"), Buffer.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a])];
+  const offsets: number[] = [];
+  let length = parts.reduce((sum, part) => sum + part.length, 0);
+  for (const [index, body] of objects.entries()) {
+    offsets.push(length);
+    const chunk = Buffer.from(`${index + 1} 0 obj\n${body}\nendobj\n`, "latin1");
+    parts.push(chunk);
+    length += chunk.length;
+  }
+  const xref = [
+    "xref",
+    `0 ${objects.length + 1}`,
+    "0000000000 65535 f ",
+    ...offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n `),
+    "trailer",
+    `<< /Size ${objects.length + 1} /Root 1 0 R >>`,
+    "startxref",
+    String(length),
+    "%%EOF",
+    "",
+  ].join("\n");
+  parts.push(Buffer.from(xref, "latin1"));
+  return Buffer.concat(parts);
+}
+
 function say(role: "user" | "assistant", text: string) {
   messages.push(role === "user" ? { role, content: text } : { role, content: [{ type: "text", text }] });
 }
@@ -71,6 +109,7 @@ beforeEach(async () => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-browser-ws-"));
   fs.mkdirSync(path.join(workspace, "docs"));
   fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Shoot plan\n\n- crew at 7");
+  fs.writeFileSync(path.join(workspace, "docs", "brief.pdf"), onePagePdf("Spring shoot brief"));
   messages = [];
   say("user", "Plan the shoot");
   for (let n = 1; n <= 30; n += 1) {
@@ -177,6 +216,69 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
         .poll(() => page.evaluate(() => document.querySelector(".follow .note")?.textContent ?? ""))
         .toBe("This share has ended. This page will not update again.");
       expect(await page.evaluate(() => document.body.textContent?.includes("Another reply"))).toBe(true);
+      expect(refused).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("shows a shared PDF in Chromium's own viewer in the panel, full screen on a phone, and its Download downloads it", async () => {
+    const withPdf: TakeReadonlyDeps = { ...deps, panelFiles: () => [{ workspaceId: "ws-1", path: "docs/brief.pdf" }] };
+    const made = await createReadonlyShare(PERSON, { sessionKey: CHAT }, tick(), withPdf);
+    if (!made.ok || !made.link) {
+      throw new Error(`no copy: ${JSON.stringify(made)}`);
+    }
+    const browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: false });
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 740 }, reducedMotion: "reduce" });
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (/Content Security Policy|Refused to/i.test(message.text())) {
+          refused.push(message.text());
+        }
+      });
+      const downloads: string[] = [];
+      page.on("download", (download) => downloads.push(download.suggestedFilename()));
+      await page.goto(`${base}${new URL(made.link).pathname}`);
+      const viewed = page.waitForResponse((response) => response.url().includes("/v/"));
+      await page.locator(".shared a[data-file]").click();
+      const answer = await viewed;
+      expect(answer.status()).toBe(200);
+      expect(answer.headers()["content-type"]).toBe("application/pdf");
+      expect(answer.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'self'");
+
+      // The panel is the whole screen on a phone, and the viewer most of it.
+      const panel = await page.locator(".viewer").boundingBox();
+      expect(panel).toMatchObject({ x: 0, y: 0, width: 390, height: 740 });
+      const frameBox = await page.locator(".viewer-body .pdf iframe").boundingBox();
+      expect(frameBox?.height ?? 0).toBeGreaterThan(500);
+
+      // Chromium took the response into its PDF viewer: the frame holds the viewer's embed, and nothing downloaded.
+      const frame = page.frames().find((candidate) => candidate.url().includes("/v/"));
+      expect(
+        frame,
+        page
+          .frames()
+          .map((candidate) => candidate.url())
+          .join(", "),
+      ).toBeDefined();
+      await expect
+        .poll(() => frame?.evaluate(() => document.querySelector("embed")?.getAttribute("type") ?? "none"), {
+          timeout: 10_000,
+        })
+        .toBe("application/pdf");
+      expect(await page.evaluate(() => navigator.pdfViewerEnabled)).toBe(true);
+      const shots = process.env.READONLY_SCREENSHOT_DIR;
+      if (shots) {
+        await page.waitForTimeout(1_500);
+        await page.screenshot({ path: path.join(shots, "readonly-pdf-panel.png") });
+      }
+      expect(downloads).toEqual([]);
+
+      // Download, beside the viewer, still downloads the file under its own name.
+      const download = page.waitForEvent("download");
+      await page.locator(".viewer-body a[download]").click();
+      expect((await download).suggestedFilename()).toBe("brief.pdf");
       expect(refused).toEqual([]);
     } finally {
       await browser.close();

@@ -13,12 +13,14 @@
  * The response headers (`route.ts`) back this with a strict CSP.
  */
 
+import { createHash } from "node:crypto";
 import MarkdownIt from "markdown-it";
 import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { readonlyFileAddress, readonlyRefId } from "./file-id.js";
 import { workspaceLinkPick } from "./files.js";
 import { READONLY_PAGE_SCRIPT } from "./page-script.js";
 import { READONLY_PAGE_CSS } from "./page-style.js";
+import { isViewablePdf } from "./pdf.js";
 import {
   READONLY_INLINE_IMAGE_TYPES,
   READONLY_LIVE_PAGE_REFRESH_SECONDS,
@@ -168,6 +170,16 @@ function fileHref(token: string, address: string): string {
 
 function previewHref(token: string, address: string): string {
   return `${READONLY_ROUTE_PREFIX}/${token}/p/${address}`;
+}
+
+/** A verified PDF for the browser's own viewer (`pdf.ts`). */
+function viewHref(token: string, address: string): string {
+  return `${READONLY_ROUTE_PREFIX}/${token}/v/${address}`;
+}
+
+/** A short name for a file's bytes, so a Live update of a PDF that did not change keeps the reader's place in it. */
+function bytesVersion(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("base64url").slice(0, 16);
 }
 
 /** What drawing one page of a copy needs beyond the snapshot. */
@@ -375,9 +387,10 @@ const MARKDOWN_NAME = /\.(md|markdown|mdx)$/i;
 
 /**
  * One file's preview page, drawn here and inert: an image shown, Markdown
- * rendered with raw HTML off, any other text shown as text, and anything else
- * (a PDF, a document, a binary) offered as a download only, since nothing is
- * ever rendered by a viewer this page would have to trust.
+ * rendered with raw HTML off, any other text shown as text, a verified PDF in
+ * the browser's own viewer (framed from `/v/`, with a link to open it in a tab
+ * of its own, for a browser that shows none in a page), and anything else (a
+ * document, a binary) offered as a download only.
  */
 export function renderReadonlyPreview(
   snapshot: ReadonlySnapshot,
@@ -390,8 +403,15 @@ export function renderReadonlyPreview(
   const address = readonlyFileAddress(snapshot.files, index);
   const name = escapeHtml(file?.name ?? "File");
   const download = `<a class="file" href="${fileHref(token, address)}" download="${name}">Download ${name} <span class="size">${formatBytes(file?.bytes ?? bytes.length)}</span></a>`;
+  const pdf = isViewablePdf(file, bytes);
+  const view = viewHref(token, address);
+  const open = pdf
+    ? `<a class="file" href="${view}" target="_blank" rel="noopener noreferrer">Open in a new tab</a>`
+    : "";
   let body: string;
-  if (file && READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
+  if (pdf) {
+    body = `<div class="pdf" data-version="${bytesVersion(bytes)}"><iframe src="${view}" title="${name}"></iframe></div>`;
+  } else if (file && READONLY_INLINE_IMAGE_TYPES.has(file.mimeType)) {
     body = `<div class="images"><img src="${fileHref(token, address)}" alt="${name}"></div>`;
   } else if (file?.mimeType === "text/plain" && MARKDOWN_NAME.test(file.name)) {
     body = `<div class="agent"><div class="body">${markdown.render(bytes.toString("utf8"))}</div></div>`;
@@ -408,7 +428,7 @@ ${mainOpen(mode, "file")}
 <a class="back" href="${pageHref(token)}">Back to ${escapeHtml(snapshot.title)}</a>
 <h1>${name}</h1>
 ${mode.live ? `<p class="meta live">${LIVE_WORDS}</p>\n` : ""}</header>
-<div class="preview"><div class="files">${download}</div>
+<div class="preview"><div class="files">${download}${open}</div>
 ${body}
 </div>
 </main>
