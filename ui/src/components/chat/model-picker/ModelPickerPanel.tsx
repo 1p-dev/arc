@@ -291,7 +291,8 @@ export function ModelPickerPanel({
       </>
     ) : draft.kind === "auto" && autoChose ? (
       <>
-        Auto chose <b className="font-semibold">{state.label}</b> for this chat from its first message
+        Auto chose <b className="font-semibold">{nameOfRef(state.activeModel ?? autoChose.model ?? "")}</b> for this
+        chat from its first message
         {autoChose.route ? ` (route: ${autoChose.route})` : ""}.
       </>
     ) : draft.kind === "auto" ? (
@@ -314,6 +315,8 @@ export function ModelPickerPanel({
       const ref =
         highlight.lastModel ??
         (current.kind === "model" ? current.ref : null) ??
+        // The chat's own pin (Auto's, when Auto chose) before what serves now, which a fallback can change.
+        state.activeModel ??
         effectiveModel ??
         (shownFamily?.models[0] ? `${shownFamily.models[0].provider}/${shownFamily.models[0].id}` : null);
       if (ref) choose({ kind: "model", ref });

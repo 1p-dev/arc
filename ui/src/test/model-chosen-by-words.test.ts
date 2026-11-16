@@ -31,12 +31,9 @@ describe("the chip's words for what chose the model", () => {
 describe("chosenByFor", () => {
   const session = (pin: string | null, by: "agent" | "auto") => ({ pin, chosenBy: { by } as const });
   it("reads the chat's record for the server's pin, the operator's for a pick of this tab, the route's otherwise", () => {
-    const base = { autoModel: false, pendingApply: false, routed: { by: "default-order" } as const };
+    const base = { autoModel: false, routed: { by: "default-order" } as const };
     expect(chosenByFor({ ...base, activeModel: "a/x", session: session("a/x", "agent") })).toEqual({ by: "agent" });
     expect(chosenByFor({ ...base, activeModel: "a/y", session: session("a/x", "agent") })).toEqual({ by: "you" });
-    expect(chosenByFor({ ...base, activeModel: "a/x", pendingApply: true, session: session("a/x", "agent") })).toEqual({
-      by: "you",
-    });
     expect(chosenByFor({ ...base, activeModel: null, session: session(null, "auto") })).toEqual({ by: "auto" });
     expect(chosenByFor({ ...base, activeModel: null, session: null })).toEqual({ by: "default-order" });
     expect(chosenByFor({ ...base, autoModel: true, activeModel: null, session: null })).toBeNull();

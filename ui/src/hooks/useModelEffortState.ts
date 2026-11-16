@@ -182,16 +182,17 @@ function labelFor(row: ModelChoice | null, ref: string | null): string {
 export function chosenByFor(params: {
   autoModel: boolean;
   activeModel: string | null;
-  pendingApply: boolean;
   session: { pin: string | null; chosenBy: ModelChosenBy } | null;
   routed: ModelChosenBy | null;
 }): ModelChosenBy | null {
   const { activeModel, session } = params;
   if (params.autoModel) return null;
   if (activeModel !== null) {
-    // The server's record describes the server's pin; a pick of this tab, or
-    // one waiting for the turn, is the operator's own.
-    return !params.pendingApply && session?.pin === activeModel ? session.chosenBy : { by: "you" };
+    // The server's record describes the server's pin; a model picked in this
+    // tab, shown or waiting for the turn, is the operator's own. A change of
+    // effort or Fast waiting for the turn leaves the model, and its record, as
+    // it was.
+    return session?.pin === activeModel ? session.chosenBy : { by: "you" };
   }
   // Following routing: Auto's record when the operator's route for the work
   // served it, else what the router says chose.
@@ -357,7 +358,6 @@ export function useModelEffortState(): ModelEffortState | null {
     chosenBy: chosenByFor({
       autoModel,
       activeModel,
-      pendingApply: ctx.pendingApply,
       session: ctx.sessionChosenBy ?? null,
       routed: ctx.routedChosenBy ?? null,
     }),
