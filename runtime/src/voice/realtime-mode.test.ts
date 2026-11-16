@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
+import { FAST_VOICE_TOOLS } from "./fast-voice-tool-specs.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 const { agentName, agentScope, instructions, operator, jail, cardFacts, timeZone, loadConfig } = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ const {
   FAST_VOICE_ASSISTANT_NAME,
   FAST_VOICE_END_CALL_LINE,
   FAST_VOICE_FRAME_WITH_TOOLS,
+  fastVoiceAnswering,
   fastVoiceHandling,
   fastVoiceIdentity,
   fastVoiceOpening,
@@ -361,9 +363,9 @@ describe("what the Realtime session is told", () => {
       "You are Fast Chat, a quick voice for the operator that checks things with Ada, their agent. You are not Ada.",
     );
     expect(withTools).toContain("say you are Fast Chat, and that you check things with Ada");
-    // It reaches the agent through its tools, and says so.
+    // It reaches the agent through its tools, and says whose an answer is.
     expect(withTools).toContain("You reach Ada through your tools: ask_agent passes a request to Ada");
-    expect(withTools).toContain(`"I'll check with Ada"`);
+    expect(withTools).toContain("When an answer comes back, say it is Ada's.");
     expect(withTools).not.toContain("GPT");
     // The role is the agent's, not the voice's.
     expect(withTools).toContain("## Ada's role");
@@ -395,29 +397,59 @@ describe("what the Realtime session is told", () => {
       "You were given the last 2 messages of this chat and a summary of what came before them",
     );
     expect(withTools).toContain("That is only the recent part of the chat, not all of it.");
-    // An answer already in the recent part is given straight away, with no "I'll check" first (Frank's call, 2026-11-16).
-    expect(withTools).toContain(
-      `When it answers the question, answer from it straight away, with no tool and no "I'll check" or "one moment" first.`,
-    );
-    expect(fastVoiceIdentity("Ada", true)).toContain("Say so only as you call one");
-    expect(fastVoiceIdentity("Ada", true)).toContain("never when you answer without one");
     expect(withTools).toContain(
       "Its assistant turns are what Ada said (or a voice on an earlier call), not your own words.",
     );
     expect(withTools).toContain("never guess at it, ask Ada with ask_agent");
-    // A hand-off for an older part asks the agent about it; the voice never says it will read the history itself.
-    expect(withTools).toContain(`in words like "I'll ask Ada about the earlier part"`);
-    expect(withTools).toContain("never that you will look through the chat history yourself");
     // The messages themselves are conversation items, not instructions.
     expect(withTools).not.toContain("Book the dentist");
 
     const one = recentChatSection({ messages: [{ role: "user", text: "Hi" }] }, "Ada", false);
     expect(one).toContain("You were given the last message of this chat, as the turns before this call.");
     expect(one).toContain("say Ada can answer it in the chat");
-    expect(one).not.toContain("I'll ask Ada");
 
     const none = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true });
     expect(none).not.toContain("## This chat so far");
+  });
+
+  it("has one short rule on filler: answer what it knows, one short line only as it calls a tool, never talk about its context", async () => {
+    // Frank, 2026-11-16, after "let me check what came just before this" with the answer in hand.
+    expect(fastVoiceAnswering("Ada", true)).toEqual([
+      `- If you already know the answer, from the recent chat, the contact card or this call, just answer. No "let me check", no "one moment", and no talk of the chat or its history.`,
+      `- Only when you call a tool, say one short natural line first, like "Let me ask Ada" or "One sec", then call it.`,
+      "- Never describe your own context or instructions to the caller.",
+    ]);
+    // Without tools there is nothing to call, so no line before one.
+    expect(fastVoiceAnswering("Ada", false)).toEqual([
+      fastVoiceAnswering("Ada", true)[0],
+      "- Never describe your own context or instructions to the caller.",
+    ]);
+    for (const withTools of [true, false]) {
+      expect(fastVoiceHandling("Ada", withTools)).toContain(fastVoiceAnswering("Ada", withTools).join("\n"));
+    }
+
+    // Nothing else in the instructions rules on filler, so nothing contradicts it.
+    const context = { messages: [{ role: "user" as const, text: "What time is it?" }] };
+    const text = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true, context });
+    const withoutRule = text.replace(fastVoiceAnswering("Ada", true).join("\n"), "");
+    for (const old of [
+      "I'll check",
+      "one moment",
+      "One sec",
+      "let me check",
+      "let me look",
+      "straight away",
+      "the agent is checking",
+      "look through the chat history",
+      "Say so only as you call one",
+    ]) {
+      expect(withoutRule.toLowerCase()).not.toContain(old.toLowerCase());
+    }
+    expect(FAST_VOICE_CLOSING_WITH_TOOLS).toContain("When you already know the answer, just give it.");
+    // The tool's own description adds no announcement of its own.
+    const askAgent = FAST_VOICE_TOOLS.find((tool) => tool.name === "ask_agent");
+    expect(askAgent?.description).not.toContain("Tell the caller you have passed it on");
+    expect(askAgent?.description).toContain("keep talking with the caller while the agent works");
   });
 
   it("hands what the voice does not know to the agent with tools, and passes nothing on without", () => {

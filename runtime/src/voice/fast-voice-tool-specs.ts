@@ -39,7 +39,7 @@ export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
   {
     name: FAST_VOICE_ASK_AGENT,
     description:
-      "Hand a request to the full agent, which has all its tools: it can search thoroughly, read files, write, send messages and run tasks. Use it when the caller wants something done, for anything about the past (an earlier conversation, what was said or done before, or what the agent did), and for anything look_up cannot answer. Word the request completely, as the caller meant it, with every detail they gave. Tell the caller you have passed it on and keep talking with them while the agent works; it can take a minute or more. When the answer comes back, tell them what it says. Never say the agent has done something before its answer says so.",
+      "Hand a request to the full agent, which has all its tools: it can search thoroughly, read files, write, send messages and run tasks. Use it when the caller wants something done, for anything about the past (an earlier conversation, what was said or done before, or what the agent did), and for anything look_up cannot answer. Word the request completely, as the caller meant it, with every detail they gave. It can take a minute or more: keep talking with the caller while the agent works. When the answer comes back, tell them what it says. Never say the agent has done something before its answer says so.",
     parameters: {
       type: "object",
       properties: {
