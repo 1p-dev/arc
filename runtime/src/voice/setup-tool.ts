@@ -16,6 +16,7 @@ import {
   voiceConnectionStatuses,
 } from "./connection.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
+import { followVoiceLists, hasOwnVoice } from "./own-voice.js";
 import { listProviderVoices } from "./provider-voices.js";
 import { voiceBotSupports } from "./tunnel-slot.js";
 import { liveCallSpeechModel } from "./voice-models.js";
@@ -41,6 +42,13 @@ function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
   }
 }
 
+/** What get_config and follow_lists say about where the agent's voice comes from. */
+function voiceSource(ownVoice: boolean): string {
+  return ownVoice
+    ? "This agent has a voice of its own: its calls, and its spoken replies when a speech provider is stored, use it whatever the Voice Models lists say. follow_lists clears it so the lists decide."
+    : "This agent follows the voice lists: spoken replies and audio_say speak on the first provider of Speech that can serve, and calls start on the first of Live calls (Admin > Voice Models). set_voice gives it a voice of its own.";
+}
+
 /** What set_voice's result says about the models it did not store. */
 const MODELS_FOLLOW_DEFAULTS =
   "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice Models), then the model catalogue's.";
@@ -51,12 +59,15 @@ const VoiceSetupInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_voices", "set_voice", "get_config", "get_voice", "get_account"],
+      enum: ["list_voices", "set_voice", "follow_lists", "get_config", "get_voice", "get_account"],
       description:
-        "list_voices | set_voice | get_config (the agent's voice, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
+        "list_voices | set_voice (gives the agent a voice of its own) | follow_lists (clears the agent's own provider, voice and model pins, so the Voice Models lists decide; speed, language and Fast voice stay) | get_config (the agent's voice, whether it has its own or follows the lists, and which voice providers are connected) | get_voice (ElevenLabs: the models and accents a voice is verified on, and its stored settings) | get_account (ElevenLabs: plan and characters left)",
     },
     provider: { type: "string", enum: ["elevenlabs", "openai"] },
-    agentId: { type: "string", description: "Agent ID. Required for set_voice. Defaults to main for get_config." },
+    agentId: {
+      type: "string",
+      description: "Agent ID. Required for set_voice and follow_lists. Defaults to main for get_config.",
+    },
     ttsVoiceId: {
       type: "string",
       description: "The voice to set (set_voice) or inspect (get_voice; default: the agent's voice).",
@@ -112,7 +123,7 @@ export function createVoiceSetupTool() {
     name: "voice_setup",
     label: "Voice Setup",
     description:
-      "List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
+      "List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. An agent either has a voice of its own (set_voice), which its calls and spoken replies use whatever the Voice Models lists say, or follows those lists (follow_lists). Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -247,12 +258,24 @@ export function createVoiceSetupTool() {
             });
           }
 
+          case "follow_lists": {
+            const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
+            if (!agentId) {
+              return fail("missing_params", "agentId is required for follow_lists");
+            }
+            const config = followVoiceLists(agentId);
+            return ok({ agentId, config, ownVoice: false, voiceSource: voiceSource(false) });
+          }
+
           case "get_config": {
             const agentId = (params.agentId as string) || "main";
             const config = getAgentVoiceConfig(agentId);
+            const ownVoice = hasOwnVoice(config);
             return ok({
               agentId,
               config: config || {},
+              ownVoice,
+              voiceSource: voiceSource(ownVoice),
               // Each voice provider's connection: connected, or the seam's reason and where to fix it.
               providers: voiceConnectionStatuses(),
             });

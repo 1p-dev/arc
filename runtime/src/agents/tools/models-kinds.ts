@@ -69,8 +69,11 @@ export const PURPOSE_KINDS = [
   "judgement",
 ] as const;
 
-/** What `models list` can list: chat models (the default), and every purpose above, image generation included. */
-export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS] as const;
+/**
+ * What `models list` can list: chat models (the default), every purpose above, image generation included, and the
+ * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose.
+ */
+export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice"] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -103,6 +106,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
+  "live-voice": "the Voice Models, Live calls lists (routing store)",
   embedding: "the Embedding Models lists (routing store)",
   judgement: "the Decision Models lists (routing store)",
 };
@@ -342,6 +346,28 @@ function listRowText(row: PurposeListRow): string {
   return `${parts.join(" · ")}${row.usable ? "" : " (cannot serve now)"}`;
 }
 
+/**
+ * `models list kind=live-voice`: the Live calls list, the providers a call for an agent with no voice of its own
+ * starts on. Its rows are providers; the models each listens and speaks with are the realtime-transcription and
+ * speech kinds' picks.
+ */
+function listLiveVoice(payload: ModelPurposesPayload | undefined) {
+  const lists = kindListsOf(payload, "live-voice");
+  if (!lists) {
+    return err("kind_unavailable", "This runtime does not answer the live-voice list.");
+  }
+  return ok({
+    kind: "live-voice",
+    setting: KIND_SETTING["live-voice"],
+    settable: false,
+    routable: lists.routable.map(listRowText),
+    notRoutable: lists.notRoutable.map(listRowText),
+    ...(lists.off.length > 0 ? { turnedOff: lists.off.map(listRowText) } : {}),
+    legend: `Row: provider · how it bills · the level that decided it. ${ROW_DECISION_LEGEND}`,
+    note: "A call starts on the first routable provider that can serve and stays on it. An agent with a voice of its own, or with Fast voice on, does not follow this list: models(action=voice agent=<id>) says what an agent's call uses and why. The models a call listens and speaks with are each provider's realtime-transcription and speech picks (list those kinds). The main agent reorders the list with models(action=reorder kind=live-voice order=[...]).",
+  });
+}
+
 /** `models list` for any kind but chat. */
 export async function executeListKind(params: KindListParams) {
   const { kind } = params;
@@ -368,9 +394,11 @@ export async function executeListKind(params: KindListParams) {
     return err("invalid_filter", "sortBy orders the chat list; a kind list is ordered by provider.");
   }
 
-  const answer: PurposeAnswer | undefined = (
-    await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}))
-  )?.purposes?.[kind];
+  const payload = await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}));
+  if (kind === "live-voice") {
+    return listLiveVoice(payload);
+  }
+  const answer: PurposeAnswer | undefined = payload?.purposes?.[kind];
   if (!answer) {
     return err("kind_unavailable", `This runtime does not answer the ${kind} list.`);
   }
@@ -440,7 +468,7 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "speech") {
     notes.push(
-      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one.",
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. Live calls do not read it: they start by the live-voice list. An agent whose own voice names a speech provider does not follow it either (models(action=voice)). The main agent reorders it with models(action=reorder kind=spoken-replies order=[...]).",
     );
   }
   if (kind === "embedding") {

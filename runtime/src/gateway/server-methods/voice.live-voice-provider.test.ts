@@ -20,6 +20,8 @@ const {
   resolveVoiceCallConnections,
   startVoiceSession,
   assignInitialSessionProject,
+  setAgentVoiceConfig,
+  voiceLines,
   calls,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
@@ -27,11 +29,29 @@ const {
   resolveVoiceCallConnections: vi.fn(),
   startVoiceSession: vi.fn(),
   assignInitialSessionProject: vi.fn(),
+  setAgentVoiceConfig: vi.fn((_agentId: string, patch: Record<string, unknown>) => patch),
+  // The voice subsystem's info lines, with their fields.
+  voiceLines: [] as Array<{ message: string; meta?: Record<string, unknown> }>,
   // The call a reconnect finds in the registry, when a case is a reconnect.
   calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
 }));
 
 vi.mock("../../sessions/session-project-change.js", () => ({ assignInitialSessionProject }));
+vi.mock("../../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) => {
+      const logger = actual.createSubsystemLogger(name);
+      return name === "voice"
+        ? {
+            ...logger,
+            info: (message: string, meta?: Record<string, unknown>) => voiceLines.push({ message, meta }),
+          }
+        : logger;
+    },
+  };
+});
 
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession: vi.fn(async () => undefined) }));
@@ -54,7 +74,7 @@ vi.mock("../../voice/connection.js", async (importOriginal) => ({
 vi.mock("../../voice/provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("../../voice/config.js", () => ({
   getAgentVoiceConfig,
-  setAgentVoiceConfig: vi.fn(),
+  setAgentVoiceConfig,
   getVoiceBotUrl: () => "ws://voice.test/tunnel",
   getVoiceBotPublicUrl: () => "https://voice.example",
   hasVoiceBotUrl: () => true,
@@ -108,6 +128,8 @@ beforeEach(async () => {
     callId: "call-1",
   }));
   assignInitialSessionProject.mockReset().mockResolvedValue({});
+  setAgentVoiceConfig.mockClear();
+  voiceLines.length = 0;
   await placeKindRows({});
 });
 
@@ -277,8 +299,97 @@ describe("no failover during a call", () => {
       }
     };
     walk(src);
-    // The start (voice.session.start) chooses; the Voice Models page's answer draws the same order; the tunnel, the
-    // sessions, the voice-bot's path and the reconnect never read it.
-    expect(readers.toSorted()).toEqual(["gateway/server-methods/model-purposes.ts", "gateway/server-methods/voice.ts"]);
+    // The start (voice.session.start, through its decision module call-voice-route.ts) chooses; the Voice Models
+    // page's answer draws the same order; the tunnel, the sessions, the voice-bot's path and the reconnect never read it.
+    expect(readers.toSorted()).toEqual([
+      "gateway/server-methods/model-purposes.ts",
+      "gateway/server-methods/voice.ts",
+      "voice/call-voice-route.ts",
+    ]);
+  });
+});
+
+// Frank, 2026-11-16: the gateway line named neither the providers a call chose nor why; only the voice-bot's did.
+describe("the call-start line", () => {
+  const routeLine = () => voiceLines.find((line) => line.meta?.evt === "voice-call-route");
+
+  it("names the providers, models and voice a call took, and that the agent's own voice chose them", async () => {
+    getAgentVoiceConfig.mockReturnValue({
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "voice-isla",
+      sttProvider: "elevenlabs",
+    });
+    expect((await start()).ok).toBe(true);
+    const line = routeLine();
+    expect(line?.meta).toMatchObject({
+      agentId: "main",
+      sessionKey: "agent:main:aa:live-voice",
+      stt: { provider: "elevenlabs", decidedBy: "agent" },
+      tts: { provider: "elevenlabs", voice: "voice-isla", decidedBy: "agent" },
+    });
+    expect((line?.meta?.tts as { model?: string } | undefined)?.model).toBeTruthy();
+    expect(line?.message).toContain("tts_by=agent");
+    expect(line?.message).toContain("voice=voice-isla");
+  });
+
+  it("says the Live calls list chose them for an agent with no voice of its own, and the request when it names one", async () => {
+    await placeKindRows({ "live-voice": ["openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(routeLine()?.meta).toMatchObject({
+      stt: { provider: "openai", decidedBy: "list" },
+      tts: { provider: "openai", voice: null, decidedBy: "list" },
+    });
+
+    voiceLines.length = 0;
+    expect((await start({ ttsProvider: "elevenlabs", sttProvider: "elevenlabs", ttsVoiceId: "voice-x" })).ok).toBe(
+      true,
+    );
+    expect(routeLine()?.meta).toMatchObject({
+      stt: { decidedBy: "request" },
+      tts: { provider: "elevenlabs", decidedBy: "request" },
+    });
+  });
+
+  it("logs once per start", async () => {
+    expect((await start()).ok).toBe(true);
+    expect(voiceLines.filter((line) => line.meta?.evt === "voice-call-route")).toHaveLength(1);
+  });
+});
+
+describe("following the voice lists", () => {
+  type Reply = { ok: boolean; payload?: Record<string, unknown> };
+  async function method(
+    name: "voice.config.get" | "voice.config.set",
+    params: Record<string, unknown>,
+  ): Promise<Reply> {
+    let reply: Reply = { ok: false };
+    await voiceHandlers[name]({
+      params,
+      respond(success: boolean, payload?: Record<string, unknown>) {
+        reply = { ok: success, payload };
+      },
+    } as never);
+    return reply;
+  }
+
+  it("voice.config.get says whether the agent has a voice of its own", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs" });
+    expect((await method("voice.config.get", { agentId: "main" })).payload).toMatchObject({ ownVoice: true });
+    getAgentVoiceConfig.mockReturnValue({ ttsSpeed: 1.2 });
+    expect((await method("voice.config.get", { agentId: "main" })).payload).toMatchObject({ ownVoice: false });
+  });
+
+  it("voice.config.set with followLists removes the agent's own voice and writes no patch", async () => {
+    const { AGENT_OWN_VOICE_FIELDS } = await import("../../voice/own-voice.js");
+    const reply = await method("voice.config.set", {
+      agentId: "main",
+      followLists: true,
+      config: { ttsProvider: "x" },
+    });
+    expect(reply.ok).toBe(true);
+    expect(setAgentVoiceConfig).toHaveBeenCalledWith("main", {}, expect.any(String), {
+      remove: AGENT_OWN_VOICE_FIELDS,
+    });
+    expect(reply.payload).toMatchObject({ ownVoice: false });
   });
 });
