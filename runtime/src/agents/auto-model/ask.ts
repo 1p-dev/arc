@@ -56,22 +56,6 @@ export async function askAutoBeforeTurn(params: {
   const sessionEntry = params.entry;
   const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
   const startedOnAuto = sessionEntry?.autoModelPending === true;
-  // Which of the operator's routes come before Auto's own choice, decided
-  // once from the route that serves the chat (precedence.ts): a chat the
-  // operator started on Auto overrides the route it showed, except the route
-  // for the kind of work its run declares; a chat an agent started on Auto is
-  // served by any rule of the operator's that matches it; a rule set to Auto
-  // pick picks among its own models and asks no kind of work.
-  const autoPlan =
-    startedOnAuto || route.autoPick
-      ? autoRoutePlan({
-          route,
-          startedOnAuto,
-          ...(startedOnAuto && sessionEntry?.autoModelStartedByAgent === true ? { startedBy: "agent" as const } : {}),
-          ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
-          table: readRoutingTable(),
-        })
-      : undefined;
   // The level Auto writes as the chat's own, for THIS turn too. The chat's
   // level was read when the session resolved, before Auto asked, so without
   // this the first turn ran at routing's level and the second at Auto's, and
@@ -88,6 +72,22 @@ export async function askAutoBeforeTurn(params: {
       callerNamedModel: params.callerNamedModel,
       liveVoiceRoute: voiceRouteOverridesSessionModel,
     });
+  // Which of the operator's routes come before Auto's own choice, decided
+  // once from the route that serves the chat (precedence.ts): a chat the
+  // operator started on Auto overrides the route it showed, except the route
+  // for the kind of work its run declares; a chat an agent started on Auto is
+  // served by any rule of the operator's that matches it; a rule set to Auto
+  // pick picks among its own models and asks no kind of work.
+  // Read only once Auto is due, so a chat that has asked reads no routing table.
+  const autoPlan = autoDue
+    ? autoRoutePlan({
+        route,
+        startedOnAuto,
+        ...(startedOnAuto && sessionEntry?.autoModelStartedByAgent === true ? { startedBy: "agent" as const } : {}),
+        ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+        table: readRoutingTable(),
+      })
+    : undefined;
   // The operator's route for the run's kind of work, or for an agent's Auto
   // start any rule of theirs that matches, answers instead of the decision model.
   const autoRouteServes = autoDue && (autoPlan?.kind === "route" || autoPlan?.kind === "rule");

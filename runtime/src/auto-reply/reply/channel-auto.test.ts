@@ -42,6 +42,8 @@ function turn(entry: SessionEntry, store: Record<string, SessionEntry>, extra: R
     route: autoPickRoute,
     routingContext: { agentId: "main", sessionId: KEY, messageChannel: "telegram", surface: "messaging" },
     prompt: "Refactor the billing module",
+    arrivedOn: "telegram",
+    provenanceKind: undefined,
     runNamesModel: false,
     automated: false,
     ...extra,
@@ -91,6 +93,43 @@ describe("a channel chat on a route set to Auto pick", () => {
       expect(entry).not.toHaveProperty("autoModelAsked");
     }
     expect(mocks.runAutoModel).not.toHaveBeenCalled();
+  });
+
+  // The reply path also carries chat.send, sessions.send, a new session's first message, MCP, the TUI and ACP, an
+  // inter-session send and a timer's turn: only a person's message on a messaging channel asks (the review, 16 Nov).
+  it("asks only for a message that arrived on a messaging channel from a person", async () => {
+    for (const extra of [
+      { arrivedOn: "webchat" },
+      { arrivedOn: undefined },
+      { arrivedOn: "tui" },
+      { provenanceKind: "inter_session" },
+      { provenanceKind: "internal_system" },
+      { provenanceKind: "remote_peer" },
+    ]) {
+      const entry = { sessionId: "s4", updatedAt: 1 } as SessionEntry;
+      await turn(entry, { [KEY]: entry }, extra);
+      expect(entry).not.toHaveProperty("autoModelAsked");
+    }
+    expect(mocks.runAutoModel).not.toHaveBeenCalled();
+    const person = { sessionId: "s5", updatedAt: 1 } as SessionEntry;
+    await turn(person, { [KEY]: person }, { provenanceKind: "external_user" });
+    expect(mocks.runAutoModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("never fails the reply: a throw in the ask or its write is caught and the turn goes on", async () => {
+    mocks.upsert.mockRejectedValue(new Error("store locked"));
+    const entry = { sessionId: "s6", updatedAt: 1 } as SessionEntry;
+    await expect(turn(entry, { [KEY]: entry })).resolves.toBeUndefined();
+    mocks.runAutoModel.mockRejectedValue(new Error("decision service down"));
+    const other = { sessionId: "s7", updatedAt: 1 } as SessionEntry;
+    await expect(turn(other, { [KEY]: other })).resolves.toBeUndefined();
+  });
+
+  it("passes the reply's abort to the ask", async () => {
+    const controller = new AbortController();
+    const entry = { sessionId: "s8", updatedAt: 1 } as SessionEntry;
+    await turn(entry, { [KEY]: entry }, { signal: controller.signal });
+    expect(mocks.runAutoModel.mock.calls[0]?.[0]).toMatchObject({ signal: controller.signal });
   });
 
   it("keeps routing's model when Auto cannot answer, and does not ask again", async () => {

@@ -1331,9 +1331,13 @@ export const agentHandlers: GatewayRequestHandlers = {
                 ? { ...patched, loadedSkills: pinStartSkills(patched.loadedSkills, startSkills) }
                 : patched;
             // Auto chooses only for a chat with no pin: a chat already pinned keeps it.
+            // The operator's own start is theirs, so an agent's unspent start no longer speaks for the chat.
             const merged =
               startOnAuto && !inlineUserTurnRejection && !withSkills.modelOverride
-                ? { ...withSkills, autoModelPending: true as const }
+                ? (() => {
+                    const { autoModelStartedByAgent: _agentStart, ...operatorStart } = withSkills;
+                    return { ...operatorStart, autoModelPending: true as const };
+                  })()
                 : withSkills;
             store[primaryKey] = merged;
             // Bake start-time session overrides into the (possibly brand-new)

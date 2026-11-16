@@ -1126,6 +1126,36 @@ describe("gateway agent handler", () => {
     expect(persisted["agent:main:main"]?.autoModelPending).toBe(true);
   });
 
+  // The operator's own Auto from the picker is theirs: an agent's start still unspent on the chat must not make the
+  // operator's start read as an agent's, which would let a rule win over their pick (the review, 2026-11-16).
+  it("clears an agent's unspent Auto start when the operator starts the chat on Auto", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, { autoModelPending?: true; autoModelStartedByAgent?: true }> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = {
+        "agent:main:main": buildExistingMainStoreEntry({ autoModelPending: true, autoModelStartedByAgent: true }),
+      };
+      const result = await updater(store);
+      persisted = store as typeof persisted;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Plan the migration",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { autoModel: true },
+        idempotencyKey: "test-start-on-auto-operator",
+      },
+      { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+    );
+
+    expect(persisted["agent:main:main"]?.autoModelPending).toBe(true);
+    expect(persisted["agent:main:main"]).not.toHaveProperty("autoModelStartedByAgent");
+  });
+
   it("leaves a pinned chat's model alone when it is started on Auto", async () => {
     mockMainSessionEntry({ sessionId: "existing-session-id", providerOverride: "openai", modelOverride: "gpt-5.2" });
     let persisted: Record<string, { autoModelPending?: true; modelOverride?: string }> = {};

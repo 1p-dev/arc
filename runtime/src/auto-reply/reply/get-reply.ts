@@ -312,6 +312,9 @@ async function replyToAcceptedMessage(
     route,
     routingContext,
     prompt: triggerBodyNormalized,
+    arrivedOn: finalized.Provider,
+    provenanceKind: finalized.InputProvenance?.kind,
+    ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
     runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
     automated: opts?.isSentry === true,
   });

@@ -3,11 +3,18 @@ import type { ResolvedRoute } from "../routing/router.js";
 
 /**
  * Whether a chat's turn may ask Auto at all: it started on Auto, or its route
- * is an Auto pick. Cheap, no store read, so a turn path checks it before it
- * loads Auto (ask.ts).
+ * is an Auto pick it has not asked on and nothing is pinned. Cheap, no store
+ * read, so a turn path checks it before it loads Auto or reads the routing
+ * table (ask.ts), and an Auto pick's chat that has asked costs nothing more.
  */
 export function autoMayAsk(entry: SessionEntry | undefined, route: ResolvedRoute): boolean {
-  return entry?.autoModelPending === true || route.autoPick !== undefined;
+  if (!entry) {
+    return false;
+  }
+  if (entry.autoModelPending === true) {
+    return true;
+  }
+  return route.autoPick !== undefined && entry.autoModelAsked !== true && !entry.modelOverride?.trim();
 }
 
 /**
