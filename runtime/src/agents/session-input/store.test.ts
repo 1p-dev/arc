@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
+  countWaitingSessionInputsForSession,
   createSessionInputQueueStore,
   dropQueuedSessionInputsForJob,
   dropQueuedSessionInputsForSession,
@@ -638,5 +639,38 @@ describe("dropping a halted session's queued inputs", () => {
       dropped: 0,
       leased: 1,
     });
+  });
+});
+
+// What the end of a session's run reads to say whether its work is over
+// (agents/session-end-notice.ts): it must not count the input that started the
+// run, and must count one claimed for the next run.
+describe("what still waits for a session after a run of it ended", () => {
+  const WORKER = "agent:main:subagent:a2a-worker";
+  const input = (text: string) => ({ kind: "user" as const, text });
+
+  it("counts nothing for the input that started the run, which the run still holds", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: WORKER, idempotencyKey: "brief", input: input("Do the work") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 1_000, limit: 1 });
+
+    expect(countWaitingSessionInputsForSession(db, WORKER, { runStartedAt: 2, now: 50 })).toBe(0);
+  });
+
+  it("counts an input no run has taken, and one claimed during the run for the next, and no other session's", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: WORKER, idempotencyKey: "brief", input: input("Do the work") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 1_000, limit: 1 });
+    store.enqueue(
+      { sessionKey: WORKER, idempotencyKey: "follow-up", steerMode: "interrupt", input: input("And this") },
+      { now: 10, deliveryId: "delivery-follow-up" },
+    );
+    store.claimForInterrupt({ deliveryId: "delivery-follow-up", owner: "interrupt-worker", now: 11, leaseMs: 1_000 });
+    store.enqueue({ sessionKey: WORKER, idempotencyKey: "later", input: input("Then this") }, { now: 20 });
+    store.enqueue({ sessionKey: "agent:main:subagent:other", idempotencyKey: "x", input: input("Hi") }, { now: 20 });
+
+    expect(countWaitingSessionInputsForSession(db, WORKER, { runStartedAt: 2, now: 50 })).toBe(2);
   });
 });

@@ -917,6 +917,11 @@ export async function queueTeamChatPost(params: {
       ) {
         throw new Error("This idempotency key is already used by a different team-chat post.");
       }
+      // A post to its own lead is a report too, however late it is read.
+      await stampReportToLead({
+        senderKey: oriented.senderSessionKey,
+        recipientKey: oriented.recipientSessionKey,
+      });
     } catch (error) {
       return {
         ok: false,

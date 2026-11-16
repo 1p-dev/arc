@@ -84,6 +84,8 @@ export type SessionEndNotice = {
   wake: boolean;
   text: string;
   idempotencyKey: string;
+  /** One line per session in the lead's context: a newer one about it supersedes the older. */
+  rollupKey: string;
   data: Record<string, unknown>;
 };
 
@@ -179,6 +181,7 @@ export function decideSessionEndNotice(input: {
       reported,
     }),
     idempotencyKey: sessionEndIdempotencyKey(facts),
+    rollupKey: `session-end:${facts.sessionKey}`,
     data: {
       sessionKey: facts.sessionKey,
       outcome: facts.outcome,
@@ -234,10 +237,14 @@ export type SessionEndNoticeDeps = {
    * tells a stop by anyone but the lead, nor a close.
    */
   toldElsewhere: (sessionKey: string, row: SessionEndRow, outcome: SessionEndOutcome) => boolean;
+  /** The session is being closed, and this is the end of the run the close stopped. */
   isClosing: (sessionKey: string) => boolean;
-  pendingWork: (sessionKey: string) => Promise<readonly PendingReason[]>;
+  /** What it still has going after the run that started at `row.startedAt` ended. */
+  pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
   /** False when this key was told already in this process; marks it told otherwise. */
   claimOnce: (idempotencyKey: string) => boolean;
+  /** Undo a claim whose line could not be written, so a later end can be told. */
+  releaseClaim: (idempotencyKey: string) => void;
   /** Write the line into the lead's chat without starting a turn. */
   write: (notice: SessionEndNotice) => Promise<void>;
   /** Deliver the line as the lead's input: a turn when it is idle, a line in the turn it is in. */
@@ -266,7 +273,7 @@ export async function noticeSessionEnd(
     leadRow: deps.readRow(receiver.leadKey),
     ...(stopperLabel ? { stopperLabel } : {}),
     closing: facts.outcome !== "closed" && deps.isClosing(facts.sessionKey),
-    pending: outcomeWaitsOnWork(facts.outcome) ? await deps.pendingWork(facts.sessionKey) : [],
+    pending: outcomeWaitsOnWork(facts.outcome) ? await deps.pendingWork(facts.sessionKey, row) : [],
   });
   if (!decision.tell) {
     return decision;
@@ -274,6 +281,11 @@ export async function noticeSessionEnd(
   if (!deps.claimOnce(decision.idempotencyKey)) {
     return { tell: false, skip: "already-told" };
   }
-  await (decision.wake ? deps.wake(decision) : deps.write(decision));
+  try {
+    await (decision.wake ? deps.wake(decision) : deps.write(decision));
+  } catch (error) {
+    deps.releaseClaim(decision.idempotencyKey);
+    throw error;
+  }
   return decision;
 }

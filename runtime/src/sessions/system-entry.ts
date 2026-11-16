@@ -153,8 +153,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // and whether it sent this session a message in that run. Written as a
   // line that starts no turn, or, when this session is still waiting on that
   // one, delivered as its input, which starts a turn with its ordinary tools
-  // so it can look, resume or replace. Hidden from the chat; runtime-written
-  // only, since a forged one could have a manager replace a live session.
+  // so it can look, resume or replace. Hidden from the chat. Delivered through
+  // the session-input queue, so it is an inbound type, which only the
+  // runtime's own callers can send, like `acp-progress` and `job-completion`;
+  // it does not speak for a manager, so it is not runtime-written.
   "session-end",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
@@ -355,8 +357,6 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "worker-resumed",
   // Names the session's new manager; a forged one would send its work to a stranger.
   "arc-moved",
-  // Says a session below ended, was stopped, died or was closed; only the runtime knows.
-  "session-end",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */

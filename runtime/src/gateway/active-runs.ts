@@ -152,7 +152,7 @@ type InterruptedRunDelivery = {
    * Recovery gave this run up and resumes nothing: its session died with the
    * gateway, and its manager is told (`session-end-notices.ts`).
    */
-  gaveUp?: (run: { sessionKey: string; runId: string }) => void;
+  gaveUp?: (run: { sessionKey: string; runId: string; interruptedAt: number }) => void;
 };
 
 function activeRunsPath(): string {
@@ -857,7 +857,7 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       settledSessions.add(sessionKey);
       summary.suppressed += 1;
       log.warn(`${logLine}; the notice is in its transcript and the next message continues it`);
-      delivery.gaveUp?.({ sessionKey, runId: marker.runId });
+      delivery.gaveUp?.({ sessionKey, runId: marker.runId, interruptedAt: markerInterruptedAt(marker) });
     };
     const ageMs = Date.now() - markerInterruptedAt(marker);
     if (ageMs > RESUME_MAX_AGE_MS) {

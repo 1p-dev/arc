@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES } from "../sessions/system-entry.js";
 import {
   buildSessionEndText,
   noticeSessionEnd,
@@ -46,6 +47,9 @@ function setup(options: { rows?: Record<string, SessionEndRow>; deps?: Partial<S
       told.add(key);
       return true;
     },
+    releaseClaim: (key) => {
+      told.delete(key);
+    },
     write: async (notice) => {
       written.push(notice);
     },
@@ -71,6 +75,7 @@ describe("a session's work ends", () => {
       leadKey: LEAD,
       wake: true,
       idempotencyKey: `session-end:${WORKER}:run-1`,
+      rollupKey: `session-end:${WORKER}`,
       data: { sessionKey: WORKER, outcome: "ended", runId: "run-1", reported: false },
     });
     expect(woken[0]?.text).toBe(
@@ -108,6 +113,26 @@ describe("a session's work ends", () => {
     expect((await end()).tell).toBe(true);
     expect(await end()).toEqual({ tell: false, skip: "already-told" });
     expect(await end({ outcome: "died", died: "run-failed" })).toEqual({ tell: false, skip: "already-told" });
+    expect(woken).toHaveLength(1);
+  });
+
+  it("is not counted as told when its line could not be written, so the same end can be told again", async () => {
+    let fail = true;
+    const { woken, end } = setup({
+      deps: {
+        wake: async (notice) => {
+          if (fail) {
+            throw new Error("lead's transcript unavailable");
+          }
+          woken.push(notice);
+        },
+      },
+    });
+
+    await expect(end()).rejects.toThrow("transcript unavailable");
+    fail = false;
+    await end();
+
     expect(woken).toHaveLength(1);
   });
 
@@ -269,6 +294,13 @@ describe("a session is closed", () => {
 });
 
 describe("the line", () => {
+  it("is a type the session-input queue takes, so the wake reaches the manager", () => {
+    // The queue refuses a system input whose type is not inbound
+    // (`session-input/service.ts`), and a refused wake reaches nobody.
+    expect(INBOUND_SYSTEM_ENTRY_TYPE_VALUES).toContain("session-end");
+    expect(RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES).not.toContain("session-end");
+  });
+
   it("quotes a label a model chose, so it cannot end its sentence or start an instruction", () => {
     const text = buildSessionEndText({
       sessionKey: WORKER,

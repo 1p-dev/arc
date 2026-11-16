@@ -65,7 +65,10 @@ function readStoredRuns(): unknown[] {
 
 type RecoveryDelivery = Parameters<typeof recoverInterruptedRuns>[0]["deliver"];
 
-function recoverWith(deliver: RecoveryDelivery, gaveUp?: (run: { sessionKey: string; runId: string }) => void) {
+function recoverWith(
+  deliver: RecoveryDelivery,
+  gaveUp?: (run: { sessionKey: string; runId: string; interruptedAt: number }) => void,
+) {
   return recoverInterruptedRuns({
     deliver,
     deliverWithRunAuthority: (params) => deliver(params),
@@ -852,8 +855,14 @@ describe("gateway restart notices", () => {
     await recoverWith(deliver, gaveUp);
 
     expect(gaveUp.mock.calls).toEqual([
-      [{ sessionKey: "agent:main:subagent:old", runId: "old-run" }],
-      [{ sessionKey: "agent:main:subagent:loop", runId: "loop-run:gateway-restart:third-gateway" }],
+      [{ sessionKey: "agent:main:subagent:old", runId: "old-run", interruptedAt: NOW - 25 * HOUR_MS }],
+      [
+        {
+          sessionKey: "agent:main:subagent:loop",
+          runId: "loop-run:gateway-restart:third-gateway",
+          interruptedAt: NOW + 123,
+        },
+      ],
     ]);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
-import { isPlacedTeammate, taskEventOf, writeLifecycleTaskEvent } from "./lifecycle-events.js";
+import { isPlacedTeammate, lifecycleEndOf, taskEventOf, writeLifecycleTaskEvent } from "./lifecycle-events.js";
 import { queryJournal } from "./service.js";
 
 /**
@@ -48,6 +48,38 @@ describe("what a run's lifecycle means for the task", () => {
     for (const phase of ["fallback", "attempt_error", "attempt_timeout", undefined]) {
       expect(taskEventOf({ data: { phase } })).toBeNull();
     }
+  });
+});
+
+describe("what a run's end is for its manager", () => {
+  it.each([
+    ["a clean end ended its work", END(), { outcome: "ended" }],
+    [
+      "the operator's Stop stopped it",
+      END({ aborted: true, abortReason: "user_stop" }),
+      { outcome: "stopped", stoppedBy: "operator" },
+    ],
+    ["a stop named by its stop reason alone stopped it", END({ stopReason: "aborted" }), { outcome: "stopped" }],
+    ["a failure killed it", { data: { phase: "error" } }, { outcome: "died", died: "run-failed" }],
+    [
+      "a named timeout killed it",
+      END({ aborted: true, abortReason: "request_timeout" }),
+      { outcome: "died", died: "timed-out" },
+    ],
+  ])("%s", (_name, event, end) => {
+    expect(lifecycleEndOf(event)).toEqual(end);
+  });
+
+  it.each([
+    // The halt tells a manager's stop, knowing who stopped it.
+    ["a manager's stop", END({ aborted: true, abortReason: "manager_stop" })],
+    // A reset, a newer message cutting in, a channel's stop or the drain: not a death.
+    ["an abort nothing named", END({ aborted: true })],
+    ["a hand-off", END({ aborted: true, abortReason: "sessions_yield" })],
+    ["a superseded run", END({ aborted: true, abortReason: "superseded" })],
+    ["a start", { data: { phase: "start" } }],
+  ])("tells nothing of %s", (_name, event) => {
+    expect(lifecycleEndOf(event)).toBeNull();
   });
 });
 

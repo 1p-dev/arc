@@ -109,7 +109,10 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
     case "failed":
       return { outcome: "died", died: "run-failed" };
     case "blocked":
-      return { outcome: "died", died: "timed-out" };
+      // A timeout, named. An abort nothing named is the journal's "stuck", but
+      // not a death to tell: a reset, a newer message cutting in, a channel's
+      // stop and the gateway's drain all end a run that way.
+      return readAbortReason(event.data?.abortReason) === "unknown" ? null : { outcome: "died", died: "timed-out" };
     default:
       return null;
   }

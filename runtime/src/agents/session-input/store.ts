@@ -184,24 +184,26 @@ export function dropQueuedSessionInputsForSession(
 }
 
 /**
- * How many inputs wait for a session that no run has taken: what a halt would
- * drop, counted without touching it, for the notice that a session below a
- * manager ended (`agents/session-end-notice.ts`), which says nothing while one
- * waits. A leased row is the one a run has taken, the run that just ended
- * among them, so it is not counted.
+ * How many inputs still wait for a session after a run of it ended, counted
+ * without touching them, for the notice that tells its manager it ended
+ * (`agents/session-end-notice.ts`), which says nothing while one waits. A row
+ * no run has taken waits. A row taken (leased) waits too when it arrived after
+ * the run began: a teammate's message claimed at once and held for the next
+ * run. A leased row from before is the one that started the run that ended.
  */
-export function countUnclaimedSessionInputsForSession(
+export function countWaitingSessionInputsForSession(
   db: DatabaseSync,
   sessionKey: string,
-  now: number = Date.now(),
+  options: { runStartedAt: number; now?: number },
 ): number {
   const row = db
     .prepare(
       `SELECT COUNT(*) AS waiting
          FROM session_input_queue
-        WHERE session_key = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
+        WHERE session_key = ?
+          AND (lease_expires_at IS NULL OR lease_expires_at <= ? OR created_at >= ?)`,
     )
-    .get(sessionKey, now) as { waiting?: number } | undefined;
+    .get(sessionKey, options.now ?? Date.now(), options.runStartedAt) as { waiting?: number } | undefined;
   return row?.waiting ?? 0;
 }
 

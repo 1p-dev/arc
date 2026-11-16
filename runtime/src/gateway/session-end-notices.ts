@@ -1,4 +1,5 @@
 import { listRunningSessions } from "../agents/bash-process-registry.js";
+import { listActiveEmbeddedRuns } from "../agents/pi-embedded-runner/runs.js";
 import {
   noticeSessionEnd,
   type SessionEndFacts,
@@ -7,7 +8,7 @@ import {
   type SessionEndRow,
   outcomeWaitsOnWork,
 } from "../agents/session-end-notice.js";
-import { countUnclaimedSessionInputsForSession } from "../agents/session-input/store.js";
+import { countWaitingSessionInputsForSession } from "../agents/session-input/store.js";
 import { deliverGatewaySessionInput } from "../agents/session-input/system-delivery.js";
 import { pendingReasons, type PendingReason } from "../agents/session-pending-work.js";
 import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js";
@@ -62,9 +63,12 @@ function claimOnce(key: string): boolean {
 
 /**
  * Sessions being closed: the delete stops a live run before it removes the
- * row, and that run's end must not be told as a death beside the close.
+ * row, and that run's end must not be told as a death beside the close. The
+ * mark covers that one end and is gone once it is read, so a delete that
+ * fails afterwards silences nothing else; unread, it lapses after the
+ * cleanup's own wait for the run (15 s) and a margin.
  */
-const CLOSING_MS = 60_000;
+const CLOSING_MS = 30_000;
 const closing = new Map<string, number>();
 
 export function markSessionClosing(sessionKey: string, now: number = Date.now()): void {
@@ -78,6 +82,7 @@ export function markSessionClosing(sessionKey: string, now: number = Date.now())
 
 function isClosing(sessionKey: string): boolean {
   const until = closing.get(sessionKey);
+  closing.delete(sessionKey);
   return until !== undefined && until > Date.now();
 }
 
@@ -91,23 +96,35 @@ function readSafely<T>(read: () => T, fallback: T): T {
   }
 }
 
-/** What the session still has going, read without touching any of it. */
-async function pendingWorkOf(sessionKey: string): Promise<readonly PendingReason[]> {
+/**
+ * A live run below the session: an embedded run this process holds, or a
+ * harness whose own state says it runs. Not a row's stored "running", which a
+ * crash can leave behind for good.
+ */
+function hasLiveRunBelow(sessionKey: string): boolean {
+  const live = new Set(listActiveEmbeddedRuns().flatMap((run) => (run.sessionKey ? [run.sessionKey] : [])));
+  return listSessionsBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH }).nodes.some(
+    (node) => live.has(node.key) || (node.kind === "acp" && node.state === "running"),
+  );
+}
+
+/** What the session still has going after its run ended, read without touching any of it. */
+async function pendingWorkOf(sessionKey: string, row: SessionEndRow): Promise<readonly PendingReason[]> {
   const now = Date.now();
   const wakes = await gatewaySessionWakes(sessionKey).catch(() => [] as string[]);
   return pendingReasons({
-    runBelow: readSafely(
-      () =>
-        listSessionsBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH }).nodes.some((node) => node.state === "running"),
-      false,
-    ),
+    runBelow: readSafely(() => hasLiveRunBelow(sessionKey), false),
     wakes: wakes.length,
     commands: readSafely(
       () =>
         listRunningSessions().filter((process) => !process.exited && process.sessionKey?.trim() === sessionKey).length,
       0,
     ),
-    queuedInputs: readSafely(() => countUnclaimedSessionInputsForSession(getPlayerOneDb(), sessionKey, now), 0),
+    queuedInputs: readSafely(
+      () =>
+        countWaitingSessionInputsForSession(getPlayerOneDb(), sessionKey, { runStartedAt: row.startedAt ?? now, now }),
+      0,
+    ),
     lockWaits: readSafely(
       () => listActiveLockRows().filter((row) => row.sessionKey === sessionKey && row.state === "waiting").length,
       0,
@@ -117,7 +134,7 @@ async function pendingWorkOf(sessionKey: string): Promise<readonly PendingReason
 
 /** A `sessions_spawn` run, whose end its announce tells, or a coding harness, whose relay does. */
 function hasItsOwnTelling(sessionKey: string, row: SessionEndRow): boolean {
-  return getSubagentRunByChildSessionKey(sessionKey) !== null || Boolean(row.acp) || isAcpSessionKey(sessionKey);
+  return Boolean(row.acp) || isAcpSessionKey(sessionKey) || getSubagentRunByChildSessionKey(sessionKey) !== null;
 }
 
 /**
@@ -141,26 +158,49 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
     isClosing,
     pendingWork: pendingWorkOf,
     claimOnce,
-    write: async (notice: SessionEndNotice) => {
-      const written = await appendSystemEntryInSessionLane({
-        sessionKey: notice.leadKey,
-        type: "session-end",
-        text: notice.text,
-        data: notice.data,
-        idempotencyKey: notice.idempotencyKey,
-      });
-      if (!written.ok) {
-        throw new Error(written.error ?? "the line was not written");
+    releaseClaim: (key) => {
+      told.delete(key);
+    },
+    write: writeLine,
+    wake: async (notice: SessionEndNotice) => {
+      try {
+        await deliverGatewaySessionInput({
+          sessionKey: notice.leadKey,
+          idempotencyKey: notice.idempotencyKey,
+          input: {
+            kind: "system",
+            type: "session-end",
+            text: notice.text,
+            rollupKey: notice.rollupKey,
+            modelContextLimit: 1,
+            data: notice.data,
+          },
+        });
+      } catch (error) {
+        // The line still lands, though nothing wakes the manager for it.
+        log().warn(
+          { evt: SESSION_END_EVENTS.failed, lead: notice.leadKey, error: String(error) },
+          "could not wake the manager; the line is written without a turn",
+        );
+        await writeLine(notice);
       }
     },
-    wake: async (notice: SessionEndNotice) => {
-      await deliverGatewaySessionInput({
-        sessionKey: notice.leadKey,
-        idempotencyKey: notice.idempotencyKey,
-        input: { kind: "system", type: "session-end", text: notice.text, data: notice.data },
-      });
-    },
   };
+}
+
+async function writeLine(notice: SessionEndNotice): Promise<void> {
+  const written = await appendSystemEntryInSessionLane({
+    sessionKey: notice.leadKey,
+    type: "session-end",
+    text: notice.text,
+    rollupKey: notice.rollupKey,
+    modelContextLimit: 1,
+    data: notice.data,
+    idempotencyKey: notice.idempotencyKey,
+  });
+  if (!written.ok) {
+    throw new Error(written.error ?? "the line was not written");
+  }
 }
 
 /** Tell the session's lead it ended, was stopped, died or was closed; never throws. */
@@ -196,7 +236,12 @@ export async function noticeGatewaySessionEnd(
  * of its run was ever recorded, so the journal gets the run's failure here
  * and the session's lead is told.
  */
-export async function noticeRecoveryGaveUp(run: { sessionKey: string; runId: string }): Promise<void> {
+export async function noticeRecoveryGaveUp(run: {
+  sessionKey: string;
+  runId: string;
+  /** When the run was cut short, which the line dates the death from. */
+  interruptedAt: number;
+}): Promise<void> {
   const loaded = readSafely(() => loadSessionEntry(run.sessionKey), undefined);
   const row = loaded?.entry;
   if (!loaded || !row) {
@@ -213,7 +258,7 @@ export async function noticeRecoveryGaveUp(run: { sessionKey: string; runId: str
     sessionKey,
     outcome: "died",
     died: "restart",
-    at: Date.now(),
+    at: run.interruptedAt,
     runId: run.runId,
     row,
   });
