@@ -340,12 +340,13 @@ describe("web_fetch extraction fallbacks", () => {
     const result = await executeFetch(tool, { url: "https://example.com/firecrawl", extractMode: "text" });
 
     expect(result?.details).toMatchObject({ extractor: "firecrawl" });
-    // The agent named web_fetch: its Firecrawl step asks for a web search account on purpose.
+    // The agent named web_fetch, not Firecrawl, and the step is on by default: it asks for a web search account
+    // chosen by itself, so a Firecrawl key kept out of web search is never used for it (Frank, 2026-11-16).
     expect(firecrawlAccess.asked).toEqual([
       {
         tool: "web_fetch",
         provider: "firecrawl",
-        use: { kind: "web-search", onPurpose: true, automatic: false },
+        use: { kind: "web-search", onPurpose: false, automatic: true },
       },
     ]);
     const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
