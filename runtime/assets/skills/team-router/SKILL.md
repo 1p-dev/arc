@@ -30,4 +30,3 @@ A team is a named group of agents in a project, each with a role, a title and a 
 - With no clear fit, General takes the work. The search never widens by itself: the result names the wider choice, and you decide.
 - The result's `placement` says who was chosen, from which team and as what, who came next, and which members were left out because their agent is not in the project.
 - The new chat stays in its team, and so do the helpers it starts.
-- Inside an arc, name the agent: there a start without one is refused.

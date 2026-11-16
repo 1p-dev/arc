@@ -202,7 +202,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       }
       if (action === "start") {
         // agentId is optional: left off, the runtime places the work
-        // (`team-chat/start-team.ts`), and inside an arc refuses the start.
+        // (`team-chat/start-team.ts`), in an arc as out of one.
         if (typeof input.title !== "string" || !input.title.trim()) {
           // Not optional (operator ruling 2026-09-16): the chat is named by the
           // agent that starts it, and a model asked nicely still skipped it.

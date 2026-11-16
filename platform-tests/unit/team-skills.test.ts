@@ -75,10 +75,25 @@ describe("nano-team", () => {
     expect(Buffer.byteLength(text)).toBeLessThan(450);
   });
 
-  it("says a role binds no one, that outside an arc a start with no agent is placed, and where the rest is", () => {
+  it("says a role binds no one, that a start with no agent is placed, and where the rest is", () => {
     expect(text).toContain("binds no one");
-    expect(text).toContain("Outside an arc, leave `agentId` off a `teammate` start and the work is placed");
+    expect(text).toContain("Leave `agentId` off a `teammate` start and the work is placed");
     expect(text).toContain("`team-router` has the rest");
+  });
+});
+
+// One rule at every size (Frank, 2026-11-16; private-repo
+// 1p/plans/arc/decisions/2026-nov/the-protocol-2.md, "A manager names the agent,
+// names a team, or lets placement choose"): a start names the agent, a team or
+// nothing, in an arc as out of one, so the skills that say how a start finds
+// its agent keep no second rule for an arc.
+describe("a start finds its agent the same way inside an arc and out", () => {
+  it.each([
+    "runtime/assets/skill-data/nano-team/SKILL.md",
+    "runtime/assets/skill-data/nano-delegate/SKILL.md",
+    "runtime/assets/skills/team-router/SKILL.md",
+  ])("%s gives an arc no rule of its own", (path) => {
+    expect(body(read(path))).not.toMatch(/\b(?:inside|outside) (?:an arc|one)\b/i);
   });
 });
 

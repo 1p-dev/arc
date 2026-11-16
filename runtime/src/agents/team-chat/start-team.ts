@@ -13,8 +13,9 @@
  * The new chat's team is the one the work was placed within, else the one
  * named, else its starter's. Its role there is its member's role, never its
  * title, unless the start named one; inside an arc the role is Arc's
- * (`runtime-thread.ts`). Inside an arc a start that names no agent is refused
- * before this runs (`sessions/arc-team.ts`).
+ * (`runtime-thread.ts`). A start inside an arc is placed as one outside it is
+ * (private-repo 1p/plans/arc/sections/02-the-tree.md, "Positions"): it
+ * names the agent, a team, or nothing.
  */
 
 import { formatErrorMessage } from "../../infra/errors.js";

@@ -314,21 +314,6 @@ describe("teammate action=start puts the new session in a team", () => {
   });
 
   it.each([
-    ["it names arcDivision", { rows: { [STARTER]: {} }, extra: { arcDivision: "team-arc" } }],
-    ["it names arcTeam", { rows: { [STARTER]: {} }, extra: { arcTeam: "team-arc" } }],
-    ["its starter is in a team", { rows: { [STARTER]: LEADS_ONE }, extra: {} }],
-  ])("inside an arc a start with no agent is refused when %s, before anything is looked up", async (_case, setup) => {
-    const { execute, operations } = harness({ rows: setup.rows });
-    const result = await execute({ action: "start", title: "API work", message: "Build the API.", ...setup.extra });
-
-    expect(result.details).toMatchObject({
-      status: "error",
-      error: expect.stringMatching(/^Inside an arc every start names its agent/),
-    });
-    expect(operations).toEqual([]);
-  });
-
-  it.each([
     ["arcDivision", "send does not accept arcDivision. An arc's division is named by action=start"],
     [
       "arcTeam",

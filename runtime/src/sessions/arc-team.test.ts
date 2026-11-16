@@ -4,7 +4,6 @@ import {
   decideArcStartTeam,
   parseArcStart,
   readArcTeamPlace,
-  refuseArcStartWithoutAgent,
   type ArcTeamFields,
 } from "./arc-team.js";
 
@@ -228,27 +227,6 @@ describe("teammate's arcDivision and role parameters", () => {
       expect(message.startsWith(`${field} must be`)).toBe(true);
       expect(/"([^"]+)"/.exec(message)?.[1]).toMatch(/^div-[0-9a-f]{4}$/);
     }
-  });
-});
-
-describe("a start inside an arc names its agent", () => {
-  const inATeam = () => true;
-  const inNone = () => false;
-
-  it("is refused with a sentence when it names arcTeam, or its starter is in a team, and no agentId", () => {
-    const sentence = /^Inside an arc every start names its agent: give agentId.*No session was created\.$/;
-    expect(refuseArcStartWithoutAgent({ namedTeam: "team-a1b2", starterInATeam: inNone })).toMatchObject({
-      ok: false,
-      message: expect.stringMatching(sentence),
-    });
-    expect(refuseArcStartWithoutAgent({ agentId: " ", starterInATeam: inATeam })).toMatchObject({ ok: false });
-  });
-
-  it("lets a start with an agent through, and leaves a start outside an arc to the usual rules", () => {
-    expect(
-      refuseArcStartWithoutAgent({ agentId: "general", namedTeam: "team-a1b2", starterInATeam: inATeam }),
-    ).toBeNull();
-    expect(refuseArcStartWithoutAgent({ starterInATeam: inNone })).toBeNull();
   });
 });
 

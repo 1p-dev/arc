@@ -10,12 +10,7 @@ import {
   recordArcTeamLed,
   writeArcTeam,
 } from "../../sessions/arc-team-store.js";
-import {
-  namedArcDivision,
-  parseArcStart,
-  readArcTeamPlace,
-  refuseArcStartWithoutAgent,
-} from "../../sessions/arc-team.js";
+import { parseArcStart } from "../../sessions/arc-team.js";
 import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { noticeOriginForSession } from "../../sessions/session-origin.js";
@@ -291,17 +286,6 @@ export function createAgentChatRuntime(
     // The team the new session joins (arc) and its role.
     let arcPlace: { team?: string; role?: string } = {};
     if (action === "start") {
-      // Inside an arc every start names its agent (`sessions/arc-team.ts`),
-      // refused before the thread or the session is looked for.
-      const division = namedArcDivision(args);
-      const refused = refuseArcStartWithoutAgent({
-        agentId: args.agentId,
-        namedTeam: "ok" in division ? undefined : division.value || undefined,
-        starterInATeam: () => Boolean(readArcTeamPlace(context.requesterSessionKey, deps.arcTeams.read)?.team),
-      });
-      if (refused) {
-        return jsonResult({ status: "error", error: refused.message });
-      }
       // The start's own shape, refused before placement asks a model about it.
       const namedModel = typeof args.model === "string" ? args.model.trim() : "";
       const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";

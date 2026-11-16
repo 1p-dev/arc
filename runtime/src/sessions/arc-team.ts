@@ -17,7 +17,8 @@ import { isManagerRole, parseSessionRole } from "./session-role.js";
  * starter's own founds the team the starter leads (`arcTeamsLed`, never more
  * than one), so nobody types it twice. Only a manager or the main chat founds
  * a team (the-tree-2 decision, "Only a manager or the main chat founds a
- * team"), and inside an arc every start names its agent.
+ * team"). A start names its agent, a team or nothing, in an arc as out of
+ * one (`agents/team-chat/start-team.ts`).
  *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
@@ -47,7 +48,7 @@ type Refusal = { ok: false; message: string };
  * name before divisions (still read). Undefined when it names none, "" when
  * what it names is not a string; a conflict when the two name different ids.
  */
-export function namedArcDivision(args: Record<string, unknown>): { field: string; value?: string } | Refusal {
+function namedArcDivision(args: Record<string, unknown>): { field: string; value?: string } | Refusal {
   const read = (raw: unknown) => (raw == null ? undefined : typeof raw === "string" ? raw.trim() : "");
   const division = read(args.arcDivision);
   const old = read(args.arcTeam);
@@ -105,30 +106,6 @@ function isMainChat(
 
 /** What a new session is given, and whether its start founds the team its manager leads. */
 export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
-
-/**
- * Inside an arc every start names its agent: the staffing note says which
- * agent fills each position, and a start left to placement would put a
- * session in the tree that nobody chose (Frank, 2026-11-11, "yes"). An arc is
- * reached by a start naming a division, or by a starter that is in one.
- */
-export function refuseArcStartWithoutAgent(params: {
-  agentId?: unknown;
-  namedTeam?: string;
-  starterInATeam: () => boolean;
-}): Refusal | null {
-  if (typeof params.agentId === "string" && params.agentId.trim()) {
-    return null;
-  }
-  if (!params.namedTeam && !params.starterInATeam()) {
-    return null;
-  }
-  return {
-    ok: false,
-    message:
-      "Inside an arc every start names its agent: give agentId, the agent the staffing note (managers.md) names for this position. No session was created.",
-  };
-}
 
 /**
  * The team and role a new session takes: what the start named; else, for a

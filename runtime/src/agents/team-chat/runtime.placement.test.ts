@@ -378,18 +378,48 @@ describe("a start that names no agent", () => {
     expect(created()).toEqual([]);
   });
 
-  it("inside an arc is still refused, and nothing is placed", async () => {
-    const { execute, created, placed } = harness({
-      starter: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id },
-    });
-    const result = await execute(start());
+  // One rule at every size (private-repo 1p/plans/arc/sections/02-the-tree.md,
+  // "Positions"): inside an arc a start names the agent, a team or nothing, and
+  // the last two are placed as they are outside one. The session placement
+  // chose joins the division as a named one would.
+  const MANAGER = { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"], team: LEGAL.id };
+  it.each([
+    {
+      what: "names nothing, from a manager leading a division",
+      starter: MANAGER,
+      extra: {},
+      agentId: "lex",
+      division: { team: "team-ui", role: "worker" },
+    },
+    {
+      what: "names a team, from a manager leading a division",
+      starter: MANAGER,
+      extra: { team: "Ops" },
+      agentId: "dot",
+      division: { team: "team-ui", role: "worker" },
+    },
+    {
+      what: "names the division it founds, from the main chat",
+      starter: {},
+      extra: { arcDivision: "team-arc", role: "manager" },
+      agentId: "lex",
+      division: { team: "team-arc", role: "manager" },
+    },
+  ])("inside an arc, a start that $what is placed and joins the division", async (row) => {
+    const { execute, created, placed, arcWrites } = harness({ starter: row.starter, fits: { lex: 0.9, dot: 0.8 } });
+    const result = await execute(start(row.extra));
 
+    expect(placed).toHaveLength(1);
+    expect(created()).toEqual([row.agentId]);
     expect(result.details).toMatchObject({
-      status: "error",
-      error: expect.stringMatching(/^Inside an arc every start names its agent/),
+      status: "accepted",
+      arcDivision: row.division.team,
+      role: row.division.role,
+      placement: { chosen: { agentId: row.agentId } },
     });
-    expect(placed).toEqual([]);
-    expect(created()).toEqual([]);
+    expect(arcWrites).toEqual([
+      { sessionKey: expect.stringMatching(new RegExp(`^agent:${row.agentId}:`)), ...row.division },
+    ]);
   });
 });
 
