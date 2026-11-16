@@ -35,7 +35,7 @@ import { defaultVoiceModelFor } from "../voice-models.js";
  * `voice` read all take the level from its answer, so they say what the call
  * did.
  */
-export type VoiceDecidingLevel = "fast-voice" | "request" | "agent" | "call" | "list";
+export type VoiceDecidingLevel = "fast-voice" | "request" | "agent" | "call" | "list" | "config";
 
 /** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
 export function speechProvidersForModel(model: string): string[] {
@@ -140,14 +140,15 @@ export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLev
  * speaking provider. Fast voice takes both to OpenAI.
  */
 export function chooseCallProviders(input: {
-  fastVoice: boolean;
+  /** The call runs realtime, chosen by the agent's own call mode (`fast-voice`) or the installation's (`config`). */
+  realtime?: "fast-voice" | "config";
   request: { sttProvider?: string; ttsProvider?: string };
   agentVoice: AgentVoiceConfig | null | undefined;
   call?: { sttProvider?: string; ttsProvider?: string };
   inferred: InferredVoiceProvider;
 }): { tts: CallProviderChoice; stt: CallProviderChoice } {
-  if (input.fastVoice) {
-    const openai: CallProviderChoice = { provider: "openai", decidedBy: "fast-voice" };
+  if (input.realtime) {
+    const openai: CallProviderChoice = { provider: "openai", decidedBy: input.realtime };
     return { tts: openai, stt: openai };
   }
   // Nothing named a provider: the level that should have (an own voice the catalogue cannot place, or an empty list).

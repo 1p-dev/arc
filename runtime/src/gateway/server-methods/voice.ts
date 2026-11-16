@@ -62,6 +62,7 @@ import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
 import { chainedCallProvider, inferredOwnSpeechProvider, resolveCallRoute } from "../../voice/resolver/call.js";
 import { logCallRoute, VOICE_ROUTE_EVENT } from "../../voice/resolver/log.js";
+import { realtimeCallChoice } from "../../voice/resolver/realtime.js";
 import {
   armVoiceSessionPreparationLease,
   browserVoiceSession,
@@ -194,7 +195,9 @@ async function readAgentVoicePlan(
   try {
     const voiceId = config.ttsVoiceId?.trim();
     const provider = chainedCallProvider(config, connectedVoiceProviders());
-    if (provider !== "elevenlabs" || !voiceId || config.realtimeMode === true) {
+    // A call that runs realtime speaks with the Realtime voice; one whose mode is realtime with no row that can serve
+    // runs chained on this voice, so its plan is checked.
+    if (provider !== "elevenlabs" || !voiceId || realtimeCallChoice(loadConfig(), config, connectedVoiceProviders())) {
       return undefined;
     }
     const connection = await resolveVoiceConnection(provider);
@@ -409,7 +412,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
             ttsCredentialId: readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined,
           },
           call: preexistingCall,
-          ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}),
+          ...(realtime
+            ? { realtime: { model: realtime.model, voice: realtime.voice, decidedBy: realtime.decidedBy } }
+            : {}),
           agentVoice,
           connected,
         },
@@ -986,11 +991,17 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const stale =
         params?.followLists === true
           ? []
-          : staleOnProviderChange(
-              stored,
-              patch,
-              inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
-            );
+          : [
+              ...staleOnProviderChange(
+                stored,
+                patch,
+                inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
+              ),
+              // The call mode takes the place of the older Fast voice switch: a file written with it keeps one of them.
+              ...(patch.callMode && stored?.realtimeMode !== undefined ? (["realtimeMode"] as const) : []),
+              // A null call mode clears the agent's own, so the installation's decides (the Fast voice switch off).
+              ...((patch as Record<string, unknown>).callMode === null ? (["callMode", "realtimeMode"] as const) : []),
+            ];
       const updated =
         params?.followLists === true
           ? followVoiceLists(agentId, stateDir)

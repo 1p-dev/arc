@@ -1513,6 +1513,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              callMode: {
+                type: "string",
+                enum: ["chained", "realtime"],
+              },
               modelPicks: {
                 type: "object",
                 properties: {
@@ -12669,6 +12673,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.defaults.voiceModels": {
       label: "Voice Models",
       help: "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice Models sets them.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.callMode": {
+      label: "Call Mode",
+      help: "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Live calls sets it; an agent's own call mode wins.",
       tags: ["advanced"],
     },
     "agents.defaults.voiceModels.speech": {

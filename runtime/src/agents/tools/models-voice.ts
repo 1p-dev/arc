@@ -19,8 +19,11 @@ import type { AgentVoiceExplanation } from "../../voice/resolver/explain.js";
 import { turnedOffRefusal } from "../routing/kind-resolver.js";
 import { kindListsOf } from "./models-kinds.js";
 
-/** The lists `reorder` writes: the voice lists whose rows are providers. */
-export const REORDERABLE_KINDS = ["spoken-replies", "live-voice"] as const;
+/**
+ * The lists `reorder` writes: the voice lists, Speech and Live calls, whose rows are providers, and Realtime, a call's
+ * own list, whose rows are `provider/model`.
+ */
+export const REORDERABLE_KINDS = ["spoken-replies", "live-voice", "realtime"] as const;
 type ReorderableKind = (typeof REORDERABLE_KINDS)[number];
 
 function ok(data: Record<string, unknown>) {
@@ -44,7 +47,10 @@ function readOrder(value: unknown): string[] {
 export async function executeReorder(params: Record<string, unknown>) {
   const kind = params.kind;
   if (!isReorderableKind(kind)) {
-    return err("invalid_kind", `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech or Live calls).`);
+    return err(
+      "invalid_kind",
+      `reorder takes kind, one of ${REORDERABLE_KINDS.join(", ")} (Speech, Live calls or Realtime).`,
+    );
   }
   const named = readOrder(params.order);
   if (named.length === 0) {
@@ -94,7 +100,7 @@ export async function executeReorder(params: Record<string, unknown>) {
     return ok({
       kind,
       order,
-      note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "live-voice" ? "call" : "reply"}. An agent with a voice of its own does not follow it (models(action=voice) says who does).${
+      note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "spoken-replies" ? "reply" : "call"}. An agent with a voice of its own does not follow it (models(action=voice) says who does).${
         bills ? ` ${order[0]} can add to a bill: tell the operator.` : ""
       }`,
     });

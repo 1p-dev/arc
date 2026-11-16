@@ -65,6 +65,7 @@ import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { realtimeKindOrder } from "../../voice/realtime-kind.js";
 import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
 import { voiceBotSupports } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
@@ -201,6 +202,11 @@ export type ModelPurposesPayload = {
    * start on, in order. Not a purpose of its own: the provider's models are chosen on the purposes above.
    */
   liveVoice?: { lists: PurposeLists };
+  /**
+   * The installation's call mode (`agents.defaults.callMode`, voice routing phase 3): the mode of a call whose agent
+   * names none of its own. Absent: chained.
+   */
+  callMode?: "chained" | "realtime";
   /**
    * Reading PDFs' lists (agents/tools/pdf-kind.ts): the chat models the `pdf` tool reads a document with, in order,
    * for the PDFs list on the Vision tab. Not a purpose of its own: the rows are chat models, on chat's own dispatch.
@@ -840,6 +846,18 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const embedding: PurposeAnswer = { providers: [...embeddingProviders, ...handWritten] };
   embedding.lists = purposeLists("embedding", embeddingOrder, embedding.providers);
 
+  // Realtime, a call's own list of speech-to-speech models in order (voice routing plan, section 02).
+  const callConnected = deps.voiceProviders().filter((provider) => deps.connectionAccess(provider).usable);
+  const realtimeOrder = realtimeKindOrder({
+    cfg,
+    connected: callConnected,
+    ...(deps.kindSources ? { sources: deps.kindSources("realtime") } : {}),
+  });
+  const withLists = (answer: PurposeAnswer, kind: ListedKind, order: KindOrder): PurposeAnswer => ({
+    ...answer,
+    lists: purposeLists(kind, order, answer.providers, voiceCalls),
+  });
+
   // Live voice: the providers a call for an agent with no voice of its own can start on (voice/live-voice-kind.ts).
   const liveVoiceOrder =
     deps.liveVoiceOrder?.(cfg) ??
@@ -972,11 +990,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         lists: purposeLists("spoken-replies", speechOrder, speechListProviders, voiceCalls),
       },
       narration: voiceAnswer("narration"),
-      "realtime-voice": voiceAnswer("realtime-voice"),
+      // Realtime (voice/realtime-kind.ts): the speech-to-speech models a realtime call runs on.
+      "realtime-voice": withLists(voiceAnswer("realtime-voice"), "realtime", realtimeOrder),
       embedding,
       judgement,
     },
     liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders, voiceCalls) },
+    ...(cfg.agents?.defaults?.callMode ? { callMode: cfg.agents.defaults.callMode } : {}),
     pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
     ...autoAnswer(deps),
   };

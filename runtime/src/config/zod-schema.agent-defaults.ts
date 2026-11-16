@@ -56,6 +56,9 @@ export const AgentDefaultsSchema = z
       })
       .strict()
       .optional(),
+    // The installation's call mode, for an agent with none of its own (voice routing plan, section 02): chained
+    // (listening, thinking and speaking apart) unless set to realtime (one speech-to-speech model).
+    callMode: z.enum(["chained", "realtime"]).optional(),
     modelPicks: z
       .object({
         fast: ChainEntrySchema.optional(),

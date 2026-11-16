@@ -114,6 +114,17 @@ describe("set_voice", () => {
     expect(stored().remove.toSorted()).toEqual(["narrationModel", "sttModel", "ttsModel", "ttsVoiceName"]);
   });
 
+  // Voice routing phase 3: the call mode takes the place of the Fast voice switch.
+  it("sets the agent's call mode, dropping an older file's Fast voice switch, and refuses another value", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", realtimeMode: true });
+    await setVoice({ callMode: "chained" });
+    expect(stored().patch).toMatchObject({ callMode: "chained" });
+    expect(stored().remove).toEqual(["realtimeMode"]);
+    setAgentVoiceConfig.mockClear();
+    expect(await setVoice({ callMode: "turbo" })).toMatchObject({ error: "invalid_params" });
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
   it("keeps the agent's own models when the provider stays the same", async () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: "elevenlabs-speech" });
     await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });

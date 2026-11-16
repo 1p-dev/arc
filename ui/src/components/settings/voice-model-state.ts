@@ -61,6 +61,28 @@ export function useVoiceModels() {
     [gw, refresh],
   );
 
-  return { ...state, saving, pick: (purpose: VoicePurpose, provider: PurposeProvider, row: PurposeRow) => void pick(purpose, provider, row) };
+  // The installation's call mode, for an agent with none of its own: chained clears it, chained being the default.
+  const setCallMode = useCallback(
+    async (mode: "chained" | "realtime") => {
+      setSaving("call-mode");
+      try {
+        await patchConfig(gw, { agents: { defaults: { callMode: mode === "chained" ? null : mode } } });
+        await refresh();
+        toast.success(mode === "realtime" ? "Calls run on a realtime model" : "Calls listen, think and speak apart");
+      } catch (err) {
+        toast.error(saveErrorText("the call mode", err));
+      } finally {
+        setSaving(null);
+      }
+    },
+    [gw, refresh],
+  );
+
+  return {
+    ...state,
+    saving,
+    pick: (purpose: VoicePurpose, provider: PurposeProvider, row: PurposeRow) => void pick(purpose, provider, row),
+    setCallMode: (mode: "chained" | "realtime") => void setCallMode(mode),
+  };
 }
 

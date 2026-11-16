@@ -28,9 +28,22 @@ const ACTIONS = ["explain", "list", "voices", "test", "order", "set", "set_voice
 type VoiceAction = (typeof ACTIONS)[number];
 
 /** The voice lists by the names the tool takes, and the `models` kinds they are. */
-const LISTS = { speech: "spoken-replies", transcription: "transcription", "live-calls": "live-voice" } as const;
+const LISTS = {
+  speech: "spoken-replies",
+  transcription: "transcription",
+  "live-calls": "live-voice",
+  // A call's own list (voice routing phase 3): what a realtime call runs on.
+  realtime: "realtime",
+} as const;
 type VoiceList = keyof typeof LISTS;
-const LIST_KINDS = { speech: "speech", transcription: "transcription", "live-calls": "live-voice" } as const;
+const LIST_KINDS = {
+  speech: "speech",
+  transcription: "transcription",
+  "live-calls": "live-voice",
+  realtime: "realtime",
+} as const;
+/** The lists `order` moves rows of: all but Transcription, which is ordered on its page. */
+const ORDERED_LISTS: readonly VoiceList[] = ["speech", "live-calls", "realtime"];
 
 /** `set`'s jobs, and the `models` setting each writes for one provider. */
 const JOBS = {
@@ -49,6 +62,8 @@ const OWN_SETTINGS: Readonly<Record<string, ReadonlyArray<keyof AgentVoiceConfig
   narration: ["narrationModel", "narrationStability"],
   "speech-model": ["ttsModel"],
   "listens-with": ["sttProvider", "sttModel"],
+  // The installation's call mode decides again; an older file's Fast voice switch goes with it.
+  "call-mode": ["callMode", "realtimeMode"],
 };
 
 function text(data: Record<string, unknown>) {
@@ -81,12 +96,14 @@ const VoiceInput = {
     list: {
       type: "string",
       enum: Object.keys(LISTS),
-      description: "list, order: speech (Speech), transcription (Transcription) or live-calls (Live calls).",
+      description:
+        "list, order: speech (Speech), transcription (Transcription, list only), live-calls (Live calls) or realtime (Realtime: the speech-to-speech models a realtime call runs on).",
     },
     order: {
       type: "array",
       items: { type: "string" },
-      description: "order: the rows to put first, by key as list gives them (provider ids on Speech and Live calls).",
+      description:
+        "order: the rows to put first, by key as list gives them (provider ids on Speech and Live calls, provider/model on Realtime).",
     },
     below: { type: "string", description: "order: one row to move below the line (used only when picked)." },
     job: {
@@ -107,6 +124,12 @@ const VoiceInput = {
     narrationStability: { type: "number", description: "set_voice: ElevenLabs stability for narration, 0 to 1." },
     speed: { type: "number", description: "set_voice: speaking speed, 0.7 to 1.2." },
     instructions: { type: "string", description: "set_voice: a style instruction for the voice." },
+    callMode: {
+      type: "string",
+      enum: ["chained", "realtime"],
+      description:
+        "set_voice: the agent's call mode: realtime (Fast voice: a speech-to-speech model of the Realtime list hears, thinks and speaks) or chained (it listens, thinks with its own model and speaks). clear_voice with setting call-mode returns it to the installation's.",
+    },
     setting: {
       type: "string",
       enum: Object.keys(OWN_SETTINGS),
@@ -178,10 +201,10 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
         }
         case "order": {
           const list = str(params.list) as VoiceList | undefined;
-          if (list !== "speech" && list !== "live-calls") {
+          if (!list || !ORDERED_LISTS.includes(list)) {
             return fail(
               "invalid_list",
-              "order moves rows of speech or live-calls (Transcription is ordered on its page).",
+              `order moves rows of ${ORDERED_LISTS.join(", ")} (Transcription is ordered on its page).`,
             );
           }
           const below = str(params.below);
@@ -220,6 +243,7 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
               ttsSpeed: params.speed,
               narrationModel: str(params.narrationModel),
               narrationStability: params.narrationStability,
+              ...(str(params.callMode) ? { callMode: str(params.callMode) } : {}),
             },
             caller,
           );

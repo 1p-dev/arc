@@ -56,6 +56,10 @@ const CALLS: Allowed = new Map([
 
 const REALTIME: Allowed = new Map([
   ["src/voice/realtime-mode.ts", "rule: builds the realtime session from the resolver's choice, asked through it"],
+  [
+    "src/gateway/server-methods/voice.ts",
+    "not a choice: the plan check asks the resolver whether a call runs realtime, to check the voice it would speak",
+  ],
 ]);
 
 const SPEECH: Allowed = new Map([
@@ -75,6 +79,7 @@ const PICKS: Allowed = new Map([
   ["src/voice/voice-models.ts", "rule: the installation's pick for a provider, else the catalogue's default"],
   ["src/tts/speech-kind.ts", "list: a Speech row's model, for the operator's ignore switch"],
   ["src/canon/voice-speech-models.ts", "rule: the house voices, the canon's"],
+  ["src/voice/realtime-kind.ts", "list: the Realtime list's own builder, whose rows are each provider's pick"],
   [
     "src/voice/voice-plan-check.ts",
     "on purpose: the house voice a call speaks with when the ElevenLabs plan refuses the agent's",

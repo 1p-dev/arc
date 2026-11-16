@@ -140,6 +140,8 @@ export function groupsServing(kinds: readonly RoutingKind[]): ProviderGroupId[] 
 
 /** The group a kind's page opens the dialog on: the group that serves the kind, else the one it opens. */
 export function groupForKind(kind: RoutingKind): ProviderGroupId {
+  // A call's own lists are its accounts' Live calls use (the runtime's `accountUseOf`): they open Voice.
+  if (kind === "call-listening" || kind === "realtime") return groupForKind("live-voice");
   const serving = PROVIDER_GROUPS.find((group) => group.kinds.includes(kind));
   const opening = PROVIDER_GROUPS.find((group) => group.opens.includes(kind));
   return (serving ?? opening ?? PROVIDER_GROUPS[0]).id;

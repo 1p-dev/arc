@@ -71,10 +71,11 @@ export const PURPOSE_KINDS = [
 ] as const;
 
 /**
- * What `models list` can list: chat models (the default), every purpose above, image generation included, and the
- * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose.
+ * What `models list` can list: chat models (the default), every purpose above, image generation included, the
+ * Live calls list (`live-voice`), whose rows are voice providers rather than models of a purpose, and Realtime, a call's
+ * own list (`realtime`), the realtime-voice purpose's models in their order.
  */
-export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice"] as const;
+export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS, "live-voice", "realtime"] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -108,6 +109,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
   "live-voice": "the Voice Models, Live calls lists (routing store)",
+  realtime: "the Voice Models, Live calls, Realtime lists (routing store)",
   embedding: "the Embedding Models lists (routing store)",
   judgement: "the Decision Models lists (routing store)",
 };
@@ -339,9 +341,15 @@ export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: Rou
   if (kind === "live-voice") {
     return payload?.liveVoice?.lists;
   }
-  const purpose = kind === "spoken-replies" ? "speech" : kind;
+  const purpose = kind === "spoken-replies" ? "speech" : (CALL_LIST_PURPOSE[kind as CallListKind] ?? kind);
   return (payload?.purposes as Partial<Record<string, PurposeAnswer>> | undefined)?.[purpose]?.lists;
 }
+
+/** A call's own lists (voice routing plan, section 02), each drawn on a voice purpose: its models, in order. */
+type CallListKind = "realtime";
+const CALL_LIST_PURPOSE: Readonly<Record<CallListKind, "realtime-voice">> = {
+  realtime: "realtime-voice",
+};
 
 /** One row of a kind's list as the tool says it: its key, how it bills and the level that decided it. */
 function listRowText(row: PurposeListRow): string {
@@ -409,7 +417,9 @@ export async function executeListKind(params: KindListParams) {
   if (kind === "live-voice") {
     return listLiveVoice(payload);
   }
-  const answer: PurposeAnswer | undefined = payload?.purposes?.[kind];
+  // A call's own list is its purpose's models, in its order.
+  const purposeKind = kind === "realtime" ? CALL_LIST_PURPOSE[kind] : kind;
+  const answer: PurposeAnswer | undefined = payload?.purposes?.[purposeKind];
   if (!answer) {
     return err("kind_unavailable", `This runtime does not answer the ${kind} list.`);
   }
@@ -433,7 +443,7 @@ export async function executeListKind(params: KindListParams) {
       if (needle && !matchesSearch(row, needle)) {
         return [];
       }
-      const facts = rowFacts(kind, entry.provider, row);
+      const facts = rowFacts(purposeKind, entry.provider, row);
       if (gradeFiltered && !matchesGradeBounds(facts.grades, params.gradeBounds)) {
         return [];
       }

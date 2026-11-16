@@ -354,7 +354,7 @@ describe("All chats › Voice", () => {
     renderPage();
     const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
     fireEvent.click(toggle);
-    await waitFor(() => expect(voiceSets()).toEqual([{ agentId: "main", config: { realtimeMode: true } }]));
+    await waitFor(() => expect(voiceSets()).toEqual([{ agentId: "main", config: { callMode: "realtime" } }]));
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
   });
 

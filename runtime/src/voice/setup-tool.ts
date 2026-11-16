@@ -240,7 +240,14 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
           );
         }
         const ttsModel = typeof params.ttsModel === "string" ? params.ttsModel.trim() : "";
+        // The agent's call mode (voice routing phase 3): realtime runs its calls on the Realtime list, chained listens,
+        // thinks and speaks apart; it takes the place of the older Fast voice switch.
+        const callMode = params.callMode === "realtime" || params.callMode === "chained" ? params.callMode : undefined;
+        if (params.callMode !== undefined && !callMode) {
+          return fail("invalid_params", "callMode is realtime or chained.");
+        }
         const patch: Partial<AgentVoiceConfig> = {
+          ...(callMode ? { callMode } : {}),
           sttProvider: provider || undefined,
           ttsProvider: provider || undefined,
           ttsVoiceId: voiceId || defaults?.ttsVoiceId,
@@ -254,14 +261,18 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         };
         // A model, voice or name stored for another provider cannot run on this one, so a provider change drops it
         // unless the call names a new one, the provider a stored voice names none for included.
-        const stored = provider ? getAgentVoiceConfig(agentId) : null;
-        const remove = provider
-          ? staleOnProviderChange(
-              stored,
-              patch,
-              inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
-            )
-          : [];
+        const stored = provider || callMode ? getAgentVoiceConfig(agentId) : null;
+        const remove = [
+          ...(provider
+            ? staleOnProviderChange(
+                stored,
+                patch,
+                inferredOwnSpeechProvider(stored, () => connectedVoiceProviders()),
+              )
+            : []),
+          // A file written with the older Fast voice switch keeps one of the two.
+          ...(callMode && stored?.realtimeMode !== undefined ? (["realtimeMode"] as const) : []),
+        ];
         const config =
           remove.length > 0
             ? setAgentVoiceConfig(agentId, patch, undefined, { remove })

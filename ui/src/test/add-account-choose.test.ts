@@ -55,6 +55,8 @@ describe("the provider groups", () => {
       transcription: "voice",
       "spoken-replies": "voice",
       "live-voice": "voice",
+      "call-listening": "voice",
+      realtime: "voice",
       embedding: "embeddings",
     };
     for (const [kind, group] of Object.entries(pages)) {

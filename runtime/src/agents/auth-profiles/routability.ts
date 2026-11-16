@@ -328,8 +328,10 @@ export function providerRoutability(params: {
     return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: false };
   }
   const verdicts = resolveProviderAccountRoutability(params);
+  // An account serves a call's own lists as its Live calls use (canon `accountUseOf`).
+  const use = accountUseOf(params.kind);
   for (const profileId of verdicts.keys()) {
-    if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
+    if (!servedKindsOfStoredProfile(params.store, profileId).includes(use)) {
       verdicts.delete(profileId);
     }
   }

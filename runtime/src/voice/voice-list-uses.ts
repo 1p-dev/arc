@@ -42,6 +42,11 @@ export function voiceListRowUses(
       return providers.fastVoice.includes(row.provider)
         ? ["calls-listening", "calls-speaking", "fast-voice"]
         : ["calls-listening", "calls-speaking"];
+    // A call's own lists: what a chained call listens with, and what a realtime call (Fast voice) runs on.
+    case "call-listening":
+      return ["calls-listening"];
+    case "realtime":
+      return ["fast-voice"];
     default:
       return undefined;
   }

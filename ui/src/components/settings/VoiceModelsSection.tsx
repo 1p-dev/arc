@@ -11,6 +11,9 @@ import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/set
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { SubsectionHeader } from "@/components/SectionHeader";
+import { useId, type ComponentProps } from "react";
 
 // Admin > Voice Models: a tab for each kind of voice use (the routing experience,
 // section 05, frame 5), each on the routing list with "Right now" at its top:
@@ -96,6 +99,58 @@ function lists(purposes: ModelPurposes | null, tab: Exclude<VoiceSubTab, "health
   return tab === "speech" ? purposes?.purposes.speech?.lists : purposes?.purposes.transcription?.lists;
 }
 
+/**
+ * A call's mode for agents with none of their own (voice routing phase 3, `agents.defaults.callMode`), and Realtime,
+ * the speech-to-speech models a realtime call runs on, in order (kind `realtime`). An agent's own mode is its Fast
+ * voice switch, on its page; the installation's is chained until set here.
+ */
+function RealtimeCalls({
+  state,
+  common,
+}: {
+  state: VoiceState;
+  common: Omit<ComponentProps<typeof KindLists>, "kind" | "what" | "use" | "label">;
+}) {
+  const headingId = useId();
+  const modeLine = useId();
+  const mode = state.purposes?.callMode ?? "chained";
+  return (
+    <section aria-labelledby={headingId} className="space-y-4" data-voice-realtime>
+      <SubsectionHeader
+        headingId={headingId}
+        title="Realtime"
+        description="The speech-to-speech models a realtime call runs on, in the order they are tried. A call stays on its model until it ends."
+      />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2" data-voice-call-mode>
+        <p id={modeLine} className="max-w-[30rem] text-xs leading-[18px] text-muted-foreground">
+          Calls of an agent with no call mode of its own. An agent&apos;s Fast voice switch, on its page, wins.
+        </p>
+        <SegmentedFilter<"chained" | "realtime">
+          label="Call mode"
+          describedBy={modeLine}
+          value={mode}
+          disabled={state.saving !== null}
+          options={[
+            { value: "chained", label: "Listen, think, speak" },
+            { value: "realtime", label: "Realtime" },
+          ]}
+          onChange={(next) => state.setCallMode(next)}
+        />
+      </div>
+      <KindLists
+        {...common}
+        lists={state.purposes?.purposes["realtime-voice"]?.lists}
+        kind="realtime"
+        what="the realtime models"
+        use="Live calls"
+        label="Realtime models"
+        rightNow={false}
+        automaticHint="A realtime call runs on the first that can serve."
+      />
+    </section>
+  );
+}
+
 /** The open voice tab's list. The page (`pages/admin/AdminVoice.tsx`) owns the strip and the header. */
 export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"> }) {
   useAssistDefinition(VOICE_ASSIST_DEF, "tab");
@@ -176,16 +231,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
             )}
           />
         </section>
-        <PerProviderPicks
-          id="voice-fast-heading"
-          title="Fast voice"
-          description="The speech-to-speech model a call runs on when an agent has Fast voice switched on. It is each agent's own switch, off by default, on the agent's page; choosing a model here switches nothing on."
-          label="Fast voice"
-          purpose="realtime-voice"
-          answer={answers?.["realtime-voice"]}
-          saving={state.saving}
-          onPick={state.pick}
-        />
+        <RealtimeCalls state={state} common={common} />
       </div>
     );
   }

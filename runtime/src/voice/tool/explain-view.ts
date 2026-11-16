@@ -23,13 +23,16 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
     case "agent":
       return `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
     case "fast-voice":
-      return "Fast voice is the operator's switch on the agent's voice page (Settings > Voice); switched off, the call follows the agent's own voice, then Live calls";
+      return `the agent's call mode, realtime: Fast voice on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. The model is the Realtime list's first: voice(action=order, list=realtime)`;
     case "request":
       return "the call itself named it";
     case "call":
       return "a reconnect stays on its call's choices; the next call decides afresh";
     case "config":
-      return "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
+      // A call that runs realtime by the installation's call mode, or a transcriber the config names.
+      return fn === "call"
+        ? `the installation's call mode, realtime (agents.defaults.callMode, Admin > Voice Models > Live calls); voice(action=set_voice, agent=${agentId}, callMode=chained) gives this agent its own`
+        : "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
     case "fixed":
       return "fixed in the code";
     default:

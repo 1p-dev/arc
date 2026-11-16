@@ -856,6 +856,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Live-call transcription, per voice provider, for agents with no transcription model of their own. It must be a model that streams; a config write naming one that does not is refused.",
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
+  "agents.defaults.callMode":
+    "The installation's call mode, for an agent with none of its own: chained (it listens, thinks with its own model and speaks, the default) or realtime (one speech-to-speech model of the Realtime list hears, thinks and speaks). Admin > Voice Models > Live calls sets it; an agent's own call mode wins.",
   "agents.defaults.pdfMaxBytesMb": "Maximum PDF file size in megabytes for the PDF tool (default: 10).",
   "agents.defaults.modelPicks":
     "Your own model for a need a background job asks for, instead of the catalogue's pick from the connected providers.",

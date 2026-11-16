@@ -29,6 +29,8 @@ const LISTS_OF_KIND: Partial<Record<RoutingKind, (payload: ModelPurposesPayload)
   transcription: (payload) => payload.purposes.transcription?.lists,
   "spoken-replies": (payload) => payload.purposes.speech?.lists,
   "live-voice": (payload) => payload.liveVoice?.lists,
+  // Realtime, a call's own list, drawn on the realtime-voice purpose.
+  realtime: (payload) => payload.purposes["realtime-voice"]?.lists,
   embedding: (payload) => payload.purposes.embedding?.lists,
   "pdf-reading": (payload) => payload.pdfReading?.lists,
 };

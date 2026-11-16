@@ -111,6 +111,13 @@ export type AgentVoiceConfig = {
    * operator turns it on; it takes effect only while OpenAI is connected for voice.
    */
   realtimeMode?: boolean;
+  /**
+   * The agent's call mode (voice routing plan, section 02): `realtime`, a call runs on a speech-to-speech model of the
+   * Realtime list; `chained`, it listens, thinks and speaks apart. Absent: the installation's default
+   * (`agents.defaults.callMode`, chained unless set). It takes the place of `realtimeMode`, which is still read for a
+   * file written before it (`agentCallMode`): true is `realtime`.
+   */
+  callMode?: "chained" | "realtime";
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;

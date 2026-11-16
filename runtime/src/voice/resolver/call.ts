@@ -51,8 +51,11 @@ export type CallRouteQuestion = {
   request: CallRequest;
   /** The call already running under the same chat: a reconnect. */
   call?: { sttProvider?: string; ttsProvider?: string; sttCredentialId?: string; ttsCredentialId?: string };
-  /** The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime. */
-  realtime?: { model: string; voice: string };
+  /**
+   * The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime, and who chose
+   * realtime: the agent's own call mode (`fast-voice`, the default) or the installation's (`config`).
+   */
+  realtime?: { model: string; voice: string; decidedBy?: "fast-voice" | "config" };
   agentVoice: AgentVoiceConfig | null | undefined;
   /** The voice providers whose connection can serve voice now. */
   connected: readonly string[];
@@ -92,7 +95,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
   const inferred = inferVoiceProvider(agentVoice, question.connected);
   // A reconnect stays on the providers its call started on: the list is read for a new call only.
   const chosen = chooseCallProviders({
-    fastVoice: Boolean(realtime),
+    ...(realtime ? { realtime: realtime.decidedBy ?? "fast-voice" } : {}),
     request: { sttProvider: request.sttProvider, ttsProvider: request.ttsProvider },
     agentVoice,
     call,
@@ -220,7 +223,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
           provider: stt,
           model: realtime.model,
           voice: realtime.voice,
-          decidedBy: "fast-voice",
+          decidedBy: realtime.decidedBy ?? "fast-voice",
           fixed: true,
           candidates: [{ provider: stt, model: realtime.model, access: "named" }],
           passedBy: [],
@@ -270,7 +273,13 @@ export function resolveNewChatCall(
 ): CallRoute {
   const realtime = realtimeCallChoice(deps.cfg, question.agentVoice, question.connected);
   return resolveCallRoute(
-    { ...question, request: {}, ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}) },
+    {
+      ...question,
+      request: {},
+      ...(realtime
+        ? { realtime: { model: realtime.model, voice: realtime.voice, decidedBy: realtime.decidedBy } }
+        : {}),
+    },
     deps,
   );
 }

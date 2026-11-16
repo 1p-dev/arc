@@ -32,9 +32,9 @@ export const VOICE_SUB_TABS = [
     path: "/admin/voice/calls",
     segment: "calls",
     description:
-      "The providers a live call starts on, in the order they are tried, with the models each listens and speaks with. A call stays on its provider until it ends.",
+      "The providers a live call starts on, in the order they are tried, with the models each listens and speaks with, then the realtime models and the call mode. A call stays on its provider until it ends.",
     prompt:
-      "Explain live calls: which provider a call starts on, which models it listens and speaks with, what Fast voice is, and which agents' own voice or Fast voice wins over this list.",
+      "Explain live calls: which provider a call starts on, which models it listens and speaks with, what the call mode and the realtime models are, and which agents' own voice or Fast voice wins over this list.",
   },
   {
     key: "health",

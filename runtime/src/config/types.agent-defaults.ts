@@ -132,6 +132,12 @@ export type AgentDefaultsConfig = {
    */
   voiceModels?: VoiceModelsConfig;
   /**
+   * The installation's call mode for an agent with none of its own (voice routing plan, section 02): `chained`
+   * (listening, thinking and speaking apart, the default) or `realtime` (one speech-to-speech model, the Realtime list's
+   * first that can serve). An agent's own `callMode` wins.
+   */
+  callMode?: "chained" | "realtime";
+  /**
    * The operator's own model for a need a background job asks for, instead of
    * the catalogue's pick (agents/model-picks.ts). Each is one chain entry,
    * `provider/model` with an optional thinking level in brackets. Unset, the

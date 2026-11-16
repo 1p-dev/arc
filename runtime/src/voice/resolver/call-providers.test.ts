@@ -14,7 +14,7 @@ describe("a call's providers and the level that chose them", () => {
   it("runs both directions on OpenAI for Fast voice, whatever else names one", () => {
     expect(
       chooseCallProviders({
-        fastVoice: true,
+        realtime: "fast-voice",
         request: { ttsProvider: "elevenlabs" },
         agentVoice: { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" },
         inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
@@ -27,7 +27,6 @@ describe("a call's providers and the level that chose them", () => {
 
   it("takes the request's provider over the agent's own voice", () => {
     const { tts, stt } = chooseCallProviders({
-      fastVoice: false,
       request: { ttsProvider: "OpenAI" },
       agentVoice: { ttsProvider: "elevenlabs" },
       inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
@@ -39,7 +38,6 @@ describe("a call's providers and the level that chose them", () => {
 
   it("takes the agent's own voice over the list, which is how Isla outranked Microsoft first on Speech", () => {
     const { tts, stt } = chooseCallProviders({
-      fastVoice: false,
       request: {},
       agentVoice: { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" },
       inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
@@ -51,7 +49,6 @@ describe("a call's providers and the level that chose them", () => {
   it("keeps a reconnect on the providers its call started on", () => {
     expect(
       chooseCallProviders({
-        fastVoice: false,
         request: {},
         agentVoice: null,
         call: { ttsProvider: "elevenlabs", sttProvider: "openai" },
@@ -64,12 +61,11 @@ describe("a call's providers and the level that chose them", () => {
   });
 
   it("says the list chose it for an agent with no voice of its own, and names nothing when nothing can", () => {
-    expect(chooseCallProviders({ fastVoice: false, request: {}, agentVoice: {}, inferred: fromList })).toEqual({
+    expect(chooseCallProviders({ request: {}, agentVoice: {}, inferred: fromList })).toEqual({
       tts: { provider: "openai", decidedBy: "list" },
       stt: { provider: "openai", decidedBy: "list" },
     });
     const none = chooseCallProviders({
-      fastVoice: false,
       request: {},
       agentVoice: {},
       inferred: { provider: undefined, automatic: false, decidedBy: "list" },

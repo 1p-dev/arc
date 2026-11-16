@@ -436,7 +436,13 @@
           "usable": true,
           "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [],
+        "notRoutable": [],
+        "off": [],
+        "customised": false
+      }
     },
     "embedding": {
       "providers": [

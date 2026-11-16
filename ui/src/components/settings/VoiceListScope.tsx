@@ -64,6 +64,8 @@ function bypassing(
         : [];
     }
     if (route.call.decidedBy === "fast-voice") return [{ id: agent.id, name, why: "Fast voice, on OpenAI Realtime", fastVoice: true }];
+    // The installation's call mode runs it realtime: no switch of the agent's to hand back.
+    if (route.call.decidedBy === "config") return [{ id: agent.id, name, why: "the installation's call mode, realtime" }];
     if (route.call.decidedBy === "agent") {
       const provider = route.call.speaksWith.provider;
       return [{ id: agent.id, name, why: provider ? `its own voice, on ${voiceProviderLabel(provider)}` : "its own voice" }];

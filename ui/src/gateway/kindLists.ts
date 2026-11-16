@@ -27,7 +27,10 @@ export type ListedKind =
   | "transcription"
   | "spoken-replies"
   | "embedding"
-  | "live-voice";
+  | "live-voice"
+  // A call's own lists (voice routing phase 3): Listening on calls and Realtime.
+  | "call-listening"
+  | "realtime";
 
 /** A model's switch for one kind, as `routing.model.setSwitch` takes it. */
 export type ModelSwitch = "always" | "never" | "off" | null;

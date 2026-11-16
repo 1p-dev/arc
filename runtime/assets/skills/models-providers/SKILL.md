@@ -83,6 +83,7 @@ Answer from what the runtime says, in this order, and stop when one answers:
 | Transcription | Voice Models, Transcription | `transcription` (`audio-description` lists the same models) | the next provider, on account failures only |
 | Spoken replies | Voice Models, Speech | `spoken-replies` for the list and `reorder`; `speech` and `narration` for each provider's voice model in `models` `list` and `set` | the next row, with a notice; an agent's own voice goes unspoken and says so |
 | Live calls | Voice Models, Live calls | `live-voice` for the list and `reorder`; `realtime-voice` and `realtime-transcription` for each provider's call models | fixed when the call starts |
+| Realtime (a call's own list) | Voice Models, Live calls, Realtime | `realtime` for the list, `reorder`, `allow` and `block`; `realtime-voice` for each provider's pick, which leads its rows | fixed when the call starts; only for a call whose mode is realtime (the agent's `callMode`, else `agents.defaults.callMode`); an account's Live calls use is its permission |
 | Embeddings | Embedding Models | `embedding` | a new index takes the next row; a built index stays on its model and fails with the reason |
 
 `providers(action=use_for)` and `set_place` take the ids in the tools column (`judgement`, `spoken-replies`, `live-voice`, `embedding` and the rest); `models(action=set)` takes its settings (`speech`, `realtime-voice`, `cheap`, `fast` and the rest), listed in the tool. A model's place for each kind shows on that kind's page, and an account's on its Used for panel on Accounts.

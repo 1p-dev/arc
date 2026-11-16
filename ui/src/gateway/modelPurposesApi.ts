@@ -180,6 +180,11 @@ export type ModelPurposes = {
    */
   liveVoice?: { lists: PurposeLists };
   /**
+   * The installation's call mode (`agents.defaults.callMode`, voice routing phase 3): the mode of a call whose agent
+   * has none of its own. Left out by a gateway from before it, and read then as chained.
+   */
+  callMode?: "chained" | "realtime";
+  /**
    * Reading PDFs' lists (the routing experience, lane 3): the chat models the `pdf` tool reads a document with, in order,
    * for the PDFs list on the Vision tab. Not a purpose: the rows are chat models, on chat's own dispatch. A gateway from
    * before 4.0.29 leaves it out, and Vision then draws no PDFs list.

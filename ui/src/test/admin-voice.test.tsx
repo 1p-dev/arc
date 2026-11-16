@@ -411,12 +411,14 @@ describe("Admin > Voice Models > Live calls", () => {
     expect(document.querySelector("[data-live-call-speech]")).toBeNull();
   });
 
-  it("puts Fast voice under the list, and says it is each agent's own switch", async () => {
+  // Voice routing phase 3: the Realtime list and the installation's call mode in place of the Fast voice pick.
+  it("puts Realtime under the list, with the call mode for agents with none of their own, chained by default", async () => {
     renderAt("/admin/voice/calls");
-    const section = await waitFor(() => screen.getByRole("region", { name: "Fast voice" }));
-    expect(within(section).getByText(/each agent's own switch, off by default/)).toBeTruthy();
-    expect(within(section).getByText(/choosing a model here switches nothing on/)).toBeTruthy();
-    expect(within(section).getAllByRole("button", { name: /^Fast voice for / })).toHaveLength(1);
+    const section = await waitFor(() => screen.getByRole("region", { name: "Realtime" }));
+    expect(within(section).getByText(/Fast voice switch, on its page, wins/)).toBeTruthy();
+    const mode = within(section).getByRole("group", { name: "Call mode" });
+    expect(within(mode).getByRole("radio", { name: "Listen, think, speak" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("region", { name: "Fast voice" })).toBeNull();
   });
 
   it("writes one switch for live-voice when a provider is moved below the line", async () => {

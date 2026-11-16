@@ -30,6 +30,8 @@ type AgentVoice = {
   sttModel?: string;
   narrationModel?: string;
   realtimeMode?: boolean;
+  /** The agent's call mode (voice routing phase 3); an older file's realtimeMode true reads as realtime. */
+  callMode?: "chained" | "realtime";
 };
 
 type VoiceLabel = { gender?: string; accent?: string };
@@ -260,7 +262,9 @@ export function VoiceAgentsSection() {
                     <td className="px-3 py-2">
                       <PinnedModel id={voice.sttModel} />
                     </td>
-                    <td className="px-3 py-2 text-xs">{voice.realtimeMode === true ? "On" : "Off"}</td>
+                    <td className="px-3 py-2 text-xs">
+                      {(voice.callMode ? voice.callMode === "realtime" : voice.realtimeMode === true) ? "On" : "Off"}
+                    </td>
                   </tr>
                 );
               })}

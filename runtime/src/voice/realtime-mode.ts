@@ -40,6 +40,8 @@ import { realtimeCallChoice } from "./resolver/realtime.js";
 export type RealtimeVoiceSession = {
   model: string;
   voice: string;
+  /** Who chose realtime: the agent's own call mode (`fast-voice`) or the installation's (`config`). */
+  decidedBy: "fast-voice" | "config";
   instructions: string;
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];
@@ -454,6 +456,7 @@ export async function resolveRealtimeVoiceSession(params: {
   return {
     model: choice.model,
     voice: choice.voice,
+    decidedBy: choice.decidedBy,
     instructions: await buildRealtimeVoiceInstructions({
       agentId: params.agentId,
       sessionKey: params.sessionKey,

@@ -96,7 +96,8 @@ describe("the agent's fast voice switch", () => {
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
     expect(state.request).toHaveBeenCalledWith("voice.config.set", {
       agentId: "ada",
-      config: { realtimeMode: true },
+      // The agent's call mode (voice routing phase 3), which took the place of realtimeMode.
+      config: { callMode: "realtime" },
     });
   });
 
