@@ -17,6 +17,7 @@ import { resolveCommandAuthorization } from "../command-auth.js";
 import type { MsgContext } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
+import { askAutoForChannelTurn } from "./channel-auto.js";
 import { resolveDefaultModel } from "./directive-handling.defaults.js";
 import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
@@ -146,7 +147,7 @@ async function replyToAcceptedMessage(
   const resolvedOpts = mergedSkillFilter !== undefined ? { ...opts, skillFilter: mergedSkillFilter } : opts;
   const agentCfg = cfg.agents?.defaults;
   const sessionCfg = cfg.session;
-  const { defaultProvider, defaultModel, aliasIndex, route } = resolveDefaultModel({
+  const { defaultProvider, defaultModel, aliasIndex, route, routingContext } = resolveDefaultModel({
     cfg,
     agentId,
     sessionKey: agentSessionKey,
@@ -284,6 +285,7 @@ async function replyToAcceptedMessage(
     parentSessionKey: sessionCtx.ParentSessionKey,
   });
   const hasSessionModelOverride = Boolean(sessionEntry.modelOverride?.trim() || sessionEntry.providerOverride?.trim());
+  let channelModelApplied = false;
   if (!hasResolvedSentryModelOverride && !hasSessionModelOverride && channelModelOverride) {
     const resolved = resolveModelRefFromString({
       raw: channelModelOverride.model,
@@ -293,8 +295,26 @@ async function replyToAcceptedMessage(
     if (resolved) {
       provider = resolved.ref.provider;
       model = resolved.ref.model;
+      channelModelApplied = true;
     }
   }
+
+  // A chat on a messaging channel asks Auto as a web chat does, once its
+  // route is settled and before its pin is read (channel-auto.ts).
+  await askAutoForChannelTurn({
+    cfg,
+    agentId,
+    agentDir,
+    sessionEntry,
+    sessionStore,
+    sessionKey,
+    storePath,
+    route,
+    routingContext,
+    prompt: triggerBodyNormalized,
+    runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
+    automated: opts?.isSentry === true,
+  });
 
   const directiveResult = await resolveReplyDirectives({
     ctx: finalized,
