@@ -2,13 +2,14 @@ import { loadConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { isSubagentSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
+import { leadKeyOf } from "./session-lineage.js";
 
 /**
  * The chat a session belongs to.
  *
  * A sub-agent runs under its own session key, so anything keyed on the session
- * alone treats a chat and the helpers it spawned as strangers. Walking
- * `spawnedBy` back to the nearest ordinary chat gives the whole tree one
+ * alone treats a chat and the helpers it spawned as strangers. Walking the lead
+ * chain (`leadKeyOf`) back to the nearest ordinary chat gives the whole tree one
  * identity, which is what callers reasoning about "whose is this" actually mean.
  *
  * Ordinary chats cost nothing: they are their own root and never touch the
@@ -21,7 +22,7 @@ const MAX_ANCESTRY_HOPS = 8;
 
 const rootBySessionKey = new Map<string, string>();
 
-type RowLineage = { spawnedBy?: string; rootSessionKey?: string };
+type RowLineage = { lead?: string; rootSessionKey?: string };
 
 function readLineage(sessionKey: string): RowLineage {
   const parsed = parseAgentSessionKey(sessionKey);
@@ -31,12 +32,10 @@ function readLineage(sessionKey: string): RowLineage {
   try {
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed.agentId });
-    const match = resolveSessionEntryByKey(storePath, sessionKey);
-    const entry = match?.entry as { spawnedBy?: unknown; rootSessionKey?: unknown } | undefined;
-    const spawnedBy = typeof entry?.spawnedBy === "string" ? entry.spawnedBy.trim() : "";
+    const entry = resolveSessionEntryByKey(storePath, sessionKey)?.entry;
     const rootSessionKey = typeof entry?.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
     return {
-      spawnedBy: spawnedBy || undefined,
+      lead: leadKeyOf(entry) ?? undefined,
       rootSessionKey: rootSessionKey || undefined,
     };
   } catch {
@@ -70,7 +69,7 @@ export function resolveRootSessionKey(sessionKey: string | undefined | null): st
       current = lineage.rootSessionKey;
       break;
     }
-    const parent = lineage.spawnedBy;
+    const parent = lineage.lead;
     if (!parent || visited.has(parent)) {
       break;
     }

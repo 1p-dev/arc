@@ -333,6 +333,16 @@ describe("isSessionAncestor reads the stored links, nothing else", () => {
     expect(isSessionAncestor({ ancestorKey: MAIN, sessionKey: "agent:main:dashboard:child", read })).toBe(true);
   });
 
+  it("a moved session is below its new manager by reportsTo, and no longer below the one that started it", () => {
+    const read = storeReader({ ...TREE, [WORKER]: { spawnedBy: MANAGER, reportsTo: SIBLING } });
+    expect(isSessionAncestor({ ancestorKey: SIBLING, sessionKey: WORKER, read })).toBe(true);
+    expect(isSessionAncestor({ ancestorKey: MAIN, sessionKey: WORKER, read })).toBe(true);
+    expect(isSessionAncestor({ ancestorKey: MANAGER, sessionKey: WORKER, read })).toBe(false);
+    // What it started comes along: its helper is below the new manager too.
+    expect(isSessionAncestor({ ancestorKey: SIBLING, sessionKey: HELPER, read })).toBe(true);
+    expect(isSessionAncestor({ ancestorKey: MANAGER, sessionKey: HELPER, read })).toBe(false);
+  });
+
   it("stamped root and depth claiming the caller's tree grant nothing", () => {
     // The worker's stamps say it is under OTHER_ROOT; its link says MANAGER.
     const read = storeReader({

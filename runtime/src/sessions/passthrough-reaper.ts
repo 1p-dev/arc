@@ -46,6 +46,7 @@ import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { REPORT_PRUNE_SEED_SQL } from "../trash/report-prune.js";
 import { normalizeInputProvenance, readHttpApiSourceChannel } from "./input-provenance.js";
+import { leadLinkOf } from "./session-lineage.js";
 import { isMidTurnMessageCustomType } from "./transcript-records.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
@@ -1359,16 +1360,8 @@ function proofParent(entry: ReaperSessionEntry | undefined): {
   parentKey?: string;
   parentRelation?: "spawnedBy" | "parentSessionKey";
 } {
-  if (typeof entry?.spawnedBy === "string" && entry.spawnedBy.trim()) {
-    return { parentKey: entry.spawnedBy.trim(), parentRelation: "spawnedBy" };
-  }
-  if (typeof entry?.parentSessionKey === "string" && entry.parentSessionKey.trim()) {
-    return {
-      parentKey: entry.parentSessionKey.trim(),
-      parentRelation: "parentSessionKey",
-    };
-  }
-  return {};
+  const link = leadLinkOf(entry);
+  return link ? { parentKey: link.key, parentRelation: link.relation } : {};
 }
 
 async function readTranscriptHeaderId(filePath: string): Promise<string | null> {

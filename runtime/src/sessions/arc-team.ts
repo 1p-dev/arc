@@ -1,5 +1,5 @@
 import type { SessionEntry } from "../config/sessions/types.js";
-import { resolveLineageChain } from "./session-lineage.js";
+import { leadKeyOf, resolveLineageChain } from "./session-lineage.js";
 import { isManagerRole, parseSessionRole } from "./session-role.js";
 
 /**
@@ -37,7 +37,15 @@ const TEAM_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export type ArcTeamFields = Pick<
   SessionEntry,
-  "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey" | "label" | "arcTeam" | "role" | "arcTeamsLed"
+  | "reportsTo"
+  | "spawnedBy"
+  | "parentSessionKey"
+  | "spawnDepth"
+  | "rootSessionKey"
+  | "label"
+  | "arcTeam"
+  | "role"
+  | "arcTeamsLed"
 >;
 export type ArcTeamEntryReader = (sessionKey: string) => ArcTeamFields | null | undefined;
 
@@ -92,13 +100,13 @@ export function parseArcStart(
  * (a caller with nothing above it) reads as one.
  */
 function isMainChat(
-  row: Pick<ArcTeamFields, "arcTeam" | "role" | "spawnedBy" | "parentSessionKey"> | undefined,
+  row: Pick<ArcTeamFields, "arcTeam" | "role" | "reportsTo" | "spawnedBy" | "parentSessionKey"> | undefined,
   inATeam: (() => boolean) | undefined,
 ): boolean {
   if (!row) {
     return true;
   }
-  if (row.role || row.arcTeam || row.spawnedBy?.trim() || row.parentSessionKey?.trim()) {
+  if (row.role || row.arcTeam || leadKeyOf(row)) {
     return false;
   }
   return !(inATeam?.() ?? false);
@@ -126,7 +134,7 @@ export function decideArcStartTeam(params: {
   team?: string;
   role?: string;
   position?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
-  manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed" | "spawnedBy" | "parentSessionKey">;
+  manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed" | "reportsTo" | "spawnedBy" | "parentSessionKey">;
   /** Whether the session it goes under is in a team, by its own row or the rows above; asked only when the start founds a team or adds a manager. */
   managerInATeam?: () => boolean;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {

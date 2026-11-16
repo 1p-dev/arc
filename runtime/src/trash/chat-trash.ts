@@ -14,6 +14,7 @@ import {
 } from "../gateway/chat-trash-proof.js";
 import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
+import { leadLinkOf } from "../sessions/session-lineage.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 import { getTrashItem, putTrashItem } from "./store.js";
 import type { TrashItemInput } from "./types.js";
@@ -975,11 +976,7 @@ function assertChatReadyToRestore(item: TrashedChatRow): void {
   if (runtime.sessionId !== item.sessionId) {
     throw new Error(`trash_restore_runtime_generation_conflict:${item.sessionKey}`);
   }
-  const runtimeParent = runtime.spawnedBy?.trim()
-    ? { key: runtime.spawnedBy.trim(), relation: "spawnedBy" as const }
-    : runtime.parentSessionKey?.trim()
-      ? { key: runtime.parentSessionKey.trim(), relation: "parentSessionKey" as const }
-      : null;
+  const runtimeParent = leadLinkOf(runtime);
   const expectedParent =
     item.parentKey && item.parentRelation ? { key: item.parentKey, relation: item.parentRelation } : null;
   if (JSON.stringify(runtimeParent) !== JSON.stringify(expectedParent)) {

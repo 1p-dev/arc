@@ -52,6 +52,7 @@ import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
+import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
 import { getTrashItem, isChatGenerationTrashed } from "../trash/store.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
@@ -265,20 +266,16 @@ function buildStoreChildrenByParent(store: Record<string, SessionEntry>): Map<st
     if (!entry) {
       continue;
     }
-    const spawnedBy = entry.spawnedBy?.trim();
-    const parentSessionKey = entry.parentSessionKey?.trim();
-    // A Set folds the spawnedBy === parentSessionKey case into one bucket add,
-    // matching the single combined condition in the per-row scan.
-    for (const parent of new Set([spawnedBy, parentSessionKey])) {
-      if (!parent || parent === key) {
-        continue;
-      }
-      const bucket = byParent.get(parent);
-      if (bucket) {
-        bucket.push(key);
-      } else {
-        byParent.set(parent, [key]);
-      }
+    // The one reader of who is above a row, as the per-row scan reads it.
+    const parent = leadKeyOf(entry);
+    if (!parent || parent === key) {
+      continue;
+    }
+    const bucket = byParent.get(parent);
+    if (bucket) {
+      bucket.push(key);
+    } else {
+      byParent.set(parent, [key]);
     }
   }
   return byParent;
@@ -317,9 +314,7 @@ function resolveChildSessionKeys(
       if (!entry || key === controllerSessionKey) {
         continue;
       }
-      const spawnedBy = entry.spawnedBy?.trim();
-      const parentSessionKey = entry.parentSessionKey?.trim();
-      if (spawnedBy === controllerSessionKey || parentSessionKey === controllerSessionKey) {
+      if (leadKeyOf(entry) === controllerSessionKey) {
         childSessionKeys.add(key);
       }
     }
@@ -1062,8 +1057,7 @@ export type SessionGroupOptions = {
 };
 
 function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>): string | undefined {
-  const entry = store[key];
-  const storedParent = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
+  const storedParent = leadKeyOf(store[key]);
   if (storedParent) {
     return storedParent;
   }
@@ -1227,13 +1221,7 @@ export function buildSessionGroupMember(params: {
     sessionId: entry?.sessionId,
     agentId,
     parentKey,
-    parentRelation: entry?.spawnedBy
-      ? "spawnedBy"
-      : entry?.parentSessionKey
-        ? "parentSessionKey"
-        : run && parentKey
-          ? "spawnedBy"
-          : undefined,
+    parentRelation: leadLinkOf(entry)?.relation ?? (run && parentKey ? "spawnedBy" : undefined),
     childKeys,
     role: depth === 0 ? "root" : "child",
     depth,

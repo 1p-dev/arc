@@ -54,6 +54,7 @@ import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
+import { leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
@@ -736,11 +737,7 @@ function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string;
   if (!entry) {
     return null;
   }
-  const parent = entry.spawnedBy
-    ? { key: entry.spawnedBy, relation: "spawnedBy" as const }
-    : entry.parentSessionKey
-      ? { key: entry.parentSessionKey, relation: "parentSessionKey" as const }
-      : null;
+  const parent = leadLinkOf(entry);
   return {
     sessionKey: params.sessionKey,
     sessionId: entry.sessionId ?? "",
@@ -854,19 +851,9 @@ function assertStaleChatTranscriptAbsent(params: {
   parentKey?: string;
   entry?: SessionEntry;
 }): void {
-  const runtimeParent = params.entry?.spawnedBy?.trim()
-    ? { key: params.entry.spawnedBy.trim(), relation: "spawnedBy" as const }
-    : params.entry?.parentSessionKey?.trim()
-      ? {
-          key: params.entry.parentSessionKey.trim(),
-          relation: "parentSessionKey" as const,
-        }
-      : params.parentKey?.trim()
-        ? {
-            key: params.parentKey.trim(),
-            relation: "parentSessionKey" as const,
-          }
-        : null;
+  const runtimeParent =
+    leadLinkOf(params.entry) ??
+    (params.parentKey?.trim() ? { key: params.parentKey.trim(), relation: "parentSessionKey" as const } : null);
   const proof = captureChatTrashProof({
     sessionKey: params.sessionKey,
     currentSessionId: params.sessionId,
@@ -1976,7 +1963,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           created = true;
         }
         previousSessionId = existing?.sessionId;
-        previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
+        previousParentKey = leadKeyOf(existing) ?? undefined;
         const sourceTranscriptPath = existing
           ? resolveSessionTranscriptCandidates(
               existing.sessionId,
@@ -2048,12 +2035,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       dropIndexBestEffort(previousSessionId);
     }
 
+    // The lead the request names, by the one rule (`leadKeyOf`).
     const restoredParentKey =
-      typeof p.spawnedBy === "string" && p.spawnedBy.trim()
-        ? p.spawnedBy.trim()
-        : typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()
-          ? p.parentSessionKey.trim()
-          : undefined;
+      leadKeyOf({
+        spawnedBy: typeof p.spawnedBy === "string" ? p.spawnedBy : undefined,
+        parentSessionKey: typeof p.parentSessionKey === "string" ? p.parentSessionKey : undefined,
+      }) ?? undefined;
     const childKey = target.canonicalKey ?? key;
     const projectedTokens = resolveSessionProjectedInputTokens(entryAfter);
     const conversationChanged = created || repointedConversationChanged;
@@ -3043,7 +3030,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       try {
-        const parentKeys = [permanentPlan?.parent?.key, entry?.spawnedBy, entry?.parentSessionKey, p.parentKey];
+        const parentKeys = [
+          permanentPlan?.parent?.key,
+          entry?.reportsTo,
+          entry?.spawnedBy,
+          entry?.parentSessionKey,
+          p.parentKey,
+        ];
         for (const parentKey of new Set(parentKeys.map((value) => value?.trim()).filter(Boolean))) {
           linksVerified = (await removeChildBacklink({ parentKey, childKeys })) && linksVerified;
         }

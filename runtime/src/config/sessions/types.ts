@@ -218,8 +218,20 @@ export type SessionEntry = {
    * session cannot inherit owner powers.
    */
   ownerAuthority?: boolean;
-  /** Parent session key that spawned this session (used for sandbox session-tool scoping). */
+  /**
+   * Parent session key that spawned this session (used for sandbox session-tool
+   * scoping). History: immutable once set, so a move never changes it; who the
+   * session reports to now is `reportsTo`, read through `leadKeyOf`.
+   */
   spawnedBy?: string;
+  /**
+   * The session this one reports to now: its manager in an arc, the lead of its
+   * team everywhere. A session's place can change while `spawnedBy` keeps who
+   * started it. Never read directly: `leadKeyOf` (sessions/session-lineage.ts)
+   * is the one reader of who is above, and falls back to `spawnedBy` and then
+   * `parentSessionKey` for a row that does not carry it.
+   */
+  reportsTo?: string;
   /**
    * The coding harness that started this chat through `chat_start`, as its
    * peer id (`mcp:<key id>`). Written once, by `sessions.create` for a harness
@@ -267,9 +279,8 @@ export type SessionEntry = {
    * schema v7; older rows are filled by the bounded lineage backfill.
    *
    * It is a cache of a fact the chain already holds, so it is authoritative for
-   * reads and rebuildable from `spawnedBy` / `parentSessionKey` if it is ever
-   * wrong. The lead itself is NOT duplicated here: that stays
-   * `spawnedBy ?? parentSessionKey`, which schema v3 already indexes.
+   * reads and rebuildable from the lead chain (`leadKeyOf`) if it is ever
+   * wrong. The lead itself is NOT duplicated here.
    */
   rootSessionKey?: string;
   /** Explicit role assigned at spawn time for subagent tool policy/control decisions. */

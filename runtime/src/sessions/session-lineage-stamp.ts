@@ -10,8 +10,8 @@ import { leadKeyOf, lineageEntryFields, lineageUnder, type SessionLineage } from
 /**
  * Stamping and projecting helper-chat lineage, for every write that sets a lead.
  *
- * The rule (operator, 2026-09-15): a write that leaves `spawnedBy` or
- * `parentSessionKey` on a session row also leaves `spawnDepth` and
+ * The rule (operator, 2026-09-15): a write that leaves a lead on a session row
+ * (`leadKeyOf`: `reportsTo`, `spawnedBy` or `parentSessionKey`) also leaves `spawnDepth` and
  * `rootSessionKey` on it, and projects `leadKey`, `rootKey`, `depth` and
  * `chatKind` onto the catalogue row, in the same operation.
  *
@@ -33,7 +33,10 @@ import { leadKeyOf, lineageEntryFields, lineageUnder, type SessionLineage } from
 const log = createSubsystemLogger("session-lineage");
 
 /** The only fields of a row this cares about. */
-export type LineageEntryFields = Pick<SessionEntry, "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey">;
+export type LineageEntryFields = Pick<
+  SessionEntry,
+  "reportsTo" | "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey"
+>;
 
 /** Reads the lead's own row. One point query, on the lead's own agent store. */
 export type LeadEntryReader = (sessionKey: string) => LineageEntryFields | undefined;
@@ -69,6 +72,7 @@ export const readLeadEntryFromStore: LeadEntryReader = (sessionKey) => {
     }
     const spawnDepth = typeof entry.spawnDepth === "number" ? entry.spawnDepth : undefined;
     return {
+      ...(trimmedString(entry.reportsTo) ? { reportsTo: trimmedString(entry.reportsTo) } : {}),
       ...(trimmedString(entry.spawnedBy) ? { spawnedBy: trimmedString(entry.spawnedBy) } : {}),
       ...(trimmedString(entry.parentSessionKey) ? { parentSessionKey: trimmedString(entry.parentSessionKey) } : {}),
       ...(spawnDepth !== undefined ? { spawnDepth } : {}),

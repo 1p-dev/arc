@@ -15,17 +15,18 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
 
 /** The longest session label a harness tag quotes. */
 const LABEL_MAX_CHARS = 80;
 
 /**
- * The session that started a harness session: who spawned it, else the parent
- * a dashboard recorded (the lead rule of `SessionEntry.rootSessionKey`).
+ * The session a harness session answers to: its lead (`leadKeyOf`), the
+ * session that started it until a move gives it another manager.
  */
 export function harnessSessionStarter(entry: SessionEntry | undefined): string | undefined {
-  return entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim() || undefined;
+  return leadKeyOf(entry) ?? undefined;
 }
 
 /**

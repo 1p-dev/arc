@@ -42,7 +42,7 @@ export type EffectiveCompactionSettings = {
  */
 export type CompactionSettingsEntry = Pick<
   SessionEntry,
-  "compaction" | "spawnedBy" | "parentSessionKey" | "spawnDepth"
+  "compaction" | "reportsTo" | "spawnedBy" | "parentSessionKey" | "spawnDepth"
 > &
   IdleOwnerEntry;
 

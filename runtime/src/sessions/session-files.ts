@@ -30,6 +30,7 @@ export type SessionMeta = {
   outputTokens?: number;
   totalTokens?: number;
   contextTokens?: number;
+  reportsTo?: string;
   spawnedBy?: string;
   spawnDepth?: number;
   channel?: string;

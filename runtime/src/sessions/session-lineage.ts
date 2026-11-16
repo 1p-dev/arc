@@ -7,16 +7,16 @@ import { deriveChatKind, isTeamExcludedKind } from "./session-kind.js";
  * A chat spawned by another chat is a **helper chat**; the chat it was spawned
  * from is its **lead chat**; a lead and everything under it is a **team**.
  *
- * The facts live on the session row in sessions.db. `spawnedBy` /
- * `parentSessionKey` (both indexed since schema v3) give ONE hop; `spawnDepth`
+ * The facts live on the session row in sessions.db. The lead (`leadKeyOf`:
+ * `reportsTo`, else `spawnedBy` / `parentSessionKey`) gives ONE hop; `spawnDepth`
  * and `rootSessionKey` are what turn a team into a single indexed
  * `WHERE root = ?` instead of a walk up the chain and a breadth-first walk back
  * down. This module is the one owner of how those three are derived, so the
  * five spawner paths cannot each invent their own answer.
  *
  * `rootSessionKey` is a cache of a fact the chain already holds. It is
- * authoritative for reads, and rebuildable from `spawnedBy` /
- * `parentSessionKey` whenever it is missing or wrong.
+ * authoritative for reads, and rebuildable from the lead chain whenever it is
+ * missing or wrong.
  */
 
 /**
@@ -61,26 +61,50 @@ export type SessionLineage = {
   isHelper: boolean;
 };
 
-type LineageFields = Pick<SessionEntry, "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey">;
+type LineageFields = Pick<
+  SessionEntry,
+  "reportsTo" | "spawnedBy" | "parentSessionKey" | "spawnDepth" | "rootSessionKey"
+>;
 
 function trimmed(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 /**
- * The lead of a chat, from its own row.
+ * The lead of a chat, from its own row: who it reports to now. THE ONE READER
+ * of who is above a session; nothing else reads the three fields below as a
+ * place (`session-lineage.one-owner.test.ts` holds every other module to it).
  *
- * Two fields carry it and both are real: `spawnedBy` is written by the spawn
- * paths, `parentSessionKey` by dashboard-created children. `spawnedBy` wins
- * when a row somehow has both, because it is the one the spawn paths and the
- * subagent registry agree on. Deliberately NOT a third stored field: one owner
- * per fact, and schema v3 indexes exactly these two.
+ * `reportsTo` is the place itself, and the only one a move rewrites. A row
+ * written before it carries its lead in one of the two fields it came from:
+ * `spawnedBy`, written by the spawn paths, or `parentSessionKey`, written by
+ * dashboard-created children. `spawnedBy` wins when a row somehow has both,
+ * because it is the one the spawn paths and the subagent registry agree on.
+ * Both stay as history: who started the chat, which a move does not change.
  */
 export function leadKeyOf(entry: LineageFields | null | undefined): string | null {
   if (!entry) {
     return null;
   }
-  return trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey);
+  return trimmed(entry.reportsTo) ?? trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey);
+}
+
+/**
+ * The lead as a link to write back: the key `leadKeyOf` reads, with the field
+ * a restore writes it into (`sessions.repoint` takes `spawnedBy` or
+ * `parentSessionKey`, and writes the place with it). A row the dashboard
+ * created keeps its `parentSessionKey`; every other link is a `spawnedBy`.
+ * What the Trash records of a chat's parent and checks before it restores one.
+ */
+export function leadLinkOf(
+  entry: LineageFields | null | undefined,
+): { key: string; relation: "spawnedBy" | "parentSessionKey" } | null {
+  const key = leadKeyOf(entry);
+  if (!key) {
+    return null;
+  }
+  const dashboardChild = !trimmed(entry?.spawnedBy) && trimmed(entry?.parentSessionKey) !== null;
+  return { key, relation: dashboardChild ? "parentSessionKey" : "spawnedBy" };
 }
 
 /**

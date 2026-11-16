@@ -3,6 +3,7 @@ import {
   MAX_LINEAGE_DEPTH,
   isTeamExcludedSessionKey,
   leadKeyOf,
+  leadLinkOf,
   lineageEntryFields,
   lineageUnder,
   lineageFromEntry,
@@ -29,6 +30,37 @@ describe("leadKeyOf", () => {
   it("treats blank and whitespace-only values as no lead", () => {
     expect(leadKeyOf({ spawnedBy: "   " })).toBeNull();
     expect(leadKeyOf({ spawnedBy: "  ", parentSessionKey: `  ${LEAD}  ` })).toBe(LEAD);
+  });
+
+  // A move rewrites who a session reports to and leaves who started it: the
+  // place is reportsTo, and spawnedBy stays as history.
+  it("reads reportsTo first, so a moved session is under its new manager", () => {
+    const NEW_MANAGER = "agent:main:subagent:new-manager";
+    expect(leadKeyOf({ reportsTo: NEW_MANAGER, spawnedBy: LEAD })).toBe(NEW_MANAGER);
+    expect(leadKeyOf({ reportsTo: NEW_MANAGER, parentSessionKey: LEAD })).toBe(NEW_MANAGER);
+    expect(leadKeyOf({ reportsTo: NEW_MANAGER })).toBe(NEW_MANAGER);
+    expect(leadKeyOf({ reportsTo: "  ", spawnedBy: LEAD })).toBe(LEAD);
+    expect(lineageFromEntry(HELPER, { reportsTo: NEW_MANAGER, spawnedBy: LEAD }).leadKey).toBe(NEW_MANAGER);
+  });
+});
+
+// What the Trash records as a chat's parent and checks before a restore: the
+// place, in the field the restore writes it back into.
+describe("leadLinkOf", () => {
+  it("is the lead, with the field a restore writes it into", () => {
+    expect(leadLinkOf({})).toBeNull();
+    expect(leadLinkOf({ spawnedBy: LEAD })).toEqual({ key: LEAD, relation: "spawnedBy" });
+    expect(leadLinkOf({ parentSessionKey: LEAD })).toEqual({ key: LEAD, relation: "parentSessionKey" });
+    const dashboardChild = { parentSessionKey: LEAD, reportsTo: LEAD };
+    expect(leadLinkOf(dashboardChild)).toEqual({ key: LEAD, relation: "parentSessionKey" });
+  });
+
+  it("names a moved session's new manager, not the one that started it", () => {
+    const NEW_MANAGER = "agent:main:subagent:new-manager";
+    const moved = { spawnedBy: LEAD, reportsTo: NEW_MANAGER };
+    expect(leadLinkOf(moved)).toEqual({ key: NEW_MANAGER, relation: "spawnedBy" });
+    // An adopted chat had no link of its own: it is written back as a spawn link.
+    expect(leadLinkOf({ reportsTo: NEW_MANAGER })).toEqual({ key: NEW_MANAGER, relation: "spawnedBy" });
   });
 });
 

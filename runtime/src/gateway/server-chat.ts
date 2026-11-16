@@ -16,6 +16,7 @@ import { getQueuedCommandCount } from "../process/command-queue.js";
 import { getGatewayDrainCause } from "../process/command-queue.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending, setAcceptPendingAnnouncer } from "./accept-pending.js";
@@ -45,9 +46,7 @@ function resolveSpawnerKey(sessionKey: string): string | undefined {
     return requester;
   }
   try {
-    const entry = loadSessionEntry(sessionKey).entry;
-    const spawner = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
-    return spawner || undefined;
+    return leadKeyOf(loadSessionEntry(sessionKey).entry) ?? undefined;
   } catch {
     return undefined;
   }

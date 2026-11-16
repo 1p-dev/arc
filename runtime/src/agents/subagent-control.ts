@@ -22,6 +22,7 @@ import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey 
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { originStamp } from "../sessions/message-origin.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
@@ -766,7 +767,7 @@ function resolveManagerKey(params: {
     return fromRun;
   }
   const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.sessionKey, cache: params.cache }).entry;
-  return entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim() || undefined;
+  return leadKeyOf(entry) ?? undefined;
 }
 
 /**

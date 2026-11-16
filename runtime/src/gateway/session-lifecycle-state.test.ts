@@ -242,6 +242,15 @@ describe("session lifecycle state", () => {
       expect(liftsHalt({ entry: halted, senderHalted: false })).toBe(false);
     });
 
+    // After a move the session answers to its new manager: that one's message
+    // lifts the halt, and the manager it was started under no longer does.
+    it("is lifted by the manager it reports to after a move, not the one that started it", () => {
+      const NEW_MANAGER = "agent:main:subagent:new-manager";
+      const moved = { haltedAt: 900, spawnedBy: MANAGER, reportsTo: NEW_MANAGER };
+      expect(liftsHalt({ entry: moved, from: { sessionKey: NEW_MANAGER }, senderHalted: false })).toBe(true);
+      expect(liftsHalt({ entry: moved, from: { sessionKey: MANAGER }, senderHalted: false })).toBe(false);
+    });
+
     it("is never written by a run's end, the operator's Stop included", () => {
       const patch = derivePersistedSessionLifecyclePatch({
         entry: { updatedAt: 1_000, startedAt: 1_050 },

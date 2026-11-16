@@ -39,6 +39,7 @@ import type { SessionTranscriptHeader } from "../config/sessions/transcript-head
 import type { SessionEntry } from "../config/sessions/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { projectSessionLineage, stampEntryLineage } from "./session-lineage-stamp.js";
+import { leadKeyOf } from "./session-lineage.js";
 
 export type ChatTranscriptCopyResult = {
   /** Generation id the restored file actually carries. */
@@ -186,9 +187,12 @@ function trimmedKey(value: string | null | undefined): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/** The lead a restored chat hangs under, as the spawn paths read it: `spawnedBy` first. */
+/** The lead a restored chat hangs under, by the one rule (`leadKeyOf`). */
 function leadOf(lineage: RestoreChatLineage | undefined): string | null {
-  return trimmedKey(lineage?.spawnedBy) ?? trimmedKey(lineage?.parentSessionKey) ?? null;
+  return leadKeyOf({
+    spawnedBy: trimmedKey(lineage?.spawnedBy),
+    parentSessionKey: trimmedKey(lineage?.parentSessionKey),
+  });
 }
 
 /**

@@ -3,6 +3,7 @@ import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.j
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
@@ -141,7 +142,8 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
 
 export function derivePersistedSessionLifecyclePatch(params: {
   entry?:
-    | (Partial<PersistedLifecycleSessionShape> & Partial<Pick<SessionEntry, "spawnedBy" | "parentSessionKey">>)
+    | (Partial<PersistedLifecycleSessionShape> &
+        Partial<Pick<SessionEntry, "reportsTo" | "spawnedBy" | "parentSessionKey">>)
     | null;
   event: LifecycleEventLike;
   /** The session whose message started this run, when one did (`resolveTurnSenderSession`). */
@@ -187,7 +189,7 @@ export type HaltLiftSender = { operator: true } | { sessionKey: string } | { job
  * cancellation, whoever asks for it.
  */
 export function liftsHalt(params: {
-  entry?: Partial<Pick<SessionEntry, "haltedAt" | "spawnedBy" | "parentSessionKey">> | null;
+  entry?: Partial<Pick<SessionEntry, "haltedAt" | "reportsTo" | "spawnedBy" | "parentSessionKey">> | null;
   from?: HaltLiftSender;
   senderHalted: boolean;
 }): boolean {
@@ -201,8 +203,8 @@ export function liftsHalt(params: {
   if (params.senderHalted) {
     return false;
   }
-  const manager = entry.spawnedBy?.trim() || entry.parentSessionKey?.trim();
-  return manager !== undefined && manager === from.sessionKey;
+  const manager = leadKeyOf(entry);
+  return manager !== null && manager === from.sessionKey;
 }
 
 /**

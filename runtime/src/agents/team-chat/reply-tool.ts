@@ -37,6 +37,7 @@
 import { SessionStore } from "../../config/sessions.js";
 import { resolveDefaultSessionStorePath } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { isTeamChatJobTask, type TeamChatRecord, type TeamChatReplyTool } from "../../sessions/team-chat.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "../tools/policy/allowlist.js";
@@ -47,14 +48,14 @@ import {
   TEAMMATE_TOOL_NAME,
 } from "../tools/policy/teammate-tools.js";
 
-type SessionPlace = Pick<SessionEntry, "role" | "spawnedBy" | "parentSessionKey" | "loadedTools">;
+type SessionPlace = Pick<SessionEntry, "role" | "reportsTo" | "spawnedBy" | "parentSessionKey" | "loadedTools">;
 
-/** Whether a session starts others by default: a manager, or a chat no other session started. */
+/** Whether a session starts others by default: a manager, or a chat with no session above it. */
 export function sessionStartsTeammates(entry: SessionPlace | null | undefined): boolean {
   if (!entry) {
     return true;
   }
-  return isManagerRole(entry.role) || (!entry.spawnedBy?.trim() && !entry.parentSessionKey?.trim());
+  return isManagerRole(entry.role) || !leadKeyOf(entry);
 }
 
 /**

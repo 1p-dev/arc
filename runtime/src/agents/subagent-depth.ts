@@ -2,11 +2,13 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { forEachSessionEntry, resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { getSubagentDepth, parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 
 type SessionDepthEntry = {
   sessionId?: unknown;
   spawnDepth?: unknown;
+  reportsTo?: unknown;
   spawnedBy?: unknown;
 };
 
@@ -195,17 +197,24 @@ export function getSubagentDepthFromSessionStore(
       return storedDepth;
     }
 
-    const spawnedBy = normalizeSessionKey(entry?.spawnedBy);
-    if (!spawnedBy) {
+    // The session above it now, by the one rule. Only for a row that predates
+    // the depth stamp (a move restamps it), and without `parentSessionKey`: a
+    // dashboard child with no stamp has always read as depth 0 here, and the
+    // announce path treats depth 1 as a helper.
+    const lead = leadKeyOf({
+      reportsTo: normalizeSessionKey(entry?.reportsTo),
+      spawnedBy: normalizeSessionKey(entry?.spawnedBy),
+    });
+    if (!lead) {
       return undefined;
     }
 
-    const parentDepth = depthFromStore(spawnedBy);
+    const parentDepth = depthFromStore(lead);
     if (parentDepth !== undefined) {
       return parentDepth + 1;
     }
 
-    return getSubagentDepth(spawnedBy) + 1;
+    return getSubagentDepth(lead) + 1;
   };
 
   return depthFromStore(raw) ?? fallbackDepth;

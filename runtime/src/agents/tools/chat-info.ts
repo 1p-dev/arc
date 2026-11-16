@@ -19,6 +19,7 @@ import {
   resolveSessionFile,
   type SessionMeta,
 } from "../../sessions/session-files.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -119,7 +120,12 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
           label: meta?.label ?? null,
           displayName: meta?.displayName ?? null,
           subject: meta?.subject ?? null,
-          parentSessionKey: meta?.parentSessionKey ?? meta?.spawnedBy ?? null,
+          // The session above this one now (`leadKeyOf`), under its old name.
+          parentSessionKey: leadKeyOf({
+            reportsTo: meta?.reportsTo,
+            spawnedBy: meta?.spawnedBy,
+            parentSessionKey: meta?.parentSessionKey,
+          }),
           spawnDepth: nonNegativeInteger(meta?.spawnDepth),
           messageCount: transcriptStats?.messageCount ?? indexed?.messageCount ?? null,
           compactionCount,
