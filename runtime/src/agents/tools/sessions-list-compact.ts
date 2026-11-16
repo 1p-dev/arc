@@ -1,9 +1,5 @@
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import {
-  sessionTreeKind,
-  sessionTreeState,
-  type SessionTreeNode,
-} from "../../sessions/session-subtree.js";
+import { sessionTreeKind, sessionTreeState, type SessionTreeNode } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import type { SessionsListScope } from "./sessions-list-scope.js";
 import { depthFirst, sessionLine } from "./subagents-tree-view.js";
