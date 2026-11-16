@@ -178,6 +178,8 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         project: result.project,
         // An entry's division ids, stored as `teams`, are `divisions` on the wire.
         entries: result.page.entries.map(({ teams, ...entry }) => ({ ...entry, divisions: teams })),
+        // `nextCursor`, as the other paged methods name it; `next`, its first name, still given.
+        nextCursor: result.page.next ? encodeJournalCursor(result.page.next) : null,
         next: result.page.next ? encodeJournalCursor(result.page.next) : null,
         scanned: result.page.scanned,
         ...(result.branchTruncated ? { branchTruncated: true } : {}),

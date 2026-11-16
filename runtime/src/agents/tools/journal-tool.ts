@@ -10,8 +10,8 @@ import {
   JOURNAL_STATUSES,
   JOURNAL_URGENCIES,
 } from "../../journal/fields.js";
+import type { JournalEntryView } from "../../journal/read-page.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
-import type { JournalEntryView } from "../../journal/store.js";
 import { ARC_ROLES } from "../../sessions/session-role.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { jsonResult, ToolInputError } from "./common.js";
@@ -47,7 +47,8 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
   "Every entry is stamped with its writer's role and the division ids it belongs to (its own division, the one it leads, and every division above it); division reads a division and every division below it, across your whole tree unless scope says otherwise. " +
   "Every entry is stamped with its writer's project too, and every read keeps to your chat's project unless project names another (its id or exact name) or says all, which an arc over several projects needs. " +
-  "A result with next has more: pass it back as cursor.";
+  "A task's status is its latest entry's: write a new entry with the same taskId to change it (entries are never edited). A read shows currentStatus on an entry a later one of its task superseded, and a status read keeps only each task's latest entry, so status waiting is what still waits. " +
+  "A result with nextCursor has more: pass it back as cursor.";
 
 /** The tool's arguments, which a coding harness's `journal` on the Player One MCP takes too (`mcp-server/tools/session-arc.ts`). */
 export const JournalInput = Type.Object(
@@ -56,7 +57,8 @@ export const JournalInput = Type.Object(
       description: "write: add an entry for this session. read: list entries.",
     }),
     status: optionalStringEnum(JOURNAL_STATUSES, {
-      description: "write (required): where this session's work stands. read: only entries with this status.",
+      description:
+        "write (required): where this session's work stands. read: only entries with this status, each task by its latest entry.",
     }),
     kind: optionalStringEnum(JOURNAL_KINDS, {
       description: "write (required): status or event. read: only entries of this kind.",
@@ -201,6 +203,7 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     urgency: entry.urgency,
     ...(entry.arc ? { arc: entry.arc } : {}),
     status: entry.status,
+    ...(entry.currentStatus ? { currentStatus: entry.currentStatus } : {}),
     ...(entry.taskId ? { taskId: entry.taskId } : {}),
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
     note: entry.note,
@@ -276,10 +279,11 @@ async function act(
     scope: result.scope,
     project: result.project ?? JOURNAL_ALL_PROJECTS,
     entries: page.entries.map((entry) => entryForModel(entry, show)),
-    ...(page.next ? { next: encodeJournalCursor(page.next) } : {}),
+    // `nextCursor`, as the other paged tools name it; `next`, its first name, still given.
+    ...(page.next ? { nextCursor: encodeJournalCursor(page.next), next: encodeJournalCursor(page.next) } : {}),
     ...(page.next && page.windowFull
       ? {
-          searched: `Looked through ${page.scanned} entries without filling the page; pass next as cursor to look further back.`,
+          searched: `Looked through ${page.scanned} entries without filling the page; pass nextCursor as cursor to look further back.`,
         }
       : {}),
     ...(result.branchTruncated ? { branchTruncated: true } : {}),

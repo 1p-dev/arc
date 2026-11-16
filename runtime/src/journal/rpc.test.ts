@@ -222,8 +222,15 @@ describe("journal.append and journal.query", () => {
     expect((await call(M.query, {})).result?.entries).toHaveLength(4);
     const first = await call(M.query, { sessionKey: ARC.worker1.sessionKey, limit: 1 });
     expect(first.result).toMatchObject({ scope: "branch", entries: [{ who: "worker-one" }] });
-    const second = await call(M.query, { sessionKey: ARC.worker1.sessionKey, limit: 1, cursor: first.result?.next });
-    expect(second.result).toMatchObject({ entries: [{ who: "worker-one" }], next: null });
+    // `nextCursor`, as the other paged methods name it, and `next`, its first name.
+    expect(typeof first.result?.nextCursor).toBe("string");
+    expect(first.result?.next).toBe(first.result?.nextCursor);
+    const second = await call(M.query, {
+      sessionKey: ARC.worker1.sessionKey,
+      limit: 1,
+      cursor: first.result?.nextCursor,
+    });
+    expect(second.result).toMatchObject({ entries: [{ who: "worker-one" }], nextCursor: null, next: null });
   });
 
   it.each<[string, unknown, RegExp]>([

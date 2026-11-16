@@ -1,22 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
-import type {
-  JournalCursor,
-  JournalKind,
-  JournalReadFilters,
-  JournalScale,
-  JournalStatus,
-  JournalUrgency,
-} from "./fields.js";
+import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency } from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
-import {
-  journalFileName,
-  parseJournalTeams,
-  planJournalScan,
-  type JournalRow,
-  type JournalScopeResolved,
-} from "./query-plan.js";
+import { journalFileName } from "./query-plan.js";
+import { readJournalPage, type JournalPage, type JournalReadParams } from "./read-page.js";
 
 /**
  * The arc journal's rows in journal.db (`./database.ts`, schema in
@@ -25,9 +13,7 @@ import {
  * Writes go through the write slot (`runJournalDbWrite`): each is one
  * `BEGIN IMMEDIATE` holding the entry and its file rows, retried on a busy
  * lock by awaiting rather than by SQLite's busy wait, which would hold the
- * event loop. Reads take no write lock and are bounded by the walk in
- * `query-plan.ts`: at most `scanRows` rows of one index, then one primary-key
- * read of the files of the entries returned.
+ * event loop. Reads take no write lock (`read-page.ts`).
  */
 
 /**
@@ -38,9 +24,6 @@ import {
  * reuses its call ids (re-review of lane C, finding 2).
  */
 export const JOURNAL_REPLAY_WINDOW_MS = 60_000;
-
-/** Rows one read may walk before it stops and hands back a cursor. */
-export const JOURNAL_SCAN_ROWS = 2_000;
 
 export type NewJournalEntry = {
   at: number;
@@ -66,98 +49,12 @@ export type NewJournalEntry = {
   project: string;
 };
 
-export type JournalEntryView = {
-  id: number;
-  at: number;
-  who: string;
-  sessionKey: string;
-  managerKey: string | null;
-  rootKey: string;
-  kind: JournalKind;
-  scale: JournalScale;
-  urgency: JournalUrgency;
-  status: JournalStatus;
-  taskId: string | null;
-  files: string[];
-  note: string;
-  role: ArcRole | null;
-  /** Empty for an entry written before teams. */
-  teams: string[];
-  /** The arc it was written in; null outside one, or before arcs were stamped. */
-  arc: string | null;
-  /** The project its writer was filed under; null on an entry not yet tagged (`project-backfill.ts`). */
-  project: string | null;
-};
-
-export type JournalPage = {
-  entries: JournalEntryView[];
-  /** Where the next read resumes; null when the walk reached the end. */
-  next: JournalCursor | null;
-  /** Rows the walk read, matching or not. */
-  scanned: number;
-  /** True when the walk stopped at `scanRows` rather than at the end. */
-  windowFull: boolean;
-  /** The index the walk used (`query-plan.ts`). */
-  index: string;
-};
-
 export type JournalStoreDeps = {
   db: () => DatabaseSync;
   write: <T>(run: () => T) => Promise<T>;
 };
 
 const defaultDeps: JournalStoreDeps = { db: getJournalDb, write: (run) => runJournalDbWrite(run) };
-
-function view(row: JournalRow, files: string[]): JournalEntryView {
-  return {
-    id: row.id,
-    at: row.at,
-    who: row.who,
-    sessionKey: row.session_key,
-    managerKey: row.manager_key,
-    rootKey: row.root_key,
-    // The table's CHECKs hold these to their values.
-    kind: row.kind as JournalKind,
-    scale: row.scale as JournalScale,
-    urgency: row.urgency as JournalUrgency,
-    // The table's CHECK holds this to the six.
-    status: row.status as JournalStatus,
-    taskId: row.task_id,
-    files,
-    note: row.note,
-    // The table's CHECK holds this to the two roles.
-    role: row.role as ArcRole | null,
-    teams: parseJournalTeams(row.teams),
-    arc: row.arc,
-    project: row.project,
-  };
-}
-
-function filesOf(db: DatabaseSync, ids: number[]): Map<number, string[]> {
-  const byEntry = new Map<number, string[]>();
-  if (ids.length === 0) {
-    return byEntry;
-  }
-  const rows = db
-    .prepare(
-      `SELECT entry_id, path FROM journal_files
-        WHERE entry_id IN (SELECT value FROM json_each(?)) ORDER BY entry_id, rowid`,
-    )
-    .all(JSON.stringify(ids)) as Array<{ entry_id: number; path: string }>;
-  for (const row of rows) {
-    const list = byEntry.get(row.entry_id) ?? [];
-    list.push(row.path);
-    byEntry.set(row.entry_id, list);
-  }
-  return byEntry;
-}
-
-export type JournalReadParams = {
-  filters: JournalReadFilters;
-  scope: JournalScopeResolved;
-  maxBytes: number;
-  scanRows?: number;
-};
 
 export type JournalStore = {
   append(entry: NewJournalEntry): Promise<{ id: number; at: number; duplicate: boolean }>;
@@ -241,47 +138,7 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
     },
 
     readPage(params) {
-      const db = deps.db();
-      const scanRows = params.scanRows ?? JOURNAL_SCAN_ROWS;
-      const limit = params.filters.limit;
-      const plan = planJournalScan(params.filters, params.scope, scanRows);
-      const matches: JournalRow[] = [];
-      const seen = new Set<number>();
-      let scanned = 0;
-      let last: JournalCursor | null = null;
-      let more = false;
-      for (const row of db.prepare(plan.sql).iterate(...plan.params) as Iterable<JournalRow>) {
-        scanned += 1;
-        last = { at: row.at, id: row.id };
-        if (seen.has(row.id) || !plan.keep(row)) {
-          continue;
-        }
-        seen.add(row.id);
-        if (matches.length === limit) {
-          more = true;
-          break;
-        }
-        matches.push(row);
-      }
-      const windowFull = !more && scanned === scanRows;
-      const files = filesOf(
-        db,
-        matches.map((row) => row.id),
-      );
-      const entries: JournalEntryView[] = [];
-      let bytes = 0;
-      for (const row of matches) {
-        const entry = view(row, files.get(row.id) ?? []);
-        bytes += JSON.stringify(entry).length;
-        if (entries.length > 0 && bytes > params.maxBytes) {
-          more = true;
-          break;
-        }
-        entries.push(entry);
-      }
-      const tail = entries.at(-1);
-      const next = more && tail ? { at: tail.at, id: tail.id } : windowFull ? last : null;
-      return { entries, next, scanned, windowFull, index: plan.index };
+      return readJournalPage(deps.db(), params);
     },
 
     capBoundary(maxEntries) {

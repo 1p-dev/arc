@@ -161,8 +161,16 @@ describe("a blurb recorded in the journal", () => {
     const later = arcServiceDeps(deps.store, () => 2_000);
     await write(later, ARC.worker1, { ...blurb, status: "completed", note: "Answered: email." });
     expect(
-      read(later, ARC.manager, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => entry.status),
-    ).toEqual(["completed", "waiting"]);
+      read(later, ARC.manager, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => [
+        entry.status,
+        entry.currentStatus,
+      ]),
+    ).toEqual([
+      ["completed", null],
+      ["waiting", "completed"],
+    ]);
+    // Answered, it no longer waits: the later entry of its task superseded the waiting one.
+    expect(read(later, ARC.manager, waiting).page.entries).toEqual([]);
   });
 });
 

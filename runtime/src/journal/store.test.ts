@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { entry, memoryJournal, readFilters, seedRows } from "./journal.test-helpers.js";
 import type { JournalScopeResolved } from "./query-plan.js";
-import { JOURNAL_SCAN_ROWS } from "./store.js";
+import { JOURNAL_SCAN_ROWS } from "./read-page.js";
 
 const ALL: JournalScopeResolved = { kind: "all" };
 const BIG = 1_000_000;
@@ -30,6 +30,7 @@ describe("the journal store", () => {
         teams: [],
         arc: null,
         project: "proj-build",
+        currentStatus: null,
       },
     ]);
     expect(page.next).toBeNull();

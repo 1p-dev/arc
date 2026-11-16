@@ -75,7 +75,7 @@ describe("a journal writer's identity", () => {
     expect(identity?.who).toHaveLength(JOURNAL_LIMITS.whoChars);
   });
 
-  it("stamps Arc's reading of the stored role: a manager, and any other role as a worker", () => {
+  it("stamps Arc's reading of the stored role, in an arc or not: a manager, and any other role as a worker", () => {
     const store: Record<string, Row> = {
       [MAIN]: { arcTeamsLed: ["team-arc"] },
       [MANAGER]: { spawnedBy: MAIN, arcTeam: "team-arc", role: "Manager", arcTeamsLed: ["team-ui"] },
@@ -84,9 +84,9 @@ describe("a journal writer's identity", () => {
     expect(identifyJournalSession(MANAGER, deps(store))?.role).toBe("manager");
     expect(identifyJournalSession(WORKER, deps(store))?.role).toBe("worker");
     expect(identifyJournalSession(MAIN, deps(store))?.role).toBeNull();
-    // Outside an arc a role is only a word, and the journal stamps none.
+    // Outside an arc too: the role the start named is stamped, with no division (protocol test 2).
     const outside: Record<string, Row> = { [MAIN]: {}, [WORKER]: { spawnedBy: MAIN, role: "specialist" } };
-    expect(identifyJournalSession(WORKER, deps(outside))).toMatchObject({ role: null, teams: [] });
+    expect(identifyJournalSession(WORKER, deps(outside))).toMatchObject({ role: "worker", teams: [], arc: null });
   });
 
   it("names the arc, the session at the top of its tree, only for a session in a team", () => {

@@ -288,11 +288,12 @@ describe("the journal tool", () => {
     }
     const read = await run(ARC.worker1.sessionKey, { action: "read", limit: JOURNAL_LIMITS.maxLimit });
     expect(JSON.stringify(read.entries).length).toBeLessThanOrEqual(JOURNAL_TOOL_MAX_BYTES);
-    expect(typeof read.next).toBe("string");
+    expect(typeof read.nextCursor).toBe("string");
+    expect(read.next).toBe(read.nextCursor);
     const rest = await run(ARC.worker1.sessionKey, {
       action: "read",
       limit: JOURNAL_LIMITS.maxLimit,
-      cursor: read.next,
+      cursor: read.nextCursor,
     });
     expect((read.entries as unknown[]).length + (rest.entries as unknown[]).length).toBeLessThanOrEqual(60);
   });

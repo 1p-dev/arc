@@ -5,7 +5,8 @@ import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalWriteFields } from
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
 import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
-import { createJournalStore, type JournalPage, type JournalStore } from "./store.js";
+import type { JournalPage } from "./read-page.js";
+import { createJournalStore, type JournalStore } from "./store.js";
 
 /**
  * The arc journal's two operations, shared by the `journal` tool and the
