@@ -57,6 +57,8 @@ The interruption stops the run on the runtime as well as the model call in the v
 
 Only an interruption stops the run (operator, 2026-11-13). Ending the call mid-reply, the pipeline being cancelled, an error, or the tunnel closing or being torn down sends no cancel and aborts nothing: the run finishes unheard, so a caller who asks for an email and hangs up at once still has it sent. Its streamed chunks have nowhere to go and are dropped. A runtime older than the cancel ignores it and finishes the run; a voice-bot older than this rule also sends the cancel on a hang-up, so until it is rebuilt a hang-up mid-reply still stops the run.
 
+One narrowing (Frank, 2026-11-16): when a call reconnects mid-reply and its voice service asks for the rest (`voice-resume-v1`, below), the endpoint stops the cut turn so the resume starts at once, but only while that turn writes text (`abortCutVoiceRuns` in `runtime/src/voice/voice-resume.ts`, abort reason `superseded`). A turn with a tool running finishes as before and the resume waits behind it. A hang-up with no reconnect, an error and a closed tunnel still stop nothing.
+
 While a turn waits for its first text, the service plays a hold sound after five seconds. The hold sound stops the moment the reply's first text arrives, however long the wait was, and on an interruption, an error or the end of the response.
 
 ### Spoken text and control tags

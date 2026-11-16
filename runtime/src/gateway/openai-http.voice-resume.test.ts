@@ -5,10 +5,14 @@ import { agentCommand, installGatewayTestHooks, withGatewayServer } from "./test
  * A voice-bot's own resume after a mid-reply reconnect (voice/voice-resume.ts): the turn runs on the typed entry, not
  * on the request's words, and a refused one answers with no reply instead of replaying the caller's last words.
  */
-const { resolveVoiceBotResume } = vi.hoisted(() => ({ resolveVoiceBotResume: vi.fn() }));
+const { resolveVoiceBotResume, abortCutVoiceRuns } = vi.hoisted(() => ({
+  resolveVoiceBotResume: vi.fn(),
+  abortCutVoiceRuns: vi.fn((_sessionKey: string, _resumeRunId: string, _reason: unknown) => "aborted"),
+}));
 vi.mock("../voice/voice-resume.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../voice/voice-resume.js")>()),
   resolveVoiceBotResume,
+  abortCutVoiceRuns,
 }));
 
 installGatewayTestHooks({ scope: "test" });
@@ -55,6 +59,7 @@ describe("the voice-bot's resume request", () => {
     agentCommand.mockReset();
     agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] } as never);
     resolveVoiceBotResume.mockReset();
+    abortCutVoiceRuns.mockClear();
   });
 
   it("runs the turn on the typed entry, never on the request's words", async () => {
@@ -66,6 +71,9 @@ describe("the voice-bot's resume request", () => {
     expect(input.inputSystemEntry).toEqual(entry);
     expect(input.message).toBe("Continue the voice reply.");
     expect(JSON.stringify(input)).not.toContain("What is on my calendar?");
+    // The cut turn on the chat is stopped so the rest is spoken at once (a turn with a tool running is left).
+    expect(abortCutVoiceRuns).toHaveBeenCalledTimes(1);
+    expect(abortCutVoiceRuns.mock.calls[0]?.[0]).toBeTruthy();
   });
 
   it("answers a refused resume with an empty reply and starts no turn", async () => {
@@ -78,6 +86,7 @@ describe("the voice-bot's resume request", () => {
     expect(streamed.body).toContain("data: [DONE]");
     expect(streamed.body).not.toContain("What is on my calendar?");
     expect(agentCommand).not.toHaveBeenCalled();
+    expect(abortCutVoiceRuns).not.toHaveBeenCalled();
   });
 
   it("leaves an ordinary request as it was", async () => {
@@ -86,5 +95,6 @@ describe("the voice-bot's resume request", () => {
     const input = agentCommand.mock.calls[0]?.[0] as { message?: string; inputSystemEntry?: unknown };
     expect(input.inputSystemEntry).toBeUndefined();
     expect(input.message).toContain("What is on my calendar?");
+    expect(abortCutVoiceRuns).not.toHaveBeenCalled();
   });
 });

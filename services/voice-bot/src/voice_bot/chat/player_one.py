@@ -59,6 +59,12 @@ class TunnelLLMService(OpenAILLMService):
     is marked here while Pipecat cancels and awaits that task, so the reply's
     tunnel stream, released as the task unwinds, sends the runtime a cancel
     then and at no other time (tunnel/connection.py).
+
+    One narrowing (Frank, 2026-11-16): a resume after a reconnect mid-reply
+    (RESUME_PLACEHOLDER) has the runtime stop the cut turn while it only writes
+    text, so the rest is spoken at once; that is the runtime's to do
+    (runtime/src/voice/voice-resume.ts abortCutVoiceRuns), and nothing here
+    sends a cancel for it.
     """
 
     def __init__(self, gateway_id: str, **kwargs):

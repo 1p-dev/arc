@@ -173,3 +173,67 @@ export async function startVoiceResume(
   });
   return "started";
 }
+
+/**
+ * The voice turns on each chat while their request is open, with the tools
+ * each has in flight: a voice-bot's resume stops the cut one so the rest is
+ * spoken at once (Frank, 2026-11-16, via the Arc coordinator), but only while
+ * it writes text. A turn with a tool running finishes as before, and the
+ * resume waits behind it.
+ *
+ * THIS NARROWS THE 2026-11-13 RULE ("only a caller's interruption stops the run
+ * behind a reply", docs/technical/subsystems/voice.md) for one case: a call
+ * that reconnects mid-reply and asks for the rest. A hang-up with no reconnect,
+ * an error and a closed tunnel still stop nothing.
+ */
+type LiveVoiceRun = { runId: string; abort: (reason: unknown) => void; toolsInFlight: Set<string> };
+const liveVoiceRuns = new Map<string, LiveVoiceRun[]>();
+
+/** Track a voice turn while its request is open; the returned handle notes its tools and releases it. */
+export function trackLiveVoiceRun(params: { sessionKey: string; runId: string; abort: (reason: unknown) => void }): {
+  toolStarted: (toolCallId: string) => void;
+  toolEnded: (toolCallId: string) => void;
+  release: () => void;
+} {
+  const run: LiveVoiceRun = { runId: params.runId, abort: params.abort, toolsInFlight: new Set() };
+  liveVoiceRuns.set(params.sessionKey, [...(liveVoiceRuns.get(params.sessionKey) ?? []), run]);
+  return {
+    toolStarted: (toolCallId) => run.toolsInFlight.add(toolCallId),
+    toolEnded: (toolCallId) => run.toolsInFlight.delete(toolCallId),
+    release: () => {
+      const left = (liveVoiceRuns.get(params.sessionKey) ?? []).filter((other) => other !== run);
+      if (left.length > 0) {
+        liveVoiceRuns.set(params.sessionKey, left);
+      } else {
+        liveVoiceRuns.delete(params.sessionKey);
+      }
+    },
+  };
+}
+
+/**
+ * Stop the turns a resume replaces on `sessionKey` (every tracked voice turn
+ * but the resume's own), unless one has a tool in flight: then none is stopped
+ * and the resume waits, as before. Says which happened.
+ */
+export function abortCutVoiceRuns(
+  sessionKey: string,
+  resumeRunId: string,
+  reason: unknown,
+): "aborted" | "tool_running" | "none" {
+  const cut = (liveVoiceRuns.get(sessionKey) ?? []).filter((run) => run.runId !== resumeRunId);
+  if (cut.length === 0) {
+    return "none";
+  }
+  if (cut.some((run) => run.toolsInFlight.size > 0)) {
+    return "tool_running";
+  }
+  for (const run of cut) {
+    run.abort(reason);
+  }
+  return "aborted";
+}
+
+export const __testing = {
+  reset: () => liveVoiceRuns.clear(),
+};

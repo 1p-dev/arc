@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
 import type { VoiceSessionRecord } from "./sessions.js";
 import {
+  __testing,
+  abortCutVoiceRuns,
   buildVoiceResumeEntry,
   resolveVoiceBotResume,
   startVoiceResume,
   VOICE_RESUME_MESSAGE,
   VOICE_RESUME_TEXT,
+  trackLiveVoiceRun,
   type VoiceResumeDeps,
 } from "./voice-resume.js";
 
@@ -164,5 +167,44 @@ describe("the resume a voice-bot asks for itself", () => {
     });
     expect(await startVoiceResume({ sessionKey: call.sessionKey, attempt: 1 }, d)).toBe("voice_bot");
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+// Frank, 2026-11-16 (via the Arc coordinator): a resume stops the cut turn so the rest is spoken at once, but only
+// while it writes text. A turn with a tool running finishes as before and the resume waits.
+describe("the cut turn a resume replaces", () => {
+  const key = "agent:ada:voice:call-1";
+
+  it("is stopped while it only writes text, and the resume's own turn is left alone", () => {
+    __testing.reset();
+    const cut = vi.fn();
+    const own = vi.fn();
+    trackLiveVoiceRun({ sessionKey: key, runId: "cut", abort: cut });
+    trackLiveVoiceRun({ sessionKey: key, runId: "resume", abort: own });
+    expect(abortCutVoiceRuns(key, "resume", "why")).toBe("aborted");
+    expect(cut).toHaveBeenCalledWith("why");
+    expect(own).not.toHaveBeenCalled();
+  });
+
+  it("is left to finish while a tool runs, and stopped once the tool is done", () => {
+    __testing.reset();
+    const cut = vi.fn();
+    const run = trackLiveVoiceRun({ sessionKey: key, runId: "cut", abort: cut });
+    run.toolStarted("tc-1");
+    expect(abortCutVoiceRuns(key, "resume", "why")).toBe("tool_running");
+    expect(cut).not.toHaveBeenCalled();
+    run.toolEnded("tc-1");
+    expect(abortCutVoiceRuns(key, "resume", "why")).toBe("aborted");
+    expect(cut).toHaveBeenCalledTimes(1);
+  });
+
+  it("is nothing once its request has ended, or on another chat", () => {
+    __testing.reset();
+    const cut = vi.fn();
+    const run = trackLiveVoiceRun({ sessionKey: key, runId: "cut", abort: cut });
+    expect(abortCutVoiceRuns("agent:ada:voice:call-2", "resume", "why")).toBe("none");
+    run.release();
+    expect(abortCutVoiceRuns(key, "resume", "why")).toBe("none");
+    expect(cut).not.toHaveBeenCalled();
   });
 });

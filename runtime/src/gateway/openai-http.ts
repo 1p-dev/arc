@@ -11,7 +11,7 @@ import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
-import { logWarn } from "../logger.js";
+import { logInfo, logWarn } from "../logger.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import {
   DEFAULT_INPUT_IMAGE_MAX_BYTES,
@@ -39,7 +39,13 @@ import {
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/routing-scope.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
-import { resolveVoiceBotResume, VOICE_RESUME_HEADER, VOICE_RESUME_HEARD_HEADER } from "../voice/voice-resume.js";
+import {
+  abortCutVoiceRuns,
+  resolveVoiceBotResume,
+  trackLiveVoiceRun,
+  VOICE_RESUME_HEADER,
+  VOICE_RESUME_HEARD_HEADER,
+} from "../voice/voice-resume.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -1128,11 +1134,45 @@ export async function handleOpenAiHttpRequest(
     runAbort.abort(makeAbortReason("connection_lost", "caller disconnected before the turn finished"));
     logWarn(`openai-compat: caller disconnected mid-turn; aborting run ${runId} on ${sessionKey}`);
   });
+  // A live call's voice turn is tracked while its request is open, with its tools in flight, so a voice-bot's resume
+  // after a reconnect mid-reply can stop it while it only writes text (voice/voice-resume.ts).
+  const liveVoiceRun =
+    routingSurface === "voice" && !telephony
+      ? trackLiveVoiceRun({ sessionKey, runId, abort: (reason) => runAbort.abort(reason) })
+      : undefined;
+  const unsubscribeVoiceTools = liveVoiceRun
+    ? onAgentEvent((evt) => {
+        if (evt.stream !== "tool" || (evt.sessionKey ?? getAgentRunContext(evt.runId)?.sessionKey) !== sessionKey) {
+          return;
+        }
+        const toolCallId = typeof evt.data?.toolCallId === "string" ? evt.data.toolCallId : undefined;
+        if (!toolCallId) {
+          return;
+        }
+        if (evt.data?.phase === "start") {
+          liveVoiceRun.toolStarted(toolCallId);
+        } else if (evt.data?.phase === "result") {
+          liveVoiceRun.toolEnded(toolCallId);
+        }
+      })
+    : undefined;
+  if (voiceResume) {
+    const cut = abortCutVoiceRuns(
+      sessionKey,
+      runId,
+      makeAbortReason("superseded", "the call reconnected and the voice resumed the reply"),
+    );
+    logInfo(
+      `openai-compat: voice resume on ${sessionKey}: the cut turn ${cut === "aborted" ? "was stopped" : cut === "tool_running" ? "has a tool running, so the resume waits for it" : "had ended"}`,
+    );
+  }
   const runAgent = async () => {
     try {
       return await agentCommandFromIngress(commandInput, defaultRuntime, deps);
     } finally {
       runSettled = true;
+      unsubscribeVoiceTools?.();
+      liveVoiceRun?.release();
     }
   };
 
