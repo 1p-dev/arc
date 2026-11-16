@@ -66,15 +66,15 @@ describe("resolveRecordingTranscriber", () => {
     } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
     // SECOND's file default, placed: the adapter reads the default when the clip is transcribed. A placed row is
-    // allowed too (test-utils/kind-lists.ts), so it is chosen on purpose.
-    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND, onPurpose: true });
+    // allowed too (test-utils/kind-lists.ts).
+    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND, allowed: true });
     await placeKindRowsFromConfig({
       tools: { media: { audio: { models: [{ provider: SECOND, model: "a-private-model" }] } } },
     } as PlayerOneConfig);
     expect(resolveRecordingTranscriber({}, deps())).toEqual({
       provider: SECOND,
       model: "a-private-model",
-      onPurpose: true,
+      allowed: true,
     });
   });
 
@@ -93,18 +93,18 @@ describe("resolveRecordingTranscriber", () => {
       tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }, { provider: FIRST }] } } },
     } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
-    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST, onPurpose: true });
+    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST, allowed: true });
   });
 
-  it("marks a row the operator allowed as chosen on purpose, so a kept-out key may transcribe it, and no other row", () => {
-    expect(resolveRecordingTranscribers({}, deps()).every((row) => row.onPurpose === undefined)).toBe(true);
+  it("marks a row the operator allowed, so a kept-out key that cannot bill may transcribe it, and no other row", () => {
+    expect(resolveRecordingTranscribers({}, deps()).every((row) => row.allowed === undefined)).toBe(true);
     const key = transcriptionKindOrder({}, deps()).candidates.find((row) => row.provider === SECOND)?.key ?? "";
     const chain = resolveRecordingTranscribers(
       {},
       deps({ stored: () => ({ routable: [], notRoutable: [], allowed: [key] }) }),
     );
-    expect(chain.find((row) => row.provider === SECOND)).toMatchObject({ onPurpose: true });
-    expect(chain.find((row) => row.provider === FIRST)?.onPurpose).toBeUndefined();
+    expect(chain.find((row) => row.provider === SECOND)).toMatchObject({ allowed: true });
+    expect(chain.find((row) => row.provider === FIRST)?.allowed).toBeUndefined();
   });
 
   // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
@@ -122,10 +122,10 @@ describe("resolveRecordingTranscriber", () => {
     expect(transcriptionKindOrder({}, heldDeps).notRoutable.find((state) => state.row.key === key)).toMatchObject({
       needsOk: true,
     });
-    // Once the key is allowed for transcription, the allowed row is first and chosen on purpose.
+    // Once the key is allowed for transcription, the allowed row is first.
     expect(resolveRecordingTranscriber({}, deps({ stored, authStore: keyStore("routable") }))).toMatchObject({
       provider: SECOND,
-      onPurpose: true,
+      allowed: true,
     });
   });
 
@@ -168,7 +168,7 @@ describe("resolveRecordingTranscriber", () => {
     expect(resolveRecordingTranscriber(cfg, platformChosen)).toEqual({
       provider: SECOND,
       model: "fast",
-      onPurpose: true,
+      allowed: true,
     });
   });
 
@@ -181,7 +181,7 @@ describe("resolveRecordingTranscriber", () => {
     expect(resolveRecordingTranscriber({}, alsoConnected)).toEqual({ provider: SECOND });
     const picked = { tools: { media: { audio: { models: [{ provider: FIRST }] } } } } as PlayerOneConfig;
     await placeKindRowsFromConfig(picked);
-    expect(resolveRecordingTranscriber(picked, alsoConnected)).toEqual({ provider: FIRST, onPurpose: true });
+    expect(resolveRecordingTranscriber(picked, alsoConnected)).toEqual({ provider: FIRST, allowed: true });
   });
 
   it("takes the only connected provider that transcribes", () => {
@@ -237,7 +237,7 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
       picked,
       deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }),
     );
-    expect(chain).toEqual([{ provider: FIRST, onPurpose: true }, { provider: SECOND }]);
+    expect(chain).toEqual([{ provider: FIRST, allowed: true }, { provider: SECOND }]);
   });
 
   it("without the platform's key the operator's providers follow their provider order", () => {

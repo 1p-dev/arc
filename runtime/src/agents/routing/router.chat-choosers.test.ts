@@ -136,13 +136,16 @@ describe("a pick by need asks the rule on the job's own account", () => {
     expect(route.needPick?.source).toBe("catalogue");
   });
 
-  it("picks a model the operator allowed on a kept-out key, and only that model", () => {
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
+  it("never picks a model the operator allowed on a kept-out key that bills, and picks it once the key is allowed for chat", () => {
     arrange(accounts(API_KEPT_OUT));
     setModelSwitch("chat", MINI, "always");
     flushRouterCaches();
     prime();
+    expect(chainOf(job({ provider: API, model: "l7-flagship" }))).toEqual([FLAGSHIP]);
+    arrange(accounts({ accountPlace: { [`${API}:work`]: "routable", [`${API}:home`]: "routable" } }));
     const route = job({ provider: API, model: "l7-flagship" });
-    expect(chainOf(route)).toEqual([MINI]);
+    expect(chainOf(route)[0]).toBe(MINI);
     expect(route.needPick?.source).toBe("catalogue");
   });
 
@@ -263,7 +266,7 @@ describe("a route written for one chat or one activation asks the rule", () => {
 });
 
 describe("the implicit default asks the rule for each provider's lead", () => {
-  it("leads a kept-out provider with the model the operator allowed when its flagship is not", () => {
+  it("never leads a kept-out provider whose keys bill with a model the operator allowed, until a key is allowed for chat", () => {
     const cfg = {
       models: { providers: { [API]: { models: [{ id: "l7-flagship", recommended: true }, { id: "l7-mini" }] } } },
     } as unknown as PlayerOneConfig;
@@ -272,9 +275,11 @@ describe("the implicit default asks the rule for each provider's lead", () => {
     flushRouterCaches();
     prime();
     const route = resolveRoute({ cfg, context: {} });
-    expect(chainOf(route)).toContain(MINI);
+    expect(chainOf(route)).not.toContain(MINI);
     expect(chainOf(route)).not.toContain(FLAGSHIP);
     expect(route.dropped).toContainEqual({ ref: FLAGSHIP, reason: "account_not_routable" });
+    arrange(accounts({ accountPlace: { [`${API}:work`]: "routable", [`${API}:home`]: "not_routable" } }));
+    expect(chainOf(resolveRoute({ cfg, context: {} }))).toContain(FLAGSHIP);
   });
 });
 
@@ -290,10 +295,13 @@ describe("an agent's own chain (a rule on the agent) asks the same rule as the d
     expect(before.source).toBe("rule");
     expect(chainOf(before)).toEqual([STRONG]);
     expect(before.dropped).toEqual([{ ref: FLAGSHIP, reason: "account_not_routable", wasPrimary: true }]);
-    // Adding a kept-out model to a chain allows it, as Agent Models and an approved card do: the operator's pick.
+    // Allowing the model alone is not the yes for a key that bills (Frank, 2026-11-16): it waits for the operator's
+    // OK, and runs once its key is allowed for chat (which allowing it on Agent Models now does as well).
     setModelSwitch("chat", FLAGSHIP, "always");
     flushRouterCaches();
     prime();
+    expect(chainOf(forHelper())).toEqual([STRONG]);
+    arrange(accounts({ accountPlace: { [`${API}:work`]: "routable", [`${API}:home`]: "not_routable" } }), agentRule([FLAGSHIP, STRONG]));
     expect(chainOf(forHelper())).toEqual([FLAGSHIP, STRONG]);
   });
 

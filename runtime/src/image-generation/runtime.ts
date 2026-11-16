@@ -8,6 +8,7 @@ import {
   isProviderSwitchedOff,
   type ProviderAccessReason,
   resolveProviderAccess,
+  rowUse,
 } from "../agents/providers/provider-access.js";
 import { describeKindDrop, isTurnedOff, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { productionKindSources } from "../agents/routing/kind-sources.js";
@@ -46,8 +47,10 @@ async function resolveAdapterConnection(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   authStore?: AuthProfileStore;
-  /** The call named the model, or the operator allowed it: an account kept out of making images may serve it. */
+  /** The call named the model: an account kept out of making images may serve it. */
   onPurpose: boolean;
+  /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<{ ok: true; connection?: ImageGenerationConnection } | { ok: false; error: string }> {
   if ((params.provider.auth ?? "connection") !== "connection") {
     // An adapter on a sign-in or on no credential takes no key from the seam, but the provider's switch holds for it,
@@ -62,9 +65,7 @@ async function resolveAdapterConnection(params: {
       provider: params.provider.id,
       cfg: params.cfg,
       agentDir: params.agentDir,
-      kind: "image-generation",
-      onPurpose: params.onPurpose,
-      automatic: !params.onPurpose,
+      ...rowUse("image-generation", { named: params.onPurpose, allowed: params.allowed }),
     },
     accessDeps(params.authStore),
   );
@@ -464,6 +465,10 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       return parsed ? [imageModelKey(parsed)] : [];
     }),
   );
+  // The model the call named is on purpose: any account may serve it. A row the operator allowed is the list's own
+  // choice, and its kept-out account serves it only if it cannot bill (resolveAdapterConnection).
+  const namedRef = parseModelRef(params.modelOverride);
+  const namedKey = namedRef ? imageModelKey(namedRef) : undefined;
   // An ignored model is off, chosen on purpose or not, and so is one the operator turned off for making images.
   const sources = params.kind?.sources ?? productionKindSources("image-generation");
   const ignored = sources.ignored();
@@ -501,7 +506,8 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       cfg: params.cfg,
       agentDir: params.agentDir,
       authStore: params.authStore,
-      onPurpose: onPurpose.has(imageModelKey(candidate)),
+      onPurpose: namedKey !== undefined && namedKey === imageModelKey(candidate),
+      allowed: onPurpose.has(imageModelKey(candidate)),
     });
     if (!resolved.ok) {
       attempts.push({ provider: candidate.provider, model: candidate.model, error: resolved.error });

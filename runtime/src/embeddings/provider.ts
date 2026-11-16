@@ -1,4 +1,4 @@
-import type { ProviderAccessUse } from "../agents/providers/provider-access.js";
+import { type ProviderAccessUse, rowUse } from "../agents/providers/provider-access.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { RemoteEmbeddingProviderId } from "./catalogue.js";
@@ -125,8 +125,7 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
         outputDimensionality: offeredDimensions(target.provider, target.model, options.outputDimensionality),
       };
       // The operator allowed the row: it is used by itself whatever its account's place, so chosen on purpose.
-      const onPurpose = state.decidedBy === "allowed";
-      const result = await attempt(target.provider, using, { kind: "embedding", onPurpose, automatic: !onPurpose });
+      const result = await attempt(target.provider, using, rowUse("embedding", { named: false, allowed: state.decidedBy === "allowed" }));
       if (result.ok) {
         return { ...result.created, requestedProvider };
       }

@@ -34,6 +34,8 @@ export async function resolveMediaConnection(params: {
    * the kind's list chose it, and a provider with every account kept out is refused (`kept-out`), never billed.
    */
   onPurpose?: boolean;
+  /** The list chose a row the operator allowed: a kept-out account serves it only if it cannot bill (Frank, 2026-11-16). */
+  allowed?: boolean;
 }): Promise<MediaConnection> {
   const pinned = params.entry.profile?.trim() || undefined;
   const access = await resolveProviderAccess({
@@ -46,7 +48,7 @@ export async function resolveMediaConnection(params: {
     kind: params.kind,
     // An account the entry pins is the operator's on purpose, whatever its place for the kind; a row the list chose
     // by itself is automatic.
-    ...(pinned || params.onPurpose ? { onPurpose: true } : { automatic: true }),
+    ...(pinned || params.onPurpose ? { onPurpose: true } : { automatic: true, ...(params.allowed ? { allowed: true } : {}) }),
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.

@@ -521,8 +521,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const { stt, tts } = await resolveVoiceCallConnections({
         sttProvider: resolvedSttProvider,
         ttsProvider: resolvedTtsProvider,
-        sttUse: liveCallUse(sttAutomatic),
-        ttsUse: liveCallUse(ttsAutomatic),
+        sttUse: liveCallUse(sttAutomatic, inferred.allowed === true),
+        ttsUse: liveCallUse(ttsAutomatic, inferred.allowed === true),
         // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
         sttCredentialId: realtime ? undefined : requestedSttCredentialId,
         ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,

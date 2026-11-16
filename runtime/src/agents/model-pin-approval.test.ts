@@ -137,8 +137,23 @@ describe("an agent's pin to a model of an account kept out of chat", () => {
     expect(resolveAgentNotRoutablePinRefusal({ provider: "anthropic", model: "opus" })).toBeNull();
   });
 
-  it("admits a model the operator allowed one by one, with no grant to spend", () => {
+  // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. An
+  // allowed model on a key that bills and was never allowed for chat waits for that yes, so an agent's pin asks.
+  it("asks for a model the operator allowed while its key bills and was never allowed for chat", () => {
     setModelSwitch("chat", "openai/gpt-6", "always");
+    expect(resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" })).toMatchObject({
+      kind: "MODEL_NOT_ROUTABLE",
+      candidate: "openai/gpt-6",
+    });
+  });
+
+  it("admits a model the operator allowed once its key is allowed for chat, with no grant to spend", () => {
+    setModelSwitch("chat", "openai/gpt-6", "always");
+    saveAuthProfileStore({
+      version: 1,
+      profiles: { "openai:key": { type: "api_key", provider: "openai", key: "sk-o" } }, // secret-scan-ok
+      accountPlace: { "openai:key": "routable" },
+    });
     expect(resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" })).toBeNull();
     expect(spendAgentNotRoutablePinGrant({ provider: "openai", model: "gpt-6" })).toBe(true);
   });

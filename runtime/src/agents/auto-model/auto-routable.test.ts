@@ -134,7 +134,7 @@ describe("Auto chooses and pins only what the rule lets run by itself", () => {
     expect(picks.pinned?.startsWith(`${OTHER_PROVIDER}/`)).toBe(true);
   });
 
-  it("never offers or pins a favourite the operator blocked, and offers one they allowed on a kept-out account", async () => {
+  it("never offers or pins a favourite the operator blocked, nor one they allowed on a kept-out key that bills", async () => {
     arrange(accounts());
     setModelSwitch("chat", FAVOURITE, "never");
     flushRouterCaches();
@@ -142,8 +142,15 @@ describe("Auto chooses and pins only what the rule lets run by itself", () => {
     expect(picks.offered).not.toContain(FAVOURITE);
     expect(picks.pinned).not.toBe(FAVOURITE);
 
+    // Frank, 2026-11-16: an allowed model whose key bills and was never allowed for chat waits for the operator's OK.
     arrange(accounts({ accountPlace: { "anthropic:work": "not_routable" } }));
     setModelSwitch("chat", FAVOURITE, "always");
+    flushRouterCaches();
+    picks = await autoPicks();
+    expect(picks.offered).not.toContain(FAVOURITE);
+
+    // Allowed for chat, the key is the operator's yes: Auto offers and pins the favourite again.
+    arrange(accounts({ accountPlace: { "anthropic:work": "routable" } }));
     flushRouterCaches();
     picks = await autoPicks();
     expect(picks.offered).toContain(FAVOURITE);

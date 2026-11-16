@@ -6,6 +6,7 @@ import {
   type ProviderAccessUse,
   type ProviderAccount,
   resolveProviderAccess,
+  rowUse,
 } from "../agents/providers/provider-access.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import {
@@ -327,8 +328,7 @@ function accountUse(
   const key = `${target.provider}/${target.model}`;
   const allowed =
     !named && judgementKindOrder(deps).routable.some((state) => state.row.key === key && state.decidedBy === "allowed");
-  const onPurpose = named || allowed;
-  return { kind: "judgement", onPurpose, automatic: !onPurpose };
+  return rowUse("judgement", { named, allowed });
 }
 
 /** Whether a model id is one the catalogue lists as an opt-in, usable or not. */

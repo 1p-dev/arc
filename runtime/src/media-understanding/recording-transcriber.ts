@@ -63,10 +63,11 @@ import type { MediaUnderstandingProvider } from "./types.js";
  */
 
 /**
- * One provider a recording may go to. `onPurpose`: the operator allowed its row for transcription, so an account kept
- * out of the kind serves it; without it the list chose it by itself, and a kept-out account never does.
+ * One provider a recording may go to, which the list chose. `allowed`: the operator allowed its row for transcription,
+ * so an account kept out of the kind serves it when it cannot bill (Frank, 2026-11-16: allowing a model is not the
+ * yes for an account that bills); without it a kept-out account never does.
  */
-export type RecordingTranscriber = { provider: string; model?: string; onPurpose?: true };
+export type RecordingTranscriber = { provider: string; model?: string; allowed?: true };
 
 export type RecordingTranscriberDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
@@ -157,7 +158,7 @@ export function resolveRecordingTranscribers(
   );
   return order.candidates.map((row) => {
     const parts = splitKindKey(row.key);
-    const onPurpose = allowed.has(row.key) ? { onPurpose: true as const } : {};
+    const onPurpose = allowed.has(row.key) ? { allowed: true as const } : {};
     // A row the operator placed with a model of its own names it. A default row, and a placed row that is the provider's
     // catalogue default (what an old entry that named no model was read as), leave the model to the adapter, which
     // reads the default when the clip is transcribed.

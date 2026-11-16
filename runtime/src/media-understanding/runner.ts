@@ -438,8 +438,10 @@ async function runAttachmentEntries(params: {
   providerRegistry: ProviderRegistry;
   cache: MediaAttachmentCache;
   entries: MediaUnderstandingModelConfig[];
-  /** The entries chosen on purpose (the operator wrote them, or allowed their model for the kind). */
+  /** The entries chosen on purpose: the operator wrote them. */
   onPurposeEntries?: ReadonlySet<MediaUnderstandingModelConfig>;
+  /** The list's rows the operator allowed for the kind: a kept-out account serves one only if it cannot bill. */
+  allowedEntries?: ReadonlySet<MediaUnderstandingModelConfig>;
   /** The entries whose model is turned off for the kind, each with its refusal: skipped, never run. */
   turnedOff?: ReadonlyMap<MediaUnderstandingModelConfig, string>;
   config?: MediaUnderstandingConfig;
@@ -479,6 +481,7 @@ async function runAttachmentEntries(params: {
               providerRegistry: params.providerRegistry,
               config: params.config,
               onPurpose: params.onPurposeEntries?.has(entry) === true,
+              allowed: params.allowedEntries?.has(entry) === true,
             });
       if (result) {
         const decision = buildModelDecision({ entry, entryType, outcome: "success" });
@@ -641,9 +644,10 @@ export async function runCapability(params: {
         !configuredProviders.has(normalizeMediaProviderId(entry.provider ?? "")),
     ),
   ];
-  // Who chose each entry: one the operator wrote, or a list row they allowed for the kind, is chosen on purpose and
-  // may run on an account kept out of the kind; the list's other rows never do (the account picks refuse).
-  const onPurposeEntries = new Set<MediaUnderstandingModelConfig>([...configured, ...auto.onPurpose]);
+  // Who chose each entry: one the operator wrote is chosen on purpose and may run on an account kept out of the kind. A
+  // list row they allowed runs on one only if it cannot bill (Frank, 2026-11-16); the list's other rows never do.
+  const onPurposeEntries = new Set<MediaUnderstandingModelConfig>(configured);
+  const allowedEntries = auto.onPurpose;
   if (resolvedEntries.length === 0) {
     return {
       outputs: [],
@@ -668,6 +672,7 @@ export async function runCapability(params: {
       cache: params.attachments,
       entries: resolvedEntries,
       onPurposeEntries,
+      allowedEntries,
       turnedOff,
       config,
     });

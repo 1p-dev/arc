@@ -175,6 +175,7 @@ async function runPdfPrompt(params: {
         authStorage,
         kind: "pdf-reading",
         onPurpose: attempt.onPurpose,
+        allowed: attempt.allowed === true,
       });
 
       if (providerSupportsNativePdf(provider)) {

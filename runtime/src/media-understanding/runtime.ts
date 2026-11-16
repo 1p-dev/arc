@@ -168,11 +168,10 @@ export async function transcribeAudioFileWithProvider(params: {
   provider: string;
   model?: string;
   language?: string;
-  /**
-   * The operator allowed this row for transcription (`RecordingTranscriber.onPurpose`), or the caller named the
-   * provider on purpose: an account kept out of the kind may serve it. Absent: chosen by itself.
-   */
+  /** The caller named the provider on purpose: an account kept out of the kind may serve it. Absent: chosen by itself. */
   onPurpose?: boolean;
+  /** The operator allowed this row for transcription (`RecordingTranscriber.allowed`): a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<RunMediaUnderstandingFileResult> {
   const ctx = buildFileContext(params);
   const attachments = normalizeMediaAttachments(ctx);
@@ -202,6 +201,7 @@ export async function transcribeAudioFileWithProvider(params: {
       providerRegistry,
       config: params.cfg.tools?.media?.audio,
       onPurpose: params.onPurpose === true,
+      allowed: params.allowed === true,
     });
     const text = output?.text?.trim();
     return {

@@ -138,8 +138,8 @@ async function runImagePrompt(params: {
     agentDir: params.agentDir,
     // The kind the description provider's key pick names (media-understanding's image.ts).
     kind: "image-description",
-    // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
-    // on a key kept out of describing images.
+    // The model the call named is chosen on purpose; one the operator allowed runs on a key kept out of describing
+    // images only if it cannot bill; the list's other rows never run on one.
     onPurpose: allowedRowsOf(mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir })),
     run: async (provider, modelId, attempt) => {
       const chosenOnPurpose = attempt.onPurpose;
@@ -165,6 +165,7 @@ async function runImagePrompt(params: {
           cfg: providerCfg,
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -185,6 +186,7 @@ async function runImagePrompt(params: {
           cfg: providerCfg,
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         return { text: described.text, provider, model: described.model ?? modelId };
       }
@@ -203,6 +205,7 @@ async function runImagePrompt(params: {
           cfg: providerCfg,
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
+          ...(attempt.allowed ? { allowed: true } : {}),
         });
         parts.push(`Image ${index + 1}:\n${described.text.trim()}`);
       }

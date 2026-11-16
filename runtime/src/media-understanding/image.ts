@@ -34,6 +34,7 @@ async function resolveImageRuntime(params: {
   profile?: string;
   preferredProfile?: string;
   onPurpose?: boolean;
+  allowed?: boolean;
 }): Promise<{ apiKey: string | undefined; model: Model<Api> }> {
   await ensurePlayerOneModelsJson(params.cfg, params.agentDir);
   const { discoverAuthStorage, discoverModels } = await loadPiModelDiscoveryRuntime();
@@ -56,7 +57,8 @@ async function resolveImageRuntime(params: {
     profileId: params.profile,
     preferredProfile: params.preferredProfile,
     routableFor: "image-description",
-    use: params.onPurpose ? "on-purpose" : "automatic",
+    // A model the operator allowed, which the list chose, takes a kept-out account only if it cannot bill.
+    use: params.onPurpose ? "on-purpose" : params.allowed ? "allowed" : "automatic",
   });
   // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs
   // the request itself.
@@ -132,6 +134,7 @@ export async function describeImageWithModel(params: ImageDescriptionRequest): P
     profile: params.profile,
     preferredProfile: params.preferredProfile,
     ...(params.onPurpose ? { onPurpose: true } : {}),
+    ...(params.allowed ? { allowed: true } : {}),
     agentDir: params.agentDir,
     cfg: params.cfg,
   });

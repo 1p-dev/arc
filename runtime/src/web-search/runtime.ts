@@ -4,6 +4,7 @@ import {
   providerAccessStatus,
   type ProviderAccessReason,
   type ProviderAccessUse,
+  rowUse,
 } from "../agents/providers/provider-access.js";
 import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -233,8 +234,10 @@ async function attemptSearch(params: {
   definition: WebSearchProviderToolDefinition;
   config?: PlayerOneConfig;
   args: Record<string, unknown>;
-  /** The call named the provider, or the operator allowed its row: a key kept out of web search may serve it. */
+  /** The call named the provider: a key kept out of web search may serve it. */
   onPurpose: boolean;
+  /** The operator allowed its row, which the list chose: a key kept out of web search serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<SearchAttempt> {
   const { provider, definition, config, args } = params;
   try {
@@ -242,7 +245,7 @@ async function attemptSearch(params: {
       return { ok: true, result: await definition.execute(args) };
     }
     // The account is chosen for web search: a key kept out of it never serves a provider the list chose by itself.
-    const use: ProviderAccessUse = { kind: "web-search", onPurpose: params.onPurpose, automatic: !params.onPurpose };
+    const use: ProviderAccessUse = rowUse("web-search", { named: params.onPurpose, allowed: params.allowed });
     const resolved = await resolveWebToolConnection({
       tool: `web_search (${provider.id})`,
       provider: provider.connection,
@@ -273,8 +276,10 @@ function withFailover(params: {
   candidates: ReadonlyArray<{
     provider: PluginWebSearchProviderEntry;
     definition?: WebSearchProviderToolDefinition;
-    /** Named by the call, or allowed by the operator: chosen on purpose. */
+    /** Named by the call: chosen on purpose. */
     onPurpose: boolean;
+    /** Allowed by the operator, and chosen by the list: a kept-out key serves it only if it cannot bill. */
+    allowed?: boolean;
   }>;
   create: (provider: PluginWebSearchProviderEntry) => WebSearchProviderToolDefinition | null;
   head: WebSearchProviderToolDefinition;
@@ -294,7 +299,14 @@ function withFailover(params: {
       for (const entry of candidates) {
         const definition = (entry.definition ??= create(entry.provider) ?? undefined);
         const attempt: SearchAttempt = definition
-          ? await attemptSearch({ provider: entry.provider, definition, config, args, onPurpose: entry.onPurpose })
+          ? await attemptSearch({
+              provider: entry.provider,
+              definition,
+              config,
+              args,
+              onPurpose: entry.onPurpose,
+              allowed: entry.allowed,
+            })
           : { ok: false, reason: "it has no search tool here" };
         if (attempt.ok) {
           const keyless = !entry.provider.connection;
@@ -367,7 +379,8 @@ export function resolveWebSearchDefinition(
     if (!lead || !head) {
       return null;
     }
-    // The rows the operator allowed: used by themselves whatever their account's place, so chosen on purpose.
+    // The rows the operator allowed: used by themselves above a kept-out account that cannot bill; one that bills needs
+    // its own yes for web search (the seam's `allowed`).
     const allowed = new Set(
       order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
     );
@@ -376,7 +389,8 @@ export function resolveWebSearchDefinition(
       definition: withFailover({
         candidates: chain.map((provider) => ({
           provider,
-          onPurpose: named !== undefined || allowed.has(provider.id),
+          onPurpose: named !== undefined,
+          allowed: named === undefined && allowed.has(provider.id),
           ...(provider === lead ? { definition: head } : {}),
         })),
         create,

@@ -11,9 +11,11 @@ import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resol
 import { setModelSwitch, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 // The routing experience: a model the operator ALLOWED one by one is used
-// automatically although its account is kept out of chat, and a model they
-// BLOCKED on a subscription never is. Real provider ids, so the account kinds
-// are the shipped catalogue's: a Claude sign-in is a subscription and a key bills per token.
+// automatically although its account is kept out of chat, as long as that
+// account cannot bill; one on a kept-out key waits for the operator's OK until
+// the key is allowed for chat (Frank, 2026-11-16). A model they BLOCKED on a
+// subscription never is. Real provider ids, so the account kinds are the
+// shipped catalogue's: a Claude sign-in is a subscription and a key bills per token.
 
 const HOUR = 60 * 60 * 1000;
 
@@ -100,23 +102,28 @@ describe("the router reads which accounts may be picked by themselves", () => {
     flushRouterCaches();
   });
 
-  it("leads the implicit default with a kept-out provider's flagship only when the operator allowed it", () => {
+  it("never leads the implicit default with a kept-out key's flagship the operator allowed, until the key is allowed for chat", () => {
     arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
     setModelSwitch("chat", "openai/flag-o", "always");
     flushRouterCaches();
     prime();
+    const held = resolveRoute({ cfg: {}, context: {} });
+    expect(chainOf(held)).toEqual(["anthropic/flag-a"]);
+    expect(held.dropped).toContainEqual({ ref: "openai/flag-o", reason: "account_not_routable" });
+    arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(route)).toEqual(["anthropic/flag-a", "openai/flag-o"]);
     expect(route.dropped).toEqual([{ ref: "google/flag-g", reason: "account_not_routable" }]);
   });
 
-  it("keeps an allowed model of a kept-out account in a chain the operator wrote, and drops its neighbour", () => {
-    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }), {
-      default: { models: ["openai/flag-o", "google/flag-g", "anthropic/flag-a"] },
-    });
+  it("drops an allowed model of a kept-out key from a chain the operator wrote, and keeps it once the key is allowed", () => {
+    const table = { default: { models: ["openai/flag-o", "google/flag-g", "anthropic/flag-a"] } };
+    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }), table);
     setModelSwitch("chat", "google/flag-g", "always");
     flushRouterCaches();
     prime();
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
+    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "routable" } }), table);
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(route)).toEqual(["google/flag-g", "anthropic/flag-a"]);
     expect(route.dropped).toEqual([{ ref: "openai/flag-o", reason: "account_not_routable", wasPrimary: true }]);
@@ -132,39 +139,45 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(route.dropped).toEqual([{ ref: "anthropic/flag-a", reason: "model_not_routable", wasPrimary: true }]);
   });
 
-  it("answers allowed before the account and the account before blocked, for one model", () => {
-    // google is kept out; a model that is both blocked and allowed cannot exist (one switch), so allowed alone wins here.
-    arrange(store({ accountPlace: { "google:key": "not_routable" } }), {
-      default: { models: ["google/flag-g", "anthropic/flag-a"] },
-    });
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
-    setModelSwitch("chat", "google/flag-g", "always");
+  it("answers allowed before the account and the account before blocked, for one model on a plan kept out of chat", () => {
+    // The Claude sign-in alone, kept out of chat: in the plan, so allowing a model lifts it. A model that is both
+    // blocked and allowed cannot exist (one switch), so allowed alone wins here.
+    const signIn = store().profiles["anthropic:max"];
+    arrange(
+      { version: 1, profiles: { "anthropic:max": signIn, "google:key": store().profiles["google:key"] }, accountPlace: { "anthropic:max": "not_routable" } },
+      { default: { models: ["anthropic/flag-a", "google/flag-g"] } },
+    );
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
+    setModelSwitch("chat", "anthropic/flag-a", "always");
     flushRouterCaches();
     prime();
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g", "anthropic/flag-a"]);
-    setModelSwitch("chat", "google/flag-g", "never");
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "google/flag-g"]);
+    setModelSwitch("chat", "anthropic/flag-a", "never");
     flushRouterCaches();
     prime();
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
   });
 
-  it("offers Auto the allowed model of a kept-out provider, and only that model", () => {
+  it("never offers Auto an allowed model of a kept-out key, and offers it once the key is allowed for chat", () => {
+    const offered = () => {
+      const auto = autoProvidersInRoutingOrder({});
+      return autoModelChoices({
+        providers: auto.providers,
+        routable: auto.routable,
+        ignored: new Set(),
+        kindOf: () => undefined,
+        rowsOf: (provider) => [autoRow(provider, "flag-o"), autoRow(provider, "other")],
+      }).flatMap((choice) => choice.rows.map((row) => `${row.provider}/${row.id}`));
+    };
     arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
     setModelSwitch("chat", "openai/flag-o", "always");
     flushRouterCaches();
     prime();
-    const auto = autoProvidersInRoutingOrder({});
-    const choices = autoModelChoices({
-      providers: auto.providers,
-      routable: auto.routable,
-      ignored: new Set(),
-      kindOf: () => undefined,
-      rowsOf: (provider) => [autoRow(provider, "flag-o"), autoRow(provider, "other")],
-    });
-    const keys = choices.flatMap((choice) => choice.rows.map((row) => `${row.provider}/${row.id}`));
-    expect(keys).toContain("openai/flag-o");
-    expect(keys).not.toContain("openai/other");
-    expect(keys).not.toContain("google/flag-o");
-    expect(keys).toContain("anthropic/other");
+    const held = offered();
+    expect(held).not.toContain("openai/flag-o");
+    expect(held).not.toContain("google/flag-o");
+    expect(held).toContain("anthropic/other");
+    arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
+    expect(offered()).toContain("openai/flag-o");
   });
 });

@@ -2088,7 +2088,7 @@ export async function runWithImageModelFallback<T>(params: {
    * on a kept-out key. `run` is told which, for the call's own key pick.
    */
   onPurpose?: (provider: string, model: string) => boolean;
-  run: (provider: string, model: string, attempt: { onPurpose: boolean }) => Promise<T>;
+  run: (provider: string, model: string, attempt: { onPurpose: boolean; allowed?: boolean }) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
   const candidates = resolveImageFallbackCandidates({
@@ -2114,16 +2114,17 @@ export async function runWithImageModelFallback<T>(params: {
       lastError = new Error(error);
       continue;
     }
-    const onPurpose =
-      (i === 0 && Boolean(params.modelOverride?.trim())) ||
-      params.onPurpose?.(candidate.provider, candidate.model) === true;
+    // The model the call names is on purpose. One the operator allowed is the list's own choice: a kept-out account
+    // serves it only if it cannot bill (Frank, 2026-11-16).
+    const onPurpose = i === 0 && Boolean(params.modelOverride?.trim());
+    const allowed = !onPurpose && params.onPurpose?.(candidate.provider, candidate.model) === true;
     const ordered = authStore
       ? resolveAuthProfileOrderForUse({
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
           routableFor: params.kind,
-          use: onPurpose ? "on-purpose" : "automatic",
+          use: onPurpose ? "on-purpose" : allowed ? "allowed" : "automatic",
         })
       : { order: [] };
     if (ordered.refused) {
@@ -2148,7 +2149,7 @@ export async function runWithImageModelFallback<T>(params: {
       continue;
     }
     const attemptRun = await runFallbackAttempt({
-      run: (provider, model) => params.run(provider, model, { onPurpose }),
+      run: (provider, model) => params.run(provider, model, { onPurpose, ...(allowed ? { allowed: true } : {}) }),
       ...candidate,
       attempts,
     });

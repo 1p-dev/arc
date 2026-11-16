@@ -212,10 +212,14 @@ function requireLiveCallEndpoint(connection: VoiceConnection): VoiceConnection {
  * and `automatic` when the Live calls list chose the provider by itself, so a
  * key kept out of live calls never serves it. A provider named on purpose (a
  * request, an agent's own voice, fast voice, the call a reconnect or the
- * voice-bot's start continues) may take one when no other key can serve.
+ * voice-bot's start continues) may take one when no other key can serve. A
+ * row the operator allowed, which the list chose, takes a kept-out key only
+ * if that key cannot bill (`allowed`).
  */
-export function liveCallUse(automatic: boolean): ProviderAccessUse {
-  return { kind: "live-voice", automatic, onPurpose: !automatic };
+export function liveCallUse(automatic: boolean, allowed = false): ProviderAccessUse {
+  return automatic
+    ? { kind: "live-voice", automatic: true, onPurpose: false, ...(allowed ? { allowed: true } : {}) }
+    : { kind: "live-voice", automatic: false, onPurpose: true };
 }
 
 /** The connection each direction of a live call runs on; a direction not asked for is absent. */

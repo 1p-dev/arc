@@ -64,12 +64,17 @@ describe("the Reading PDFs list", () => {
       kept: { drop: "account_not_routable" },
       decidedBy: "account",
     });
-    // An allowed model is read on its key all the same.
-    const allowed = order({
-      connected: ["anthropic", "openai"],
-      authStore: accounts,
-      stored: { routable: [], notRoutable: [], allowed: [chainRow("openai")] },
-    });
+    // An allowed model on the key waits for the operator's OK while the key bills and was never allowed for reading
+    // PDFs (Frank, 2026-11-16), and is read on it once the key is.
+    const stored = { routable: [], notRoutable: [], allowed: [chainRow("openai")] };
+    const held = order({ connected: ["anthropic", "openai"], authStore: accounts, stored });
+    expect(held.candidates.map((row) => row.provider)).toEqual(["anthropic"]);
+    expect(held.notRoutable.find((state) => state.row.key === chainRow("openai"))).toMatchObject({ needsOk: true });
+    const placed = store(
+      { "anthropic:max": plan("anthropic"), "openai:key": key("openai") },
+      { accountKindPlaces: { "openai:key": { places: { "pdf-reading": "routable" } } } },
+    );
+    const allowed = order({ connected: ["anthropic", "openai"], authStore: placed, stored });
     expect(allowed.candidates.map((row) => row.provider)).toEqual(expect.arrayContaining(["anthropic", "openai"]));
   });
 

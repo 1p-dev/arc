@@ -61,8 +61,13 @@ export function speechProvidersForVoice(voiceId: string): string[] {
 
 export type InferredVoiceProvider = {
   provider: string | undefined;
-  /** The Live calls list chose it by itself, on a row the operator did not allow: its account is chosen for live calls. */
+  /** The Live calls list chose it by itself: its account is chosen for live calls. */
   automatic: boolean;
+  /**
+   * The list chose a row the operator allowed: a key kept out of live calls serves it only if it cannot bill
+   * (allowing a model is not the yes for an account that bills; Frank, 2026-11-16).
+   */
+  allowed?: true;
   /** The agent's own voice named it, or the Live calls list chose it. */
   decidedBy: "agent" | "list";
 };
@@ -111,7 +116,8 @@ export function inferVoiceProvider(
   const provider = chooseLiveVoiceProvider(order);
   return {
     provider,
-    automatic: provider !== undefined && !liveVoiceRowAllowed(order, provider),
+    automatic: provider !== undefined,
+    ...(provider !== undefined && liveVoiceRowAllowed(order, provider) ? { allowed: true as const } : {}),
     decidedBy: "list",
   };
 }

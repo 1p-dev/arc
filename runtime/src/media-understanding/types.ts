@@ -90,10 +90,12 @@ export type ImageDescriptionRequest = {
   profile?: string;
   preferredProfile?: string;
   /**
-   * The call named the model, or the operator allowed it: an account kept out of describing images may serve it.
-   * Absent: Player One chose the model by itself, and a provider with no account used automatically refuses.
+   * The call named the model: an account kept out of describing images may serve it. Absent: Player One chose the
+   * model by itself, and a provider with no account used automatically refuses.
    */
   onPurpose?: boolean;
+  /** The operator allowed the model, which the list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
   model: string;
@@ -117,6 +119,8 @@ export type ImagesDescriptionRequest = {
   preferredProfile?: string;
   /** As `ImageDescriptionRequest.onPurpose`. */
   onPurpose?: boolean;
+  /** As `ImageDescriptionRequest.allowed`. */
+  allowed?: boolean;
   agentDir: string;
   cfg: import("../config/config.js").PlayerOneConfig;
 };

@@ -129,9 +129,12 @@ export function resolveProviderAccountRoutability(params: {
  * Who chose the account's provider (Frank, 2026-11-14: "any other part of the
  * automatic system cannot use non-routable models by its own choice"):
  * `automatic`, Player One by itself from a kind's list; `on-purpose`, a call
- * that names the model or the account, or a model the operator allowed.
+ * that names the model or the account; `allowed`, a model the operator allowed
+ * that Player One chose by itself, which a kept-out account serves only if it
+ * cannot bill (Frank, 2026-11-16: allowing a model is not the yes for an
+ * account that bills).
  */
-export type AccountUse = "automatic" | "on-purpose";
+export type AccountUse = "automatic" | "on-purpose" | "allowed";
 
 /**
  * A key pick for a kind refused because Player One chose the provider by itself and every account it could take is
@@ -218,6 +221,11 @@ export function partitionRoutableProfiles(params: {
   );
   if (outside.length > 0) {
     return { routable: outside, keptOut };
+  }
+  if (params.use === "allowed") {
+    // A row the operator allowed, chosen by itself: only a kept-out account that cannot bill may serve it.
+    const free = params.order.filter((profileId) => !storedProfileCanBill(params.store, profileId));
+    return free.length > 0 ? { routable: free, keptOut } : { routable: [], keptOut, refused: true };
   }
   if (params.use === "automatic") {
     return { routable: [], keptOut, refused: true };

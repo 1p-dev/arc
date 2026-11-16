@@ -348,8 +348,10 @@ export async function runProviderEntry(params: {
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   config?: MediaUnderstandingConfig;
-  /** The operator wrote this entry, or allowed its model for the kind: an account kept out of the kind may serve it. */
+  /** The operator wrote this entry: an account kept out of the kind may serve it. */
   onPurpose?: boolean;
+  /** The operator allowed its model for the kind, and the list chose it: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<MediaUnderstandingOutput | null> {
   const { entry, capability, cfg } = params;
   const providerIdRaw = entry.provider?.trim();
@@ -392,6 +394,7 @@ export async function runProviderEntry(params: {
       profile: entry.profile,
       preferredProfile: entry.preferredProfile,
       ...(params.onPurpose ? { onPurpose: true } : {}),
+      ...(params.allowed ? { allowed: true } : {}),
       agentDir: params.agentDir,
       cfg: params.cfg,
     };
@@ -433,6 +436,7 @@ export async function runProviderEntry(params: {
       agentDir: params.agentDir,
       kind: "transcription",
       onPurpose: params.onPurpose === true,
+      allowed: params.allowed === true,
     });
     const providerQuery = resolveProviderQuery({
       providerId,
@@ -492,6 +496,7 @@ export async function runProviderEntry(params: {
     agentDir: params.agentDir,
     kind: "video-description",
     onPurpose: params.onPurpose === true,
+    allowed: params.allowed === true,
   });
   const requestedVideoModel = entry.model?.trim();
   const videoModel = requestedVideoModel ? curatedDispatchModelId(providerId, requestedVideoModel) : entry.model;

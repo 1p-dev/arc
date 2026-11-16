@@ -203,7 +203,10 @@ describe("a placed first row, on mai's xAI: a sign-in that cannot make images be
     setActivePluginRegistry(createEmptyPluginRegistry());
   });
 
-  it("stays first and in use after the upgrade, on the sign-in's own place and the key's", () => {
+  // Frank, 2026-11-16: the upgrade carried the placed row as an allowed model while the key was kept out of making
+  // images, and allowing a model is not the yes for an account that bills. It waits for the operator's OK, the
+  // sign-in's row serves meanwhile, and it is first again once the key is allowed for making images.
+  it("waits for the operator's OK after the upgrade, and is first again once the key is allowed for making images", () => {
     const PLACED = "xai/grok-imagine-image-2.0";
     const store = {
       version: 1,
@@ -246,16 +249,31 @@ describe("a placed first row, on mai's xAI: a sign-in that cannot make images be
       notRoutable: [],
       allowed: lists.switches.filter((entry) => entry.modelSwitch === "always").map((entry) => entry.rowKey),
     };
-    const order = imageGenerationKindOrder({
-      cfg: {},
-      agentDir: "/tmp/agent",
-      authStore: store,
-      sources: { ...sources, stored: () => stored },
-      accessOf: () => ({ ok: true }),
+    const orderOn = (accountStore: AuthProfileStore) =>
+      imageGenerationKindOrder({
+        cfg: {},
+        agentDir: "/tmp/agent",
+        authStore: accountStore,
+        sources: { ...sources, stored: () => stored },
+        accessOf: () => ({ ok: true }),
+      });
+    const held = orderOn(store);
+    expect(held.candidates.map((row) => row.key)).not.toContain(PLACED);
+    expect(held.notRoutable.find((state) => state.row.key === PLACED)).toMatchObject({
+      switch: "always",
+      needsOk: true,
+      needsOkAccount: "xai:api-key",
     });
-    expect(order.candidates[0]?.key).toBe(PLACED);
-    expect(order.routable[0]?.decidedBy).toBe("allowed");
-    expect(order.notRoutable.map((state) => state.row.key)).not.toContain(PLACED);
+    const allowed = orderOn({
+      ...store,
+      accountKindPlaces: {
+        ...store.accountKindPlaces,
+        "xai:api-key": { places: { ...store.accountKindPlaces?.["xai:api-key"]?.places, "image-generation": "routable" } },
+      },
+    } as AuthProfileStore);
+    expect(allowed.candidates[0]?.key).toBe(PLACED);
+    expect(allowed.routable[0]?.decidedBy).toBe("allowed");
+    expect(allowed.notRoutable.map((state) => state.row.key)).not.toContain(PLACED);
   });
 });
 

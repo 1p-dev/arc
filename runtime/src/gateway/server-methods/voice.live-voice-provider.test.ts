@@ -303,7 +303,7 @@ describe("the account a call runs on", () => {
     );
   });
 
-  it("is chosen on purpose for an agent's own voice, a reconnect and a row the operator allowed", async () => {
+  it("is chosen on purpose for an agent's own voice and a reconnect, and as an allowed row for a row the operator allowed", async () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai" });
     expect((await start()).ok).toBe(true);
     expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
@@ -318,11 +318,13 @@ describe("the account a call runs on", () => {
     );
 
     calls.existing = undefined;
-    // A placed row is also allowed ("always"): used by itself whatever its account's place.
+    // A placed row is also allowed ("always"): the list's own choice, whose kept-out key serves only if it cannot bill
+    // (Frank, 2026-11-16: allowing a model is not the yes for an account that bills).
     await placeKindRows({ "live-voice": ["openai"] });
     expect((await start()).ok).toBe(true);
+    const allowedRow = { kind: "live-voice", automatic: true, onPurpose: false, allowed: true };
     expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ttsProvider: "openai", sttUse: onPurpose, ttsUse: onPurpose }),
+      expect.objectContaining({ ttsProvider: "openai", sttUse: allowedRow, ttsUse: allowedRow }),
     );
   });
 });

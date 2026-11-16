@@ -310,6 +310,9 @@ describe("the upgrade to a place for each kind, on mai's shape", () => {
             const answer = providerRoutability({ store, provider: row.provider, kind });
             return answer.routable ? undefined : answer.reason;
           },
+          // The upgrade's own reading, as it resolved then. Since 2026-11-16 an allowed row whose kept-out key bills
+          // waits for the operator's OK on top of it (canon `needsOk`, image-kind.test.ts's mai shape pins it).
+          accountCanBill: () => false,
         },
       });
       expect(newOrder.candidates.map((row) => row.key)).toEqual(oldOrder.candidates.map((row) => row.key));

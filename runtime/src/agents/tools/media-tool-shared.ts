@@ -338,13 +338,15 @@ export async function resolveModelRuntimeApiKey(params: {
    * chose it, and a provider with no account used automatically for the kind refuses (`AccountKeptOutError`).
    */
   onPurpose?: boolean;
+  /** The operator allowed the model, which the tool's list chose: a kept-out account serves it only if it cannot bill. */
+  allowed?: boolean;
 }): Promise<string | undefined> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
     agentDir: params.agentDir,
     routableFor: params.kind,
-    use: params.onPurpose ? "on-purpose" : "automatic",
+    use: params.onPurpose ? "on-purpose" : params.allowed ? "allowed" : "automatic",
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon
   // Bedrock in aws-sdk mode), which pi-ai does itself.

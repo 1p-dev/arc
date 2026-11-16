@@ -17,6 +17,7 @@ import {
   providerAccessDepsForStore,
   providerEndpoint,
   resolveProviderAccess,
+  rowUse,
 } from "./provider-access.js";
 import type { ProviderRecord } from "./store.js";
 
@@ -381,6 +382,31 @@ describe("the provider access seam", () => {
       await expect(
         resolveProviderAccess({ provider: "xai", agentDir, kind: "transcription", onPurpose: true }, deps),
       ).resolves.toMatchObject({ ok: true, profileId: "xai:key" });
+    });
+
+    // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use. The
+    // review's case: a row the operator allowed, the provider's key that is on for the kind switched off, and a key
+    // kept out of the kind beside it. Allowing the model is not the kept-out key's yes.
+    it("never lifts a kept-out key that bills for a row the operator allowed, while a call that names it still may", async () => {
+      writeAuthStore({
+        profiles: {
+          "openai:images": apiKey("openai", SECOND_KEY),
+          "openai:chat-only": apiKey("openai", CONNECTION_KEY),
+        },
+        accountKindPlaces: { "openai:chat-only": { places: { "image-generation": "not_routable" } } },
+        operatorDisabled: { "openai:images": { setAt: Date.now() - 1_000 } },
+      });
+      const allowedRow = rowUse("image-generation", { named: false, allowed: true });
+      expect(allowedRow).toEqual({ kind: "image-generation", automatic: true, allowed: true });
+      await expect(resolveProviderAccess({ provider: "openai", agentDir, ...allowedRow }, deps)).resolves.toEqual({
+        ok: false,
+        provider: "openai",
+        reason: "kept-out",
+      });
+      // Named for this call: the pick is the consent for it, so the kept-out key serves as before.
+      await expect(
+        resolveProviderAccess({ provider: "openai", agentDir, ...rowUse("image-generation", { named: true }) }, deps),
+      ).resolves.toMatchObject({ ok: true, profileId: "openai:chat-only" });
     });
 
     it("reads every account, as before, when the call names no kind", async () => {

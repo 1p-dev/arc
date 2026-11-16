@@ -64,6 +64,7 @@ import {
   voiceConnectionStatus,
 } from "./connection.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
+import { rowUse } from "../agents/providers/provider-access.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
 const log = createSubsystemLogger("voice");
@@ -540,14 +541,11 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         try {
           // The account is chosen for spoken replies: one kept out of them never renders a row the list chose by
           // itself. A provider the call or the agent's own voice names, or one the operator allowed, is on purpose.
-          const onPurpose =
-            list === undefined ||
-            list.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed");
-          const connection = await resolveVoiceConnection(provider, {
-            kind: "spoken-replies",
-            onPurpose,
-            automatic: !onPurpose,
-          });
+          const named = list === undefined;
+          const allowed =
+            !named && list.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed");
+          const use = rowUse("spoken-replies", { named, allowed });
+          const connection = await resolveVoiceConnection(provider, use);
           apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal
           baseUrl = connection.baseUrl;
         } catch (error) {

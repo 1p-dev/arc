@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkS
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
-import { providerAccessStatus, providerEndpoint, resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { providerAccessStatus, providerEndpoint, resolveProviderAccess, rowUse } from "../agents/providers/provider-access.js";
 import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
@@ -628,8 +628,11 @@ function buildTtsFailureResult(errors: string[]): { success: false; error: strin
 async function resolveSpeechConnection(
   connection: string | undefined,
   cfg?: PlayerOneConfig,
-  /** The call or the agent's own voice named the provider, or the operator allowed it: a kept-out account may speak. */
-  onPurpose = true,
+  /**
+   * The call or the agent's own voice named the provider (`named`: a kept-out account may speak), or the operator
+   * allowed its row (`allowed`: a kept-out account speaks only if it cannot bill).
+   */
+  row: { named: boolean; allowed?: boolean } = { named: true },
 ): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
   if (!connection) {
     return { ok: true };
@@ -638,9 +641,7 @@ async function resolveSpeechConnection(
   const access = await resolveProviderAccess({
     provider: connection,
     cfg,
-    kind: "spoken-replies",
-    onPurpose,
-    automatic: !onPurpose,
+    ...rowUse("spoken-replies", row),
   });
   if (!access.ok) {
     return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
@@ -662,8 +663,10 @@ async function resolveReadySpeechProvider(params: {
   config: ResolvedTtsConfig;
   errors: string[];
   requireTelephony?: boolean;
-  /** The provider was chosen on purpose (named, the agent's own voice, an allowed row), not by the list by itself. */
+  /** The provider was chosen on purpose (named, the agent's own voice), not by the list by itself. */
   onPurpose: boolean;
+  /** The list chose a row the operator allowed. */
+  allowed?: boolean;
 }): Promise<ReadySpeechProvider | { unavailable: true } | null> {
   const resolvedProvider = getSpeechProvider(params.provider, params.cfg);
   if (!resolvedProvider) {
@@ -679,7 +682,10 @@ async function resolveReadySpeechProvider(params: {
     params.errors.push(`${params.provider}: not configured`);
     return null;
   }
-  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg, params.onPurpose);
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg, {
+    named: params.onPurpose,
+    allowed: params.allowed,
+  });
   if (!connection.ok) {
     params.errors.push(`${params.provider}: ${connection.error}`);
     return { unavailable: true };
@@ -837,7 +843,8 @@ export async function synthesizeSpeech(params: {
         cfg: params.cfg,
         config,
         errors,
-        onPurpose: bound !== undefined || speechRowAllowed(list, provider),
+        onPurpose: bound !== undefined,
+        allowed: bound === undefined && speechRowAllowed(list, provider),
       });
       if (!ready || "unavailable" in ready) {
         failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
@@ -909,7 +916,8 @@ export async function textToSpeechTelephony(params: {
         config,
         errors,
         requireTelephony: true,
-        onPurpose: speechRowAllowed(list, provider),
+        onPurpose: false,
+        allowed: speechRowAllowed(list, provider),
       });
       if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
         failed.push({ provider, why: "it cannot serve now" });

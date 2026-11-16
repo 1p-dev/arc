@@ -4,7 +4,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
-import { readAccountPlace } from "../auth-profiles/routability.js";
+import { readAccountPlace, storedProfileCanBill } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -86,11 +86,29 @@ export type ProviderAccount =
 export type ProviderAccessUse = {
   /** The kind of use the account serves: an account kept out of it is passed over while another can serve. */
   kind?: RoutableKind;
-  /** The call names the provider or the model, or the operator allowed the model: a kept-out account may serve. */
+  /** The call names the provider or the model: a kept-out account may serve when no other can. */
   onPurpose?: boolean;
   /** Player One chose the provider by itself: with every account kept out of `kind`, the call is refused (`kept-out`). */
   automatic?: boolean;
+  /**
+   * Player One chose a row the operator allowed for `kind` (its model's "always" switch). Allowing a model is not the
+   * yes for an account that bills (Frank, 2026-11-16): a kept-out account serves it when no other can only if that
+   * account cannot add to a bill. Read only when the call is not `onPurpose`.
+   */
+  allowed?: boolean;
 };
+
+/**
+ * The use of a call on one row of `kind`: a row the call or the operator NAMED for it (on purpose: any account may
+ * serve), a row the operator ALLOWED that Player One chose by itself (`allowed`: a kept-out account serves only if it
+ * cannot bill), or one the list chose by itself (`automatic`).
+ */
+export function rowUse(kind: RoutableKind, row: { named: boolean; allowed?: boolean }): ProviderAccessUse {
+  if (row.named) {
+    return { kind, onPurpose: true, automatic: false };
+  }
+  return { kind, automatic: true, ...(row.allowed ? { allowed: true } : {}) };
+}
 
 /** What the answer reads; tests replace these. */
 export type ProviderAccessDeps = {
@@ -191,11 +209,14 @@ function accountFromStore(
   }
   let selection = select(keptOut ? new Set([...(params.exclude ?? []), ...keptOut]) : params.exclude);
   if (keptOut && keptOut.size > 0 && (!selection.profileId || selection.allInCooldown)) {
-    if (params.automatic && !params.onPurpose) {
+    // An allowed row may take only the kept-out accounts that cannot bill; one that can needs its own yes for the kind.
+    const billing = !params.onPurpose && params.allowed ? [...keptOut].filter((id) => storedProfileCanBill(store, id)) : [];
+    const liftable = params.onPurpose ? keptOut.size : params.allowed ? keptOut.size - billing.length : 0;
+    if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };
     }
     // Chosen on purpose: an account kept out of the kind serves it when no other can.
-    selection = select(params.exclude);
+    selection = select(billing.length > 0 ? new Set([...(params.exclude ?? []), ...billing]) : params.exclude);
   }
   if (selection.order.length === 0) {
     return { usable: true };
@@ -270,6 +291,7 @@ export function providerAccessStatus(
     kind: params.kind,
     onPurpose: params.onPurpose,
     automatic: params.automatic,
+    allowed: params.allowed,
   });
   if (!account.usable) {
     if (account.reason === "accounts-kept-out") {
