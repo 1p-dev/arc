@@ -17,6 +17,8 @@ It draws the decision models on the same list as Agent Models. **Right now** at 
 
 ## The order that decides a model
 
+One line above the list says what comes before it: "A call that names its own model uses that model, and a rule in Advanced Routing for a helper job runs that job on the rule's model." A helper job (search ranking, browser locate and the like) takes a rule on Agent Models' Advanced Routing for its scope first, then this list's first model, which it pins, so it does not move on to the second row when the first fails.
+
 For each `decide` call: the call's own `model` first, which has no fallback and works from below the line too; otherwise the models used automatically, first to last, passing over a row that cannot serve, an ignored model and a switched-off provider. With nothing placed the list is the default order: the operator's provider order within each tier, TypeSafe's Jev leading, then a decisions endpoint the customer connected, OpenAI's GPT-6 Luna, Vercel AI Gateway, OpenRouter and Google's Gemini Decision 1 behind. A call that names no model and fails on one moves on to the next row. A model the old setting named was carried into the list as its first row when this build first started, and the update notice says so. While a decision model serves, the same model also ranks agents' search results, unless the operator has a Search ranking rule on Agent Models; with none connected, ranking takes the fast pick.
 
 ## Acting on this page

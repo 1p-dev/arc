@@ -328,6 +328,14 @@ describe("Admin > Voice Models > Transcription", () => {
     expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
   });
 
+  it("says a transcriber installed on the machine and phone lines do not follow the list", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    const line = document.querySelector<HTMLElement>("[data-list-scope-note='transcription']");
+    expect(line?.textContent).toContain("A transcriber installed on this machine");
+    expect(line?.textContent).toContain("phone lines always listen with OpenAI");
+  });
+
   it("writes the order of transcription and no switch when a model is dragged, and no config", async () => {
     renderAt("/admin/voice/transcription");
     await waitFor(() => upperList());

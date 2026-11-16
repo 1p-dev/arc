@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { testDecisionModel } from "@/components/settings/model-lists/decision-model-test";
 import type { ModelTestState } from "@/components/settings/model-lists/model-test";
 import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
@@ -80,6 +81,10 @@ export function DecisionModelsSection() {
 
   return (
     <section className="space-y-6" aria-label="Decision models">
+      <ListScopeNote scope="decision-models">
+        A call that names its own model uses that model, and a rule in Advanced Routing for a helper job runs that job
+        on the rule's model.
+      </ListScopeNote>
       <KindLists
         kind="judgement"
         lists={purposes?.purposes.judgement.lists}

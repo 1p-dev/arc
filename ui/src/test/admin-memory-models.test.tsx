@@ -117,6 +117,14 @@ describe("Embedding Models", () => {
     expect(document.body.textContent ?? "").not.toMatch(/rebuild|search index/i);
   });
 
+  it("says anything already built with an embedding model keeps it whatever the order", async () => {
+    renderPage();
+    await waitFor(() => routable());
+    expect(document.querySelector("[data-list-scope-note='embedding-models']")?.textContent).toBe(
+      "Anything already built with an embedding model keeps that model, whatever this order says.",
+    );
+  });
+
   it("keeps one line about Search chats by meaning, linking to its own page, and reads nothing of it", async () => {
     renderPage();
     await waitFor(() => routable());

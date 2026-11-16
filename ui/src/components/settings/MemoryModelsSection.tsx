@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useGateway } from "@/gateway/hooks";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
 import type { ModelTestState } from "@/components/settings/model-lists/model-test";
 import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
@@ -82,6 +83,9 @@ export function MemoryModelsSection() {
     <section className="space-y-6" aria-label="Embedding models">
       <div className="space-y-1 text-sm text-muted-foreground">
         <p>The order of the embedding models. Agents' embeddings tool uses the first one that can serve.</p>
+        <ListScopeNote scope="embedding-models">
+          Anything already built with an embedding model keeps that model, whatever this order says.
+        </ListScopeNote>
         <p data-chat-meaning-link>
           Search chats by meaning starts on the first model here.{" "}
           <Link

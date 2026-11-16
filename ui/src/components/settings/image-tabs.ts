@@ -24,7 +24,7 @@ export const IMAGES_TAB_INFO: Record<ImagesTab, { label: string; description: st
   generation: {
     label: "Generation",
     description:
-      "The models that create new images, in the order they are tried: the first that can serve creates the image, and the next one does when it fails. Image generation is billed per image and runs on a connected provider's account.",
+      "The models that create new images, in the order they are tried: the first that can serve creates the image, and the next one does when it fails. Each runs on a connected provider's account, and its row says how it bills.",
     prompt:
       "Explain image generation: which models create new images and in what order they are tried, how it differs from the models my agents chat with, what it costs, and when to change the order.",
   },

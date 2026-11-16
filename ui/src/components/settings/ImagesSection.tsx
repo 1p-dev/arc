@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useModelPurposes, type ModelPurposesState, type PurposeLists } from "@/gateway/modelPurposesApi";
 import type { ListedKind } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -196,6 +197,11 @@ function ImageGenerationList() {
       use="Making images"
       label="Image generation models"
       automaticHint="Tried in this order. The first that can serve creates the image."
+      notice={
+        <ListScopeNote scope="image-generation">
+          When an agent names a model for an image, that model makes it instead of this list.
+        </ListScopeNote>
+      }
     />
   );
 }

@@ -1,6 +1,7 @@
 import type { ModelPurposes, PurposeListRow } from "@/gateway/modelPurposesApi";
 import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
 import { VoiceUsedFor } from "@/components/settings/model-lists/VoiceUses";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
@@ -124,6 +125,10 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
   if (tab === "transcription") {
     return (
       <section className="space-y-6" aria-label="Transcription models">
+        <ListScopeNote scope="transcription">
+          A transcriber installed on this machine, such as Whisper, transcribes voice notes instead of this list, and
+          phone lines always listen with OpenAI.
+        </ListScopeNote>
         {answers?.transcription?.custom ? (
           <Notice>
             <NoticeText>

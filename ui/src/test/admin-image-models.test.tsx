@@ -151,6 +151,14 @@ describe("Image Models: two tabs, Generation and Vision", () => {
     expect(assistIds()).not.toContain("settings-images-vision");
   });
 
+  it("says a model an agent names for an image makes it instead of the Generation list", async () => {
+    renderPage(GENERATION_PATH);
+    await waitFor(() => generation());
+    expect(document.querySelector("[data-list-scope-note='image-generation']")?.textContent).toBe(
+      "When an agent names a model for an image, that model makes it instead of this list.",
+    );
+  });
+
   it("opens Vision from a deep link to /admin/images/vision", async () => {
     renderPage(VISION_PATH);
     await waitFor(() => understanding());

@@ -162,6 +162,14 @@ describe("Admin > Decision Models", () => {
     expect(within(now).getByText(/If it cannot serve: Judge D/)).toBeTruthy();
   });
 
+  it("says a call that names its model, and a rule for a helper job, come before the list", async () => {
+    renderPage();
+    await waitFor(() => rightNow());
+    const line = document.querySelector<HTMLElement>("[data-list-scope-note='decision-models']");
+    expect(line?.textContent).toContain("A call that names its own model uses that model");
+    expect(line?.textContent).toContain("a rule in Advanced Routing for a helper job runs that job on the rule's model");
+  });
+
   it("says nothing answers when no row used automatically can serve", async () => {
     setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" })], [LIMITED]));
     renderPage();
