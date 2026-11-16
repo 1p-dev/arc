@@ -348,6 +348,14 @@ export type SessionEntry = {
    * any other writer of the pin (sessions/model-overrides.ts).
    */
   modelOnPlan?: { from: string };
+  /**
+   * The pin is a fallback the run promoted after the chat's model failed
+   * durably (auto-reply/reply/agent-runner.ts, agents/command/session-store.ts):
+   * `provider/model` of the model that failed. The chat's chip says "After a
+   * fallback", not the operator's pick. Cleared by any other writer of the pin
+   * (sessions/model-overrides.ts).
+   */
+  modelPromotedFrom?: string;
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;

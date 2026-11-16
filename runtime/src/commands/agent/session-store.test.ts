@@ -768,12 +768,15 @@ describe("promoteSessionFallbackModel", () => {
       expectedSelection: captureSessionSelectionSnapshot(unpinned),
       provider: "openai",
       model: "gpt-fallback",
+      failedModel: "anthropic/claude-dead",
     });
 
     expect(result.promoted).toBe(true);
     expect(result.entry).toMatchObject({
       providerOverride: "openai",
       modelOverride: "gpt-fallback",
+      // The chat's chip says a fallback chose it, not the operator (the production sweep, phase 2).
+      modelPromotedFrom: "anthropic/claude-dead",
     });
   });
 

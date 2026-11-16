@@ -81,6 +81,11 @@ export function applyModelOverrideToSessionEntry(params: {
     delete entry.modelOnPlan;
     updated = true;
   }
+  // The same for a promoted fallback's record: the promotion stamps it again after this call.
+  if (entry.modelPromotedFrom !== undefined) {
+    delete entry.modelPromotedFrom;
+    updated = true;
+  }
 
   // Model overrides supersede previously recorded runtime model identity.
   // If runtime fields are stale (or the override changed), clear them so status

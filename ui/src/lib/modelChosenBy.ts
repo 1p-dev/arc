@@ -17,6 +17,7 @@ export const MODEL_CHOSEN_BY = [
   "agent-models",
   "default-order",
   "chat-route",
+  "fallback",
 ] as const;
 
 export type ModelChosenBy =
@@ -27,7 +28,8 @@ export type ModelChosenBy =
   | { by: "rule"; ruleId: string; when: RoutingPredicate[] }
   | { by: "agent-models" }
   | { by: "default-order" }
-  | { by: "chat-route" };
+  | { by: "chat-route" }
+  | { by: "fallback"; from: string };
 
 /** An answer the runtime sent, or null for anything else. */
 export function readModelChosenBy(value: unknown): ModelChosenBy | null {
@@ -46,9 +48,10 @@ export function readModelChosenBy(value: unknown): ModelChosenBy | null {
       const route = text("route");
       return { by: "auto", ...(model ? { model } : {}), ...(route ? { route } : {}) };
     }
-    case "plan": {
+    case "plan":
+    case "fallback": {
       const from = text("from");
-      return from ? { by: "plan", from } : null;
+      return from ? { by: record.by, from } : null;
     }
     case "rule": {
       const ruleId = text("ruleId");

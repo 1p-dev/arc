@@ -24,10 +24,13 @@ const STATES = {
   agent: "Agent's pick",
   auto: "Auto (route: coding)",
   plan: "On your plan",
+  fallback: "After a fallback",
   rule: "Rule: Coding",
   "agent-models": "Agent's models",
   "default-order": "Default order",
 };
+// The states whose tooltip sentence is shot too.
+const HOVER = new Set(["auto", "fallback"]);
 const failures = [];
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
@@ -59,15 +62,15 @@ for (const [state, words] of Object.entries(STATES)) {
     const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (overflow > 1) failures.push(`${tag}: scrolls sideways by ${overflow}px`);
     const trigger = tab.locator("[data-composer-model-trigger]").first();
-    if (state === "auto") {
+    if (HOVER.has(state)) {
       await trigger.hover();
       await tab.waitForTimeout(1200);
     }
     const box = await trigger.boundingBox();
     if (box) {
       const x = Math.max(0, Math.floor(box.x - 40));
-      const y = Math.max(0, Math.floor(box.y - (state === "auto" ? 150 : 60)));
-      await tab.screenshot({ path: path.join(out, `${tag}.png`), clip: { x, y, width: Math.min(1280 - x, 640), height: Math.min(900 - y, state === "auto" ? 230 : 120) } });
+      const y = Math.max(0, Math.floor(box.y - (HOVER.has(state) ? 150 : 60)));
+      await tab.screenshot({ path: path.join(out, `${tag}.png`), clip: { x, y, width: Math.min(1280 - x, 640), height: Math.min(900 - y, HOVER.has(state) ? 230 : 120) } });
     }
     if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
     await tab.close();

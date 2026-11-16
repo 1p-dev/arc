@@ -27,6 +27,11 @@ describe("sessionModelChosenBy", () => {
       by: "plan",
       from: "openai/gpt-6",
     });
+    // A fallback the run promoted after the chat's model failed is not the operator's pick.
+    expect(sessionModelChosenBy(pinned({ modelPromotedFrom: "anthropic/claude-dead" }))).toEqual({
+      by: "fallback",
+      from: "anthropic/claude-dead",
+    });
   });
 
   it("names Auto for a chat its route served with nothing pinned, and nothing for a chat that follows routing", () => {

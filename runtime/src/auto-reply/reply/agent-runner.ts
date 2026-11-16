@@ -678,6 +678,10 @@ export async function runReplyAgent(params: {
         // chat's stored level in `session`; the rule itself lives with the
         // override write (sessions/model-overrides.ts).
         dropThinkingLevelDisplacedByPromotion(fallbackStateEntry, followupRun.run.attemptThinking?.explicit);
+        // The chip says a fallback chose this model, not the operator (agents/routing/chosen-by.ts).
+        if (selectedProvider && selectedModel) {
+          fallbackStateEntry.modelPromotedFrom = `${selectedProvider}/${selectedModel}`;
+        }
         fallbackPromoted = true;
         activeSessionEntry = fallbackStateEntry;
         if (sessionKey && activeSessionStore) {
@@ -690,6 +694,7 @@ export async function runReplyAgent(params: {
             update: async () => ({
               providerOverride: fallbackStateEntry.providerOverride,
               modelOverride: fallbackStateEntry.modelOverride,
+              modelPromotedFrom: fallbackStateEntry.modelPromotedFrom,
               // Present in the patch even when undefined, so the drop above
               // reaches the row rather than leaving the old level on disk.
               thinkingLevel: fallbackStateEntry.thinkingLevel,

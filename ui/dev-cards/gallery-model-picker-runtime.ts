@@ -53,6 +53,7 @@ export const PINNED_CHOSEN_BY: Record<string, unknown> = {
   agent: { by: "agent" },
   auto: { by: "auto", model: "openai-codex/gpt-6-sol", route: "coding" },
   plan: { by: "plan", from: "openai/gpt-6-sol" },
+  fallback: { by: "fallback", from: "anthropic/claude-opus-5" },
 };
 
 export function installModelsRuntime(gateway: GatewayClient, routed = "openai-codex/gpt-6-sol"): void {

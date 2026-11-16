@@ -55,6 +55,8 @@ export async function promoteSessionFallbackModel(params: {
   expectedSelection: SessionSelectionSnapshot;
   provider: string;
   model: string;
+  /** `provider/model` of the model that failed, recorded on the pin for the chat's chip. */
+  failedModel?: string;
   /**
    * The effort level the operator typed on THIS turn, if any. It is the only
    * level that survives the move -- the rule, and why, live with the override
@@ -101,6 +103,10 @@ export async function promoteSessionFallbackModel(params: {
       // The rule and its whole story live in one place, because two writers
       // promote a fallback into the session's selection.
       dropThinkingLevelDisplacedByPromotion(next, params.turnThinkingLevel);
+      // The chip says a fallback chose this model, not the operator (agents/routing/chosen-by.ts).
+      if (params.failedModel) {
+        next.modelPromotedFrom = params.failedModel;
+      }
       promoted = true;
       return next;
     },

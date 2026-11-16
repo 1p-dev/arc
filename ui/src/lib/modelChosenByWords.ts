@@ -35,6 +35,8 @@ export function chosenByChipWords(chosen: ModelChosenBy): string {
       return "Default order";
     case "chat-route":
       return "This chat's route";
+    case "fallback":
+      return "After a fallback";
   }
 }
 
@@ -57,5 +59,7 @@ export function chosenBySentence(chosen: ModelChosenBy, modelLabel: string): str
       return `The default order gives this chat ${modelLabel}.`;
     case "chat-route":
       return `A route set for this chat gives it ${modelLabel}.`;
+    case "fallback":
+      return `${chosen.from} failed, so this chat moved to ${modelLabel} and stays on it until you pick another.`;
   }
 }

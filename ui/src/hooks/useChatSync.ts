@@ -5166,9 +5166,15 @@ export function useChatSync(
             if (prov && model) {
               chatDebug.log("state", "fallback-promoted", { sessionKey, runId: p.runId }, `${prov}/${model}`);
               setModelOverride(`${prov}/${model}`);
-              // A promoted fallback is routing's move, not the agent's or Auto's.
+              // A promoted fallback is routing's move, not the agent's or Auto's,
+              // and the chip says so with the model that failed, as the runtime
+              // records it (modelPromotedFrom); the next read brings its record.
               setModelInitiatedBy(null);
-              setModelChosenBy(null);
+              const failedProv = typeof p.data?.selectedProvider === "string" ? p.data.selectedProvider : "";
+              const failedModel = typeof p.data?.selectedModel === "string" ? p.data.selectedModel : "";
+              setModelChosenBy(
+                failedProv && failedModel ? { by: "fallback", from: `${failedProv}/${failedModel}` } : null,
+              );
             }
             setSessionModelFallback(null);
           } else if (prov && model) {

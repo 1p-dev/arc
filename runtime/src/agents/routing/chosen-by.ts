@@ -21,6 +21,7 @@ export const MODEL_CHOSEN_BY = [
   "agent-models",
   "default-order",
   "chat-route",
+  "fallback",
 ] as const;
 
 export type ModelChosenBy =
@@ -39,7 +40,9 @@ export type ModelChosenBy =
   /** The Default order, or with none set, the order of the connected providers. */
   | { by: "default-order" }
   /** A route set for this chat alone (`routing set_chat`). */
-  | { by: "chat-route" };
+  | { by: "chat-route" }
+  /** The run promoted a fallback after `from`, the chat's model, failed durably; it stays until another pick. */
+  | { by: "fallback"; from: string };
 
 /**
  * The chat's own record: who pinned its model, or Auto's choice when the
@@ -59,6 +62,9 @@ export function sessionModelChosenBy(entry: SessionEntry | undefined): ModelChos
   if (entry.modelOverride?.trim()) {
     if (entry.modelOnPlan?.from) {
       return { by: "plan", from: entry.modelOnPlan.from };
+    }
+    if (entry.modelPromotedFrom) {
+      return { by: "fallback", from: entry.modelPromotedFrom };
     }
     if (entry.modelInitiatedBy === "auto") {
       return auto();

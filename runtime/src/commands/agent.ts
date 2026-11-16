@@ -263,7 +263,8 @@ type OverrideFieldClearedByDelete =
   | "modelInitiatedBy"
   | "autoModelPending"
   | "autoModelChoice"
-  | "modelOnPlan";
+  | "modelOnPlan"
+  | "modelPromotedFrom";
 
 const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "providerOverride",
@@ -283,6 +284,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "autoModelChoice",
   // Cleared with the pin a move to a plan describes.
   "modelOnPlan",
+  // Cleared with the pin a promoted fallback describes.
+  "modelPromotedFrom",
 ];
 
 const OVERRIDE_VALUE_MAX_LENGTH = 256;
@@ -2880,6 +2883,8 @@ async function agentCommandInternalAdmitted(
           expectedSelection: fallbackPromotionExpectedSelection,
           provider: fallbackProvider,
           model: fallbackModel,
+          // The model that failed, so the chat's chip says the fallback chose.
+          ...(provider && model ? { failedModel: `${provider}/${model}` } : {}),
           // Only a level typed on THIS turn survives the move.
           turnThinkingLevel: thinkOnce ?? thinkOverride,
         });

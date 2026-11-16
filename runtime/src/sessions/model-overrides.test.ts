@@ -181,6 +181,24 @@ describe("model switch attribution (#331)", () => {
     expect(entry.modelInitiatedBy).toBeUndefined();
   });
 
+  it("drops a promoted fallback's record, and a move to a plan's, with any new pick", () => {
+    const entry = {
+      sessionId: "s",
+      updatedAt: 1,
+      providerOverride: "openai",
+      modelOverride: "gpt-fallback",
+      modelPromotedFrom: "anthropic/claude-dead",
+      modelOnPlan: { from: "openai/gpt-6" },
+    } as SessionEntry;
+    const { updated } = applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "anthropic", model: "claude-new" },
+    });
+    expect(updated).toBe(true);
+    expect(entry.modelPromotedFrom).toBeUndefined();
+    expect(entry.modelOnPlan).toBeUndefined();
+  });
+
   it("keeps what Auto decided beside Auto's own pin, and drops it with anyone else's", () => {
     const entry: SessionEntry = {
       ...freshEntry(),

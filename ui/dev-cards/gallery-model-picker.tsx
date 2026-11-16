@@ -49,7 +49,7 @@ const THREADS = createGalleryThreads();
 const noop = () => {};
 const entry = chatPathForSessionKey(SESSION_KEY);
 
-// `?chosen=you|agent|auto|plan` pins the chat as the server would and restores the chat's own record of what chose
+// `?chosen=you|agent|auto|plan|fallback` pins the chat as the server would and restores the chat's own record of what chose
 // the model, the way AgentRuntimeProvider does from chat.activity; `?chosen=rule|agent-models|default-order` comes
 // from routing.test (gallery-model-picker-runtime.ts).
 const CHOSEN = params.get("chosen") ?? "";
