@@ -3,9 +3,9 @@
  * runs the page's one script under the page's own CSP (a hash that did not
  * match would leave a dead page, which jsdom cannot see), the page asks with
  * the version it holds and gets a 304 while nothing changed, follows a new
- * message at the bottom, offers New messages to a reader who scrolled up, and
- * says so when the copy is ended. Skipped, saying so, on a host without
- * Chromium.
+ * message at the bottom, offers New messages to a reader who scrolled up,
+ * opens a shared file in the panel beside the chat, and says so when the copy
+ * is ended. Skipped, saying so, on a host without Chromium.
  */
 
 import fs from "node:fs";
@@ -48,6 +48,8 @@ const deps: TakeReadonlyDeps = {
   chatTitle: () => "Spring shoot",
   workspaceRoot: async () => workspace,
   access: async () => undefined,
+  panelFiles: () => [{ workspaceId: "ws-1", path: "docs/plan.md" }],
+  admitFiles: async (picks) => [...picks],
 };
 
 function say(role: "user" | "assistant", text: string) {
@@ -67,6 +69,8 @@ beforeEach(async () => {
   resetReadonlyReadLimitForTests();
   resetReadonlyPageCacheForTests();
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "readonly-browser-ws-"));
+  fs.mkdirSync(path.join(workspace, "docs"));
+  fs.writeFileSync(path.join(workspace, "docs", "plan.md"), "# Shoot plan\n\n- crew at 7");
   messages = [];
   say("user", "Plan the shoot");
   for (let n = 1; n <= 30; n += 1) {
@@ -156,6 +160,15 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       expect(await scrolled()).toBe(0);
       await page.evaluate(() => document.querySelector<HTMLButtonElement>(".follow .pill")?.click());
       await expect.poll(atEnd).toBe(true);
+
+      // A shared file opens in the panel beside the chat, from its preview, under the same CSP.
+      await page.evaluate(() => document.querySelector<HTMLAnchorElement>(".shared a[data-file]")?.click());
+      await expect
+        .poll(() => page.evaluate(() => document.querySelector(".viewer-body h1")?.textContent ?? ""))
+        .toBe("Shoot plan");
+      expect(await page.evaluate(() => document.body.classList.contains("viewing"))).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>(".viewer")?.hidden)).toBe(true);
 
       await endReadonlyShare(PERSON, { shareId }, tick());
       await nextAsk();
