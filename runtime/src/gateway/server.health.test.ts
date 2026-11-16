@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { emitSentryEvent } from "../infra/sentry-events.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
@@ -10,10 +11,13 @@ import { installGatewayTestHooks, onceMessage } from "./test-helpers.js";
 // the agent-event listener (agent events with seq) and the Sentry runner.
 installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 const HEALTH_E2E_TIMEOUT_MS = 20_000;
-const PRESENCE_EVENT_TIMEOUT_MS = 6_000;
-const SHUTDOWN_EVENT_TIMEOUT_MS = 3_000;
-const FINGERPRINT_TIMEOUT_MS = 3_000;
-const CLI_PRESENCE_TIMEOUT_MS = 3_000;
+// Scaled by PLAYER_ONE_TEST_TIMEOUT_SCALE like the other full-boot gateway tests: the shutdown
+// event's deadline covers the whole close, which took 1.2 to 2.1 s on an idle runner and passed
+// 3 s on a shared one (v4.0.34 Release battery, 16 Nov).
+const PRESENCE_EVENT_TIMEOUT_MS = scaleTestTimeout(6_000);
+const SHUTDOWN_EVENT_TIMEOUT_MS = scaleTestTimeout(3_000);
+const FINGERPRINT_TIMEOUT_MS = scaleTestTimeout(3_000);
+const CLI_PRESENCE_TIMEOUT_MS = scaleTestTimeout(3_000);
 
 let harness: GatewayServerHarness;
 
