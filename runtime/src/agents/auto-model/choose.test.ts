@@ -335,5 +335,20 @@ describe("chooseAutoModel, with the operator's note and routes for kinds of work
     // Flash led overall but is not the route's: within the route, Sonnet leads (0.3 of 0.5).
     expect(outcome).toMatchObject({ kind: "chosen", key: "sonnet", route: { scope: "coding", ruleId: "code" } });
     expect((outcome as { probability: number }).probability).toBeCloseTo(0.6);
+    // One step: the route's own pick is read from the same answer, with no second question.
+    expect(judge).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls through to Auto's own choice when the route for the work has no model to serve", async () => {
+    // The decision model names coding, but the coding route has no model the rule lets run: it is not offered.
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      replyWithWork({ opus: 0.8, flash: 0.2 }, { high: 1 }, { coding: 0.9, none: 0.1 }),
+    );
+    const empty: AutoWorkChoice = { scope: "coding", ruleId: "code", serve: { among: [] } };
+    const outcome = await chooseAutoModel({ ...base, choices: [opus, flash], workRoutes: [empty] }, { judge });
+    const questions = (judge.mock.calls[0][0] as unknown as { questions: Record<string, unknown> }).questions;
+    expect(questions).not.toHaveProperty("work");
+    expect(outcome).toMatchObject({ kind: "chosen", key: "opus" });
+    expect(outcome).not.toHaveProperty("route");
   });
 });

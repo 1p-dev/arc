@@ -1,8 +1,8 @@
 ---
 name: models-providers
-description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, what an account is used for and how each use bills, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), see what voice an agent uses and which level decided it, reorder the Speech or Live calls lists, ignore or block a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Also the one home for placing an account for kinds (providers use_for, which raises the operator's Allow card for a use that bills): connect a provider, use-X-for-decisions, why-isn't-X-used, is-it-pay-per-use, a provider's data terms, and testing an account. Applies to which-models, switch-to-Opus, add-a-provider, what-is-my-key-used-for or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
+description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, what an account is used for and how each use bills, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider by API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), see what voice an agent uses and which level decided it, reorder the Speech or Live calls lists, ignore or block a model for routing, auto pick and routes, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Also the one home for placing an account for kinds (providers use_for, which raises the operator's Allow card for a use that bills): connect a provider, use-X-for-decisions, why-isn't-X-used, is-it-pay-per-use, a provider's data terms, and testing an account. Applies to which-models, switch-to-Opus, add-a-provider, what-is-my-key-used-for or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 tier: core
-tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search, transcription, judgement, unignore, gpt, grok]
+tags: [models, providers, routing, routes, auto-pick, auto, map, catalogue, switch, model, account, plan, search, transcription, judgement, unignore, gpt, grok]
 metadata:
   player-one:
     tools: [models, providers]
@@ -276,6 +276,21 @@ adapter-bound** — a custom connection only does images if the service speaks t
 OpenAI Images API (then `image_generate` with `model: "<connection>/<model>"` works via
 a generic adapter); otherwise it's chat-only. Don't promise image gen for an arbitrary
 service — see the `image-generation` skill.
+
+## Auto pick and routes
+
+**Auto pick** has a decision model read a chat's first message and choose its model and effort, once per chat, pinned as Auto's choice. It needs a decision model used automatically for Decisions (`models(action=list, kind="judgement")` has a `routable` row); without one Auto does not start and is not offered. It only ever picks a model Player One may use by itself. It comes two ways: the operator chooses **Auto** in a new chat's model picker, a pick for that chat alone, or a route is set to Auto pick (`routing` with `auto: true` on `set_default`, `set_agent` or `set_rule`, `models` to narrow it).
+
+Auto takes the operator's routes first, in this order:
+
+1. A run that declares its kind of work (a worker spawned for coding) and matches the operator's route for it is served by that route, and no decision model is asked.
+2. Otherwise the one decision call also asks which of the operator's routes for kinds of work the request is, or none. Auto can match coding, research (`reasoning`), translation and images (`vision`).
+3. A route it names that has a model to serve takes the chat.
+4. Only when no route applies does Auto choose by itself.
+
+Choosing Auto in a chat's picker overrides the route the picker showed, such as an agent's own chain, for that chat alone. A rule that is itself an Auto pick is resolved in one step, among its own models, and is never asked the kind of work. `whoami`'s `auto` line says what Auto chose and by which route: "Auto chose openai/gpt-5.2 for this chat (route: coding)".
+
+**Helping an operator set up routing.** Suggest routes for the work they do most: a Coding rule, a Research rule, and for other work, such as writing, a route on the agent that does it. Suggest Auto pick for general chat, on the Default order, only when a decision model is used automatically. When none is, say Auto pick needs one, and offer to set it up: a connected decision provider (TypeSafe) whose Decisions use is off gets `providers(action=use_for, provider, kinds: ["judgement"])`, which raises its card when the use can bill; with none connected, offer to connect one ([Connecting a provider](#connecting-a-provider-for-the-operator)). `config-routing` has the rules and recipes.
 
 ## Switching — the way we do it here
 

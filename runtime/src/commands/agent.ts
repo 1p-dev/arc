@@ -27,8 +27,10 @@ import {
   resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
 
 const log = createSubsystemLogger("commands/agent");
+const autoLog = createTaggedLogger(log, "auto-model");
 
 // G1 patch: prepare-phase timing — the dark span BEFORE the embedded-run
 // turn-timing window (turn-timing.ts only measures lane-wait onward). Gated by
@@ -51,6 +53,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { autoHasRoutableChoice } from "../agents/auto-model/available.js";
 import { shouldAskAuto } from "../agents/auto-model/due.js";
+import { AUTO_ROUTE_DECISION_EVT, autoRoutePlan } from "../agents/auto-model/precedence.js";
 import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
@@ -112,6 +115,7 @@ import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
+import { readRoutingTable } from "../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
@@ -255,7 +259,8 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeReason"
   | "claudeCliSessionId"
   | "modelInitiatedBy"
-  | "autoModelPending";
+  | "autoModelPending"
+  | "autoModelChoice";
 
 const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "providerOverride",
@@ -271,6 +276,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "modelInitiatedBy",
   // Cleared once Auto has asked, whatever it answered, so a chat is asked once.
   "autoModelPending",
+  // Cleared with a pin that is not Auto's (sessions/model-overrides.ts).
+  "autoModelChoice",
 ];
 
 const OVERRIDE_VALUE_MAX_LENGTH = 256;
@@ -1953,13 +1960,27 @@ async function agentCommandInternalAdmitted(
     // or an unsure answer leaves routing's own model, and the chat is not
     // asked again (agents/auto-model).
     const startedOnAuto = sessionEntry?.autoModelPending === true;
+    // Which of the operator's routes come before Auto's own choice, decided
+    // once from the route that serves the chat (agents/auto-model/precedence.ts):
+    // a chat started on Auto overrides the route it showed, except the route
+    // for the kind of work its run declares; a rule set to Auto pick picks
+    // among its own models and asks no kind of work.
+    const autoPlan =
+      startedOnAuto || route.autoPick
+        ? autoRoutePlan({
+            route,
+            startedOnAuto,
+            ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+            table: readRoutingTable(),
+          })
+        : undefined;
     // The level Auto writes as the chat's own, for THIS turn too. The chat's
     // level was read when the session resolved, before Auto asked, so without
     // this the first turn ran at routing's level and the second at Auto's, and
     // the transcript showed the change as an effort divider (mai, 2026-11-11:
     // "Effort Low" after the second reply of a chat Auto had set to low).
     let autoThinking: ThinkLevel | undefined;
-    const askAuto =
+    const autoDue =
       sessionEntry !== undefined &&
       shouldAskAuto({
         startedOnAuto,
@@ -1969,6 +1990,9 @@ async function agentCommandInternalAdmitted(
         callerNamedModel: typeof opts.model === "string" || typeof opts.provider === "string",
         liveVoiceRoute: voiceRouteOverridesSessionModel,
       });
+    // The operator's route for the run's kind of work answers instead of the decision model.
+    const autoRouteServes = autoDue && autoPlan?.kind === "route";
+    const askAuto = autoDue && !autoRouteServes;
     // Auto works only with what the rule lets run by itself: with no chat model
     // used automatically it does not start, asks no decision model and spends
     // neither flag, and the turn takes routing's answer, which with nothing
@@ -1981,7 +2005,20 @@ async function agentCommandInternalAdmitted(
       const entry = sessionEntry;
       // The start flag is spent on the first turn, whether or not Auto could ask.
       delete entry.autoModelPending;
-      if (askAuto) {
+      if (autoRouteServes && autoPlan?.kind === "route" && route.primary && routingContext.scope) {
+        // The operator's route for this run's kind of work serves it, in its
+        // own order: nothing is pinned and no decision model is asked.
+        const chosen = modelKey(route.primary.provider, route.primary.model);
+        entry.autoModelChoice = { via: "route", model: chosen, route: routingContext.scope };
+        autoLog.info({
+          evt: AUTO_ROUTE_DECISION_EVT,
+          session: sessionKey,
+          via: "route",
+          route: routingContext.scope,
+          rule: autoPlan.ruleId,
+          model: chosen,
+        });
+      } else if (askAuto && autoPlan) {
         entry.autoModelAsked = true;
         const outcome = await runAutoModel({
           cfg,
@@ -1990,16 +2027,21 @@ async function agentCommandInternalAdmitted(
           ...((route.autoPick?.ruleId ?? route.matchedRuleId)
             ? { matchedRuleId: route.autoPick?.ruleId ?? route.matchedRuleId }
             : {}),
-          ...(route.autoPick && route.autoPick.models.length > 0 ? { narrowTo: route.autoPick.models } : {}),
+          ...(autoPlan.kind !== "route" && autoPlan.narrowTo.length > 0 ? { narrowTo: autoPlan.narrowTo } : {}),
           // The operator's routes for kinds of work (an advanced rule on
           // scope coding, say): a request that clearly is that work is served
-          // by that route, resolved in this chat's own context.
-          workRoutes: autoWorkChoices({
-            cfg,
-            ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
-            ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
-            routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
-          }),
+          // by that route, resolved in this chat's own context. Asked only of
+          // top-level Auto: a rule set to Auto pick is resolved in one step.
+          ...(autoPlan.kind === "classify"
+            ? {
+                workRoutes: autoWorkChoices({
+                  cfg,
+                  ...(route.matchedRuleId ? { ownRuleId: route.matchedRuleId } : {}),
+                  ...(routingContext.scope ? { ownScope: routingContext.scope } : {}),
+                  routeFor: (scope) => resolveRoute({ cfg, context: { ...routingContext, scope } }),
+                }),
+              }
+            : {}),
           // Auto's effort starts from routing's level for the model it picks,
           // the one this run would take with no level of the chat's own, and
           // only moves it: down for a clearly basic request, up for a complex
@@ -2050,12 +2092,34 @@ async function agentCommandInternalAdmitted(
                 : outcome.thinking
                   ? ` at ${outcome.thinking}`
                   : "";
-          log.info(
-            `auto-model: chose ${outcome.provider}/${outcome.model}${effortNote} for session ${sessionKey}${outcome.route ? ` by the ${outcome.route.scope} route (rule ${outcome.route.ruleId})` : ""} (p=${outcome.probability.toFixed(2)}, by ${outcome.decidedBy} in ${outcome.latencyMs} ms)`,
+          const chosen = modelKey(outcome.provider, outcome.model);
+          entry.autoModelChoice = {
+            via: outcome.route ? "classified" : "auto",
+            model: chosen,
+            ...(outcome.route ? { route: outcome.route.scope } : {}),
+          };
+          autoLog.info(
+            {
+              evt: AUTO_ROUTE_DECISION_EVT,
+              session: sessionKey,
+              via: outcome.route ? "classified" : "auto",
+              ...(outcome.route ? { route: outcome.route.scope, rule: outcome.route.ruleId } : {}),
+              model: chosen,
+              p: outcome.probability.toFixed(2),
+              by: outcome.decidedBy,
+              ms: outcome.latencyMs,
+            },
+            `chose ${chosen}${effortNote}`,
           );
         } else {
-          log.info(
-            `auto-model: kept routing's model for session ${sessionKey}: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ""}`,
+          autoLog.info(
+            {
+              evt: AUTO_ROUTE_DECISION_EVT,
+              session: sessionKey,
+              via: "none",
+              kept: outcome.reason,
+            },
+            `kept routing's model${outcome.detail ? ` (${outcome.detail})` : ""}`,
           );
         }
       }

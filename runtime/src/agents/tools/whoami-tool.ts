@@ -19,6 +19,8 @@ import { accountDisplayName } from "../../canon/account-name.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { loadSessionMeta } from "../../sessions/session-files.js";
+import { autoChoiceWords } from "../auto-model/precedence.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
@@ -91,15 +93,16 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Auto chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
         const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
-        const [usage, resolvedEffort, unavailableModels] = await Promise.all([
+        const [usage, resolvedEffort, unavailableModels, meta] = await Promise.all([
           sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
           sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
           readRoutingUnavailableModels(),
+          sessionKey ? loadSessionMeta(sessionKey).catch(() => undefined) : Promise.resolve(undefined),
         ]);
         const status = await loadProviderStatus();
 
@@ -180,6 +183,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
           providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
           automaticRouting: automaticRoutingStatus(routingUnavailable?.reason),
+          // What Auto decided for this chat, once, and by which route, when the chat started on Auto or its route
+          // is an Auto pick: the answer to "why this model?".
+          auto: autoChoiceWords((meta as { autoModelChoice?: unknown } | undefined)?.autoModelChoice) ?? null,
           // Effective effort plus provenance. The raw session-store value is
           // retained as a compatibility fallback for older runtimes.
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,

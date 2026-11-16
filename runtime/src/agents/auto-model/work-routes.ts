@@ -44,6 +44,14 @@ function scopeValues(predicate: { op?: string; value: string | string[] }): stri
   return Array.isArray(predicate.value) ? predicate.value : [predicate.value];
 }
 
+/** Whether the operator's rule routes this kind of work by a `scope` condition. */
+export function ruleRoutesScope(table: ModelRoutingConfig, ruleId: string, scope: string): boolean {
+  const rule = table.rules?.find((candidate) => candidate.id === ruleId);
+  return (
+    rule?.when.some((predicate) => predicate.provider === "scope" && scopeValues(predicate).includes(scope)) ?? false
+  );
+}
+
 /** The kinds of work the enabled rules name on a `scope` condition, in rule order. */
 export function routedWorkKinds(table: ModelRoutingConfig): string[] {
   const kinds = new Set<string>();

@@ -70,6 +70,11 @@ export function applyModelOverrideToSessionEntry(params: {
     delete entry.modelInitiatedBy;
     updated = true;
   }
+  // What Auto decided describes Auto's own choice: anyone else's pick ends it.
+  if (initiatedBy !== "auto" && entry.autoModelChoice !== undefined) {
+    delete entry.autoModelChoice;
+    updated = true;
+  }
 
   // Model overrides supersede previously recorded runtime model identity.
   // If runtime fields are stale (or the override changed), clear them so status

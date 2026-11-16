@@ -332,6 +332,15 @@ export type SessionEntry = {
    * answer was (agents/auto-model, commands/agent.ts).
    */
   autoModelAsked?: true;
+  /**
+   * What Auto decided for this chat, once, for the "why this model" read
+   * (whoami): an operator's route matched it and serves it (`route`, nothing
+   * pinned), the decision model matched the work to a route (`classified`),
+   * or Auto chose by itself (`auto`). `model` is `provider/model`; `route` is
+   * the route's name for a person (agents/auto-model/precedence.ts). Cleared
+   * with any pin that is not Auto's.
+   */
+  autoModelChoice?: { via: "route" | "classified" | "auto"; model: string; route?: string };
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
