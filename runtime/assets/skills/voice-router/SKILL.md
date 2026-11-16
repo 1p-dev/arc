@@ -19,7 +19,7 @@ Three capabilities make every voice function: speaking (text to audio), listenin
 
 | Function | Reads |
 | --- | --- |
-| Spoken replies (channels, the `tts` tool, Talk), `audio_say`, narration, the phone plugin's speech | Speech |
+| Spoken replies (channels, the `oc_tts` tool, Talk), `audio_say`, narration, the phone plugin's speech | Speech |
 | Voice notes, recordings and audio attachments | Transcription |
 | A live call | Live calls (both directions); Fast voice runs it on OpenAI Realtime instead |
 
