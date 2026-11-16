@@ -82,7 +82,7 @@ describe("a files share on Shared by you", () => {
     expect(row).toHaveTextContent("Contract review");
     // One list of what is shared now; each row says what it is.
     expect(screen.getByRole("region", { name: "Shared now" })).toContainElement(row);
-    expect(row).toHaveTextContent("Files by Me");
+    expect(row).toHaveTextContent("Files by you");
     expect(row).toHaveTextContent("1 member");
     expect(row.querySelector('[data-share-document="Agreement.md"]')).not.toBeNull();
     expect(row.querySelector('[data-share-document="Notes.txt"]')).not.toBeNull();

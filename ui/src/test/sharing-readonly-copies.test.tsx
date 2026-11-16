@@ -132,10 +132,9 @@ describe("a read-only copy on Shared by you", () => {
   });
 
   it("a Live copy says Live and offers Freeze as a copy", async () => {
-    h.request.mockImplementation(async (method: string) =>
-      method === "shares.list"
-        ? { ok: true, payload: { ok: true, shares: [{ ...COPY, readonlyCopy: { ...COPY.readonlyCopy, live: true } }] } }
-        : { ok: true, payload: {} },
+    const live = { ...COPY, readonlyCopy: { ...COPY.readonlyCopy, live: true } };
+    h.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "shares.list" ? { ok: true, payload: { ok: true, shares: [live] } } : answer(method, params),
     );
     const row = await renderPage();
     expect(row.querySelector("[data-share-copy-follow]")).toHaveTextContent("Live");
