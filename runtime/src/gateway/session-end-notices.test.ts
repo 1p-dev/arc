@@ -24,7 +24,7 @@ vi.mock("./session-utils.js", () => ({
 vi.mock("../agents/subagent-registry.js", () => ({
   getSubagentRunByChildSessionKey: (key: string) => (key === SPAWNED ? { childSessionKey: key } : null),
 }));
-vi.mock("../agents/session-input/system-delivery.js", () => ({ deliverGatewaySessionInput: mocks.deliver }));
+vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 
 import {

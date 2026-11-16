@@ -9,7 +9,6 @@ import {
   outcomeWaitsOnWork,
 } from "../agents/session-end-notice.js";
 import { countWaitingSessionInputsForSession } from "../agents/session-input/store.js";
-import { deliverGatewaySessionInput } from "../agents/session-input/system-delivery.js";
 import { pendingReasons, type PendingReason } from "../agents/session-pending-work.js";
 import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js";
 import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
@@ -164,7 +163,10 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
     write: writeLine,
     wake: async (notice: SessionEndNotice) => {
       try {
-        await deliverGatewaySessionInput({
+        // Loaded on the first wake: the queue's delivery brings the whole plugin
+        // runtime, which every importer of the run lifecycle would load with it.
+        const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
+        await deliverSystemSessionInput({
           sessionKey: notice.leadKey,
           idempotencyKey: notice.idempotencyKey,
           input: {
