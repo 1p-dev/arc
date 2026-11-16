@@ -404,6 +404,30 @@ describe("the call-start line", () => {
     });
   });
 
+  // ARC, 2026-11-16: xAI refused both sockets of a call on mai with a 403, and no line said which of its two accounts
+  // the call ran on.
+  it("names the account each direction runs on, never its key", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "xai", sttProvider: "xai", ttsVoiceId: "eve" });
+    resolveVoiceCallConnections.mockResolvedValue({
+      stt: { provider: "xai", apiKey: "xai-secret-stt", profileId: "xai:api-key" }, // secret-scan-ok: a test value
+      tts: { provider: "xai", apiKey: "xai-secret-tts", profileId: "xai:voice" }, // secret-scan-ok: a test value
+    });
+    expect((await start()).ok).toBe(true);
+    const line = routeLine();
+    expect(line?.message).toContain("stt_account=xai:api-key");
+    expect(line?.message).toContain("tts_account=xai:voice");
+    expect(line?.meta).toMatchObject({ stt: { account: "xai:api-key" }, tts: { account: "xai:voice" } });
+    expect(JSON.stringify(line)).not.toContain("xai-secret");
+  });
+
+  it("says no account when no connection was resolved for a direction", async () => {
+    expect((await start()).ok).toBe(true);
+    const line = routeLine();
+    expect(line?.message).toContain("stt_account=none");
+    expect(line?.message).toContain("tts_account=none");
+    expect(line?.meta).toMatchObject({ stt: { account: null }, tts: { account: null } });
+  });
+
   it("logs once per start", async () => {
     expect((await start()).ok).toBe(true);
     expect(voiceLines.filter((line) => line.meta?.evt === "voice-call-route")).toHaveLength(1);

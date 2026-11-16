@@ -612,22 +612,31 @@ export const voiceHandlers: GatewayRequestHandlers = {
             ? (params.metadata as Record<string, unknown>)
             : undefined,
       });
-      // What the call listens and speaks with, and the level that chose each (call-voice-route.ts), once per start:
-      // the gateway's own record of why a call spoke with the voice it did.
+      // What the call listens and speaks with, the level that chose each (call-voice-route.ts) and the account each
+      // runs on, once per start: the gateway's own record of why a call spoke with the voice it did, and which key a
+      // provider that refuses the call refused. The account is its profile id, never the key; "none" when no
+      // connection was resolved for that direction.
       logVoice.info(
         `voice.session.start ${session.sessionKey} agent=${session.agentId}${session.realtimeMode ? ` realtime=${session.realtimeModel}` : ""}` +
-          ` stt=${resolvedSttProvider}/${sttModel} stt_by=${chosen.stt.decidedBy}` +
-          ` tts=${resolvedTtsProvider}/${ttsModel} voice=${session.ttsVoiceId ?? "default"} tts_by=${chosen.tts.decidedBy}`,
+          ` stt=${resolvedSttProvider}/${sttModel} stt_by=${chosen.stt.decidedBy} stt_account=${stt?.profileId ?? "none"}` +
+          ` tts=${resolvedTtsProvider}/${ttsModel} voice=${session.ttsVoiceId ?? "default"} tts_by=${chosen.tts.decidedBy}` +
+          ` tts_account=${tts?.profileId ?? "none"}`,
         {
           evt: VOICE_CALL_ROUTE_EVENT,
           sessionKey: session.sessionKey,
           agentId: session.agentId,
-          stt: { provider: resolvedSttProvider, model: sttModel, decidedBy: chosen.stt.decidedBy },
+          stt: {
+            provider: resolvedSttProvider,
+            model: sttModel,
+            decidedBy: chosen.stt.decidedBy,
+            account: stt?.profileId ?? null,
+          },
           tts: {
             provider: resolvedTtsProvider,
             model: ttsModel,
             voice: session.ttsVoiceId ?? null,
             decidedBy: chosen.tts.decidedBy,
+            account: tts?.profileId ?? null,
           },
         },
       );
