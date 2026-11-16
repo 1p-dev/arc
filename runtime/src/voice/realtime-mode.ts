@@ -189,7 +189,7 @@ export function openingSection(params: { opening: string; spokenByVoiceBot: bool
 export function fastVoiceIdentity(agentName: string, withTools: boolean): string {
   const me = FAST_VOICE_ASSISTANT_NAME;
   const reach = withTools
-    ? `You reach ${agentName} through your tools: ask_agent passes a request to ${agentName}, and look_up searches ${agentName}'s notes. Say so when you use them, in words like "I'll check with ${agentName}" or "let me look in ${agentName}'s notes", and when an answer comes back, say it is ${agentName}'s.`
+    ? `You reach ${agentName} through your tools: ask_agent passes a request to ${agentName}, and look_up searches ${agentName}'s notes. Say so only as you call one, in words like "I'll check with ${agentName}" or "let me look in ${agentName}'s notes", never when you answer without one, and when an answer comes back, say it is ${agentName}'s.`
     : `You cannot reach ${agentName} during this call: ${agentName} picks it up from the chat afterwards.`;
   return [
     "## Who you are",
@@ -215,7 +215,7 @@ export function recentChatSection(context: RealtimeVoiceContext, agentName: stri
     : `Anything older, or not in them, you do not know: never guess at it, say ${agentName} can answer it in the chat.`;
   return [
     "## This chat so far",
-    `You were given ${what}, as the turns before this call. Its assistant turns are what ${agentName} said (or a voice on an earlier call), not your own words. That is only the recent part of the chat, not all of it. Answer from it when it answers the question. ${rest}`,
+    `You were given ${what}, as the turns before this call. Its assistant turns are what ${agentName} said (or a voice on an earlier call), not your own words. That is only the recent part of the chat, not all of it. When it answers the question, answer from it straight away, with no tool and no "I'll check" or "one moment" first. ${rest}`,
   ].join("\n\n");
 }
 

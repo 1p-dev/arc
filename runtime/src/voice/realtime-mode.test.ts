@@ -395,6 +395,12 @@ describe("what the Realtime session is told", () => {
       "You were given the last 2 messages of this chat and a summary of what came before them",
     );
     expect(withTools).toContain("That is only the recent part of the chat, not all of it.");
+    // An answer already in the recent part is given straight away, with no "I'll check" first (Frank's call, 2026-11-16).
+    expect(withTools).toContain(
+      `When it answers the question, answer from it straight away, with no tool and no "I'll check" or "one moment" first.`,
+    );
+    expect(fastVoiceIdentity("Ada", true)).toContain("Say so only as you call one");
+    expect(fastVoiceIdentity("Ada", true)).toContain("never when you answer without one");
     expect(withTools).toContain(
       "Its assistant turns are what Ada said (or a voice on an earlier call), not your own words.",
     );
