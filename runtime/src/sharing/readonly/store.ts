@@ -96,11 +96,7 @@ function readExcluded(value: unknown): string[] {
 /** What the snapshot was taken with; anything this build cannot read is null, as a copy from before it. */
 function readTaken(value: unknown): ReadonlyContentSettings | null {
   const parsed = parseJson(value) as Partial<Record<keyof ReadonlyContentSettings, unknown>> | null;
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    !oneOf(READONLY_OPERATOR_LABELS, parsed.operatorLabel)
-  ) {
+  if (!parsed || typeof parsed !== "object" || !oneOf(READONLY_OPERATOR_LABELS, parsed.operatorLabel)) {
     return null;
   }
   return { operatorLabel: parsed.operatorLabel };

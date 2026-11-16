@@ -55,7 +55,8 @@ function workspaceLinksIn(text: string): string[] {
   const found: string[] = [];
   const walk = (parts: readonly MarkdownPart[]) => {
     for (const part of parts) {
-      const target = part.type === "link_open" ? part.attrGet("href") : part.type === "image" ? part.attrGet("src") : null;
+      const target =
+        part.type === "link_open" ? part.attrGet("href") : part.type === "image" ? part.attrGet("src") : null;
       if (target && /^workspace:\/\//i.test(target)) {
         found.push(target);
       }

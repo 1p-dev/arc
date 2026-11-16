@@ -118,6 +118,19 @@ function operatorNameFor(input: TakeReadonlyInput, deps: TakeReadonlyDeps): stri
   return external ? `${external[0]?.toUpperCase() ?? ""}${external.slice(1)}` : deps.operatorName();
 }
 
+/** Each workspace file once, in the order first named. */
+function uniquePicks(picks: readonly ReadonlyFilePick[]): ReadonlyFilePick[] {
+  const seen = new Set<string>();
+  return picks.filter((pick) => {
+    const where = `${pick.workspaceId}\u0000${pick.path}`;
+    if (seen.has(where)) {
+      return false;
+    }
+    seen.add(where);
+    return true;
+  });
+}
+
 export type TakenReadonly = {
   takenAt: number;
   messages: number;
@@ -150,12 +163,16 @@ export async function takeReadonlySnapshot(
   // share admits one, after the messages' own files. Which of them the operator does not share is the
   // route's to apply at each request (`excluded`), never the snapshot's.
   const shared: number[] = [];
-  const picks = [...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now), ...linkedFilePicks(messages)];
+  const picks = uniquePicks([
+    ...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now),
+    ...linkedFilePicks(messages),
+  ]);
   const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
     agentId: input.agentId,
     sessionKey: input.sessionKey,
   });
-  for (const pick of admitted) {
+  // A file open in a tab and linked in a reply is one file, offered once.
+  for (const pick of uniquePicks(admitted)) {
     const name = pick.path.split("/").filter(Boolean).at(-1) ?? pick.path;
     shared.push(built.files.length);
     built.files.push({

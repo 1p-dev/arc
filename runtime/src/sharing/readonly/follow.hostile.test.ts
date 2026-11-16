@@ -561,9 +561,7 @@ describe("A file the agent links, and a file the operator does not share", () =>
     const copy = await made();
     const body = await page(copy.path);
     const notes = previewOf(body, "notes.txt");
-    expect(body).toContain(
-      `<a class="file-ref" href="${notes}" data-file="${idOf(notes)}">notes.txt</a>`,
-    );
+    expect(body).toContain(`<a class="file-ref" href="${notes}" data-file="${idOf(notes)}">notes.txt</a>`);
     expect(body).not.toContain("workspace://");
     expect(await page(notes)).toContain("<pre><code>&lt;b&gt;not bold&lt;/b&gt;</code></pre>");
   });

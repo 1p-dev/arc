@@ -49,8 +49,8 @@ import { buildContentDisposition } from "../../gateway/player-one-http/content-d
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { shareLinkDigest } from "../link.js";
 import { findReadonlyFile } from "./file-id.js";
-import { READONLY_PAGE_SCRIPT_HASH } from "./page-script.js";
 import { parseReadonlyPath, readonlySigninCode, type ReadonlyRequest } from "./link.js";
+import { READONLY_PAGE_SCRIPT_HASH } from "./page-script.js";
 import { READONLY_PAGE_STYLE_HASH } from "./page-style.js";
 import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
 import { hasReadonlySession, readonlySessionCookie, redeemReadonlySigninCode } from "./signin.js";
