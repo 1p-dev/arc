@@ -356,7 +356,6 @@ export type ReadonlyShareViewSlot = {
   messages: number;
   views: number;
   lastViewedAt: number | null;
-  includeToolDetails: boolean;
   operatorLabel: "name" | "operator";
   /** Live follows the chat after each turn; false is a snapshot until Update copy. */
   live: boolean;
@@ -367,7 +366,7 @@ export type ReadonlyShareViewSlot = {
    * What a Copy's settings show readers that its snapshot does not yet, each
    * waiting for Update copy (`readonly/retake-rule.ts`); empty when nothing waits.
    */
-  waitingFor: Array<"tool_details" | "operator_name" | "files">;
+  waitingFor: Array<"operator_name" | "files">;
 };
 
 export type ShareView = {

@@ -148,7 +148,6 @@ export function ShareChangeDetail({ change }: { change: ShareChange }) {
             <div className="flex flex-wrap gap-1">
               <Chip>{change.live ? "Live: follows the chat" : "Read-only copy"}</Chip>
               <Chip>Anyone with the link</Chip>
-              <Chip>{change.includeToolDetails ? "Tool details included" : "Tool steps by name only"}</Chip>
               <Chip>{change.operatorLabel === "operator" ? "You are shown as Operator" : "Your name is shown"}</Chip>
               <Chip>{expiryWords(change.expiresInDays)}</Chip>
             </div>

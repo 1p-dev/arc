@@ -10,11 +10,20 @@
  * - A Copy carries no script and never asks.
  */
 
-import { JSDOM } from "jsdom";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { READONLY_FOLLOW_NEAR_PX } from "./follow-script.js";
 import { renderReadonlyPage } from "./render.js";
 import { READONLY_LIVE_POLL_MS, type ReadonlySnapshot } from "./types.js";
+
+type PageWindow = Window & typeof globalThis;
+// jsdom ships no types here; the two members this test uses, declared.
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
+  JSDOM: new (
+    html: string,
+    options: { url: string; runScripts: "dangerously"; beforeParse: (window: PageWindow) => void },
+  ) => { window: PageWindow };
+};
 
 const TOKEN = "A".repeat(43); // secret-scan-ok: a token-shaped placeholder
 const URL_PATH = `/__a2a__/read/${TOKEN}`;
@@ -31,7 +40,6 @@ function snapshot(replies: number): ReadonlySnapshot {
     takenAt: 1_763_300_000_000,
     operatorName: "Frank",
     agentName: "Mai",
-    includeToolDetails: false,
     agentMessages: "show",
     items,
     files: [],

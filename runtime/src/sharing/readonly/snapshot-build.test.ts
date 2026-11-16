@@ -1,9 +1,9 @@
 /**
  * What a read-only copy holds: the content rules of the Share dialog's "Share
- * a read-only copy". The operator's messages and the agent's replies; tool
- * steps by name only unless details are on; every text masked, tool details
- * and file names included; messages between agents as the chat's Show,
- * Compact or Hide says; and never reasoning, a system entry or a hidden turn.
+ * a read-only copy". The operator's messages and the agent's replies; no
+ * tool step at all (Frank, 2026-11-16); every text masked, file names
+ * included; messages between agents as the chat's Show, Compact or Hide says;
+ * and never reasoning, a system entry or a hidden turn.
  */
 
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ const deps = {
 };
 
 function options(overrides: Partial<ReadonlyBuildOptions> = {}): ReadonlyBuildOptions {
-  return { includeToolDetails: false, agentMessages: "show", agentName: "Mai", ...overrides };
+  return { agentMessages: "show", agentName: "Mai", ...overrides };
 }
 
 const operator = (text: string, extra: Record<string, unknown> = {}) => ({
@@ -54,53 +54,20 @@ function texts(items: ReadonlyItem[]): string {
 }
 
 describe("tool steps", () => {
-  it("show by name only when tool details are off", () => {
+  it("are never in a copy, by name or in detail: the reply's text is one agent item around them", () => {
     const { items } = buildReadonlyItems(agentTurn, options(), deps);
     expect(items).toHaveLength(2);
-    const agent = items[1];
-    expect(agent).toMatchObject({ kind: "agent" });
-    expect(agent?.kind === "agent" && agent.parts).toEqual([
+    expect(items[1]?.kind === "agent" && items[1].parts).toEqual([
       { type: "text", text: "Running it now." },
-      { type: "tool", name: "exec" },
       { type: "text", text: "Done. Your key [masked] worked." },
     ]);
-  });
-
-  it("carry their input and output, masked, when tool details are on", () => {
-    const { items } = buildReadonlyItems(agentTurn, options({ includeToolDetails: true }), deps);
-    const agent = items[1];
-    const step = agent?.kind === "agent" ? agent.parts.find((part) => part.type === "tool") : undefined;
-    expect(step).toMatchObject({ type: "tool", name: "exec" });
-    expect(step && "input" in step ? step.input : "").toContain("[masked]");
-    expect(step && "output" in step ? step.output : "").toBe("token=[masked]\nrows: 4"); // secret-scan-ok: the masked text
-  });
-
-  it("put tool details through the detail mask after the stored-secret mask", () => {
-    const { items } = buildReadonlyItems(agentTurn, options({ includeToolDetails: true }), {
-      ...deps,
-      maskDetail: (text) => text.replace(/rows: \d+/, "rows: [redacted]"),
-    });
-    expect(texts(items)).toContain("rows: [redacted]");
-  });
-
-  it("mark a failed step", () => {
-    const failed = [
-      agentTurn[1],
-      {
-        role: "toolResult",
-        toolCallId: "call-1",
-        toolName: "exec",
-        isError: true,
-        content: [{ type: "text", text: "no" }],
-      },
-    ];
-    const { items } = buildReadonlyItems(failed, options(), deps);
-    expect(texts(items)).toContain('"failed":true');
+    expect(texts(items)).not.toContain("exec");
+    expect(texts(items)).not.toContain("rows: 4");
   });
 });
 
 describe("stored secrets", () => {
-  it("never reach the snapshot, in any text, tool detail or file name", () => {
+  it("never reach the snapshot, in any text or file name", () => {
     const messages = [
       operator(`My key is ${SECRET}`, {
         content: [
@@ -110,7 +77,7 @@ describe("stored secrets", () => {
       }),
       ...agentTurn.slice(1),
     ];
-    const built = buildReadonlyItems(messages, options({ includeToolDetails: true }), deps);
+    const built = buildReadonlyItems(messages, options(), deps);
     expect(texts(built.items)).not.toContain(SECRET);
     expect(JSON.stringify(built.files.map((file) => file.name))).not.toContain(SECRET);
   });
@@ -173,19 +140,6 @@ describe("attachments", () => {
     const built = buildReadonlyItems([operator(`hi\n\n${manifest}`)], options({ honorAttachments: false }), deps);
     expect(built.files).toEqual([]);
     expect(built.items).toEqual([{ kind: "operator", at: 1, text: "hi", files: [] }]);
-  });
-});
-
-describe("a secret is masked before it is written as JSON or cut", () => {
-  it("masks a multi-line secret in a tool's arguments", () => {
-    const pem = '-----BEGIN KEY-----\nabc"def\n-----END KEY-----';
-    const { items } = buildReadonlyItems(
-      [{ role: "assistant", content: [{ type: "toolCall", id: "c", name: "write", arguments: { body: pem } }] }],
-      options({ includeToolDetails: true }),
-      { ...deps, mask: (text) => text.split(pem).join("[masked]") },
-    );
-    expect(texts(items)).toContain("[masked]");
-    expect(texts(items)).not.toContain("abc");
   });
 });
 

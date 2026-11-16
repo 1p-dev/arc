@@ -183,7 +183,6 @@ export function createSharesHandlers(): GatewayRequestHandlers {
         const made = await createReadonlyShare(authority, {
           sessionKey,
           ...(p.expiresInDays !== undefined ? { expiresInDays: p.expiresInDays } : {}),
-          ...(p.includeToolDetails !== undefined ? { includeToolDetails: p.includeToolDetails } : {}),
           ...(p.operatorLabel !== undefined ? { operatorLabel: p.operatorLabel } : {}),
           ...(p.live !== undefined ? { live: p.live } : {}),
           ...(p.includeFiles !== undefined ? { includeFiles: p.includeFiles } : {}),
@@ -212,16 +211,13 @@ export function createSharesHandlers(): GatewayRequestHandlers {
           : ({ ok: false, code: "share_not_found", message: "No such chat." } satisfies ShareRefusal);
       }
       if (getReadonlyCopy(p.shareId)) {
-        // A change to a copy can publish more of the chat (Update copy, Live, tool details, files):
+        // A change to a copy can publish more of the chat (Update copy, Live, files):
         // a person's alone. Which change takes it again is `readonly/retake-rule.ts`.
         if (!isPerson(authority)) {
           return HUMAN_REQUIRED;
         }
         const updated = await updateReadonlyShare(authority, {
           shareId: p.shareId,
-          ...(p.readonly?.includeToolDetails !== undefined
-            ? { includeToolDetails: p.readonly.includeToolDetails }
-            : {}),
           ...(p.readonly?.operatorLabel !== undefined ? { operatorLabel: p.readonly.operatorLabel } : {}),
           ...(p.readonly?.live !== undefined ? { live: p.readonly.live } : {}),
           ...(p.readonly?.includeFiles !== undefined ? { includeFiles: p.readonly.includeFiles } : {}),

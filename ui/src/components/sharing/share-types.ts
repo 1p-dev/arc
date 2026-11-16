@@ -106,7 +106,6 @@ export type ReadonlyCopySlot = {
   messages: number;
   views: number;
   lastViewedAt: number | null;
-  includeToolDetails: boolean;
   operatorLabel: "name" | "operator";
   /** Live follows the chat after each turn; false is a snapshot until Update copy. */
   live: boolean;
@@ -125,7 +124,6 @@ export function readReadonlyCopySlot(value: unknown): ReadonlyCopySlot | null {
     messages: readCount(row.messages),
     views: readCount(row.views),
     lastViewedAt: readFinite(row.lastViewedAt),
-    includeToolDetails: readBoolean(row.includeToolDetails),
     operatorLabel: row.operatorLabel === "operator" ? "operator" : "name",
     live: row.live === true,
     includeFiles: row.includeFiles === true,

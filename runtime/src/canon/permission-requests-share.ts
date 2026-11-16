@@ -74,7 +74,6 @@ export type ShareRequestChange =
       shareKind: "readonly";
       /** The card's name for the copy: the chat's title. */
       name: string;
-      includeToolDetails: boolean;
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
       /** Live: the page follows the chat after each turn. Only ever on through this card. */
@@ -303,10 +302,8 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
       if (raw.shareKind === "readonly") {
         const name = line(raw.name, 200);
         const days = expiresInDays(raw.expiresInDays);
-        if (!name || days === undefined || typeof raw.includeToolDetails !== "boolean") {
-          return refuse(
-            "a read-only copy has a one-line name, tool details on or off and an expiry of 1 to 365 days, or none",
-          );
+        if (!name || days === undefined) {
+          return refuse("a read-only copy has a one-line name and an expiry of 1 to 365 days, or none");
         }
         if (raw.operatorLabel !== "name" && raw.operatorLabel !== "operator") {
           return refuse("a read-only copy names the operator by name or as Operator");
@@ -342,7 +339,6 @@ export function normalizeShareRequestChange(raw: Record<string, unknown>): Norma
             action: "create",
             shareKind: "readonly",
             name,
-            includeToolDetails: raw.includeToolDetails,
             operatorLabel: raw.operatorLabel,
             expiresInDays: days,
             live,
@@ -534,9 +530,7 @@ export function describeShareChangeAsked(change: ShareRequestChange): string {
                 )} to preview`
               : ", with no files to preview yet"
             : ""
-        }, as ${q(change.name)}, ${
-          change.includeToolDetails ? "with each tool step's input and output" : "with tool steps by name only"
-        }, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
+        }, as ${q(change.name)}, naming you ${change.operatorLabel === "operator" ? "as Operator" : "by your name"}${
           change.expiresInDays === null
             ? ", with no end date"
             : `, for ${change.expiresInDays} day${change.expiresInDays === 1 ? "" : "s"}`

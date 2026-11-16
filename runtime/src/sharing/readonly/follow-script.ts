@@ -7,7 +7,8 @@
  * version the page was drawn at (`If-None-Match`): an unchanged copy is a 304
  * with no body, a changed one is the page as the route draws it, escaped and
  * sanitised there, parsed in an inert document and swapped in element by
- * element (only what changed is replaced, so an open tool step stays open).
+ * element (only what changed is replaced, so a message already read is never
+ * drawn again under the reader).
  * A reader at or near the bottom is taken to the newest message; one who
  * scrolled up stays put and is offered "New messages ↓". The page stops
  * following, and says so, when its link stops working (ended, expired, New

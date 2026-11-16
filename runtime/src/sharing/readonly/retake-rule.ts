@@ -13,10 +13,10 @@
  * - **What readers see** on a Copy, never taken again, so no newer message
  *   comes in:
  *   - narrowing applies at once to the stored snapshot (`snapshot-narrow.ts`):
- *     Include tool details off, Show me as Operator on, Include files off, and
- *     files taken off the picks;
- *   - widening waits for Update copy, and the copy says what waits: tool
- *     details or files on, the operator's name back, files added.
+ *     Show me as Operator on, Include files off, and files taken off the
+ *     picks;
+ *   - widening waits for Update copy, and the copy says what waits: files on,
+ *     the operator's name back, files added.
  * - **How long its link works** never takes it again: the route reads it from
  *   the row at each request.
  *
@@ -31,7 +31,6 @@ export type ReadonlySettingsState = ReadonlyContentSettings & { live: boolean };
 /** What a copy holds beyond the chat, out of all its settings. */
 export function readonlyContentOf(settings: ReadonlyContentSettings): ReadonlyContentSettings {
   return {
-    includeToolDetails: settings.includeToolDetails,
     operatorLabel: settings.operatorLabel,
     includeFiles: settings.includeFiles,
     files: settings.files === null ? null : settings.files.map(({ workspaceId, path }) => ({ workspaceId, path })),
@@ -50,7 +49,6 @@ function samePicks(a: ReadonlyContentSettings["files"], b: ReadonlyContentSettin
 /** Whether two sets of settings make the same copy of the same chat. With files off, the picks are not read. */
 export function sameReadonlyContent(a: ReadonlyContentSettings, b: ReadonlyContentSettings): boolean {
   return (
-    a.includeToolDetails === b.includeToolDetails &&
     a.operatorLabel === b.operatorLabel &&
     a.includeFiles === b.includeFiles &&
     (!a.includeFiles || samePicks(a.files, b.files))
@@ -73,7 +71,6 @@ export function retakesOnUpdate(
 export type ReadonlyNarrowing = {
   /** What the snapshot holds once narrowed; with `keepFiles`, its picks are those the snapshot had. */
   taken: ReadonlyContentSettings;
-  stripToolDetails: boolean;
   asOperator: boolean;
   /** The picks whose files stay offered, in this order ([] for none), or null to leave them as they are. */
   keepFiles: ReadonlyFilePick[] | null;
@@ -85,7 +82,6 @@ export type ReadonlyNarrowing = {
  * widening part of the same change is left to wait (`readonlyWaitingFor`).
  */
 export function narrowingOf(taken: ReadonlyContentSettings, next: ReadonlyContentSettings): ReadonlyNarrowing | null {
-  const stripToolDetails = taken.includeToolDetails && !next.includeToolDetails;
   const asOperator = taken.operatorLabel === "name" && next.operatorLabel === "operator";
   let keepFiles: ReadonlyFilePick[] | null = null;
   let files: Pick<ReadonlyContentSettings, "includeFiles" | "files"> = {
@@ -101,16 +97,14 @@ export function narrowingOf(taken: ReadonlyContentSettings, next: ReadonlyConten
     keepFiles = next.files;
     files = { includeFiles: true, files: next.files };
   }
-  if (!stripToolDetails && !asOperator && keepFiles === null) {
+  if (!asOperator && keepFiles === null) {
     return null;
   }
   return {
     taken: {
-      includeToolDetails: stripToolDetails ? false : taken.includeToolDetails,
       operatorLabel: asOperator ? "operator" : taken.operatorLabel,
       ...files,
     },
-    stripToolDetails,
     asOperator,
     keepFiles,
   };
@@ -129,9 +123,6 @@ export function readonlyWaitingFor(
     return [];
   }
   const waiting: ReadonlyWaitingPart[] = [];
-  if (current.includeToolDetails && !taken.includeToolDetails) {
-    waiting.push("tool_details");
-  }
   if (current.operatorLabel === "name" && taken.operatorLabel === "operator") {
     waiting.push("operator_name");
   }

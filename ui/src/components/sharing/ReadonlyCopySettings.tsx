@@ -158,18 +158,6 @@ export function ReadonlyCopySettingsSections({
       </ShareSection>
       <ShareSection title="What readers see">
         <ShareSettingRow
-          title="Include tool details"
-          description="Show each tool step's input and output, not only its name."
-          control={
-            <Switch
-              aria-label="Include tool details"
-              checked={settings.includeToolDetails}
-              disabled={busy}
-              onCheckedChange={(on) => onChange({ includeToolDetails: on })}
-            />
-          }
-        />
-        <ShareSettingRow
           title="Show me as Operator"
           description="Readers see Operator instead of your name."
           control={

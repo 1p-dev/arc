@@ -151,7 +151,6 @@ export async function updateShare(gateway: SharesGateway, shareId: string, patch
 
 /** How a read-only copy is taken: what it shows, whether it follows the chat, its files. */
 export type ReadonlyCopySettings = {
-  includeToolDetails: boolean;
   operatorLabel: "name" | "operator";
   live: boolean;
   includeFiles: boolean;

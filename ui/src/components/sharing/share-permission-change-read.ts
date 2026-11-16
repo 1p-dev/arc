@@ -18,7 +18,6 @@ export type ShareChange =
       action: "create";
       shareKind: "readonly";
       name: string;
-      includeToolDetails: boolean;
       operatorLabel: "name" | "operator";
       expiresInDays: number | null;
       live: boolean;
@@ -97,7 +96,6 @@ export function readShareChange(value: unknown): ShareChange | null {
           action: "create",
           shareKind: "readonly",
           name: readString(raw.name),
-          includeToolDetails: raw.includeToolDetails === true,
           operatorLabel: raw.operatorLabel === "operator" ? "operator" : "name",
           expiresInDays: days(raw.expiresInDays),
           live: raw.live === true,

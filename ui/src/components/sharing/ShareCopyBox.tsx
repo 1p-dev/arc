@@ -37,7 +37,7 @@ function Title({ change }: { change: Created }) {
 function detailOf(change: Created): string {
   if (change.shareKind === "files") return `${filesWord(change.documents.length)}. ${expiryWords(change.expiresInDays)}.`;
   if (change.shareKind === "readonly") {
-    return `${change.includeToolDetails ? "Tool details included" : "Tool steps by name only"}. ${expiryWords(change.expiresInDays)}.`;
+    return `${change.live ? "Live: follows the chat" : "A snapshot of the chat"}. ${expiryWords(change.expiresInDays)}.`;
   }
   if (change.shareKind === "chat") {
     return `${expiryWords(change.expiresInDays)}. ${change.maxUses === null ? "No limit on uses" : `Up to ${change.maxUses} uses`}.`;

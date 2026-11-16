@@ -53,7 +53,6 @@ function copyRow(overrides: Record<string, unknown> = {}): Record<string, unknow
       messages: 12,
       views: 3,
       lastViewedAt: null,
-      includeToolDetails: false,
       operatorLabel: "name",
       live: false,
       includeFiles: false,
@@ -160,7 +159,8 @@ describe("a read-only copy", () => {
   it("Make link makes one with what readers see and how long it works", async () => {
     gatewayWith([], [], { "shares.create": () => ({ ok: true, share: copyRow(), link: COPY_LINK }) });
     const dialog = await openDialog();
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Include tool details" }));
+    // A copy never shows tool steps (Frank, 2026-11-16), so there is nothing to choose about them.
+    expect(within(dialog).queryByRole("switch", { name: "Include tool details" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("switch", { name: "Show me as Operator" }));
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Link works for" }), { target: { value: "7" } });
     expect(dialog).toHaveTextContent("Stored secrets are always hidden, at every update.");
@@ -172,7 +172,6 @@ describe("a read-only copy", () => {
         sessionKey: SESSION,
         kind: "readonly",
         expiresInDays: 7,
-        includeToolDetails: true,
         operatorLabel: "operator",
         live: false,
         includeFiles: false,
@@ -206,9 +205,9 @@ describe("a read-only copy", () => {
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("switch", { name: "Include tool details" }));
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Show me as Operator" }));
     });
-    expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { includeToolDetails: true } }]);
+    expect(state.gateway.calls("shares.update")).toEqual([{ shareId: COPY_ID, readonly: { operatorLabel: "operator" } }]);
   });
 
   it("a Copy says turning something off shows at once and turning something on waits", async () => {
@@ -223,11 +222,11 @@ describe("a read-only copy", () => {
   });
 
   it("a Copy with something waiting names it, and fills Update copy", async () => {
-    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), includeToolDetails: true, includeFiles: true, waitingFor: ["tool_details", "files"] } })]);
+    gatewayWith([], [copyRow({ readonlyCopy: { ...(copyRow().readonlyCopy as object), operatorLabel: "operator", includeFiles: true, waitingFor: ["operator_name", "files"] } })]);
     const dialog = await openDialog();
     await within(dialog).findByText(COPY_LINK);
     expect(dialog.querySelector("[data-share-copy-pending]")).toHaveTextContent(
-      "Waiting for Update copy: tool details and files. Update copy shows them, with the chat as it is now.",
+      "Waiting for Update copy: your name and files. Update copy shows them, with the chat as it is now.",
     );
     expect(within(dialog).getByRole("button", { name: "Update copy" }).className).toContain("bg-primary");
   });

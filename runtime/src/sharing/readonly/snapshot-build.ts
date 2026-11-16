@@ -4,16 +4,15 @@
  *
  * - The operator's messages and the agent's replies, with the operator's
  *   images and attachments and the agent's images. Reasoning never goes.
- * - Each tool step by its name only; with "Include tool details", its input
- *   and output too.
+ * - No tool step, by name or in detail: a reader sees the conversation, not
+ *   the work behind it (Frank, 2026-11-16: "all this stuff can go").
  * - Messages between agents (a teammate, the agent's own sends to another
  *   agent, another installation, an app or a flow) follow the chat's
  *   Show/Compact/Hide setting: in full, folded to one line per run, or left
  *   out.
  * - System entries, hidden turns and silent replies are never in a copy.
  * - EVERY string that reaches the snapshot goes through `deps.mask` (the
- *   stored-secret mask), tool details through `deps.maskDetail` as well, and
- *   file names too. The builder never sees the masked values.
+ *   stored-secret mask), file names too. The builder never sees the masked values.
  *
  * Files are returned as requests in the order the items name them; the media
  * step turns each into bytes or a reason it was left out.
@@ -32,12 +31,7 @@ import { isTypedSystemEntry } from "../../sessions/system-entry-reader.js";
 import { normalizeTeamChatRecord } from "../../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../../utils/directive-tags.js";
 import {
-  READONLY_TEXT_MAX_CHARS,
-  READONLY_TOOL_DETAIL_MAX_CHARS,
-  type ReadonlyAgentMessages,
-  type ReadonlyItem,
-  type ReadonlyToolStep,
-} from "./types.js";
+import { READONLY_TEXT_MAX_CHARS, type ReadonlyAgentMessages, type ReadonlyItem } from "./types.js";
 
 /**
  * How a copy draws messages between agents: as the chat itself draws them. The
@@ -61,7 +55,6 @@ export type ReadonlyFileRequest =
   | { kind: "ref"; ref: ChatAttachmentManifestRef; name: string };
 
 export type ReadonlyBuildOptions = {
-  includeToolDetails: boolean;
   agentMessages: ReadonlyAgentMessages;
   agentName: string;
   /**
@@ -76,8 +69,6 @@ export type ReadonlyBuildOptions = {
 export type ReadonlyBuildDeps = {
   /** The stored-secret mask, applied to every string. */
   mask: (text: string) => string;
-  /** Applied after `mask` to tool inputs and outputs, which carry most of what leaks. */
-  maskDetail?: (text: string) => string;
   /** An agent's display name by id, for a message between agents. */
   agentNameOf: (agentId: string) => string;
 };
@@ -87,7 +78,6 @@ export type ReadonlyBuild = { items: ReadonlyItem[]; files: ReadonlyFileRequest[
 /** Dividers the history reader adds (compaction, model and effort changes): never conversation. */
 const DIVIDER_KINDS = new Set(["system", "compaction", "model_change", "thinking_level_change"]);
 const COMMENT = /<!--[\s\S]*?-->/g;
-const TOOL_CALL_TYPES = new Set(["toolCall", "tool_use"]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -95,25 +85,6 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n… (cut short)` : text;
-}
-
-/** Every string in a value, masked, so a tool's arguments are masked before they are written as JSON. */
-function maskValue(value: unknown, mask: (text: string) => string, depth = 0): unknown {
-  if (typeof value === "string") {
-    return mask(value);
-  }
-  if (depth > 8 || !value || typeof value !== "object") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => maskValue(item, mask, depth + 1));
-  }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
-      mask(key),
-      maskValue(item, mask, depth + 1),
-    ]),
-  );
 }
 
 function timeOf(message: Record<string, unknown>): number | null {
@@ -195,10 +166,8 @@ export function buildReadonlyItems(
   deps: ReadonlyBuildDeps,
 ): ReadonlyBuild {
   const mask = deps.mask;
-  const maskDetail = (text: string) => (deps.maskDetail ? deps.maskDetail(mask(text)) : mask(text));
   const items: ReadonlyItem[] = [];
   const files: ReadonlyFileRequest[] = [];
-  const steps = new Map<string, ReadonlyToolStep>();
   let agent: Extract<ReadonlyItem, { kind: "agent" }> | null = null;
 
   const addFile = (request: ReadonlyFileRequest): number => {
@@ -210,7 +179,6 @@ export function buildReadonlyItems(
       items.push(agent);
     }
     agent = null;
-    steps.clear();
   };
 
   for (const raw of messages) {
@@ -239,35 +207,12 @@ export function buildReadonlyItems(
           if (image) {
             agent.parts.push({ type: "image", file: addFile(image) });
           }
-        } else if (typeof record.type === "string" && TOOL_CALL_TYPES.has(record.type)) {
-          const name = typeof record.name === "string" && record.name ? record.name : "tool";
-          const step: ReadonlyToolStep = { type: "tool", name: mask(name) };
-          const args = record.arguments ?? record.input;
-          if (options.includeToolDetails && args !== undefined) {
-            // Masked before it is written as JSON and before it is cut, so no
-            // escaping and no cut can split a secret out of the mask's reach.
-            const input = typeof args === "string" ? mask(args) : JSON.stringify(maskValue(args, mask), null, 2);
-            step.input = cut(maskDetail(input ?? ""), READONLY_TOOL_DETAIL_MAX_CHARS);
-          }
-          agent.parts.push(step);
-          if (typeof record.id === "string") {
-            steps.set(record.id, step);
-          }
         }
+        // A tool call is the work behind a reply, never in a copy.
       }
       continue;
     }
     if (speaker === "tool") {
-      const step = typeof message.toolCallId === "string" ? steps.get(message.toolCallId) : undefined;
-      if (!step) {
-        continue;
-      }
-      if (message.isError === true) {
-        step.failed = true;
-      }
-      if (options.includeToolDetails) {
-        step.output = cut(maskDetail(plainText(message)), READONLY_TOOL_DETAIL_MAX_CHARS);
-      }
       continue;
     }
     closeAgent();

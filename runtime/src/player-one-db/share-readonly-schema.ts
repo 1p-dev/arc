@@ -19,6 +19,8 @@ import type { DatabaseSync } from "node:sqlite";
  * column is a PRAGMA-guarded ALTER in this module. Called on every boot from
  * `migratePlayerOneDb`, right after the share kinds' tables.
  */
+// A table an older build made may still carry include_tool_details: unread since 2026-11-16, when copies stopped
+// holding tool steps, and left in place (the copy was not yet released, so nothing migrates).
 export function ensureShareReadonlyTable(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS share_readonly_copies (
@@ -31,7 +33,6 @@ export function ensureShareReadonlyTable(db: DatabaseSync): void {
       link_generation      INTEGER NOT NULL DEFAULT 0 CHECK (link_generation >= 0),
       link_rotated_at      INTEGER,
       expires_at           INTEGER,
-      include_tool_details INTEGER NOT NULL DEFAULT 0 CHECK (include_tool_details IN (0, 1)),
       operator_label       TEXT NOT NULL DEFAULT 'name' CHECK (operator_label IN ('name', 'operator')),
       snapshot_at          INTEGER,
       snapshot_messages    INTEGER NOT NULL DEFAULT 0 CHECK (snapshot_messages >= 0),

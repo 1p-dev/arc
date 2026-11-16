@@ -37,12 +37,6 @@ pre code{background:none;padding:0;white-space:pre}
 blockquote{border-left:3px solid var(--border);padding-left:12px;color:var(--muted-fg)}
 table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}
 th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;font-size:14px}
-.tool{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 12px}
-.step{display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px;color:var(--muted-fg);background:var(--muted);border-radius:8px;padding:2px 8px}
-.step.failed{color:var(--fg)}
-details.step-detail{margin:4px 0 12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:6px 12px;font-size:13px}
-details.step-detail summary{cursor:pointer;color:var(--muted-fg);font-size:12px;font-weight:600}
-details.step-detail pre{margin:8px 0 4px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-fg)}
 .other{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:10px 14px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .others{font-size:12px;color:var(--muted-fg);text-align:center}

@@ -44,14 +44,13 @@ export type ReadonlyFilePick = { workspaceId: string; path: string };
  * Who may open it and how long its link works are read at each request instead.
  */
 export type ReadonlyContentSettings = {
-  includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
   includeFiles: boolean;
   files: ReadonlyFilePick[] | null;
 };
 
 /** What a Copy's settings show that its snapshot does not yet: each waits for Update copy. UI copy pinned by the parity test. */
-export const READONLY_WAITING_PARTS = ["tool_details", "operator_name", "files"] as const;
+export const READONLY_WAITING_PARTS = ["operator_name", "files"] as const;
 export type ReadonlyWaitingPart = (typeof READONLY_WAITING_PARTS)[number];
 
 export const READONLY_STATES = ["active", "ended", "expired"] as const;
@@ -62,8 +61,6 @@ const MIB = 1024 * KIB;
 
 /** One message's text in a copy, past which it is cut with a note. */
 export const READONLY_TEXT_MAX_CHARS = 100_000;
-/** A tool step's input or output with "Include tool details", past which it is cut. */
-export const READONLY_TOOL_DETAIL_MAX_CHARS = 16_000;
 /** The snapshot's JSON, past which a copy is refused as too long. */
 export const READONLY_SNAPSHOT_MAX_BYTES = 24 * MIB;
 /** One image or attachment carried into a copy; a larger one is named and left out. */
@@ -99,16 +96,8 @@ export type ReadonlyFile = {
   left?: "too_large" | "missing";
 };
 
-export type ReadonlyToolStep = {
-  type: "tool";
-  name: string;
-  /** Present only with "Include tool details", masked. */
-  input?: string;
-  output?: string;
-  failed?: boolean;
-};
-
-export type ReadonlyAgentPart = { type: "text"; text: string } | { type: "image"; file: number } | ReadonlyToolStep;
+/** A part of an agent's reply. A copy holds no tool step (Frank, 2026-11-16); one an older build kept is never drawn. */
+export type ReadonlyAgentPart = { type: "text"; text: string } | { type: "image"; file: number };
 
 export type ReadonlyItem =
   | { kind: "operator"; at: number | null; text: string; files: number[] }
@@ -125,7 +114,6 @@ export type ReadonlySnapshot = {
   takenAt: number;
   operatorName: string;
   agentName: string;
-  includeToolDetails: boolean;
   agentMessages: ReadonlyAgentMessages;
   items: ReadonlyItem[];
   files: ReadonlyFile[];

@@ -85,7 +85,6 @@ describe("the share permission kind", () => {
       action: "create",
       shareKind: "readonly",
       name: "Quarterly plan",
-      includeToolDetails: false,
       operatorLabel: "operator",
       expiresInDays: null,
     };
@@ -113,7 +112,6 @@ describe("the share permission kind", () => {
       expect(describePermissionRequest(PARTIES, normalized.change)).toMatch(/read-only copy of this chat/);
     }
     for (const bad of [
-      { ...readonly, includeToolDetails: "yes" },
       { ...readonly, operatorLabel: "someone else" },
       { ...readonly, name: "two\nlines" },
       { ...readonly, expiresInDays: 0 },

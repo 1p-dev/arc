@@ -161,7 +161,6 @@ export async function applyShareRequest(
           await createReadonlyShare(authority, {
             sessionKey,
             expiresInDays: change.expiresInDays,
-            includeToolDetails: change.includeToolDetails,
             operatorLabel: change.operatorLabel,
             live: change.live,
             includeFiles: change.includeFiles,

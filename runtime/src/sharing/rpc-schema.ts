@@ -47,8 +47,7 @@ export const SHARES_RPC_PARAMS = {
     publicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     terms: Type.Optional(Type.Unknown()),
-    // The `readonly` kind: a read-only copy of the chat, with its tool steps' details or not, and how the operator is named.
-    includeToolDetails: Type.Optional(Type.Boolean()),
+    // The `readonly` kind: a read-only copy of the chat (never its tool steps), and how the operator is named.
     operatorLabel: Type.Optional(OperatorLabel),
     live: Type.Optional(Type.Boolean()),
     // No choice of who can open it (Frank, 16 Nov): an ask for one is refused, never made into an open copy.
@@ -78,7 +77,6 @@ export const SHARES_RPC_PARAMS = {
         readonly: Type.Optional(
           Type.Object(
             {
-              includeToolDetails: Type.Optional(Type.Boolean()),
               operatorLabel: Type.Optional(OperatorLabel),
               live: Type.Optional(Type.Boolean()),
               includeFiles: Type.Optional(Type.Boolean()),

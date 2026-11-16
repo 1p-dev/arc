@@ -155,7 +155,6 @@ async function shareCreateReadonly(ctx: ShareToolContext, sessionKey: string, ar
       action: "create",
       shareKind: "readonly",
       name: (text(args.name) ?? chatTitle(sessionKey) ?? `Chat with ${agentName}`).slice(0, 200),
-      includeToolDetails: args.includeToolDetails === true,
       operatorLabel: args.operatorLabel === "operator" ? "operator" : "name",
       // Live and the files only ever turn on through this card, which the operator answers.
       live: args.live === true,

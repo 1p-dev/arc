@@ -133,36 +133,18 @@ function renderItem(snapshot: ReadonlySnapshot, item: ReadonlySnapshot["items"][
         item.text ? `<div class="bubble">${escapeHtml(item.text)}</div>` : ""
       }${renderFiles(item.files, snapshot.files, token)}</section>`;
     case "agent": {
+      // Text and images only: a tool step an older build kept in a snapshot is never drawn.
       const chunks: string[] = [];
-      // Steps shown by name only sit together on one line, as the chat draws a run of them.
-      let names: string[] = [];
-      const flushNames = () => {
-        if (names.length > 0) {
-          chunks.push(`<div class="tool">${names.join("")}</div>`);
-          names = [];
-        }
-      };
       for (const part of item.parts) {
-        if (part.type === "tool" && part.input === undefined && part.output === undefined) {
-          const label = `${escapeHtml(part.name)}${part.failed ? " (failed)" : ""}`;
-          names.push(`<span class="step${part.failed ? " failed" : ""}">${label}</span>`);
-          continue;
-        }
-        flushNames();
         if (part.type === "text") {
           chunks.push(markdown.render(part.text));
         } else if (part.type === "image") {
           chunks.push(renderFiles([part.file], snapshot.files, token));
-        } else {
-          const label = `${escapeHtml(part.name)}${part.failed ? " (failed)" : ""}`;
-          chunks.push(
-            `<details class="step-detail"><summary>${label}</summary>${
-              part.input ? `<div class="label">Input</div><pre><code>${escapeHtml(part.input)}</code></pre>` : ""
-            }${part.output ? `<div class="label">Output</div><pre><code>${escapeHtml(part.output)}</code></pre>` : ""}</details>`,
-          );
         }
       }
-      flushNames();
+      if (chunks.length === 0) {
+        return "";
+      }
       const body = chunks.join("");
       return `<section class="agent" aria-label="${escapeHtml(snapshot.agentName)}">${who(snapshot.agentName)}<div class="body">${body}</div></section>`;
     }

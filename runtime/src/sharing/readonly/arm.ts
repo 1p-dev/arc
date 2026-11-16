@@ -74,7 +74,6 @@ export function readonlyShareView(copy: ReadonlyCopyRecord, now: number): ShareV
       messages: copy.snapshotMessages,
       views: copy.views,
       lastViewedAt: copy.lastViewedAt,
-      includeToolDetails: copy.includeToolDetails,
       operatorLabel: copy.operatorLabel,
       live: copy.live,
       includeFiles: copy.includeFiles,
@@ -131,7 +130,6 @@ export type ReadonlyCreateInput = {
   /** The page's title an approved card named; otherwise the chat's title. */
   name?: string;
   expiresInDays?: number | null;
-  includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
   live?: boolean;
   includeFiles?: boolean;
@@ -165,7 +163,6 @@ export async function createReadonlyShare(
   if (!linkDigest) {
     return { ok: false, code: "link_unavailable", message: "The link secret cannot be read on this instance." };
   }
-  const includeToolDetails = input.includeToolDetails === true;
   const operatorLabel = input.operatorLabel ?? "name";
   const live = input.live === true;
   const includeFiles = input.includeFiles === true;
@@ -175,7 +172,6 @@ export async function createReadonlyShare(
       localId,
       sessionKey: input.sessionKey,
       agentId,
-      includeToolDetails,
       operatorLabel,
       ...(input.name ? { title: input.name } : {}),
       live,
@@ -196,14 +192,13 @@ export async function createReadonlyShare(
       name: taken.taken.title,
       linkDigest,
       expiresAt: expiryFromDays(input.expiresInDays ?? null, now),
-      includeToolDetails,
       operatorLabel,
       live,
       // Open to anyone with the link: "Only people signed in here" was taken out before release (Frank, 16 Nov).
       access: "anyone",
       includeFiles,
       files,
-      taken: readonlyContentOf({ includeToolDetails, operatorLabel, includeFiles, files }),
+      taken: readonlyContentOf({ operatorLabel, includeFiles, files }),
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       now,
@@ -223,7 +218,6 @@ export async function createReadonlyShare(
 
 export type ReadonlyUpdateInput = {
   shareId: string;
-  includeToolDetails?: boolean;
   operatorLabel?: ReadonlyOperatorLabel;
   expiresInDays?: number | null;
   /** Live follows the chat; Copy freezes it at this moment. Either takes the copy again now. */
@@ -235,7 +229,6 @@ export type ReadonlyUpdateInput = {
 /** Update copy is the change that names no setting at all. */
 function namesNoSetting(input: ReadonlyUpdateInput): boolean {
   return (
-    input.includeToolDetails === undefined &&
     input.operatorLabel === undefined &&
     input.expiresInDays === undefined &&
     input.live === undefined &&
@@ -277,7 +270,6 @@ async function updateLocked(
     return NOT_FOUND;
   }
   const settings = {
-    includeToolDetails: input.includeToolDetails ?? copy.includeToolDetails,
     operatorLabel: input.operatorLabel ?? copy.operatorLabel,
     live: input.live ?? copy.live,
     includeFiles: input.includeFiles ?? copy.includeFiles,
@@ -332,7 +324,7 @@ async function updateLocked(
 
 type ReadonlySettings = Pick<
   ReadonlyCopyRecord,
-  "includeToolDetails" | "operatorLabel" | "live" | "includeFiles" | "files"
+  "operatorLabel" | "live" | "includeFiles" | "files"
 >;
 
 /** Take a copy again with these settings, through the same rules every time. */
@@ -342,7 +334,6 @@ function retake(copy: ReadonlyCopyRecord, settings: ReadonlySettings, now: numbe
       localId: copy.localId,
       sessionKey: copy.sessionKey,
       agentId: copy.agentId,
-      includeToolDetails: settings.includeToolDetails,
       operatorLabel: settings.operatorLabel,
       title: copy.name,
       live: settings.live,

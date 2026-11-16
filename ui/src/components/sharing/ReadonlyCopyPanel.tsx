@@ -93,7 +93,6 @@ export function ReadonlyCopyPanel({
 
   const slot = copy.readonlyCopy;
   const settings: ReadonlyCopySettings = {
-    includeToolDetails: slot?.includeToolDetails ?? false,
     operatorLabel: slot?.operatorLabel ?? "name",
     live: slot?.live ?? false,
     includeFiles: slot?.includeFiles ?? false,

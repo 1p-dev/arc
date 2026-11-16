@@ -12,7 +12,7 @@ import type { ShareView } from "./share-types";
 export type ReadonlyCopyDraft = { settings: ReadonlyCopySettings; expiresInDays: number | null };
 
 export const EMPTY_READONLY_DRAFT: ReadonlyCopyDraft = {
-  settings: { includeToolDetails: false, operatorLabel: "name", live: false, includeFiles: false, files: null },
+  settings: { operatorLabel: "name", live: false, includeFiles: false, files: null },
   expiresInDays: null,
 };
 
@@ -25,12 +25,11 @@ export const READONLY_COPY_CHANGE_LINE = "Turning something off shows at once; t
 export const READONLY_LIVE_CHANGE_LINE = "A change here shows at once.";
 
 const WAITING_WORDS: Readonly<Record<ReadonlyWaitingPart, string>> = {
-  tool_details: "tool details",
   operator_name: "your name",
   files: "files",
 };
 
-/** "Waiting for Update copy: tool details and files. …", or null when nothing waits. */
+/** "Waiting for Update copy: your name and files. …", or null when nothing waits. */
 export function readonlyWaitingLine(parts: readonly ReadonlyWaitingPart[]): string | null {
   const words = parts.map((part) => WAITING_WORDS[part]);
   if (words.length === 0) return null;

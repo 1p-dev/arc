@@ -58,7 +58,6 @@ describe("a Live copy an agent suggested", () => {
       action: "create",
       shareKind: "readonly",
       name: "Spring shoot",
-      includeToolDetails: false,
       operatorLabel: "name",
       expiresInDays: null,
       live: true,

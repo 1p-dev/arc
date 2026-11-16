@@ -7,9 +7,7 @@
  * The stored-secret mask is the tool results' (`agents/tool-result-mask`):
  * every exact value the vault and the gateway's credential environment hold,
  * replaced with `[masked]`. A copy has no way back from it, by design: no
- * `tool_result_unmask` hint is written. Tool inputs and outputs are also put
- * through the log redaction's token shapes, since a reader of a copy needs
- * no key a command printed.
+ * `tool_result_unmask` hint is written. A copy holds no tool step at all.
  */
 
 import { maskableSecrets } from "../../agents/tool-result-mask/secrets.js";
@@ -20,7 +18,6 @@ import { chatDisplayFacts } from "../../gateway/chat-display-facts.js";
 import { stripEnvelopeFromMessages } from "../../gateway/chat-sanitize.js";
 import { readSessionMessagesAsync } from "../../gateway/session-utils.fs.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { redactSensitiveText } from "../../logging/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { shareAgentName } from "../self-profile.js";
@@ -47,7 +44,6 @@ export type TakeReadonlyInput = {
   localId: string;
   sessionKey: string;
   agentId: string;
-  includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
   /** The page's title when the operator approved one on a card; otherwise the chat's title. */
   title?: string;
@@ -142,8 +138,8 @@ export async function takeReadonlySnapshot(
   const honorAttachments = externalSenderLabel(input.sessionKey) === undefined;
   const built = buildReadonlyItems(
     messages,
-    { includeToolDetails: input.includeToolDetails, agentMessages, agentName, honorAttachments },
-    { mask, maskDetail: (text) => redactSensitiveText(text, { mode: "tools" }), agentNameOf: deps.agentName },
+    { agentMessages, agentName, honorAttachments },
+    { mask, agentNameOf: deps.agentName },
   );
   const title = mask(input.title?.trim() || deps.chatTitle(input.sessionKey) || `Chat with ${agentName}`).slice(0, 200);
   // "Include files": each picked file, admitted as a files share admits one, after the messages' own files.
@@ -183,7 +179,6 @@ export async function takeReadonlySnapshot(
       takenAt: input.now,
       operatorName: mask(operatorNameFor(input, deps)),
       agentName: mask(agentName),
-      includeToolDetails: input.includeToolDetails,
       agentMessages,
       items: built.items,
       files,

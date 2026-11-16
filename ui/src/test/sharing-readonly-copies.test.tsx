@@ -50,7 +50,6 @@ const COPY = {
     messages: 9,
     views: 4,
     lastViewedAt: null,
-    includeToolDetails: false,
     operatorLabel: "name",
     live: false,
     includeFiles: true,

@@ -30,7 +30,6 @@ export type ReadonlyCopyRecord = {
   linkGeneration: number;
   linkRotatedAt: number | null;
   expiresAt: number | null;
-  includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
   live: boolean;
   access: ReadonlyAccess;
@@ -97,14 +96,12 @@ function readTaken(value: unknown): ReadonlyContentSettings | null {
   if (
     !parsed ||
     typeof parsed !== "object" ||
-    typeof parsed.includeToolDetails !== "boolean" ||
     !oneOf(READONLY_OPERATOR_LABELS, parsed.operatorLabel) ||
     typeof parsed.includeFiles !== "boolean"
   ) {
     return null;
   }
   return {
-    includeToolDetails: parsed.includeToolDetails,
     operatorLabel: parsed.operatorLabel,
     includeFiles: parsed.includeFiles,
     files: picksOf(parsed.files),
@@ -136,7 +133,6 @@ function rowToCopy(row: Row | undefined): ReadonlyCopyRecord | null {
     linkGeneration: num(row.link_generation) ?? 0,
     linkRotatedAt: num(row.link_rotated_at),
     expiresAt: num(row.expires_at),
-    includeToolDetails: row.include_tool_details === 1,
     operatorLabel: row.operator_label,
     live: row.live === 1,
     access: row.access,
@@ -205,7 +201,6 @@ export type NewReadonlyCopy = {
   name: string;
   linkDigest: string;
   expiresAt: number | null;
-  includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
   live: boolean;
   access: ReadonlyAccess;
@@ -223,9 +218,9 @@ export async function insertReadonlyCopy(copy: NewReadonlyCopy): Promise<void> {
       .prepare(
         `INSERT INTO share_readonly_copies
            (local_id, session_key, agent_id, name, state, link_digest, link_generation, expires_at,
-            include_tool_details, operator_label, live, access, include_files, files_json, taken_json,
+            operator_label, live, access, include_files, files_json, taken_json,
             snapshot_at, snapshot_messages, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         copy.localId,
@@ -234,7 +229,6 @@ export async function insertReadonlyCopy(copy: NewReadonlyCopy): Promise<void> {
         copy.name,
         copy.linkDigest,
         copy.expiresAt,
-        copy.includeToolDetails ? 1 : 0,
         copy.operatorLabel,
         copy.live ? 1 : 0,
         copy.access,
@@ -255,7 +249,6 @@ export type ReadonlyCopyPatch = Partial<{
   linkGeneration: number;
   linkRotatedAt: number | null;
   expiresAt: number | null;
-  includeToolDetails: boolean;
   operatorLabel: ReadonlyOperatorLabel;
   live: boolean;
   access: ReadonlyAccess;
@@ -272,7 +265,6 @@ const PATCH_COLUMNS: Readonly<Record<keyof ReadonlyCopyPatch, string>> = {
   linkGeneration: "link_generation",
   linkRotatedAt: "link_rotated_at",
   expiresAt: "expires_at",
-  includeToolDetails: "include_tool_details",
   operatorLabel: "operator_label",
   live: "live",
   access: "access",

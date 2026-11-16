@@ -2,8 +2,7 @@
  * Showing a Copy's readers less, on the snapshot it already has: the chat is
  * never read again, so no newer message comes in (`retake-rule.ts`).
  *
- * - Include tool details off: each step keeps its name and loses its input
- *   and output.
+ * - A tool step an older build kept is dropped: a copy shows none.
  * - Show me as Operator on: the operator is "Operator".
  * - Files off, or taken off the picks: those files are no longer offered, and
  *   the store leaves their bytes behind (`narrow.ts`). A file the messages
@@ -25,28 +24,21 @@ export type NarrowedSnapshot = {
   present: ReadonlyFilePick[] | null;
 };
 
-function narrowPart(part: ReadonlyAgentPart, mask: (text: string) => string, strip: boolean): ReadonlyAgentPart {
-  if (part.type === "text") {
-    return { type: "text", text: mask(part.text) };
-  }
-  if (part.type === "image") {
-    return part;
-  }
-  return {
-    type: "tool",
-    name: mask(part.name),
-    ...(!strip && part.input !== undefined ? { input: mask(part.input) } : {}),
-    ...(!strip && part.output !== undefined ? { output: mask(part.output) } : {}),
-    ...(part.failed ? { failed: true } : {}),
-  };
+function narrowParts(parts: readonly ReadonlyAgentPart[], mask: (text: string) => string): ReadonlyAgentPart[] {
+  return parts.flatMap((part): ReadonlyAgentPart[] => {
+    if (part.type === "text") {
+      return [{ type: "text", text: mask(part.text) }];
+    }
+    return part.type === "image" ? [part] : [];
+  });
 }
 
-function narrowItem(item: ReadonlyItem, mask: (text: string) => string, strip: boolean): ReadonlyItem {
+function narrowItem(item: ReadonlyItem, mask: (text: string) => string): ReadonlyItem {
   switch (item.kind) {
     case "operator":
       return { ...item, text: mask(item.text) };
     case "agent":
-      return { ...item, parts: item.parts.map((part) => narrowPart(part, mask, strip)) };
+      return { ...item, parts: narrowParts(item.parts, mask) };
     case "other":
       return { ...item, from: mask(item.from), text: mask(item.text) };
     case "others":
@@ -94,8 +86,7 @@ export function narrowReadonlySnapshot(
       title: mask(snapshot.title),
       operatorName: narrowing.asOperator ? "Operator" : mask(snapshot.operatorName),
       agentName: mask(snapshot.agentName),
-      includeToolDetails: narrowing.stripToolDetails ? false : snapshot.includeToolDetails,
-      items: snapshot.items.map((item) => narrowItem(item, mask, narrowing.stripToolDetails)),
+      items: snapshot.items.map((item) => narrowItem(item, mask)),
       files: snapshot.files.map((file, index) =>
         removed.includes(index)
           ? { ...file, name: mask(file.name), bytes: 0, left: "missing" as const }

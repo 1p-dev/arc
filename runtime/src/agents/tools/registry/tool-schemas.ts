@@ -1221,10 +1221,6 @@ export const ShareInput = {
       description:
         "create: files (the default) lets other installations' agents work with you in this chat on the file tabs you name; agent opens a sandboxed agent to anyone with its address; readonly suggests a read-only copy of this chat that anyone with its link can read.",
     },
-    includeToolDetails: {
-      type: "boolean",
-      description: "create with kind readonly: true to show each tool step's input and output, not only its name.",
-    },
     live: {
       type: "boolean",
       description:
