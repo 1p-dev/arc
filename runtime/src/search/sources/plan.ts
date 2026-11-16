@@ -8,6 +8,7 @@
  */
 
 import type { ContextSource, ContextSourceResourceSnapshot } from "../../context-sources/service.js";
+import { getProject } from "../../projects/store.js";
 import { searchCallBudgetMs, type FoldRootLocation } from "../context-search-shared.js";
 import { resolvePolicySources, type FanOutRefused } from "./policy.js";
 import { SOURCE_KINDS } from "./registry.js";
@@ -48,6 +49,9 @@ export type SearchPlan = {
   /** Each Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
+  /** The project whose chats full text was limited to, by name, when the
+   *  search ran in one: the Searched line says so (`chatsProjectName`). */
+  chatsProject?: string;
 };
 
 export async function planSearch(
@@ -152,7 +156,18 @@ export async function planSearch(
     namedSourceIds: policy.namedSourceIds,
     sourceRefs: policy.sourceRefs,
     resourceSnapshot: policy.resourceSnapshot,
+    ...(policy.projectScope ? { chatsProject: chatsProjectName(policy.projectScope.projectId) } : {}),
   };
+}
+
+/**
+ * The name of the project a search's chat rows come from. A search from a
+ * chat reads only its own project's chats (`buildProjectContextSearchScope`),
+ * and an answer that did not say so read as "no such chat" (voice chat
+ * 420d4fab on mai, 2026-11-16). One line, whatever the name holds.
+ */
+function chatsProjectName(projectId: string): string {
+  return (getProject(projectId)?.name ?? projectId).replace(/\s+/g, " ").trim();
 }
 
 /**

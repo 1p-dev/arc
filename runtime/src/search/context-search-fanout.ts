@@ -48,6 +48,8 @@ export type FanOutRan = {
   /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
   sourceRefs: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
+  /** The project whose chats full text was limited to, by name (`SearchPlan`). */
+  chatsProject?: string;
 };
 
 /** The row tags (`fold:<slug>`) of the searched sources the call named: a row
@@ -89,6 +91,7 @@ export async function runContextSearchFanOut(
     namedSourceIds: plan.namedSourceIds,
     sourceRefs: plan.sourceRefs,
     resourceSnapshot: plan.resourceSnapshot,
+    ...(plan.chatsProject ? { chatsProject: plan.chatsProject } : {}),
   };
 }
 

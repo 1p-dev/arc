@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 - **Memory systems**: your private primary Memory, explicit Global Memory, shared Memory Spaces linked to the effective project, and retained legacy grants, searched through their attached Fold projects.
 - **Workspaces**: a Workspace contributes semantic results only when it has a durable Fold binding; access comes from canonical ownership or an effective project or Global connection.
-- **Full-text search index**: chats and their messages, jobs, tasks, workspace files, agents and skills, matched by keyword (FTS5). When the operator has switched on Search chats by meaning, a call with a `query` also finds chats by meaning, through their titles and compaction summaries, inside the same access rules; a keywords-only call stays keywords-only.
+- **Full-text search index**: chats and their messages (this chat's project only), jobs, tasks, workspace files, agents and skills, matched by keyword (FTS5). When the operator has switched on Search chats by meaning, a call with a `query` also finds chats by meaning, through their titles and compaction summaries, inside the same access rules; a keywords-only call stays keywords-only.
 - **Skill catalogue**: live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue**: so "what tool do I have for X" finds the tool, including ones not yet loaded.
 - **Flows and triggers**: Flowdown flows in the workspace and shared locations (agent-local flows are boosted over shared ones), and the triggers that start them.
@@ -93,7 +93,7 @@ Labels are shortened; open an item for its full text.
 0.60  tool                    transcribe                    Turn an audio file into text.
 0.55  job                     job:job-17                    Telegram onboarding [active]
 
-Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 1, full-text 3, catalogues 4.
+Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 1, full-text 3 (chats: Default Project only), catalogues 4.
 
 Not searched: [fold:broken] error: Fold API POST /projects/project-broken/search failed (500)
 
@@ -121,7 +121,7 @@ Every later result in the chat keeps the first line, the list and the lines that
 
 Lines that can follow the list:
 
-- `Searched: ...` names every source this search reached, with how many shown rows each gave, `0` included: do not search a source again for the same thing when it gave nothing. Full text is one entry and the built-in catalogues (skills, tools, flows, triggers, agents, templates) another.
+- `Searched: ...` names every source this search reached, with how many shown rows each gave, `0` included: do not search a source again for the same thing when it gave nothing. Full text is one entry and the built-in catalogues (skills, tools, flows, triggers, agents, templates) another. `(chats: <project> only)` after full text means it read only this chat's project's chats; no other project's chats were searched. When the facts may be in another project's chats, find them with `oc_sessions_list` (its `search` matches titles and opening lines, `updatedAfter` narrows by time) and read them with `oc_sessions_history`.
 - `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit, sources skipped for one reason together with the reason once. A source listed there did not answer; it is not an empty result.
 
 A line can also come first, before the header: `... is raw-only; this ranked search ran without it.` for parameters ranked mode does not take (once per parameter in a chat), and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.

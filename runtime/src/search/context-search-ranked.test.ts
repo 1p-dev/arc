@@ -1453,6 +1453,20 @@ describe("a ranked search", () => {
       );
       expect(searchedNote({ fold: [] })).toBeNull();
     });
+
+    it("names the one project full text read chats in, and is unchanged when it was not limited to one", () => {
+      const fold = [{ id: "fold:docs", shown: 1 }];
+      expect(searchedNote({ fold, fullText: 0, chatsProject: "Default Project", catalogues: 2 })).toBe(
+        "Searched: fold:docs 1, full-text 0 (chats: Default Project only), catalogues 2.",
+      );
+      expect(searchedNote({ fold, fullText: 0, catalogues: 2 })).toBe(
+        "Searched: fold:docs 1, full-text 0, catalogues 2.",
+      );
+      // Full text did not run, so there is no chat scope to name.
+      expect(searchedNote({ fold, chatsProject: "Default Project", catalogues: 2 })).toBe(
+        "Searched: fold:docs 1, catalogues 2.",
+      );
+    });
   });
 
   it("names the sources a keywords-only search skipped on one line, with the reason once", async () => {

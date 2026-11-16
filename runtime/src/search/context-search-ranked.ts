@@ -282,13 +282,16 @@ export const SEARCHED_FOLD_LISTED = 8;
 /**
  * The line that says what was searched and how many shown rows each source
  * gave (operator ruling): every Fold source that ran, one that showed nothing
- * included, so the agent does not search it again; full text as one entry;
+ * included, so the agent does not search it again; full text as one entry,
+ * naming the one project whose chats it read when it was limited to one;
  * the built-in catalogues as one. Past eight Fold sources, those with hits and
  * a count of the rest.
  */
 export function searchedNote(params: {
   fold: ReadonlyArray<{ id: string; shown: number }>;
   fullText?: number;
+  /** The project full text's chats came from, when the search ran in one. */
+  chatsProject?: string;
   catalogues?: number;
 }): string | null {
   const fold =
@@ -300,7 +303,9 @@ export function searchedNote(params: {
       : params.fold.map(({ id, shown }) => `${id} ${shown}`);
   const parts = [
     ...fold,
-    ...(params.fullText !== undefined ? [`full-text ${params.fullText}`] : []),
+    ...(params.fullText !== undefined
+      ? [`full-text ${params.fullText}${params.chatsProject ? ` (chats: ${params.chatsProject} only)` : ""}`]
+      : []),
     ...(params.catalogues !== undefined ? [`catalogues ${params.catalogues}`] : []),
   ];
   return parts.length > 0 ? `Searched: ${parts.join(", ")}.` : null;
@@ -335,7 +340,9 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
     fold: fan.foldSources
       .filter((source) => ran(source.id))
       .map((source) => ({ id: fan.sourceRefs.get(source.id) ?? source.id, shown: counts.get(source.id) ?? 0 })),
-    ...(ran("fts5") ? { fullText: counts.get("full-text") ?? 0 } : {}),
+    ...(ran("fts5")
+      ? { fullText: counts.get("full-text") ?? 0, ...(fan.chatsProject ? { chatsProject: fan.chatsProject } : {}) }
+      : {}),
     ...(catalogueRan ? { catalogues: counts.get("catalogues") ?? 0 } : {}),
   });
 }

@@ -12,7 +12,9 @@
  *  - the fence survives ranked mode's cleaning, which strips the inbound
  *    untrusted-metadata block;
  *  - a public agent's own search of its own chats still works, fenced, and
- *    it never reaches another public agent's chats.
+ *    it never reaches another public agent's chats;
+ *  - in a project, the ranked Searched line names the project whose chats
+ *    full text read, since the chats of every other project were not searched.
  *
  * The index client, the catalogues and the ranker are stubbed at their seams,
  * so the providers' own filtering and rendering run for real.
@@ -75,6 +77,7 @@ vi.mock("../agents/prompt-config/config.js", async (importOriginal) => ({
 vi.mock("../projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/store.js")>()),
   getSessionProjectId: () => (stubs.projectSessions ? "project-1" : undefined),
+  getProject: (id: string) => (id === "project-1" ? { id, name: "Generation One" } : null),
 }));
 vi.mock("../projects/skills-store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/skills-store.js")>()),
@@ -303,5 +306,21 @@ describe("a public agent's own chats", () => {
       expect(out).not.toContain("can we issue a refund");
       expect(out).not.toContain("please refund me now");
     }
+  });
+});
+
+describe("the ranked Searched line says whose chats full text read", () => {
+  const searchedLine = (out: string) => out.split("\n").find((line) => line.startsWith("Searched:"));
+
+  it("in a project, names that project: no other project's chats were searched", async () => {
+    stubs.projectSessions = new Set([MAIN_CHAT]);
+    const out = await search("main", RANKED);
+    expect(out).toContain("can we issue a refund");
+    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d* \(chats: Generation One only\), catalogues 0\.$/);
+  });
+
+  it("with no project, is unchanged", async () => {
+    const out = await search("main", RANKED);
+    expect(searchedLine(out)).toMatch(/^Searched: full-text [1-9]\d*, catalogues 0\.$/);
   });
 });
