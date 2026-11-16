@@ -73,7 +73,7 @@ function offsetsHold(pdf: Buffer): boolean {
   const text = pdf.toString("latin1");
   const start = Number(/startxref\n(\d+)/.exec(text)?.[1] ?? -1);
   const rows = text.slice(start).split("\n").slice(3);
-  const offsets = rows.filter((row) => / n $/.test(row)).map((row) => Number(row.slice(0, 10)));
+  const offsets = rows.filter((row) => row.endsWith(" n ")).map((row) => Number(row.slice(0, 10)));
   return (
     text.startsWith("xref", start) &&
     offsets.length > 0 &&
