@@ -79,6 +79,8 @@ For every Memory Space, the write boundary is simple:
 
 If the target or existing file is uncertain, create an inbox note instead of guessing.
 
+**A correction goes back to its note.** When you correct a fact a memory note holds, fix that note in the same turn rather than only writing a new one beside it: edit the inbox note with `workspace_edit_file`, or make the small correction to the filed memory file, and say in it what changed and when (for example `Corrected 2026-11-15: the order shipped; this note said it was still pending`). When the note has already been filed and you cannot tell which file holds the fact, write an inbox note that names the old claim and the correction, so sleep updates the filed account.
+
 ## `save_memory` contract
 
 `save_memory` has four useful forms:
