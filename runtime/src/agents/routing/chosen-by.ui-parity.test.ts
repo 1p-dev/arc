@@ -26,7 +26,11 @@ describe("what chose a chat's model, runtime and UI", () => {
     const ui = (await import(uiModule)) as UiModule;
     for (const by of MODEL_CHOSEN_BY) {
       const sample =
-        by === "rule" ? { by, ruleId: "r", when: [] } : by === "plan" || by === "fallback" ? { by, from: "a/b" } : { by };
+        by === "rule"
+          ? { by, ruleId: "r", when: [] }
+          : by === "plan" || by === "fallback"
+            ? { by, from: "a/b" }
+            : { by };
       expect(ui.readModelChosenBy(sample)?.by).toBe(by);
     }
     for (const value of [null, undefined, "you", { by: "operator" }, { by: "rule" }, 1]) {
