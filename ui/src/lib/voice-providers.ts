@@ -34,7 +34,8 @@ const VOICE_PROVIDER_FACTS: Record<string, VoiceProviderFacts> = {
     defaultVoice: "alloy",
   },
   xai: {
-    label: "xAI",
+    // Frank calls it Grok; the voice pages name it so (ARC, 2026-11-17).
+    label: "xAI (Grok)",
   },
 };
 

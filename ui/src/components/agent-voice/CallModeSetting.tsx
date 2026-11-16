@@ -12,8 +12,8 @@ type Choice = "default" | "chained" | "realtime";
  * agent itself, Realtime runs one speech-to-speech model of the Realtime list (Beta). Drawn the same in both of the
  * agent's voice homes, its Voice section and Chat settings › All chats › Voice › Calls, and first, since a realtime
  * call decides how the agent's calls run (Frank, 2026-11-16); Realtime with, under it, names the provider and voice.
- * Realtime can be chosen only while OpenAI's connection serves voice and takes live calls; once chosen it can always
- * be changed back.
+ * Realtime can be chosen while a provider can run a realtime call: OpenAI's connection serving voice and live calls, or
+ * xAI's where the voice-bot runs it (Realtime with's options); once chosen it can always be changed back.
  */
 export function CallModeSetting({ fastVoice, className }: { fastVoice: AgentVoice["fastVoice"]; className?: string }) {
   const id = useId();
@@ -47,9 +47,15 @@ export function CallModeSetting({ fastVoice, className }: { fastVoice: AgentVoic
         model and speaks with its own voice. Realtime: one speech-to-speech model hears, thinks and speaks, faster but
         not the agent itself.
       </p>
-      {!fastVoice.openAiConnected && (
+      {!fastVoice.available && !fastVoice.realtimeProviderConnected && (
         <p id={noteId} className="text-xs text-muted-foreground">
-          Connect OpenAI for voice to choose Realtime.
+          Connect OpenAI or xAI (Grok) for voice to choose Realtime.
+        </p>
+      )}
+      {!fastVoice.available && !fastVoice.openAiConnected && fastVoice.realtimeProviderConnected && (
+        <p id={noteId} className="text-xs text-muted-foreground">
+          Realtime on xAI (Grok) needs a voice service that runs it. Connect OpenAI for voice, or update the voice
+          service.
         </p>
       )}
       {fastVoice.openAiConnected && !fastVoice.available && (

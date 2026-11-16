@@ -592,7 +592,7 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
         },
         speech: { decidedBy: "list", provider: "microsoft" },
       },
-      // B's names xAI, which cannot serve now, so the Realtime list decides.
+      // B's names xAI (Grok), which cannot serve now, so the Realtime list decides.
       "fixture-agent-b": {
         call: {
           decidedBy: "call-mode",
@@ -614,7 +614,7 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
     expect(within(first).getByText("Realtime (the installation's call mode)")).toBeTruthy();
     expect(within(first).getAllByText("Realtime, its Realtime with")).toHaveLength(2);
     expect(within(second).getByText("Realtime (its call mode)")).toBeTruthy();
-    expect(within(second).getAllByText("Realtime, Realtime with: Default, as xAI cannot serve now")).toHaveLength(2);
+    expect(within(second).getAllByText("Realtime, Realtime with: Default, as xAI (Grok) cannot serve now")).toHaveLength(2);
     expect(screen.getByText(/Change an agent's voice, call mode and Realtime with on its page/)).toBeTruthy();
   });
 
@@ -755,7 +755,7 @@ describe("Admin > Voice Models: Test on a row that runs on an account", () => {
 describe("Admin > Voice Models: what a list is for, and who it does not decide for", () => {
   const ownVoice = { call: { decidedBy: "agent", speaksWith: { provider: "elevenlabs" } }, speech: { decidedBy: "agent", provider: "elevenlabs" } };
   const fastVoice = { call: { decidedBy: "call-mode", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
-  // Its Realtime with names xAI, which its realtime calls run on (2026-11-17).
+  // Its Realtime with names xAI (Grok), which its realtime calls run on (2026-11-17).
   const realtimeWith = {
     call: { decidedBy: "agent", speaksWith: { provider: "xai" }, realtime: { provider: "xai", voice: "rex" } },
     speech: { decidedBy: "list", provider: "microsoft" },
@@ -829,7 +829,7 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
       expect(found).toBeTruthy();
       return found as HTMLElement;
     });
-    expect(bypass.textContent).toContain("Fixture Fast (its Realtime with, xAI)");
+    expect(bypass.textContent).toContain("Fixture Fast (its Realtime with, xAI (Grok))");
     expect(bypass.textContent).toContain("or set its call mode or Realtime with back there");
   });
 

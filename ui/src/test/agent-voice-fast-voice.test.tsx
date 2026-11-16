@@ -16,6 +16,8 @@ const state = vi.hoisted(() => {
     // Connected providers on an endpoint of their own, which take no live call: the runtime's sentence for each.
     ownEndpoint: {} as Record<string, string>,
     config: {} as Record<string, unknown>,
+    // What Realtime with can offer (voice.config.get with realtimeWith): the providers a realtime call can run on now.
+    realtimeWith: [] as Array<Record<string, unknown>>,
     request,
     // One gateway object, as the app's hook returns: the editor reloads its
     // config whenever the gateway identity changes.
@@ -48,8 +50,10 @@ beforeEach(() => {
   state.connected = [];
   state.ownEndpoint = {};
   state.config = {};
+  state.realtimeWith = [];
   state.request.mockImplementation(async (method: string, params: { config?: Record<string, unknown> }) => {
-    if (method === "voice.config.get") return { ok: true, payload: { config: state.config, voiceEnabled: true } };
+    if (method === "voice.config.get")
+      return { ok: true, payload: { config: state.config, voiceEnabled: true, realtimeWith: state.realtimeWith } };
     if (method === "voice.models") return { ok: true, payload: { revision: 1, providers: {} } };
     if (method === "voice.config.set") {
       state.config = { ...state.config, ...params.config };
@@ -84,13 +88,30 @@ describe("the agent's call mode", () => {
     expect(screen.getByText(/Default follows the installation's call mode/)).toBeInTheDocument();
   });
 
-  it("cannot be made realtime until OpenAI is connected for voice, and can still listen, think and speak", async () => {
+  it("cannot be made realtime until OpenAI or xAI (Grok) is connected for voice, and can still listen, think and speak", async () => {
     state.connected = ["elevenlabs"];
     const choice = await renderEditor();
 
     expect(choice("Realtime")).toBeDisabled();
     expect(choice("Listen, think, speak")).not.toBeDisabled();
-    expect(screen.getByText("Connect OpenAI for voice to choose Realtime.")).toBeInTheDocument();
+    expect(screen.getByText("Connect OpenAI or xAI (Grok) for voice to choose Realtime.")).toBeInTheDocument();
+  });
+
+  it("can be made realtime with xAI (Grok) alone, where the runtime offers its realtime model (ARC, 2026-11-17)", async () => {
+    state.connected = ["xai"];
+    state.realtimeWith = [{ provider: "xai", model: "grok-voice-think-fast-2.0", voices: ["eve", "rex"], defaultVoice: "eve" }];
+    const choice = await renderEditor();
+
+    await waitFor(() => expect(choice("Realtime")).not.toBeDisabled());
+    expect(screen.queryByText(/to choose Realtime/)).not.toBeInTheDocument();
+  });
+
+  it("says what Realtime still needs when xAI (Grok) is connected but the voice service does not run it", async () => {
+    state.connected = ["xai"];
+    const choice = await renderEditor();
+
+    expect(choice("Realtime")).toBeDisabled();
+    expect(screen.getByText(/Realtime on xAI \(Grok\) needs a voice service that runs it/)).toBeInTheDocument();
   });
 
   it("saves each choice as the agent's own call mode, and Default hands it back to the installation's", async () => {

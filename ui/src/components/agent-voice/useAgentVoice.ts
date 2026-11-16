@@ -91,8 +91,10 @@ export type AgentVoice = {
     saving: boolean;
     /** OpenAI's connection serves voice. */
     openAiConnected: boolean;
-    /** And takes live calls, so its calls can be made realtime. */
+    /** A provider can run its calls realtime: OpenAI taking live calls, or a Realtime with option (xAI's). */
     available: boolean;
+    /** OpenAI or xAI is connected, so the note says what Realtime still needs rather than to connect one. */
+    realtimeProviderConnected: boolean;
     /** The agent's own call mode, absent when it follows the installation's (voice routing phase 3). */
     mode: "chained" | "realtime" | undefined;
     /** Sets the agent's own call mode; null hands it back to the installation's. */
@@ -157,8 +159,8 @@ export function useAgentVoice(agentId: string): AgentVoice {
   );
   const providerConnected = connection?.connected === true;
 
-  // Fast voice runs a call on OpenAI Realtime (the runtime's realtime mode is OpenAI's alone for now), so it needs
-  // OpenAI's connection able to serve voice and to take live calls: one with an endpoint of its own takes none.
+  // A realtime call runs on OpenAI's realtime model or, where the voice-bot runs it, xAI's (Realtime with's options).
+  // OpenAI's needs its connection able to serve voice and to take live calls: one with an endpoint of its own takes none.
   const openAiConnected = connected.includes("openai");
   const openAiLiveCalls = openAiConnected && !connections.some((entry) => entry.provider === "openai" && isLiveCallRefused(entry));
   // The provider it speaks with, the one it listens with, and while its calls are realtime the provider its Realtime
@@ -376,7 +378,10 @@ export function useAgentVoice(agentId: string): AgentVoice {
       on: realtimeOn(config),
       saving: fastVoiceSaving,
       openAiConnected,
-      available: openAiLiveCalls,
+      // Any provider a realtime call can run on: OpenAI's live calls, or a Realtime with option the runtime offers
+      // (xAI's, where the voice-bot runs it).
+      available: openAiLiveCalls || realtimeOptions.length > 0,
+      realtimeProviderConnected: openAiConnected || connected.includes("xai"),
       mode: ownCallMode(config),
       setMode: setCallMode,
     },
