@@ -384,8 +384,9 @@ function listLiveVoice(payload: ModelPurposesPayload | undefined) {
     routable: lists.routable.map(listRowText),
     notRoutable: lists.notRoutable.map(listRowText),
     ...(lists.off.length > 0 ? { turnedOff: lists.off.map(listRowText) } : {}),
-    legend: `Row: provider · how it bills · the level that decided it · what it is used for. ${ROW_DECISION_LEGEND}`,
-    note: `${LIVE_CALLS_RETIRED} models(action=voice agent=<id>) says what an agent's call uses and why.`,
+    // Its order decides no call, so its rows are used for nothing by themselves: a row is a call's switches.
+    legend: `Row: provider · how it bills · the level that decided it. ${ROW_DECISION_LEGEND}`,
+    note: `${LIVE_CALLS_RETIRED} voice(action=explain, agent=<id>) says what an agent's call uses and why.`,
   });
 }
 
@@ -495,7 +496,7 @@ export async function executeListKind(params: KindListParams) {
   }
   if (kind === "speech") {
     notes.push(
-      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. A chained call for an agent with no voice of its own speaks on its first row that can serve a call (never the free Microsoft voice). An agent whose own voice names a speech provider does not follow it (models(action=voice)). The main agent reorders it with models(action=reorder kind=spoken-replies order=[...]).",
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one. A chained call for an agent with no voice of its own speaks on its first row that can serve a call (never the free Microsoft voice). An agent whose own voice names a speech provider does not follow it (voice(action=explain, agent=<id>) says who). The main agent reorders it with voice(action=order, list=speech, order=[...]).",
     );
   }
   if (kind === "embedding") {

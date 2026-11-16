@@ -22,22 +22,22 @@ describe("a call's providers and the level that chose them", () => {
   it("runs both directions on OpenAI for Fast voice, whatever else names one", () => {
     expect(
       chooseCallProviders({
-        realtime: "fast-voice",
+        realtime: "call-mode",
         request: { ttsProvider: "elevenlabs" },
         agentVoice: { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" },
         inferred: { provider: "elevenlabs", automatic: false, decidedBy: "agent" },
         listening: listensFromList,
       }),
     ).toEqual({
-      tts: { provider: "openai", decidedBy: "fast-voice" },
-      stt: { provider: "openai", decidedBy: "fast-voice" },
+      tts: { provider: "openai", decidedBy: "call-mode" },
+      stt: { provider: "openai", decidedBy: "call-mode" },
     });
   });
 
   it("runs both directions on the realtime row's provider when it is another's", () => {
     expect(
       chooseCallProviders({
-        realtime: "fast-voice",
+        realtime: "call-mode",
         realtimeProvider: "xai",
         request: {},
         agentVoice: { ttsProvider: "xai" },
@@ -45,8 +45,8 @@ describe("a call's providers and the level that chose them", () => {
         listening: listensFromList,
       }),
     ).toEqual({
-      tts: { provider: "xai", decidedBy: "fast-voice" },
-      stt: { provider: "xai", decidedBy: "fast-voice" },
+      tts: { provider: "xai", decidedBy: "call-mode" },
+      stt: { provider: "xai", decidedBy: "call-mode" },
     });
   });
 

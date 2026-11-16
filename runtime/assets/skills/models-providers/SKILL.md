@@ -89,7 +89,7 @@ Answer from what the runtime says, in this order, and stop when one answers:
 
 `providers(action=use_for)` and `set_place` take the ids in the tools column (`judgement`, `spoken-replies`, `live-voice`, `embedding` and the rest); `models(action=set)` takes its settings (`speech`, `realtime-voice`, `cheap`, `fast` and the rest), listed in the tool. A model's place for each kind shows on that kind's page, and an account's on its Used for panel on Accounts.
 
-A voice list's row (`speech`'s Speech list, `transcription`, `live-voice`) ends with `used for`: `spoken-replies`, `voice-notes`, `calls-listening`, `calls-speaking`, `fast-voice`, what the row's provider or model serves, as the page's "Used for" line says it. So the free Microsoft voice is `spoken-replies` alone: calls and `audio_say` cannot use it. A model nothing can use from a list is not a row of it: ElevenLabs' Scribe v2 Realtime streams only, so it is no `transcription` row, and a call listens with it as ElevenLabs' `realtime-transcription` pick.
+A voice list's row (`speech`'s Speech list, `transcription`, `live-voice`) ends with `used for`: `spoken-replies`, `voice-notes`, `calls-listening`, `calls-speaking`, `realtime-calls`, what the row's provider or model serves, as the page's "Used for" line says it. So the free Microsoft voice is `spoken-replies` alone: calls and `audio_say` cannot use it. A model nothing can use from a list is not a row of it: ElevenLabs' Scribe v2 Realtime streams only, so it is no `transcription` row, and a call listens with it as ElevenLabs' `realtime-transcription` pick.
 
 ## What the operator asks for
 

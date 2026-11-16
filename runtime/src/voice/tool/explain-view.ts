@@ -30,7 +30,7 @@ function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string 
       return fn === "call" && step.step === "listening"
         ? `what its calls listen with is its own (set_voice with a provider sets it to that provider); voice(action=clear_voice, agent=${agentId}, setting=listens-with) leaves it to Listening on calls`
         : `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
-    case "fast-voice":
+    case "call-mode":
       return `the agent's call mode, realtime: Call mode on its voice page, or voice(action=set_voice, agent=${agentId}, callMode=chained); voice(action=clear_voice, agent=${agentId}, setting=call-mode) leaves it to the installation's. The model is the Realtime list's first: voice(action=order, list=realtime)`;
     case "request":
       return "the call itself named it";
@@ -67,9 +67,13 @@ function stepView(fn: VoiceFunction, step: VoiceStep, agentId: string) {
 }
 
 function answerView(answer: VoiceAnswer, agentId: string) {
+  // A realtime call is one speech-to-speech model that hears, thinks and speaks (dev host roll 99): it shows as that one
+  // step, as the Calls tab shows it, not as the listening and speaking a chained call would take.
+  const conversing = answer.mode === "realtime" ? answer.steps.filter((step) => step.step === "conversing") : [];
+  const steps = conversing.length > 0 ? conversing : answer.steps;
   return {
     ...(answer.mode ? { mode: answer.mode } : {}),
-    steps: answer.steps.map((step) => stepView(answer.fn, step, agentId)),
+    steps: steps.map((step) => stepView(answer.fn, step, agentId)),
     ...(answer.refusal ? { refused: answer.refusal.message } : {}),
   };
 }
@@ -95,6 +99,6 @@ export function explainView(explanation: AgentVoiceExplanation, only?: VoiceFunc
         { what: VOICE_FUNCTION_WORDS[fn], ...answerView(explanation.answers[fn], explanation.agentId) },
       ]),
     ),
-    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its own call mode, realtime, on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
+    note: "decidedBy, highest first: request (the call named it), agent (its own voice or settings), call-mode (its own call mode ran the call realtime), call (a reconnect), list (the Voice Models list), config (the installation's call mode, or a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak with the agent's own voice and model on its provider, as calls do; a free ElevenLabs plan that refuses the voice gets a premade one, and the reply says so.",
   };
 }

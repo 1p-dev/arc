@@ -43,8 +43,8 @@ export type RealtimeVoiceSession = {
   provider: string;
   model: string;
   voice: string;
-  /** Who chose realtime: the agent's own call mode (`fast-voice`) or the installation's (`config`). */
-  decidedBy: "fast-voice" | "config";
+  /** Who chose realtime: the agent's own call mode (`call-mode`) or the installation's (`config`). */
+  decidedBy: "call-mode" | "config";
   instructions: string;
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];

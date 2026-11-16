@@ -263,7 +263,7 @@ describe("All chats › Voice", () => {
               answers: {
                 call: {
                   mode: "realtime",
-                  steps: [{ step: "conversing", provider: "openai", voice: "marin", decidedBy: "fast-voice" }],
+                  steps: [{ step: "conversing", provider: "openai", voice: "marin", decidedBy: "call-mode" }],
                 },
               },
             },

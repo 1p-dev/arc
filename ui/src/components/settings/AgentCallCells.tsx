@@ -16,7 +16,7 @@ function whyWords(level: string | undefined, step: "listening" | "speaking"): st
       return "named by the call";
     case "call":
       return "the call it reconnected to";
-    case "fast-voice":
+    case "call-mode":
       return "its call mode";
     case "config":
       return "the installation's call mode";

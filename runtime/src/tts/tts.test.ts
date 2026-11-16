@@ -4,6 +4,7 @@ import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speec
 import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
 import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
+import { HOUSE_SPEECH_VOICES } from "../canon/voice-speech-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -713,6 +714,21 @@ describe("tts", () => {
       expect(answer.ok ? "" : answer.reason).toContain("Voice Models > Speech");
       expect(readKindLists("spoken-replies")).toMatchObject({ routable: ["openai"], notRoutable: ["elevenlabs"] });
       expect(getTtsProvider(baseCfg)).toBe("openai");
+    });
+  });
+
+  // 4.0.35: one rule for unnamed speech (voice/unnamed-speech-voice.ts), a reply's as a call's and audio_say's.
+  describe("the voice a spoken reply speaks with when nothing names one", () => {
+    it("is the speech settings' voice for the provider, else its house voice, Alice on ElevenLabs", () => {
+      expect(resolveTtsConfig({}).elevenlabs.voiceId).toBe(HOUSE_SPEECH_VOICES.elevenlabs);
+      expect(resolveTtsConfig({}).openai.voice).toBe(HOUSE_SPEECH_VOICES.openai);
+      const settings = { messages: { tts: { elevenlabs: { voiceId: "settings-voice" }, openai: { voice: "nova" } } } };
+      expect(resolveTtsConfig(settings).elevenlabs.voiceId).toBe("settings-voice");
+      expect(resolveTtsConfig(settings).openai.voice).toBe("nova");
+      // A padded voice is the voice; a blank one is no voice.
+      const padded = { messages: { tts: { elevenlabs: { voiceId: " settings-voice " }, openai: { voice: "  " } } } };
+      expect(resolveTtsConfig(padded).elevenlabs.voiceId).toBe("settings-voice");
+      expect(resolveTtsConfig(padded).openai.voice).toBe(HOUSE_SPEECH_VOICES.openai);
     });
   });
 

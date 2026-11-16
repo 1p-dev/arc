@@ -93,8 +93,8 @@ const PICKS: Allowed = new Map([
   ["src/tts/speech-kind.ts", "list: a Speech row's model, for the operator's ignore switch"],
   ["src/canon/voice-speech-models.ts", "rule: the house voices, the canon's"],
   [
-    "src/voice/call-speech-voice.ts",
-    "rule: the voice a call speaks with when nothing names one, which the resolver asks",
+    "src/voice/unnamed-speech-voice.ts",
+    "rule: the one voice unnamed speech speaks with, which the resolver, audio_say and spoken replies ask",
   ],
   ["src/voice/realtime-kind.ts", "list: the Realtime list's own builder, whose rows are each provider's pick"],
   ["src/voice/call-listening-kind.ts", "list: Listening on calls' own builder, whose rows are each provider's pick"],

@@ -31,8 +31,8 @@ export type RealtimeCallChoice = {
   provider: string;
   model: string;
   voice: string;
-  /** The agent's own call mode (`fast-voice`) or the installation's default (`config`). */
-  decidedBy: "fast-voice" | "config";
+  /** The agent's own call mode (`call-mode`) or the installation's default (`config`). */
+  decidedBy: "call-mode" | "config";
 };
 
 /** A call's mode: realtime (one speech-to-speech model) or chained (listening, thinking and speaking apart). */
@@ -91,7 +91,7 @@ export function realtimeVoiceFor(
  * The realtime model, provider and voice a call on this agent runs on, or undefined when it runs chained: its call
  * mode is realtime (the agent's, else the installation's) and the Realtime list has a row that can serve (its first,
  * fixed for the call; the agent's own voice provider's row first when it has one). `decidedBy` is the agent's own
- * mode (`fast-voice`, the level the pages name) or the installation's (`config`). `supports` is what the connected
+ * mode (`call-mode`, the level the pages name) or the installation's (`config`). `supports` is what the connected
  * voice-bot announced: which providers' rows it can run.
  */
 export function realtimeCallChoice(
@@ -119,6 +119,6 @@ export function realtimeCallChoice(
     provider: split.provider,
     model: split.model,
     voice: realtimeVoiceFor(agentVoice, split.provider),
-    decidedBy: mode.decidedBy === "agent" ? "fast-voice" : "config",
+    decidedBy: mode.decidedBy === "agent" ? "call-mode" : "config",
   };
 }

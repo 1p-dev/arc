@@ -2,12 +2,12 @@ import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { callListeningPickKey, callListeningRows } from "./call-listening-kind.js";
-import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "./call-speech-voice.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { chooseLiveVoiceProvider } from "./live-voice-kind.js";
 import { hasOwnSpeakingVoice, hasOwnVoice } from "./own-voice.js";
 import { inferListeningProvider } from "./resolver/call-listening.js";
 import { inferVoiceProviderBy } from "./resolver/call-providers.js";
+import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "./unnamed-speech-voice.js";
 
 /**
  * The upgrade that keeps every answer (voice routing plan, section 05), run once when phase 3's calls first boot.

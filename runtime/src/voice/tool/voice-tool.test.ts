@@ -109,6 +109,40 @@ describe("explain", () => {
     expect(view.functions.transcription.steps[0].change).not.toContain("action=order");
   });
 
+  // Dev host roll 99: a realtime call showed a chained call's listening and speaking beside its realtime model.
+  it("shows a realtime call as its one speech-to-speech model, decided by the call mode", async () => {
+    const { explainView } = await import("./explain-view.js");
+    const step = (name: string, model: string) => ({
+      step: name,
+      provider: "openai",
+      model,
+      decidedBy: "call-mode",
+      fixed: true,
+      candidates: [],
+      passedBy: [],
+    });
+    const explanation = {
+      agentId: "mai",
+      ownVoice: true,
+      answers: {
+        call: {
+          fn: "call",
+          mode: "realtime",
+          steps: [step("conversing", "gpt-realtime"), step("listening", "gpt-transcribe"), step("speaking", "gpt-tts")],
+        },
+      },
+    } as unknown as Parameters<typeof explainView>[0];
+    const view = explainView(explanation) as {
+      functions: Record<string, { mode: string; steps: Array<{ step: string; model?: string; decidedBy: string }> }>;
+    };
+    expect(view.functions.call.steps).toHaveLength(1);
+    expect(view.functions.call.steps[0]).toMatchObject({
+      step: "conversing",
+      model: "gpt-realtime",
+      decidedBy: "call-mode",
+    });
+  });
+
   it("answers one function when asked, and refuses one it does not know", async () => {
     const one = (await run({ action: "explain", function: "call" })) as { functions: Record<string, unknown> };
     expect(Object.keys(one.functions)).toEqual(["call"]);
@@ -146,6 +180,19 @@ describe("the lists go through the models tool's own rules", () => {
       setting: "speech",
       model: "elevenlabs/eleven_flash_v2_5",
     });
+  });
+
+  it("takes the old job name fast-voice as realtime, the Realtime list's pick, and offers it in the schema", async () => {
+    await run({ action: "set", job: "fast-voice", model: "openai/gpt-realtime" });
+    expect(state.modelsExecute).toHaveBeenLastCalledWith("voice-test", {
+      action: "set",
+      setting: "realtime-voice",
+      model: "openai/gpt-realtime",
+    });
+    const schema = createVoiceTool({ sessionKey: "agent:main:main" }).parameters as unknown as {
+      properties: { job: { enum: string[] } };
+    };
+    expect(schema.properties.job.enum).toEqual(expect.arrayContaining(["realtime", "fast-voice"]));
   });
 
   it("sets a provider's model for a job with the models setting for it", async () => {

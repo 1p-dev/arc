@@ -22,7 +22,6 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
-import { OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE } from "../plugins/provider-model-defaults.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
@@ -37,6 +36,7 @@ import {
   spokenReplySettings,
   withReplyVoice,
 } from "../voice/resolver/speech.js";
+import { unnamedSpeechVoiceOf } from "../voice/unnamed-speech-voice.js";
 import { checkElevenLabsVoicePlan } from "../voice/voice-plan-check.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
 import type { SpeechConnection, SpeechSynthesisRequest, SpeechVoiceOption } from "./provider-types.js";
@@ -70,7 +70,6 @@ const DEFAULT_TTS_MAX_LENGTH = 1500;
 const DEFAULT_TTS_SUMMARIZE = true;
 const DEFAULT_MAX_TEXT_LENGTH = 4096;
 
-const DEFAULT_ELEVENLABS_VOICE_ID = "pMsXgVXv3BLzUgSXRplE";
 const DEFAULT_EDGE_VOICE = "en-US-MichelleNeural";
 const DEFAULT_EDGE_LANG = "en-US";
 const DEFAULT_EDGE_OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3";
@@ -312,7 +311,9 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
     // a key or endpoint of the speech settings' own (retired, plan
     // one-provider-connection, phase 6) or the environment.
     elevenlabs: {
-      voiceId: raw.elevenlabs?.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID,
+      // The one rule for unnamed speech (voice/unnamed-speech-voice.ts): the speech settings' voice, else the house
+      // voice, as a call and audio_say speak. Before 4.0.35 a reply here had an older default of its own.
+      voiceId: unnamedSpeechVoiceOf(cfg, "elevenlabs"),
       // Empty when nothing is configured and the catalogue has no default; the
       // request then refuses, naming this setting.
       modelId: raw.elevenlabs?.modelId ?? curatedDefaultFor("elevenlabs", "speech") ?? "",
@@ -331,7 +332,7 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
     },
     openai: {
       model: raw.openai?.model ?? curatedDefaultFor("openai", "speech") ?? "",
-      voice: raw.openai?.voice ?? DEFAULT_OPENAI_VOICE,
+      voice: unnamedSpeechVoiceOf(cfg, "openai"),
       speed: raw.openai?.speed,
       instructions: raw.openai?.instructions?.trim() || undefined,
     },

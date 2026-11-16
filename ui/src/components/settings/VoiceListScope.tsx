@@ -97,7 +97,7 @@ function bypassing(
         ? [{ id: agent.id, name, why: `its own voice, on ${voiceProviderLabel(route.speech.provider ?? "")}` }]
         : [];
     }
-    if (route.call.decidedBy === "fast-voice") return [{ id: agent.id, name, why: "its call mode, Realtime", fastVoice: true }];
+    if (route.call.decidedBy === "call-mode") return [{ id: agent.id, name, why: "its call mode, Realtime", fastVoice: true }];
     // The installation's call mode runs it realtime: no switch of the agent's to hand back.
     if (route.call.decidedBy === "config") return [{ id: agent.id, name, why: "the installation's call mode, realtime" }];
     if (route.call.decidedBy === "agent") {

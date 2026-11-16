@@ -103,7 +103,7 @@ export async function executeReorder(params: Record<string, unknown>) {
     return ok({
       kind,
       order,
-      note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "spoken-replies" ? "reply" : "call"}. An agent with a voice of its own does not follow it (models(action=voice) says who does).${
+      note: `${label} now tries ${order.join(", ")}, first first, from the next ${kind === "spoken-replies" ? "reply" : "call"}. An agent with a voice of its own does not follow it (voice(action=explain, agent=<id>) says who does).${
         bills ? ` ${order[0]} can add to a bill: tell the operator.` : ""
       }`,
     });
@@ -112,7 +112,7 @@ export async function executeReorder(params: Record<string, unknown>) {
 
 /** What the `voice` read says of each level. */
 const LEVEL_WORDS =
-  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it); fast-voice = the agent's Fast voice switch (OpenAI Realtime); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = a transcriber the config names or one on this machine, which runs before the list.";
+  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it); call-mode = the agent's own call mode ran the call realtime (Call mode on its voice page; voice set_voice callMode); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = the installation's call mode ran the call realtime, or a transcriber the config names or one on this machine ran before the list.";
 
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
 export async function executeVoiceRoute(agentId: string) {

@@ -8,7 +8,7 @@ const VOICE_USE_LABELS: Readonly<Record<string, string>> = {
   "voice-notes": "Voice notes",
   "calls-listening": "Calls (listening)",
   "calls-speaking": "Calls (speaking)",
-  "fast-voice": "Realtime calls",
+  "realtime-calls": "Realtime calls",
 };
 
 /** The words for the runtime's uses, in its order, leaving out any id this build does not know. */

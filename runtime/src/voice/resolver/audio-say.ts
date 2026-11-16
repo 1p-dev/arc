@@ -1,11 +1,11 @@
-import { HOUSE_SPEECH_VOICES, isNarrationModelAlias } from "../../canon/voice-speech-models.js";
+import { isNarrationModelAlias } from "../../canon/voice-speech-models.js";
 import { curatedKindDispatchId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SpeechAttemptFailure } from "../../tts/speech-kind.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
-import { unnamedSpeechVoice } from "../call-speech-voice.js";
 import type { AgentVoiceConfig } from "../config.js";
 import type { VoiceConnectionStatus } from "../connection.js";
+import { unnamedSpeechVoiceOf } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
 import type { VoiceAnswer, VoiceCandidate, VoiceLevel, VoiceStep } from "./answer.js";
 import { speechRowAllowed, type SpeechOrder } from "./speech.js";
@@ -251,9 +251,8 @@ export function audioSayVoiceModel(
   const voiceId =
     request.voiceId?.trim() ||
     stored?.ttsVoiceId ||
-    // The speech settings' voice for the provider, else a premade voice every plan renders: the rule a call's unnamed
-    // voice takes too (call-speech-voice.ts), so the page shows one voice for the Speech list.
-    (unnamedSpeechVoice(cfg, provider) ?? HOUSE_SPEECH_VOICES[provider]);
+    // The one rule for unnamed speech (unnamed-speech-voice.ts): the speech settings' voice, else the house voice.
+    unnamedSpeechVoiceOf(cfg, provider);
   const requestedModel = request.model?.trim() ?? "";
   const narration = isNarrationModelAlias(requestedModel);
   const replyDefault = defaultVoiceModelFor(cfg, "speech", provider);

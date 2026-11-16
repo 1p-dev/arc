@@ -181,7 +181,8 @@ export function VoiceAgentsSection() {
           <table className="w-full text-sm" aria-label="Agents' voices">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-medium">Agent</th>
+                {/* The agent's name stays in view while the table scrolls sideways on a narrow screen. */}
+                <th className="sticky left-0 z-10 bg-muted px-3 py-2 font-medium">Agent</th>
                 <th className="px-3 py-2 font-medium">Voice</th>
                 <th className="px-3 py-2 font-medium">Speech model</th>
                 <th className="px-3 py-2 font-medium">Call mode</th>
@@ -203,7 +204,7 @@ export function VoiceAgentsSection() {
                 const planRefusal = plan?.refused && plan.voiceId === voiceId ? plan.message : undefined;
                 return (
                   <tr key={agent.id} className="border-t border-border">
-                    <td className="px-3 py-2">
+                    <td className="sticky left-0 z-10 bg-background px-3 py-2" data-agent-name-cell>
                       <Link
                         to={settingsSubTabPath(agent.id, "voice")}
                         className="underline underline-offset-2 hover:text-foreground"

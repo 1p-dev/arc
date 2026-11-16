@@ -52,9 +52,12 @@ const JOBS = {
   speech: "speech",
   narration: "narration",
   "calls-listening": "realtime-transcription",
-  "fast-voice": "realtime-voice",
+  // The Realtime list's pick, for a call whose call mode is realtime (once "fast-voice", still taken: JOB_ALIASES).
+  realtime: "realtime-voice",
 } as const;
 type VoiceJob = keyof typeof JOBS;
+/** Job names the tool took before, read as today's. */
+const JOB_ALIASES: Readonly<Record<string, VoiceJob>> = { "fast-voice": "realtime" };
 
 /** An agent's own settings `clear_voice` can clear one at a time, by the field each is stored in. */
 const OWN_SETTINGS: Readonly<Record<string, ReadonlyArray<keyof AgentVoiceConfig>>> = {
@@ -105,12 +108,13 @@ const VoiceInput = {
       type: "array",
       items: { type: "string" },
       description:
-        "order: the rows to put first, by key as list gives them (provider ids on Speech and Live calls, provider/model on Realtime).",
+        "order: the rows to put first, by key as list gives them (provider ids on Speech, provider/model on Realtime and Listening on calls).",
     },
     below: { type: "string", description: "order: one row to move below the line (used only when picked)." },
     job: {
       type: "string",
-      enum: Object.keys(JOBS),
+      // The old job names too, so a call that names one passes the schema and reaches its alias.
+      enum: [...Object.keys(JOBS), ...Object.keys(JOB_ALIASES)],
       description: "set: the job a provider's model is for.",
     },
     provider: { type: "string", description: "voices, set_voice: the provider. set: the provider whose pick it is." },
@@ -222,7 +226,8 @@ export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsT
           );
         }
         case "set": {
-          const job = str(params.job) as VoiceJob | undefined;
+          const named = str(params.job);
+          const job = (named && Object.hasOwn(JOB_ALIASES, named) ? JOB_ALIASES[named] : named) as VoiceJob | undefined;
           if (!job || !Object.hasOwn(JOBS, job)) {
             return fail("invalid_job", `job is one of ${Object.keys(JOBS).join(", ")}.`);
           }

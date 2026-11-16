@@ -2,11 +2,11 @@ import type { ProviderAccessUse } from "../../agents/providers/provider-access.j
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import type { SpeechSocket } from "../../catalog/catalogue-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "../call-speech-voice.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { liveCallUse } from "../connection.js";
 import { liveVoiceTurnedOff } from "../live-voice-kind.js";
 import { hasOwnSpeakingVoice } from "../own-voice.js";
+import { unnamedSpeechVoice, speaksWithoutANamedVoice } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor, liveCallSpeechModel } from "../voice-models.js";
 import { accessFor, type VoiceAnswer, type VoiceRefusal, type VoiceStep } from "./answer.js";
 import { inferListeningProvider, type InferredListening } from "./call-listening.js";
@@ -56,9 +56,9 @@ export type CallRouteQuestion = {
   call?: { sttProvider?: string; ttsProvider?: string; sttCredentialId?: string; ttsCredentialId?: string };
   /**
    * The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime, and who chose
-   * realtime: the agent's own call mode (`fast-voice`, the default) or the installation's (`config`).
+   * realtime: the agent's own call mode (`call-mode`, the default) or the installation's (`config`).
    */
-  realtime?: { provider?: string; model: string; voice: string; decidedBy?: "fast-voice" | "config" };
+  realtime?: { provider?: string; model: string; voice: string; decidedBy?: "call-mode" | "config" };
   agentVoice: AgentVoiceConfig | null | undefined;
   /** The voice providers whose connection can serve voice now. */
   connected: readonly string[];
@@ -106,7 +106,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
       : inferListeningProvider(agentVoice, question.connected, deps.cfg);
   // A reconnect stays on the providers its call started on: the lists are read for a new call only.
   const chosen = chooseCallProviders({
-    ...(realtime ? { realtime: realtime.decidedBy ?? "fast-voice", realtimeProvider: realtime.provider } : {}),
+    ...(realtime ? { realtime: realtime.decidedBy ?? "call-mode", realtimeProvider: realtime.provider } : {}),
     request: { sttProvider: request.sttProvider, ttsProvider: request.ttsProvider },
     agentVoice,
     call,
@@ -223,7 +223,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
       ? defaultVoiceModelFor(deps.cfg, "realtimeVoice", stt)
       : undefined;
   // A fast-voice call's own cues speak in the Realtime voice, so the call sounds like one voice throughout. With no voice
-  // named, the speech settings' voice for the provider, else its house voice (call-speech-voice.ts): a list row always
+  // named, the speech settings' voice for the provider, else its house voice (unnamed-speech-voice.ts): a list row always
   // comes with a voice it can speak, and the answer says which.
   const ttsVoiceId = realtime
     ? realtime.voice
@@ -258,7 +258,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
           provider: stt,
           model: realtime.model,
           voice: realtime.voice,
-          decidedBy: realtime.decidedBy ?? "fast-voice",
+          decidedBy: realtime.decidedBy ?? "call-mode",
           fixed: true,
           candidates: [{ provider: stt, model: realtime.model, access: "named" }],
           passedBy: [],

@@ -20,7 +20,7 @@ import type { InferredListening } from "./call-listening.js";
  * Which provider a live call listens and speaks on, and the level that decided
  * it, in the order `voice.session.start` reads them:
  *
- * - `fast-voice`: the agent's Fast voice switch, while OpenAI is connected; the
+ * - `call-mode`: the agent's own call mode, realtime, while OpenAI is connected; the
  *   whole call runs on OpenAI Realtime;
  * - `request`: the call named a provider (the Voice Harness does);
  * - `agent`: the agent's own voice (own-voice.ts);
@@ -33,7 +33,7 @@ import type { InferredListening } from "./call-listening.js";
  * `voice` read all take the level from its answer, so they say what the call
  * did.
  */
-export type VoiceDecidingLevel = "fast-voice" | "request" | "agent" | "call" | "list" | "config";
+export type VoiceDecidingLevel = "call-mode" | "request" | "agent" | "call" | "list" | "config";
 
 /** The voice providers whose speech rows name `model` (a current row, a spelling or a superseded id). */
 export function speechProvidersForModel(model: string): string[] {
@@ -84,7 +84,7 @@ export type InferredVoiceProvider = {
 export function inferVoiceProvider(
   config: AgentVoiceConfig | null | undefined,
   connected: readonly string[],
-  /** Whether a call can speak on a provider with no voice named (call-speech-voice.ts); the list skips one that cannot. */
+  /** Whether a call can speak on a provider with no voice named (unnamed-speech-voice.ts); the list skips one that cannot. */
   canSpeak?: (provider: string) => boolean,
 ): InferredVoiceProvider {
   return inferVoiceProviderBy(config, connected, {
@@ -163,8 +163,8 @@ export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLev
  * follows speaking. A realtime call takes both to its Realtime row's provider (OpenAI unless the row is another's).
  */
 export function chooseCallProviders(input: {
-  /** The call runs realtime, chosen by the agent's own call mode (`fast-voice`) or the installation's (`config`). */
-  realtime?: "fast-voice" | "config";
+  /** The call runs realtime, chosen by the agent's own call mode (`call-mode`) or the installation's (`config`). */
+  realtime?: "call-mode" | "config";
   /** The provider of the realtime call's row (resolver/realtime.ts); absent, OpenAI. */
   realtimeProvider?: string;
   request: { sttProvider?: string; ttsProvider?: string };

@@ -41,14 +41,14 @@ export const VOICE_FUNCTIONS: readonly VoiceFunction[] = [
 /**
  * Who decided a step, highest first. `request`: the call itself named it (an
  * argument, a directive, the Voice Harness's profile, Talk's provider).
- * `agent`: the agent's own voice or settings. `fast-voice`: the agent's Fast
+ * `agent`: the agent's own voice or settings. `call-mode`: the agent's own call mode (once Fast
  * voice switch, which takes a call to OpenAI Realtime. `call`: a reconnect
  * stays on what its call started on. `list`: the Voice Models list for the
  * step. `config`: a transcriber the config names, or one on this machine,
  * which runs before the list. `fixed`: written into the code (the phone
  * plugin's listening).
  */
-export type VoiceLevel = "request" | "agent" | "fast-voice" | "call" | "list" | "config" | "fixed";
+export type VoiceLevel = "request" | "agent" | "call-mode" | "call" | "list" | "config" | "fixed";
 
 /** The three capabilities a function is built from (section 01). */
 export type VoiceStepName = "listening" | "speaking" | "conversing";

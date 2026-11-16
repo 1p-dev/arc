@@ -13,7 +13,13 @@ import type { ListedKind } from "../agents/routing/kind-resolver.js";
  * Transcription list holds only models that take a file, `transcribesFiles`),
  * so every row has at least one use.
  */
-export const VOICE_USES = ["spoken-replies", "voice-notes", "calls-listening", "calls-speaking", "fast-voice"] as const;
+export const VOICE_USES = [
+  "spoken-replies",
+  "voice-notes",
+  "calls-listening",
+  "calls-speaking",
+  "realtime-calls",
+] as const;
 export type VoiceUse = (typeof VOICE_USES)[number];
 
 /** Which providers a call runs on (the canon's `VOICE_CALL_PROVIDERS`), and Fast voice's (`FAST_VOICE_PROVIDER`). */
@@ -46,7 +52,7 @@ export function voiceListRowUses(
     case "call-listening":
       return ["calls-listening"];
     case "realtime":
-      return ["fast-voice"];
+      return ["realtime-calls"];
     default:
       return undefined;
   }

@@ -173,22 +173,38 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
       transcription,
       call,
     },
-    call: {
-      decidedBy: speaking?.decidedBy ?? "list",
-      listensWith: {
-        ...optional("provider", listening?.provider),
-        ...optional("model", listening?.model),
-        decidedBy: listening?.decidedBy ?? "list",
-      },
-      speaksWith: {
-        ...optional("provider", speaking?.provider),
-        // A realtime call speaks with its speech-to-speech model, not a speech model.
-        ...optional("model", conversing ? undefined : speaking?.model),
-        ...optional("voice", speaking?.voice),
-        decidedBy: speaking?.decidedBy ?? "list",
-      },
-      ...(fastVoice ? { fastVoice } : {}),
-    },
+    // A realtime call hears, thinks and speaks on its one speech-to-speech model (dev host roll 99): both directions
+    // name it, decided by the call mode, as the Calls tab does.
+    call: conversing
+      ? {
+          decidedBy: conversing.decidedBy,
+          listensWith: {
+            ...optional("provider", conversing.provider),
+            ...optional("model", conversing.model),
+            decidedBy: conversing.decidedBy,
+          },
+          speaksWith: {
+            ...optional("provider", conversing.provider),
+            ...optional("model", conversing.model),
+            ...optional("voice", conversing.voice),
+            decidedBy: conversing.decidedBy,
+          },
+          ...(fastVoice ? { fastVoice } : {}),
+        }
+      : {
+          decidedBy: speaking?.decidedBy ?? "list",
+          listensWith: {
+            ...optional("provider", listening?.provider),
+            ...optional("model", listening?.model),
+            decidedBy: listening?.decidedBy ?? "list",
+          },
+          speaksWith: {
+            ...optional("provider", speaking?.provider),
+            ...optional("model", speaking?.model),
+            ...optional("voice", speaking?.voice),
+            decidedBy: speaking?.decidedBy ?? "list",
+          },
+        },
     speech: {
       decidedBy: spokenStep?.decidedBy ?? "list",
       ...optional("provider", spokenStep?.provider),

@@ -534,7 +534,7 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
     state.voiceRoutes = {
       "fixture-agent-a": {
         call: {
-          decidedBy: "fast-voice",
+          decidedBy: "call-mode",
           speaksWith: { provider: "openai" },
           fastVoice: { provider: "openai", model: "fixture-realtime", voice: "marin" },
         },
@@ -558,6 +558,8 @@ describe("Admin > Voice Models > Calls: each agent's voice and calls", () => {
       settingsSubTabPath("fixture-agent-a", "voice"),
     );
     expect(within(first).getByText(speech.default!)).toBeTruthy();
+    // The agent's name stays in view when the table scrolls sideways (mai roll 97, at 390 wide).
+    expect(first.querySelector("[data-agent-name-cell]")?.className).toContain("sticky");
     await waitFor(() => expect(within(first).getByText("Realtime (its call mode)")).toBeTruthy());
     expect(within(first).getByText("The realtime model")).toBeTruthy();
 
@@ -704,7 +706,7 @@ describe("Admin > Voice Models: Test on a row that runs on an account", () => {
 // Frank, 2026-11-16: Microsoft first on Speech, and calls still spoke with ElevenLabs.
 describe("Admin > Voice Models: what a list is for, and who it does not decide for", () => {
   const ownVoice = { call: { decidedBy: "agent", speaksWith: { provider: "elevenlabs" } }, speech: { decidedBy: "agent", provider: "elevenlabs" } };
-  const fastVoice = { call: { decidedBy: "fast-voice", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
+  const fastVoice = { call: { decidedBy: "call-mode", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
   const followsLists = { call: { decidedBy: "list", speaksWith: { provider: "openai" } }, speech: { decidedBy: "list", provider: "microsoft" } };
 
   beforeEach(() => {

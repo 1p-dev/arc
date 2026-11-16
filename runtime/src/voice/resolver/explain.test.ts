@@ -149,13 +149,20 @@ describe("an agent's voice explained", () => {
       agentVoice: { realtimeMode: true, ttsProvider: "openai", ttsVoiceId: "marin" },
     });
     expect(route.call).toMatchObject({
-      decidedBy: "fast-voice",
-      speaksWith: { provider: "openai", decidedBy: "fast-voice" },
+      decidedBy: "call-mode",
+      speaksWith: { provider: "openai", decidedBy: "call-mode" },
       fastVoice: { provider: "openai" },
     });
     expect(route.call.fastVoice?.voice).toBeTruthy();
+    // Both directions are the one speech-to-speech model, as the Calls tab shows it (dev host roll 99).
+    expect(route.call.listensWith).toMatchObject({
+      provider: "openai",
+      model: route.call.fastVoice?.model,
+      decidedBy: "call-mode",
+    });
+    expect(route.call.speaksWith.model).toBe(route.call.fastVoice?.model);
     expect(route.answers.call.mode).toBe("realtime");
-    expect(route.answers.call.steps[0]).toMatchObject({ step: "conversing", decidedBy: "fast-voice" });
+    expect(route.answers.call.steps[0]).toMatchObject({ step: "conversing", decidedBy: "call-mode" });
     expect(route.speech).toMatchObject({ decidedBy: "agent", provider: "openai" });
 
     const offline = explainAgentVoice("general", {

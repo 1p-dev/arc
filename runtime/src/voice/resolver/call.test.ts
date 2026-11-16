@@ -123,7 +123,7 @@ describe("a call's choices", () => {
     });
     expect(route.answer.mode).toBe("realtime");
     expect(route.answer.steps.map((step) => step.step)).toEqual(["conversing", "listening", "speaking"]);
-    expect(route.answer.steps[0]).toMatchObject({ provider: "openai", model: "gpt-realtime", decidedBy: "fast-voice" });
+    expect(route.answer.steps[0]).toMatchObject({ provider: "openai", model: "gpt-realtime", decidedBy: "call-mode" });
     expect(route.ttsVoiceId).toBe("marin");
     expect(route.realtimeModel).toBe("gpt-realtime");
     expect(route.ttsUse).toMatchObject({ onPurpose: true });

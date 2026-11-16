@@ -12,7 +12,7 @@ function levelWords(step: Step, list: string): string {
     case "agent":
       // What its calls listen with sits beside the voice (voice routing phase 3).
       return step.step === "listening" ? "its own setting" : "its own voice";
-    case "fast-voice":
+    case "call-mode":
       return "its call mode, Realtime";
     case "request":
       return "named by the call";
@@ -69,7 +69,7 @@ export function AgentVoiceAnswers({
   const reply = answers["spoken-reply"];
   const clip = answers["audio-say"];
   const rows: Array<[string, string]> = conversing
-    ? [[voiceUseLabel("fast-voice"), stepWords(conversing, "Realtime", names)]]
+    ? [[voiceUseLabel("realtime-calls"), stepWords(conversing, "Realtime", names)]]
     : [
         [
           voiceUseLabel("calls-listening"),

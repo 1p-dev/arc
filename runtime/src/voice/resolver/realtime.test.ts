@@ -48,7 +48,7 @@ describe("a realtime call's model", () => {
     ).toMatchObject({
       provider: "openai",
       model: "gpt-realtime-x",
-      decidedBy: "fast-voice",
+      decidedBy: "call-mode",
     });
     expect(
       realtimeCallChoice({ agents: { defaults: { callMode: "realtime" } } }, {}, ["openai"], order(["openai/m"])),
@@ -70,7 +70,7 @@ describe("a realtime call on another provider", () => {
         provider: "xai",
         model: "grok-voice-think-fast-2.0",
         voice: "eve",
-        decidedBy: "fast-voice",
+        decidedBy: "call-mode",
       },
     );
   });
