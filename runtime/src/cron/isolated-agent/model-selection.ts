@@ -219,7 +219,7 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
  *   every rule while its fallbacks followed the agent's (the production sweep,
  *   surprise 1).
  *
- The order (Frank, 2026-11-16, "first its pin if it has one", settled by the
+ * The order (Frank, 2026-11-16, "first its pin if it has one", settled by the
  * coordinator the same day): the job's own pin (`job-pin`: the model named on
  * the job, the Gmail hook's model for that hook's runs, or a pin on the job's
  * own session); with none, the pin of the chat the job was aimed at
