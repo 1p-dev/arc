@@ -695,6 +695,11 @@ export async function runReplyAgent(params: {
               providerOverride: fallbackStateEntry.providerOverride,
               modelOverride: fallbackStateEntry.modelOverride,
               modelPromotedFrom: fallbackStateEntry.modelPromotedFrom,
+              // The older pin's records, cleared above, cleared on the row as well
+              // (present even when undefined), so the chip reads the promotion.
+              modelOnPlan: fallbackStateEntry.modelOnPlan,
+              modelInitiatedBy: fallbackStateEntry.modelInitiatedBy,
+              autoModelChoice: fallbackStateEntry.autoModelChoice,
               // Present in the patch even when undefined, so the drop above
               // reaches the row rather than leaving the old level on disk.
               thinkingLevel: fallbackStateEntry.thinkingLevel,

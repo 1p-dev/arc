@@ -610,14 +610,20 @@ describe("runReplyAgent fallback promotion", () => {
       },
     } as unknown as FollowupRun;
 
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fallback-chip-"));
+    const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
+    // The stored row still describes an older pin: its move to a plan, and the agent that chose it.
     const sessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
       totalTokens: 1,
       compactionCount: 0,
-    };
-    const sessionStore: Record<string, typeof sessionEntry> = { [sessionKey]: sessionEntry };
+      modelOnPlan: { from: "anthropic/claude-opus" },
+      modelInitiatedBy: "agent",
+    } as SessionEntry;
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: sessionEntry }, null, 2), "utf-8");
+    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
 
     await runReplyAgent({
       commandBody: "hello",
@@ -633,7 +639,7 @@ describe("runReplyAgent fallback promotion", () => {
       sessionEntry,
       sessionStore,
       sessionKey,
-      storePath: undefined,
+      storePath,
       defaultModel: "anthropic/claude-opus-4-5",
       agentCfgContextTokens: 100_000,
       resolvedVerboseLevel: "off",
@@ -650,6 +656,11 @@ describe("runReplyAgent fallback promotion", () => {
       modelOverride: "gpt-5.2",
       modelPromotedFrom: "anthropic/claude-opus",
     });
+    // On disk too, with the older pin's records gone, so the chip says After a fallback and nothing older.
+    const stored = loadSessionStore(storePath, "test")[sessionKey];
+    expect(stored).toMatchObject({ providerOverride: "openai-codex", modelPromotedFrom: "anthropic/claude-opus" });
+    expect(stored?.modelOnPlan).toBeUndefined();
+    expect(stored?.modelInitiatedBy).toBeUndefined();
   });
 });
 
