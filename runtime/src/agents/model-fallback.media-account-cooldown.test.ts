@@ -198,7 +198,9 @@ describe("runWithImageModelFallback and the account store", () => {
     const disk = makeDisk();
     disk.profiles[KEPT_OUT] = { provider: "anthropic", type: "api_key", key: "test-kept-out" };
     disk.order = { anthropic: [KEPT_OUT, ANTHROPIC_PROFILE] };
-    disk.accountKindPlaces = { [KEPT_OUT]: { places: { "pdf-reading": "not_routable" } } };
+    // A stored places record without an entry for a kind that bills means that use waits for the operator's yes
+    // (the gained-kind rule), so the key's place for describing images is written: it was allowed for that.
+    disk.accountKindPlaces = { [KEPT_OUT]: { places: { "pdf-reading": "not_routable", [KIND]: "routable" } } };
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
 
     await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: "pdf-reading", run: mediaRun() });
