@@ -380,7 +380,10 @@ test("an icon added under default never asks", async ({ page }) => {
  * page and the panel's ground run to the screen's foot under the home indicator, and the orb and its buttons stand
  * clear of the home indicator's room.
  */
-for (const phone of [FRANK, PHONES.find((entry) => entry.name === "iphone-se")!]) {
+// The panel's own box is its controls' (the orb and its buttons), so it ends above the home indicator's room: 806 on a
+// 390 by 844 iPhone 14 (roll 72). Its ground is the page's, which runs on to the screen's foot, and nothing between the
+// orb and the frame clips its glow short of it.
+for (const phone of [FRANK, ...PHONES.filter((entry) => entry.name === "iphone-14" || entry.name === "iphone-se")]) {
   test(`${phone.label}: a voice call's ground reaches the screen's foot and its controls stand clear of the home indicator`, async ({ page }) => {
     await open(page, phone, "page=chat&voice=1&app=installed");
     const orb = page.locator("[data-voice-call-panel] [role='button']").first();
@@ -399,6 +402,21 @@ for (const phone of [FRANK, PHONES.find((entry) => entry.name === "iphone-se")!]
         page: box(document.querySelector("[data-phone-page]"))!.bottom,
         panel: box(document.querySelector("[data-voice-call-panel]"))!,
         controlsBottom: Math.max(...controls.map((r) => r.bottom)),
+        // What is drawn under the home indicator: the topmost thing at the screen's foot, and whether it is the page's.
+        underHomeIndicator: (() => {
+          const top = document.elementsFromPoint(window.innerWidth / 2, window.innerHeight - 2)[0];
+          return { inPage: !!top?.closest("[data-phone-page]"), inBarRow: !!top?.closest("[data-phone-bar-row]") };
+        })(),
+        // The lowest edge that clips the orb on its way up to the frame: the screen's foot, or the orb's glow is cut.
+        orbClippedAt: (() => {
+          const orbBox = document.querySelector("[data-voice-call-panel] [role='button']");
+          let lowest = Number.POSITIVE_INFINITY;
+          for (let el = orbBox?.parentElement ?? null; el && !el.hasAttribute("data-phone-frame"); el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (style.overflowY !== "visible" || style.overflowX !== "visible") lowest = Math.min(lowest, el.getBoundingClientRect().bottom);
+          }
+          return lowest;
+        })(),
       };
     });
     expect(m.row, "the bar's row gives up the home indicator's room").toBeCloseTo(0, 0);
@@ -406,5 +424,8 @@ for (const phone of [FRANK, PHONES.find((entry) => entry.name === "iphone-se")!]
     expect(m.panel.left).toBeCloseTo(0, 0);
     expect(m.panel.right).toBeCloseTo(m.innerWidth, 0);
     expect(m.controlsBottom, "the controls stand above the home indicator's room").toBeLessThanOrEqual(m.innerHeight - phone.bottom);
+    expect(m.panel.bottom, "the panel's own box is its controls'").toBeCloseTo(m.innerHeight - phone.bottom - 4, 0);
+    expect(m.underHomeIndicator, "the page's ground is what is drawn under the home indicator").toEqual({ inPage: true, inBarRow: false });
+    expect(m.orbClippedAt, "nothing cuts the orb's glow short of the screen's foot").toBeGreaterThanOrEqual(m.innerHeight - 0.5);
   });
 }
