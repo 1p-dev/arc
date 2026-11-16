@@ -53,6 +53,7 @@ import {
   routingStoreRevision,
 } from "./store.js";
 import { migrateSupersededRoutingChains, persistSupersededSessionRoute, supersedeListRef } from "./superseded.js";
+import { skippedModelCause, skippedModelsProblem, type SkippedModel } from "./skipped-models.js";
 import { shouldVoiceRouteOverrideSessionModel } from "./voice-session.js";
 
 const log = createSubsystemLogger("model-router");
@@ -571,6 +572,7 @@ function compileChain(params: {
   const dropped: RouteDroppedModel[] = [];
   const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
+  const skipped: SkippedModel[] = [];
   let firstEntryKey: string | undefined;
   for (const [index, value] of params.models.entries()) {
     // The entry's own thinking level comes off first (canon/chain-entry.ts),
@@ -611,7 +613,8 @@ function compileChain(params: {
       thinking.set(key, entry.thinking);
     }
     if (primedCatalog && !primedCatalog.known.has(key)) {
-      announceOnce(params.cacheKey, `model ${key} not in catalogue; skipping`, params.where);
+      const cause = skippedModelCause(resolved.ref.provider, params.connectedProviders);
+      skipped.push({ key, cause });
       // An instance primes only the providers it holds credentials for, so
       // every catalogue model from an unconnected provider misses here. Left
       // ungated, one capability resolution stamps the whole unsubscribed
@@ -626,9 +629,7 @@ function compileChain(params: {
       // connected filter at resolution is what actually shapes the route. So a
       // stale set here can only mean a verdict skipped or kept, never a
       // different model.
-      const connected = params.connectedProviders;
-      const providerConnected = !connected || connected.size === 0 || connected.has(resolved.ref.provider);
-      if (providerConnected) {
+      if (cause === "not_in_catalogue") {
         flagModelUnavailable({
           modelKey: key,
           reason: "not_in_catalog",
@@ -673,6 +674,11 @@ function compileChain(params: {
     }
     refs.push(resolved.ref);
     raw.push(key);
+  }
+  // One line for the whole order, after the loop, naming each skipped model and why (skipped-models.ts).
+  const skippedProblem = skippedModelsProblem(skipped);
+  if (skippedProblem) {
+    announceOnce(params.cacheKey, skippedProblem, params.where);
   }
   return {
     refs,

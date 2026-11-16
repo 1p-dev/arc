@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Loader2, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
@@ -10,6 +11,7 @@ import { collapseProviderRows, displayModelName, providerRow, resolveProviderFam
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import {
@@ -25,8 +27,9 @@ import {
 import { billingPhraseFromWire } from "@/lib/billingPhrase";
 import { availabilityToneClasses, nearestAvailabilityDeadline, resolveChainEntryState } from "@/lib/modelAvailability";
 import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
+import { connectOpeningFor, providerHasAccount } from "@/lib/providerConnected";
 import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
-import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+import { refreshConnectedModels, type ModelChoice, type ProviderMeta } from "@/monitors/hooks";
 
 interface ModelRoutingEditorProps {
   /** Current ordered model list (primary first, then fallbacks), each `provider/model[level]`. */
@@ -122,6 +125,9 @@ export function ModelRoutingEditor({
   // A switch is being written: the list waits for it.
   const [writing, setWriting] = useState(false);
   const [infoModelId, setInfoModelId] = useState<string | null>(null);
+  // Add an account, opened on a not-connected row's provider. Mounted once first used, so a list with none pays nothing.
+  const gateway = useGateway();
+  const [connect, setConnect] = useState<{ open: boolean; opening: AddAccountOpening } | null>(null);
 
   const models = connectedModels as ChatModelRow[];
   const bareRef = (raw: string) => splitTrailingThinkingLevel(raw).ref;
@@ -258,6 +264,8 @@ export function ModelRoutingEditor({
     return () => window.clearTimeout(timer);
   });
 
+  // Rows with no account behind them: nothing to set an effort on.
+  const notConnectedIds = new Set<string>();
   const rows: RoutingRow[] = modelList.map((raw, index) => {
     const model = resolveModel(raw);
     const ref = bareRef(raw);
@@ -267,6 +275,12 @@ export function ModelRoutingEditor({
     const grade = role ? model?.capabilities?.[role] : undefined;
     const roleGrade = grade === "limited" || grade === "unsupported" ? grade : undefined;
     const level = model ? levelOf(model) : undefined;
+    // A model whose provider has no account here: the router skips it, so the row says so and offers the way on.
+    // No billing chip and no effort control, since nothing is known about how it would run.
+    const unconnectedProvider =
+      !model && provider !== undefined && providerHasAccount(provider, connectedProviders) === false ? provider : undefined;
+    const notConnected = unconnectedProvider !== undefined;
+    if (notConnected) notConnectedIds.add(ids[index]);
     // A row the chain uses by itself whose model Player One may not: greyed, with the switch as its fix.
     const automaticHere = chainKind === "default" || index > 0;
     const keptBack = automaticHere && level !== undefined && level !== "off" && !usedAutomatically(level);
@@ -282,8 +296,16 @@ export function ModelRoutingEditor({
     ));
     // The badges sit in the row's right-hand cluster before the effort control (Frank, 16 Nov), not on a line under it.
     const badges =
-      chips.length > 0 || roleGrade ? (
+      chips.length > 0 || roleGrade || notConnected ? (
         <>
+          {notConnected && (
+            <span
+              data-not-connected
+              className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+            >
+              Not connected
+            </span>
+          )}
           {chips}
           {roleGrade && (
             <span
@@ -304,11 +326,23 @@ export function ModelRoutingEditor({
       account: provider ? resolveProviderFamily(provider).label : undefined,
       accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
       // A model the list lacks still bills as its account does (the runtime's phrase on the account row).
-      billing: chatModelBilling(model) ?? billingPhraseFromWire(providerRow(providerRows, provider ?? "")?.billing),
+      billing: notConnected ? undefined : (chatModelBilling(model) ?? billingPhraseFromWire(providerRow(providerRows, provider ?? "")?.billing)),
       badges,
-      muted: state.unavailable,
-      fix:
-        keptBack && onSetSwitch && model
+      muted: state.unavailable || notConnected,
+      fix: unconnectedProvider !== undefined
+        ? {
+            reason: `Skipped until ${resolveProviderFamily(unconnectedProvider).label} is connected.`,
+            action: (
+              <button
+                type="button"
+                className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                onClick={() => setConnect({ open: true, opening: connectOpeningFor(unconnectedProvider) })}
+              >
+                Connect
+              </button>
+            ),
+          }
+        : keptBack && onSetSwitch && model
           ? {
               reason:
                 level === "account"
@@ -397,7 +431,7 @@ export function ModelRoutingEditor({
           onDragMove={onRowDragMove ? (row, pointer) => onRowDragMove(rawById.get(row.id) as string, pointer) : undefined}
           onDragRelease={onRowDragRelease ? (row, pointer) => onRowDragRelease(rawById.get(row.id) as string, pointer) : undefined}
           onChange={(next) => commit(next.map((row) => rawById.get(row.id) as string))}
-          renderControls={(row, context) => effortControl(row, context.index)}
+          renderControls={(row, context) => (notConnectedIds.has(row.id) ? null : effortControl(row, context.index))}
           onOpen={(row) => setInfoModelId(rawById.get(row.id) ?? null)}
           onRemove={(row) => {
             const index = rows.findIndex((r) => r.id === row.id);
@@ -480,6 +514,15 @@ export function ModelRoutingEditor({
         />
       )}
       {asking.dialog}
+      {connect && (
+        <AddAccountDialog
+          open={connect.open}
+          opensOn={connect.opening}
+          onClose={() => setConnect({ ...connect, open: false })}
+          onConnected={() => refreshConnectedModels(gateway)}
+          onAdded={() => refreshConnectedModels(gateway)}
+        />
+      )}
     </>
   );
 }
