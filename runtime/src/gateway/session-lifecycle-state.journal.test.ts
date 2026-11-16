@@ -84,6 +84,19 @@ describe("persisting a run's lifecycle", () => {
     });
   });
 
+  it("dates the run from its own start, when its end is persisted before the start reached the row", async () => {
+    // The row still holds the previous run's start.
+    const row = { ...ENTRY, parentSessionKey: "agent:main:subagent:m1", startedAt: 5 };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: { ts: 9, runId: "run-2", data: { phase: "error", startedAt: 7, endedAt: 8 } },
+    });
+
+    expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ row: { ...row, startedAt: 7 } }));
+  });
+
   it("leaves a manager's stop to its halt, which knows who stopped it, and tells nothing for a start or a hand-off", async () => {
     mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
     for (const data of [

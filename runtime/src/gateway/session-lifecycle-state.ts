@@ -319,17 +319,19 @@ export async function persistGatewaySessionLifecycleEvent(params: {
     teammate,
   });
   // And its manager told that it ended, was stopped or died, from the row as
-  // it was at the run's end, whose start says which run it reported in
+  // it was at the run's end, with the run's own start, which says which run it
+  // reported in: a short run's end can be persisted before its start
   // (`gateway/session-end-notices.ts`; it never throws either).
   const ended = teammate ? lifecycleEndOf(params.event) : null;
   if (ended) {
+    const startedAt = resolveLifecycleStartedAt(sessionEntry.entry.startedAt, params.event);
     await noticeGatewaySessionEnd({
       sessionKey: sessionEntry.canonicalKey,
       ...ended,
       at: resolveLifecycleEndedAt(params.event) ?? Date.now(),
       ...(params.event.runId ? { runId: params.event.runId } : {}),
       ...(params.startedBy ? { startedBy: params.startedBy } : {}),
-      row: sessionEntry.entry,
+      row: startedAt === undefined ? sessionEntry.entry : { ...sessionEntry.entry, startedAt },
     });
   }
 }
