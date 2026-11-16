@@ -93,7 +93,7 @@ function formatVoiceError(value: unknown): string {
   const message = extractErrorMessage(value) ?? "Voice client error";
 
   if (/voice_id/i.test(message) && /does not exist/i.test(message)) {
-    return `${message} Pick a voice that exists in your voice provider's account on this page, or on the agent's page (Advanced > Voice).`;
+    return `${message} Pick a voice that exists in your voice provider's account on this page, or in the agent's Settings > Voice.`;
   }
 
   return message;

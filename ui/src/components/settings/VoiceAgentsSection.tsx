@@ -15,7 +15,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // Admin > Voice Models > Health and agents: each agent's own voice, read from
 // `voice.config.get`, as a read-only table. The voice itself is set on the
-// agent's page (Advanced > Voice) or with the assistant's voice setup; the
+// agent's page (Settings > Voice) or with the assistant's voice setup; the
 // models an agent has not pinned follow the installation's voice models on
 // the Speech, Transcription and Live calls tabs. A voice's gender and accent show where the provider states
 // them: the catalogue's voice details for a fixed voice, the account's own
