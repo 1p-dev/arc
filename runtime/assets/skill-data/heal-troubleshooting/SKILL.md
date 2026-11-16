@@ -62,7 +62,7 @@ An email account whose mail stopped arriving, with the channel health line sayin
 
 What to do depends on what the operator wants now:
 
-- **They want mail flowing again.** Put the `inbound` block back (mode, host, port, secure, mailbox, poll interval and the same credential reference the account used before; a config backup from before the change carries it verbatim) with `config.patch`, then `channels.reload`. Saving the account clears the exhausted state and starts the watcher again.
+- **They want mail flowing again.** Put the `inbound` block back (mode, host, port, secure, mailbox, poll interval and the same credential reference the account used before; a config backup from before the change carries it verbatim) with `config.patch`. Saving the account restarts the email channel on its own, which clears the exhausted state and starts the watcher again.
 - **They wanted the agent to stop reacting to mail, not the mailbox itself.** Set `inbound.unclaimed` to `"none"` on the account instead of removing `inbound`: the mailbox stays connected, flows that observe or handle the account keep running, and no agent turn is made for mail nothing claimed. `channel_inbound({ action: "set", ... })` does this. Removing `inbound` is the right shape only when the operator wants the inbox disconnected entirely.
 
 Say plainly that the inbox was switched off on request and when, rather than reporting a connection failure. Some builds' health monitor also keeps restarting a send-only account until it gives up, so the `restart-exhausted` wording is misleading there; the account is not broken.

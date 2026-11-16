@@ -32,7 +32,7 @@ If a section of this skill below uses internal words, that's instruction *to you
 
 ## Prerequisite (agent-facing — don't narrate)
 
-Before Step 1, confirm the capability is available: `gateway({ action: "channels.list" })` must include `email`. On a properly provisioned instance it always will — the image bundles the email plugin and enables it at boot, and the boot-time pin keeps it loaded. If `email` is missing, the instance is mis-provisioned: tell the operator email isn't available on their instance yet and stop here. Do **not** hand-edit `plugins.load.paths` to a guessed plugin directory — the path differs per deployment (bundled vs bare-metal home) and the boot-time pin would override your edit on the next restart anyway.
+There is nothing to check before Step 1. The image bundles the email plugin and loads it at boot, and no tool reports whether a channel plugin is loaded: `gateway` has no channel listing, and `config.get` on `channels.email` shows only config (before the first account it answers `Config path not found`, which is normal). If a later step fails with `Channel "email" is not loaded on this instance`, the instance is mis-provisioned: tell the operator email isn't available on their instance yet and stop here. Do **not** hand-edit `plugins.load.paths` to a guessed plugin directory — the path differs per deployment (bundled vs bare-metal home) and the boot-time pin would override your edit on the next restart anyway.
 
 ## CRITICAL safety rule (agent-facing — apply silently)
 
@@ -112,7 +112,7 @@ The answer's `__vault/password` line carries the native reference you drop into 
 **What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the runtime resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the runtime's bundled `email` extension (`runtime/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": {
     address: "<address>",
     displayName: "<name>",
@@ -200,13 +200,9 @@ outbound: { smtp: { host: "smtp.gmail.com", port: 465, secure: true, user: "<add
 
 `user` is the mailbox address on both sides. Then Step 4 and Step 5 as usual.
 
-### Step 4: Reload (silent)
+### Step 4: Check it connected (silent)
 
-```
-runtime({ action: "channels.reload" })
-```
-
-If it logs `[email-channel] started with N account(s)` you're good. If it errors, say *"that didn't connect — likely the password isn't an app password yet. Want me to try again?"* and re-prompt. Don't quote the raw error.
+There is no reload call. The `config.patch` in Step 3 applies the account itself: it restarts only the email channel (the reply shows `restart.hot: true`), or, when this is the first channel ever set up on the instance, the runtime (the reply shows a restart scheduled). If the patch is refused, correct what the message names and patch again. If the inbox then fails to connect (the channel health line shows the account failing, or the Step 5 test mail never arrives), say *"that didn't connect — likely the password isn't an app password yet. Want me to try again?"* and re-prompt. Don't quote the raw error.
 
 ### Step 5: Tell them you're ready
 
@@ -233,7 +229,7 @@ To the operator: *"I can send through a sending service -- which one, and do you
 Collect the server/username/key (key as a `secret`) and the from-address with a `form` card, then patch an **outbound-only** account:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": {
     address: "<from-address>",
     displayName: "<name>",
@@ -245,7 +241,7 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 }) })
 ```
 
-Then `gateway({ action: "channels.reload" })`. The account validates and sends with no inbox attached (that's the whole point of the optional `inbound`).
+The patch applies it, as in Step 4. The account validates and sends with no inbox attached (that's the whole point of the optional `inbound`).
 
 Per-service relay (host : port, `secure:false` = STARTTLS): Brevo `smtp-relay.brevo.com:587`, SendGrid `smtp.sendgrid.net:587` (user literally `apikey`), Mailgun `smtp.mailgun.org:587`, Postmark `smtp.postmarkapp.com:587`, SES `email-smtp.<region>.amazonaws.com:587`. The `from` must be a sender the service has verified, or it bounces.
 
@@ -284,7 +280,7 @@ The operator's own single inbox on the main agent needs none of this. Load
 
 ## Inbound filters (agent-facing)
 
-`channels.email.accounts.<accountId>.filters` is the adapter's own gate on inbound mail. It runs before a flow trigger's own filter and before any model sees the message, so mail must pass both gates. Write it with `config.patch`, exactly as the rest of the account is written, then reload. Speak about it to the operator as *"who is allowed to reach me"*, never as a filter chain.
+`channels.email.accounts.<accountId>.filters` is the adapter's own gate on inbound mail. It runs before a flow trigger's own filter and before any model sees the message, so mail must pass both gates. Write it with `config.patch`, exactly as the rest of the account is written. Speak about it to the operator as *"who is allowed to reach me"*, never as a filter chain.
 
 Everything here is off or empty unless the operator asks for it, apart from `rejectAutoSubmitted` and the attachment defaults.
 
@@ -345,7 +341,7 @@ So a banned `Reply-To` is the case to reach for `blockFrom` with; `allowFrom` wi
 Admit the operator plus everyone at their company, and reject one address:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "gmail": { filters: {
     allowFrom: ["frank@example.com", "@acme.com"],
     blockFrom: ["billing@acme.com"]
@@ -356,7 +352,7 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 Turn a shared support inbox into a ticket queue: any sender, but the subject must look like a ticket and the mail must not be a mailing list or a robot.
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "support": { filters: {
     allowFrom: [],
     requireSubject: ["^\\[TICKET-[0-9]+\\]"],
@@ -371,15 +367,13 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 Cap a chatty sender and keep large pasted logs out:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "gmail": { filters: {
     maxBodyKb: 256,
     rateLimit: { perSender: { count: 10, windowMs: 3600000 } }
   } } } } }
 }) })
 ```
-
-Follow each patch with `runtime({ action: "channels.reload" })`.
 
 ### The dry run
 
@@ -404,10 +398,9 @@ It reports every gate in order with `accept`, `reject` or `off`, the option that
 ## Disconnecting
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": null } } }
 }) })
-runtime({ action: "channels.reload" })
 ```
 
 Tell the operator which native reference is now unused and ask them to delete it from **System → Vault** after the reference check is clear. Say *"Disconnected. The app password is no longer linked; Vault will warn before permanent deletion if anything else still uses it."*
@@ -455,7 +448,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `Email credentials could not be resolved` | The saved password is gone, disabled, or this account's access to it was revoked. One account only; the others keep running | *"I can't get at the saved password for that inbox any more. Want to enter it again?"* |
 | `Email account configuration is invalid` | That one account's settings are malformed. The rest of the channel is unaffected | *"That inbox's settings got into a bad state. Want me to set it up again?"* |
 | Connection timeout | Firewall or wrong port | *"Couldn't reach the server. The network might be blocking it — want to try again?"* |
-| Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, reload, flip back |
+| Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, then flip back once the backlog is in |
 | Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
 | Attachments rejected | `blockExt` or `maxSizeMb` | *"That attachment was too big / a blocked file type. Want me to allow it?"* |
 | Inbox went quiet; health says `restart-exhausted` | The account has no `inbound` block: an earlier turn removed it on a "switch it off" request, so it is send-only. `config-audit.jsonl` names the write | *"Your inbox was switched off on request. Want it reading mail again, or just the agent to stop reacting to it?"* Restore `inbound` for the first, set `inbound.unclaimed: "none"` for the second |
