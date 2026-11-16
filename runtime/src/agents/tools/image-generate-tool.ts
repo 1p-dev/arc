@@ -10,6 +10,7 @@ import {
   IMAGE_GENERATION_MAX_INPUT_IMAGES,
   type ImageGenerationRequestShape,
 } from "../../image-generation/capabilities.js";
+import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import {
   discoverCustomImageModels,
@@ -619,6 +620,14 @@ export function createImageGenerateTool(options?: {
       const model = readStringParam(params, "model");
       if (model && !parseImageGenerationModelRef(model)) {
         throw new ToolInputError('model must be "provider/model", for example "openai/gpt-image-2"; see action="list"');
+      }
+      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16): one held for
+      // their OK is refused here, before any provider is called.
+      const heldRow = model
+        ? heldRowOf(imageGenerationKindOrder({ cfg: effectiveCfg, agentDir: options?.agentDir }), model)
+        : undefined;
+      if (heldRow) {
+        throw new ToolInputError(needsOkRefusal("image-generation", heldRow.row.key, heldRow.needsOkAccount));
       }
       // Asked when the call runs, not when the tool is built: the lists and the connections change between the two.
       // A call that names its model is a choice on purpose, which works from the Not routable list too: only an

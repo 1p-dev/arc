@@ -6,7 +6,7 @@ import {
   type JudgementState,
 } from "../../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { judge } from "../../judge/service.js";
+import { agentNamedDecisionModelRefusal, judge, productionDeps } from "../../judge/service.js";
 import { JudgementError } from "../../judge/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
@@ -85,6 +85,14 @@ export function createDecideTool(options?: { config?: PlayerOneConfig; agentDir?
     parameters: JudgeInput,
     execute: async (_toolCallId, args, signal) => {
       const params = args as { state: JudgementState; questions: JudgementQuestions; model?: string };
+      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16).
+      const held = agentNamedDecisionModelRefusal(
+        params.model,
+        productionDeps({ cfg: options?.config, agentDir: options?.agentDir }),
+      );
+      if (held) {
+        return errorResult({ tool: "decide", message: held, kind: "policy" });
+      }
       try {
         const result = await judge({
           state: params.state,

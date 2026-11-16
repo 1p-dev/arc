@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
@@ -334,6 +335,13 @@ export function createImageTool(options?: {
       }
 
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
+      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16).
+      const heldRow = modelOverride
+        ? heldRowOf(mediaKindOrder("image-description", { cfg: options?.config ?? {}, agentDir }), modelOverride)
+        : undefined;
+      if (heldRow) {
+        throw new Error(needsOkRefusal("image-description", heldRow.row.key, heldRow.needsOkAccount));
+      }
       const maxBytesMb = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytes = pickMaxBytes(options?.config, maxBytesMb);
 

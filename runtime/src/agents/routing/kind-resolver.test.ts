@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   defaultOrder,
   describeKindDrop,
+  heldRowOf,
+  needsOkRefusal,
   isListedKind,
   isTurnedOff,
   LISTED_KIND_PAGES,
@@ -422,5 +424,34 @@ describe("a model turned off for the kind", () => {
     expect(line).toContain('"Turned off"');
     expect(line).toContain(LISTED_KIND_PAGES["pdf-reading"]);
     expect(Object.keys(LISTED_KIND_PAGES).toSorted()).toEqual([...LISTED_KINDS].toSorted());
+  });
+});
+
+// The coordinator's ruling under Frank's rule (2026-11-16): an agent naming a model for one call is not the operator's
+// yes, so a row held for their OK is refused at the agent's tool, and the refusal shows the way to the yes.
+describe("a row an agent names that waits for the operator's OK", () => {
+  it("is found in the kind's order by its key, case aside, and only when held", () => {
+    const order = resolveKindOrder({
+      kind: "image-generation",
+      rows: [row("a/1"), row("b/1")],
+      stored: { routable: [], notRoutable: [], allowed: ["b/1"] },
+      facts: facts({
+        accountReason: (candidate) => (candidate.provider === "b" ? "placed_not_routable" : undefined),
+        accountCanBill: () => true,
+        needsOkAccount: () => "b:key",
+      }),
+    });
+    expect(heldRowOf(order, " B/1 ")).toMatchObject({ needsOk: true, needsOkAccount: "b:key" });
+    expect(heldRowOf(order, "a/1")).toBeUndefined();
+    expect(heldRowOf(order, "")).toBeUndefined();
+  });
+
+  it("is refused with the way to the operator's yes: use_for on the account, or Allow on the page, never ask_pin", () => {
+    const refusal = needsOkRefusal("image-generation", "b/1", "b:key");
+    expect(refusal).toContain("waits for the operator's OK for making images");
+    expect(refusal).toContain('providers(action=use_for, profileId="b:key", kinds=["image-generation"])');
+    expect(refusal).toContain("ask_pin does not lift it");
+    expect(refusal).toContain("Image Models > Generation");
+    expect(needsOkRefusal("judgement", "b/1")).toContain("providers(action=use_for, the account");
   });
 });

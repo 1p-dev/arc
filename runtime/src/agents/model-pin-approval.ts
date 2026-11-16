@@ -55,7 +55,17 @@ export function formatNotRoutablePinRefusal(
   candidate: string,
   level: NotRoutableLevel = "model",
   agentsMayAsk = true,
+  /** The operator allowed it, but its account bills and was never allowed for chat (canon `needsOk`). */
+  needsOk = false,
 ): string {
+  if (needsOk) {
+    return (
+      `Model "${candidate}" waits for the operator's OK for chat: they chose to use it automatically, but its account ` +
+      `bills and was never allowed for chat, and an agent naming or pinning it is not their yes. Ask them with ` +
+      `providers(action=use_for, provider="${candidate.split("/")[0]}", kinds=["chat"]), which puts the account's terms ` +
+      `on a card, or have them press Allow on its row on Agent Models. Nothing was changed.`
+    );
+  }
   if (!agentsMayAsk) {
     return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`);
   }
@@ -69,7 +79,8 @@ export function formatNotRoutablePinRefusal(
     `reason="<one sentence the operator reads on the card>"); when the operator's recorded words name it (their ` +
     `message in this turn, a scheduled job they wrote, or, in an arc they approved, your pinned brief), no card is ` +
     `needed. Try again once ` +
-    `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval.`
+    `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval, ` +
+    `unless the model waits for the operator's OK (needs-ok): that one is refused until they allow its account.`
   );
 }
 
@@ -99,7 +110,12 @@ export function resolveAgentNotRoutablePinRefusal(params: {
     return {
       kind: "MODEL_NOT_ROUTABLE",
       candidate,
-      message: formatNotRoutablePinRefusal(candidate, verdict.level, agentsMayAsk),
+      message: formatNotRoutablePinRefusal(
+        candidate,
+        verdict.level,
+        agentsMayAsk,
+        verdict.level === "account" && verdict.needsOk === true,
+      ),
     };
   } catch {
     return null;

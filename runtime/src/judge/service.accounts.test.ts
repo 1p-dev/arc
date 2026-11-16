@@ -13,6 +13,7 @@ import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import {
+  agentNamedDecisionModelRefusal,
   judge,
   judgementAccountFor,
   judgementKindOrder,
@@ -231,6 +232,29 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
       const pinned = judge({ state, questions, model: DECIDER_ROW, automatic: true }, deps);
       await expect(pinned).rejects.toMatchObject({ kind: "account" });
       expect(allowed.judge).not.toHaveBeenCalled();
+    });
+
+    // The coordinator's ruling (2026-11-16): an agent naming a model is not the operator's yes.
+    it("refuses an agent's call that names a model held for the operator's OK, pointing to use_for", () => {
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider"), [`${LEAD}:default`]: key(LEAD, "lead") },
+        accountKindPlaces: keptOut(`${DECIDER}:default`),
+      });
+      const deps = decisionDeps([fakeAdapter(DECIDER), fakeAdapter(LEAD)], {
+        kindLists: () => ({ routable: [], notRoutable: [], allowed: [DECIDER_ROW] }),
+      });
+      const refusal = agentNamedDecisionModelRefusal(DECIDER_ROW, deps);
+      expect(refusal).toContain("waits for the operator's OK for decisions");
+      expect(refusal).toContain(`profileId="${DECIDER}:default"`);
+      // A model that is not held, and a call that names none, are not refused here.
+      expect(agentNamedDecisionModelRefusal(`${LEAD}/judge-a-lead`, deps)).toBeUndefined();
+      expect(agentNamedDecisionModelRefusal(undefined, deps)).toBeUndefined();
+      // Allowed for decisions, the same model is not held.
+      writeAuthStore({
+        profiles: { [`${DECIDER}:default`]: key(DECIDER, "decider") },
+        accountKindPlaces: { [`${DECIDER}:default`]: { places: { judgement: "routable" } } },
+      });
+      expect(agentNamedDecisionModelRefusal(DECIDER_ROW, deps)).toBeUndefined();
     });
 
     it("picks the allowed model once its key is allowed for decisions", async () => {

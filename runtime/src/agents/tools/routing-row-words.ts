@@ -36,8 +36,9 @@ export const ROW_DECISION_LEGEND =
   "not-routable:blocked = only when picked, because the operator switched the model off for this kind; allowed = " +
   "used automatically because the operator switched this one model on for the kind, even where its account is " +
   "off for it, as long as that account cannot bill; needs-ok = the operator switched it on, but its account bills " +
-  "and was never allowed for this kind, so it is only when picked until they allow the account for the kind " +
-  "(providers use_for). A row with none of these and no off: flag follows its account and is used automatically.";
+  "and was never allowed for this kind: nothing uses it, and a call or a pin of yours that names it is refused too, " +
+  "until the operator allows the account for the kind (providers use_for, never ask_pin; the operator's own pick " +
+  "still runs). A row with none of these and no off: flag follows its account and is used automatically.";
 
 /** The flag for a row the operator allowed whose account bills and was never allowed for the kind (canon `needsOk`). */
 export const NEEDS_OK_FLAG = "needs-ok";

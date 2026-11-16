@@ -141,10 +141,11 @@ describe("an agent's pin to a model of an account kept out of chat", () => {
   // allowed model on a key that bills and was never allowed for chat waits for that yes, so an agent's pin asks.
   it("asks for a model the operator allowed while its key bills and was never allowed for chat", () => {
     setModelSwitch("chat", "openai/gpt-6", "always");
-    expect(resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" })).toMatchObject({
-      kind: "MODEL_NOT_ROUTABLE",
-      candidate: "openai/gpt-6",
-    });
+    const refusal = resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" });
+    expect(refusal).toMatchObject({ kind: "MODEL_NOT_ROUTABLE", candidate: "openai/gpt-6" });
+    // The way to the yes is the account's, never a pin card (the coordinator's ruling, 2026-11-16).
+    expect(refusal?.message).toContain('providers(action=use_for, provider="openai", kinds=["chat"])');
+    expect(refusal?.message).not.toContain("ask_pin");
   });
 
   it("admits a model the operator allowed once its key is allowed for chat, with no grant to spend", () => {

@@ -201,6 +201,31 @@ export function turnedOffRefusal(kind: ListedKind, key: string): string {
   );
 }
 
+/**
+ * The row of a kind's order that `key` names, when it waits for the operator's OK (canon `needsOk`): allowed, on an
+ * account that bills and was never allowed for the kind. Keys compare as the stores keep them, case aside.
+ */
+export function heldRowOf(order: KindOrder, key: string): KindRowState | undefined {
+  const wanted = key.trim().toLowerCase();
+  return wanted ? order.notRoutable.find((state) => state.needsOk && state.row.key.toLowerCase() === wanted) : undefined;
+}
+
+/**
+ * The refusal for an AGENT that names a row held for the operator's OK in one call (the coordinator's ruling under
+ * Frank's, 2026-11-16: an agent naming a model is not the operator's yes). It says what the row waits for, and the way
+ * to the yes: `use_for` on the account, not `ask_pin`, which no pin or card for a model can give.
+ */
+export function needsOkRefusal(kind: ListedKind, key: string, account?: string): string {
+  const use = ROUTING_KIND_LABELS[kind].toLowerCase();
+  const target = account ? `profileId="${account}"` : "the account";
+  return (
+    `${key} waits for the operator's OK for ${use}: they chose to use it automatically, but its account bills and was ` +
+    `never allowed for ${use}, and an agent naming it is not their yes. Nothing was called. Ask them with ` +
+    `providers(action=use_for, ${target}, kinds=["${kind}"]), which puts the account's terms on a card (ask_pin does ` +
+    `not lift it), or have them press Allow on its row on ${LISTED_KIND_PAGES[kind]}.`
+  );
+}
+
 const NO_RANK = Number.MAX_SAFE_INTEGER;
 
 /** The rows in their default order: tier, then the operator's provider order, then the order the caller gave. */

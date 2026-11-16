@@ -10,7 +10,7 @@ import {
   rowUse,
 } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
-import { turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { heldRowOf, needsOkRefusal, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { readKindLists, writeKindLists } from "../agents/routing/store.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
@@ -725,6 +725,8 @@ function planSpeech(params: {
   text: string;
   cfg: PlayerOneConfig;
   providerOverride?: TtsProvider;
+  /** The override is the agent's own (a directive in its reply): not the operator's yes for an account that bills. */
+  overrideByAgent?: boolean;
   agentId?: string;
   disableFallback?: boolean;
 }): SpeechPlan {
@@ -735,8 +737,13 @@ function planSpeech(params: {
   const turnedOff = (provider: TtsProvider) => isTurnedOffForKind("spoken-replies", provider);
   const named = normalizeSpeechProviderId(params.providerOverride);
   if (named) {
-    return turnedOff(named)
-      ? { error: turnedOffRefusal("spoken-replies", named) }
+    if (turnedOff(named)) {
+      return { error: turnedOffRefusal("spoken-replies", named) };
+    }
+    // A provider the agent names in its reply is not the operator's yes for an account that bills (Frank, 2026-11-16).
+    const held = params.overrideByAgent ? heldRowOf(readSpeechOrder(params.cfg).order, named) : undefined;
+    return held
+      ? { error: needsOkRefusal("spoken-replies", held.row.key, held.needsOkAccount) }
       : { config, providers: [named], bound: { why: "named", provider: named } };
   }
   const own = params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined;
@@ -775,6 +782,8 @@ export async function textToSpeech(params: {
   prefsPath?: string;
   channel?: string;
   overrides?: TtsDirectiveOverrides;
+  /** The provider override is the agent's (a directive in its reply), not the operator's: a held row is refused. */
+  overrideByAgent?: boolean;
   disableFallback?: boolean;
   agentId?: string;
 }): Promise<TtsResult> {
@@ -817,6 +826,8 @@ export async function synthesizeSpeech(params: {
   prefsPath?: string;
   channel?: string;
   overrides?: TtsDirectiveOverrides;
+  /** The provider override is the agent's (a directive in its reply), not the operator's. */
+  overrideByAgent?: boolean;
   disableFallback?: boolean;
   /** The agent speaking: one with a voice of its own is spoken on that voice's provider or not at all. */
   agentId?: string;
@@ -825,6 +836,7 @@ export async function synthesizeSpeech(params: {
     text: params.text,
     cfg: params.cfg,
     providerOverride: params.overrides?.provider,
+    ...(params.overrideByAgent ? { overrideByAgent: true } : {}),
     agentId: params.agentId,
     disableFallback: params.disableFallback,
   });
@@ -1119,6 +1131,8 @@ export async function maybeApplyTtsToPayload(params: {
     prefsPath,
     channel: params.channel,
     overrides: directives.overrides,
+    // The directives are the agent's own words in its reply.
+    ...(directives.overrides.provider ? { overrideByAgent: true } : {}),
     ...(params.session?.agentId ? { agentId: params.session.agentId } : {}),
   });
 

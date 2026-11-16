@@ -22,6 +22,7 @@ import {
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
+import { heldRowOf, needsOkRefusal } from "../routing/kind-resolver.js";
 import { pdfReadingKindOrder } from "./pdf-kind.js";
 import { anthropicAnalyzePdf, geminiAnalyzePdf } from "./pdf-native-providers.js";
 import {
@@ -369,6 +370,13 @@ export function createPdfTool(options?: {
       }
 
       const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
+      // A model the agent names is not the operator's yes for an account that bills (Frank, 2026-11-16).
+      const heldRow = modelOverride
+        ? heldRowOf(pdfReadingKindOrder({ cfg: options?.config ?? {}, agentDir }), modelOverride)
+        : undefined;
+      if (heldRow) {
+        throw new Error(needsOkRefusal("pdf-reading", heldRow.row.key, heldRow.needsOkAccount));
+      }
       const maxBytesMbRaw = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytesMb =
         typeof maxBytesMbRaw === "number" && Number.isFinite(maxBytesMbRaw) && maxBytesMbRaw > 0
