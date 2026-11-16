@@ -402,6 +402,7 @@ export async function runCronIsolatedAgentTurn(params: {
     }),
     payload: params.job.payload,
     isGmailHook,
+    runsInChat: params.job.sessionTarget === "current" || params.job.sessionTarget.startsWith("session:"),
   });
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
@@ -409,8 +410,8 @@ export async function runCronIsolatedAgentTurn(params: {
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
-  // (agents/routing/decision-log.ts): the job's own model, the Gmail hook's,
-  // the pin of the session it runs in, or the route asked as this fire.
+  // (agents/routing/decision-log.ts): the job's own pin, the pin of the chat
+  // it was aimed at, or the route asked as this fire.
   logModelRouteDecision({
     path: "job",
     job: params.job.id,
@@ -418,7 +419,7 @@ export async function runCronIsolatedAgentTurn(params: {
     agent: agentId,
     model: { provider, model },
     by: resolvedModelSelection.decidedBy,
-    ...(resolvedModelSelection.decidedBy === "pin"
+    ...(resolvedModelSelection.decidedBy === "chat-pin"
       ? { pinBy: readModelInitiatedBy(cronSession.sessionEntry.modelInitiatedBy) ?? "you" }
       : {}),
     ...(resolvedModelSelection.route ? { route: resolvedModelSelection.route } : {}),

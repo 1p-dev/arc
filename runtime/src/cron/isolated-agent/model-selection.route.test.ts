@@ -13,7 +13,7 @@ import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { cronFallbacks, cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
+import { cronFallbacks, cronRoutingContext, cronTierDecidedBy, resolveCronModelSelection } from "./model-selection.js";
 
 const A = "player-one-dev-fake/echo-32k";
 const B = "player-one-dev-fake/echo-64k";
@@ -197,6 +197,18 @@ describe("resolveCronModelSelection says which tier decided", () => {
   });
 });
 
+// Frank, 2026-11-16, "first its pin if it has one", as the coordinator settled it: the job's own pin, then the pin
+// of the chat it was aimed at (the operator's explicit pick for that chat), then the route; the line says which.
+describe("the order before a job's route", () => {
+  it("names the job's own pin, a chat's pin only on a chat the job was aimed at, and the route last", () => {
+    expect(cronTierDecidedBy("run", false)).toBe("job-pin");
+    expect(cronTierDecidedBy("run", true)).toBe("job-pin");
+    expect(cronTierDecidedBy("session-pin", false)).toBe("job-pin");
+    expect(cronTierDecidedBy("session-pin", true)).toBe("chat-pin");
+    expect(cronTierDecidedBy("chain", true)).toBe("route");
+  });
+});
+
 // The chain the walk gets: the route's fallbacks when the route chose the first model; when a pin chose it, the
 // route's own first model leads them, so the route's head is still tried.
 describe("cronFallbacks", () => {
@@ -206,13 +218,12 @@ describe("cronFallbacks", () => {
     source: "default",
   } as never;
   it("puts the route's first model ahead of its fallbacks when a pin chose the job's model", () => {
-    expect(cronFallbacks({ decidedBy: "job", route })).toEqual([A, B]);
-    expect(cronFallbacks({ decidedBy: "pin", route })).toEqual([A, B]);
-    expect(cronFallbacks({ decidedBy: "gmail-hook", route })).toEqual([A, B]);
+    expect(cronFallbacks({ decidedBy: "job-pin", route })).toEqual([A, B]);
+    expect(cronFallbacks({ decidedBy: "chat-pin", route })).toEqual([A, B]);
   });
 
   it("hands the route's fallbacks alone when the route chose it, and nothing with no route", () => {
     expect(cronFallbacks({ decidedBy: "route", route })).toEqual([B]);
-    expect(cronFallbacks({ decidedBy: "job" })).toBeUndefined();
+    expect(cronFallbacks({ decidedBy: "job-pin" })).toBeUndefined();
   });
 });

@@ -45,6 +45,11 @@ export type ResolveCronModelSelectionParams = {
   routingContext: RoutingContext;
   payload: CronJob["payload"];
   isGmailHook: boolean;
+  /**
+   * The fire runs in a chat it was aimed at (`sessionTarget` `current` or
+   * `session:<key>`), so a pin on that session is the chat's, not the job's.
+   */
+  runsInChat?: boolean;
 };
 
 export type ResolveCronModelSelectionResult =
@@ -73,14 +78,28 @@ export type ResolveCronModelSelectionResult =
       error: string;
     };
 
-/** The tiers a scheduled job's first model comes from, as its decision line names them. */
-export type CronModelDecidedBy = Extract<ModelDecidedBy, "job" | "gmail-hook" | "pin" | "route">;
+/**
+ * The tiers a scheduled job's first model comes from, in order, as its
+ * decision line names them (Frank, 2026-11-16, "first its pin if it has
+ * one"): the job's own pin, then the pin of the chat it was aimed at, the
+ * operator's explicit pick for that chat, then the route asked as the job.
+ */
+export type CronModelDecidedBy = Extract<ModelDecidedBy, "job-pin" | "chat-pin" | "route">;
 
-/** The shared ladder's tier, as a job's decision line names it: cron asks for the run and the pin alone. */
-const LADDER_DECIDED_BY: Readonly<Record<string, CronModelDecidedBy>> = {
-  run: "job",
-  "session-pin": "pin",
-};
+/**
+ * What decided a job's model, from the shared ladder's tier: the job's own
+ * model is its pin; a pin on the session the fire runs in is the job's own on
+ * its own session and the chat's on a chat the job was aimed at.
+ */
+export function cronTierDecidedBy(source: string, runsInChat: boolean): CronModelDecidedBy {
+  if (source === "run") {
+    return "job-pin";
+  }
+  if (source === "session-pin") {
+    return runsInChat ? "chat-pin" : "job-pin";
+  }
+  return "route";
+}
 
 /**
  * The fallback chain a fire hands the walk, from the route asked as the fire:
@@ -200,15 +219,14 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
  *   every rule while its fallbacks followed the agent's (the production sweep,
  *   surprise 1).
  *
- * What comes before the route (Frank, 2026-11-16: its own pin first, then
- * its agent's models and the rules for jobs): the job's own pin, which is the
- * model named on the job or the Gmail hook's model for that hook's runs; then
- * a pin on the session the fire runs in. On the job's own session that pin is
- * the job's; on a chat the job was aimed at it is the CHAT's pin, not the
- * job's, kept as before (2026-09-10) because a job aimed at a chat runs as
- * that chat's turn. Whether the chat's pin should give way to the route is a
- * question for Frank. `subagents.model` is not a job's: it is the default for
- * an agent's sub-agents, and a scheduled job is not one.
+ The order (Frank, 2026-11-16, "first its pin if it has one", settled by the
+ * coordinator the same day): the job's own pin (`job-pin`: the model named on
+ * the job, the Gmail hook's model for that hook's runs, or a pin on the job's
+ * own session); with none, the pin of the chat the job was aimed at
+ * (`chat-pin`), the operator's explicit pick for that chat; then the route
+ * asked as the job (`route`): a rule for scheduled jobs, then its agent's own
+ * models, then the Default order. `subagents.model` is not a job's: it is the
+ * default for an agent's sub-agents, and a scheduled job is not one.
  *
  * A payload model wins for the run it starts, above a pin on the session that
  * run happens in, and is never written to that pin (the operator's cron
@@ -310,7 +328,7 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "gmail-hook");
+        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "job-pin");
       }
     }
   }
@@ -381,7 +399,7 @@ export async function resolveCronModelSelection(
         };
       }
     }
-    return selected(resolved.ref.provider, resolved.ref.model, LADDER_DECIDED_BY[candidate.source] ?? "route");
+    return selected(resolved.ref.provider, resolved.ref.model, cronTierDecidedBy(candidate.source, params.runsInChat === true));
   }
 
   if (!resolvedDefault) {

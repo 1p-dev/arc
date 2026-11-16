@@ -46,10 +46,10 @@ export type ModelDecidedBy =
   | "channel-override"
   /** The heartbeat's own model. */
   | "heartbeat"
-  /** The model named on a scheduled job. */
-  | "job"
-  /** The Gmail hook's configured model. */
-  | "gmail-hook"
+  /** A scheduled job's own pin: the model named on the job, the Gmail hook's model for that hook's runs, or a pin on the job's own session. */
+  | "job-pin"
+  /** The pin of the chat a scheduled job was aimed at, which the job has none of its own to put before. */
+  | "chat-pin"
   | "route";
 
 export type ModelPinnedBy = "you" | "agent" | "auto";
@@ -112,7 +112,7 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     ...(input.agent ? { agent: input.agent } : {}),
     model: model ?? "none",
     by: input.by,
-    ...(input.by === "pin" && input.pinBy ? { pinBy: input.pinBy } : {}),
+    ...((input.by === "pin" || input.by === "chat-pin") && input.pinBy ? { pinBy: input.pinBy } : {}),
     ...(route ? { route: route.source } : {}),
     ...(route?.matchedRuleId ? { rule: route.matchedRuleId } : {}),
     ...(route?.autoPick ? { autoPick: route.autoPick.ruleId ?? "default" } : {}),

@@ -106,14 +106,14 @@ describe("the model decision line", () => {
       session: "cron:nightly:run:1",
       agent: "main",
       model: { provider: "anthropic", model: "claude-opus-5" },
-      by: "job",
+      by: "job-pin",
     });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
       /^\[model-route\] lvl=info evt=model-route-decision job=8e1f0c2a session=cron:nightly:run:1 /,
     );
     expect(lines[0]).toContain("agent=main");
-    expect(lines[0]).toContain("by=job");
+    expect(lines[0]).toContain("by=job-pin");
   });
 });
 
