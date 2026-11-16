@@ -56,6 +56,23 @@ describe("the read page's words for its readers", () => {
     }
   });
 
+  it("never draws a progress note an older snapshot kept, and drops a reply of notes alone", () => {
+    const html = renderReadonlyPage(
+      snapshot({
+        items: [
+          { kind: "agent", at: null, parts: [{ type: "text", text: "[*] Looking at the docs folder\nThe plan is ready." }] },
+          { kind: "agent", at: null, parts: [{ type: "text", text: "[*] Only a note" }] },
+        ],
+      }),
+      "t",
+      { live: true, access: "anyone", now: NOW },
+    );
+    expect(html).toContain("The plan is ready.");
+    expect(html).not.toContain("Looking at the docs folder");
+    expect(html).not.toContain("Only a note");
+    expect(html.match(/<section class="agent"/g)).toHaveLength(1);
+  });
+
   it("names an empty chat plainly", () => {
     const html = renderReadonlyPage(snapshot({ items: [] }), "t", { live: false, access: "anyone", now: NOW });
     expect(html).toContain("No messages yet.");

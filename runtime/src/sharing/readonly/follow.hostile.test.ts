@@ -178,6 +178,22 @@ describe("Live", () => {
     expect(await page(copy.path)).toContain("A second plan, after another turn.");
   });
 
+  it("never shows an agent's progress notes, at the first take or in an update, and a reply of notes alone is dropped", async () => {
+    say("assistant", "[*] Looking at the Example Org docs folder\nHere is the first plan.");
+    const copy = await made({ live: true });
+    const first = await page(copy.path);
+    expect(first).toContain("Here is the first plan.");
+    expect(first).not.toContain("Looking at the Example Org docs folder");
+    say("assistant", "[*] Checking the budget");
+    say("assistant", "[*] Writing it up\nThe budget is done.");
+    await refreshLiveReadonlyCopy(copy.id, tick(), deps);
+    const next = await page(copy.path);
+    expect(next).toContain("The budget is done.");
+    expect(next).not.toContain("Checking the budget");
+    expect(next).not.toContain("Writing it up");
+    expect(next).not.toContain("[*]");
+  });
+
   it("carries its one script, allowed by its hash, and only a Live page follows or reloads without script", async () => {
     const copy = await made({ live: true });
     const live = await get(copy.path);

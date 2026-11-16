@@ -14,6 +14,7 @@
  */
 
 import MarkdownIt from "markdown-it";
+import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { readonlyFileAddress, readonlyRefId } from "./file-id.js";
 import { workspaceLinkPick } from "./files.js";
 import { READONLY_PAGE_SCRIPT } from "./page-script.js";
@@ -239,7 +240,11 @@ function renderItem(ctx: PageContext, item: ReadonlySnapshot["items"][number]): 
       const chunks: string[] = [];
       for (const part of item.parts) {
         if (part.type === "text") {
-          chunks.push(markdown.render(part.text, ctx.env));
+          // A snapshot an older build took may still hold progress notes: a reader never sees them.
+          const text = stripProgressNoteLines(part.text).trim();
+          if (text) {
+            chunks.push(markdown.render(text, ctx.env));
+          }
         } else if (part.type === "image") {
           chunks.push(renderFiles([part.file], ctx));
         }

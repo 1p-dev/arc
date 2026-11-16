@@ -3,7 +3,10 @@
  * messages: pure, so the content rules are pinned by tests without a gateway.
  *
  * - The operator's messages and the agent's replies, with the operator's
- *   images and attachments and the agent's images. Reasoning never goes.
+ *   images and attachments and the agent's images. Reasoning never goes, and
+ *   neither do the agent's progress-note lines ("[*] Looking at the docs
+ *   folder"): the chat shows them on its progress line, a reader of a copy
+ *   has none (Frank, 2026-11-16). A reply of notes alone is not in the copy.
  * - No tool step, by name or in detail: a reader sees the conversation, not
  *   the work behind it (Frank, 2026-11-16: "all this stuff can go").
  * - Messages between agents (a teammate, the agent's own sends to another
@@ -24,6 +27,7 @@ import {
   extractAttachmentManifestFromText,
   type ChatAttachmentManifestRef,
 } from "../../sessions/chat-attachment-manifest-codec.js";
+import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../../sessions/message-display.js";
 import { messageSpeakerKind, userSpeakerLabel } from "../../sessions/message-speaker.js";
@@ -197,7 +201,7 @@ export function buildReadonlyItems(
           continue;
         }
         if (record.type === "text" && typeof record.text === "string") {
-          const text = stripInlineDirectiveTagsForDisplay(record.text).text.trim();
+          const text = stripProgressNoteLines(stripInlineDirectiveTagsForDisplay(record.text).text).trim();
           if (text && !isSilentReplyText(text)) {
             agent.parts.push({ type: "text", text: cut(mask(text), READONLY_TEXT_MAX_CHARS) });
           }

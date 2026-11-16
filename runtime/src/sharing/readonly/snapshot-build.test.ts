@@ -66,6 +66,64 @@ describe("tool steps", () => {
   });
 });
 
+describe("progress notes and reasoning", () => {
+  const reply = (...blocks: unknown[]) => [operator("Look at the docs"), { role: "assistant", timestamp: 2, content: blocks }];
+  const parts = (items: ReadonlyItem[]) => items.flatMap((item) => (item.kind === "agent" ? item.parts : []));
+
+  it("keep a mixed reply's text and drop its [*] lines", () => {
+    const { items } = buildReadonlyItems(
+      reply({ type: "text", text: "[*] Looking at the Example Org docs folder\nThe plan is ready.\n\n[*] Writing it up\nSee below." }),
+      options(),
+      deps,
+    );
+    expect(parts(items)).toEqual([{ type: "text", text: "The plan is ready.\n\nSee below." }]);
+  });
+
+  it("drop a reply made only of notes, with no empty message left", () => {
+    const { items } = buildReadonlyItems(
+      reply({ type: "text", text: "[*] Looking at the docs folder\n[*] Checking the plan" }),
+      options(),
+      deps,
+    );
+    expect(items.map((item) => item.kind)).toEqual(["operator"]);
+  });
+
+  it("drop thinking and reasoning blocks, whatever they hold", () => {
+    const { items } = buildReadonlyItems(
+      reply(
+        { type: "thinking", thinking: "private reasoning" },
+        { type: "reasoning", text: "more private reasoning" },
+        { type: "redacted_thinking", data: "abc" },
+        { type: "text", text: "Done." },
+      ),
+      options(),
+      deps,
+    );
+    expect(parts(items)).toEqual([{ type: "text", text: "Done." }]);
+    expect(texts(items)).not.toContain("reasoning");
+  });
+
+  it("leave other speakers' text as it is", () => {
+    const teammate = {
+      role: "user",
+      content: "[*] from a teammate",
+      teamChat: {
+        threadId: "t",
+        fromAgentId: "rae",
+        fromSessionKey: "agent:rae:main",
+        toAgentId: "mai",
+        deliveryMode: "wake",
+        direction: "incoming",
+      },
+    };
+    const { items } = buildReadonlyItems([operator("[*] my own line"), teammate], options(), deps);
+    expect(items).toMatchObject([
+      { kind: "operator", text: "[*] my own line" },
+      { kind: "other", text: "[*] from a teammate" },
+    ]);
+  });
+});
+
 describe("stored secrets", () => {
   it("never reach the snapshot, in any text or file name", () => {
     const messages = [
