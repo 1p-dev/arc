@@ -188,8 +188,9 @@ function productionDeps(): RoutableKeysDeps {
     readRecord: async () => parseRoutableKeysRecord(await readJsonFile<unknown>(file)),
     writeRecord: (record) => writeJsonAtomic(file, record, { trailingNewline: true }),
     place: async (profileId, place) => {
-      // The upgrade that placed the keys already connected: a key it kept routable was automatic before it.
-      await setAccountPlace({ profileId, place, yes: { via: "upgrade" }, agentDir: resolvePlayerOneCodingAgentDir() });
+      // No yes here: the boot step right after it records what is automatic once, and only while the instance has not
+      // started keeping the yes, so a re-run of this placement (its record lost) stamps nothing (account-yes-upgrade.ts).
+      await setAccountPlace({ profileId, place, agentDir: resolvePlayerOneCodingAgentDir() });
     },
     notify: (params) => notifyOpenChat(params),
     cancel: async (dedupeKey, reason) => {

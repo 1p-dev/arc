@@ -152,17 +152,24 @@ describe("an account's place for a kind it has no stored place for", () => {
 // Frank, 2026-11-16 (the production sweep's answer 2): once an instance keeps the operator's yes, a use that bills is
 // automatic only with one recorded.
 describe("a use that bills, once the operator's yes is kept", () => {
-  const facts = { yesKept: true, hasYes: false, canBill: () => true };
+  const facts = { yesKept: true, yes: undefined, canBill: () => true };
+  const billingYes = { phrase: "pay_per_use" as const };
+  const planYes = { phrase: "in_your_plan" as const };
 
   it("waits for the operator's OK with no recorded yes, placed or never placed", () => {
     expect(placeWithOperatorYes({ ...facts, place: "routable" })).toBe("not_routable");
     expect(placeWithOperatorYes({ ...facts, place: undefined })).toBe("not_routable");
   });
 
-  it("keeps its place with a yes, when it cannot bill, and before the yes is kept", () => {
-    expect(placeWithOperatorYes({ ...facts, place: "routable", hasYes: true })).toBe("routable");
+  it("keeps its place with a yes given while it could bill, when it cannot bill, and before the yes is kept", () => {
+    expect(placeWithOperatorYes({ ...facts, place: "routable", yes: billingYes })).toBe("routable");
     expect(placeWithOperatorYes({ ...facts, place: undefined, canBill: () => false })).toBeUndefined();
     expect(placeWithOperatorYes({ ...facts, place: "routable", yesKept: false })).toBe("routable");
+  });
+
+  it("asks again when how the use bills changed: a yes given while it could not bill does not cover a use that bills", () => {
+    expect(placeWithOperatorYes({ ...facts, place: undefined, yes: planYes })).toBe("not_routable");
+    expect(placeWithOperatorYes({ ...facts, place: undefined, yes: planYes, canBill: () => false })).toBeUndefined();
   });
 
   it("never turns a use placed out on, and asks whether it bills only when that decides", () => {
@@ -171,8 +178,8 @@ describe("a use that bills, once the operator's yes is kept", () => {
       asked += 1;
       return true;
     };
-    expect(placeWithOperatorYes({ ...facts, place: "not_routable", hasYes: true, canBill })).toBe("not_routable");
-    expect(placeWithOperatorYes({ ...facts, place: "routable", hasYes: true, canBill })).toBe("routable");
+    expect(placeWithOperatorYes({ ...facts, place: "not_routable", yes: billingYes, canBill })).toBe("not_routable");
+    expect(placeWithOperatorYes({ ...facts, place: "routable", yes: billingYes, canBill })).toBe("routable");
     expect(asked).toBe(0);
   });
 });

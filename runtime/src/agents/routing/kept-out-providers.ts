@@ -66,7 +66,9 @@ function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKin
         keptOut.set(provider, { reason: "placed_not_routable", canBill: false });
       }
     }
+    // No place stored keeps nothing out, until the operator's yes is kept: then a use that bills with none waits.
     if (
+      store.accountYesSince === undefined &&
       (!store.accountPlace || Object.keys(store.accountPlace).length === 0) &&
       (!store.accountKindPlaces || Object.keys(store.accountKindPlaces).length === 0)
     ) {

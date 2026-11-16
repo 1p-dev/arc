@@ -581,6 +581,11 @@ function mergeRecord<T>(base?: Record<string, T>, override?: Record<string, T>):
   return { ...base, ...override };
 }
 
+/** Whether the merged view keeps the operator's yes: the agent store's own mark when it holds accounts, else main's. */
+export function mergedAccountYesSince(base: AuthProfileStore, override: AuthProfileStore): number | undefined {
+  return Object.keys(override.profiles ?? {}).length > 0 ? override.accountYesSince : base.accountYesSince;
+}
+
 function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileStore): AuthProfileStore {
   if (
     Object.keys(override.profiles).length === 0 &&
@@ -608,8 +613,10 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
     accountYes: mergeRecord(base.accountYes, override.accountYes),
-    // The main store's upgrade decides for every agent: the records are the instance's.
-    accountYesSince: base.accountYesSince ?? override.accountYesSince,
+    // The upgrade records the main store's uses. An agent's own store (the single store switched off) that holds
+    // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
+    // before, rather than holding its keys for want of a yes nobody was asked for.
+    accountYesSince: mergedAccountYesSince(base, override),
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;

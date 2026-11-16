@@ -1000,7 +1000,10 @@ export const providersHandlers: GatewayRequestHandlers = {
         agentDir: resolvePlayerOneCodingAgentDir(),
         // A new key's uses that can bill start off until the last step of adding confirms them.
         // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
-        ...(credentialInput.holdBillingUses || !isOperatorCaller(client) ? { holdBillingUses: true } : {}),
+        ...(credentialInput.holdBillingUses || !isOperatorCaller(client)
+          ? { holdBillingUses: true }
+          : // The operator's own connect that does not hold: the uses it switches on are their yes.
+            { yes: { via: "add" as const } }),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);

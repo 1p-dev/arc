@@ -37,7 +37,7 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
-import { writeYesInStore, yesRecord } from "./account-yes.js";
+import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -59,7 +59,7 @@ export function readAccountPlace(
   return placeWithOperatorYes({
     place: placeBeforeYes(store, profileId, kind),
     yesKept: store.accountYesSince !== undefined,
-    hasYes: readAccountYes(store, profileId, kind) !== undefined,
+    yes: readAccountYes(store, profileId, kind),
     canBill: () => storedProfileCanBill(store, profileId),
   });
 }
@@ -456,14 +456,17 @@ export function newAccountPlacements(params: {
  * once. Mutates the store in hand (the writer holds the lock). A key that
  * already has a place is left as it is: the add is a reconnect. Returns the
  * placements written. A use the add switches on records the operator's yes
- * (`via: add`) unless the add holds its uses that bill: an agent's add always
- * holds (gateway `providers.connect`), so an add that does not is the
- * operator's own, from the page, the command line, a setup flow or the SDK.
+ * only when the caller says the add is the operator's (`yes`): the gateway's
+ * connect for the operator's own connection, the command line's and the setup
+ * flows' adds. Any other add (a plugin through the SDK, the managed platform
+ * key) records none, so a use of it that bills waits for the operator's OK.
  */
 export function writeNewAccountPlacements(params: {
   store: AuthProfileStore;
   profileId: string;
   holdBillingUses?: boolean;
+  /** The add is the operator's own: the uses it switches on carry their yes. */
+  yes?: YesSource;
   now?: number;
 }): NewAccountPlacement[] {
   const { store, profileId } = params;
@@ -488,12 +491,12 @@ export function writeNewAccountPlacements(params: {
       ...(placements.some((placement) => placement.held) ? { stepOpenAt: params.now ?? Date.now() } : {}),
     },
   };
-  if (params.holdBillingUses !== true) {
-    const at = params.now ?? Date.now();
+  if (params.yes) {
+    const source = { ...params.yes, now: params.yes.now ?? params.now ?? Date.now() };
     const phrase = billingPhraseOfStoredProfile(store, profileId);
     for (const placement of placements) {
       if (placement.place === "routable") {
-        writeYesInStore(store, profileId, placement.kind, yesRecord({ via: "add", now: at }, phrase));
+        writeYesInStore(store, profileId, placement.kind, yesRecord(source, phrase));
       }
     }
   }

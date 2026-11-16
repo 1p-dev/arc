@@ -7,7 +7,12 @@ import { confirmAccountPlaces, placeAccountForAllowedModel, placeAccountForKind 
 import { ACCOUNT_YES_RECORDED_EVENT, recordYesForAutomaticUses, recordYesInStore } from "./account-yes-upgrade.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import { accountUsedFor, readAccountPlace, readAccountYes } from "./routability.js";
-import { clearRuntimeAuthProfileStoreSnapshots, coerceAccountYes, ensureAuthProfileStore } from "./store.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  coerceAccountYes,
+  ensureAuthProfileStore,
+  mergedAccountYesSince,
+} from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 // Frank, 2026-11-16 (the production sweep's answer 2): the operator's yes to every use that bills is recorded, who,
@@ -170,10 +175,14 @@ describe("the yes, kept in the credential store", () => {
     expect(readAccountYes(read(), KEY, "transcription")).toMatchObject({ by: "operator", via: "add" });
     expect(readAccountYes(read(), KEY, "spoken-replies")).toBeUndefined();
 
-    // An add that does not hold is the operator's own (an agent's add always holds): its uses switched on carry a yes.
-    await upsertAuthProfileWithLock({ profileId: "openai:second", credential: key, agentDir });
+    // An add that says it is the operator's (the gateway's connect for their own connection, the command line's setup)
+    // records their yes for the uses it switches on; an add that does not say (a plugin through the SDK) records none.
+    await upsertAuthProfileWithLock({ profileId: "openai:second", credential: key, agentDir, yes: { via: "add" } });
     expect(readAccountYes(read(), "openai:second", "spoken-replies")).toMatchObject({ by: "operator", via: "add" });
     expect(readAccountPlace(read(), "openai:second", "spoken-replies")).toBe("routable");
+    await upsertAuthProfileWithLock({ profileId: "openai:plugin", credential: key, agentDir });
+    expect(readAccountYes(read(), "openai:plugin", "spoken-replies")).toBeUndefined();
+    expect(readAccountPlace(read(), "openai:plugin", "spoken-replies")).toBe("not_routable");
 
     // The model-allow card places the provider's first account for the kind, with the card's yes.
     await placeAccountForKind({ profileId: "openai:second", kind: "embedding", place: "not_routable", agentDir });
@@ -186,6 +195,45 @@ describe("the yes, kept in the credential store", () => {
     });
     expect(placed).toBeDefined();
     expect(readAccountYes(read(), placed ?? "", "embedding")).toMatchObject({ by: "operator", via: "model-allow" });
+  });
+
+  it("asks again when how a use bills changed: a sign-in's yes does not cover a key under the same id", async () => {
+    await recordYesForAutomaticUses({ agentDir, now: NOW });
+    const store = read();
+    expect(readAccountYes(store, CODEX, "chat")).toMatchObject({ phrase: "in_your_plan" });
+    // A key re-added under the sign-in's id bills where the sign-in did not: its yes does not carry over.
+    store.profiles[CODEX] = { type: "api_key", provider: "openai-codex", key: "sk-c" }; // secret-scan-ok
+    expect(readAccountPlace(store, CODEX, "chat")).toBe("not_routable");
+    // A key swapped for a key keeps the yes it had (Frank's answer 4).
+    store.profiles[CODEX] = codex;
+    store.profiles[KEY] = key;
+    store.accountYes = { ...store.accountYes, [KEY]: { chat: { by: "operator", at: NOW, via: "page", phrase: "pay_per_use" } } };
+    store.profiles[KEY] = { type: "api_key", provider: "openai", key: "sk-other" }; // secret-scan-ok
+    expect(readAccountPlace(store, KEY, "chat")).toBeUndefined();
+  });
+
+  it("leaves the platform's included voice key on with no yes: it cannot bill", async () => {
+    await recordYesForAutomaticUses({ agentDir, now: NOW });
+    const store = read();
+    store.profiles["player-one-voice:default"] = { type: "api_key", provider: "player-one-voice", key: "managed" }; // secret-scan-ok
+    expect(readAccountYes(store, "player-one-voice:default", "transcription")).toBeUndefined();
+    expect(readAccountPlace(store, "player-one-voice:default", "transcription")).toBeUndefined();
+  });
+
+  it("says once, at warn, when it cannot read the store, and writes nothing", async () => {
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), "{ not json", "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(await recordYesForAutomaticUses({ agentDir, now: NOW, log })).toBeUndefined();
+    expect(lines).toEqual([`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=store_unreadable`]);
+    expect(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8")).toBe("{ not json");
+  });
+
+  it("keeps an agent's own store on its own mark: the upgrade never recorded its keys", () => {
+    const main: AuthProfileStore = { version: 1, profiles: { [CODEX]: codex }, accountYesSince: NOW };
+    const agentOwn: AuthProfileStore = { version: 1, profiles: { [KEY]: key } };
+    expect(mergedAccountYesSince(main, agentOwn)).toBeUndefined();
+    expect(mergedAccountYesSince(main, { ...agentOwn, accountYesSince: NOW + 1 })).toBe(NOW + 1);
+    expect(mergedAccountYesSince(main, { version: 1, profiles: {} })).toBe(NOW);
   });
 
   it("drops a malformed record when the store is read, so it is no yes", () => {

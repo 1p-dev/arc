@@ -283,6 +283,8 @@ export async function configureOpenAICompatibleSelfHostedProviderNonInteractive(
     profileId: configured.profileId,
     credential,
     agentDir: params.ctx.agentDir,
+    // The operator's own setup of an endpoint: their yes for the uses it switches on.
+    yes: { via: "add" },
   });
 
   const withProfile = applyAuthProfileConfig(configured.config, {

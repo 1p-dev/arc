@@ -32,6 +32,7 @@ import {
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
+import type { YesSource } from "./account-yes.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
@@ -157,6 +158,8 @@ export async function upsertAuthProfile(params: {
   profileId: string;
   credential: AuthProfileCredential;
   agentDir?: string;
+  /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
+  yes?: YesSource;
 }): Promise<AuthProfileStore | null> {
   const credential =
     params.credential.type === "api_key"
@@ -198,6 +201,8 @@ export async function upsertAuthProfileVaultBacked(params: {
   profileId: string;
   credential: AuthProfileCredential; // secret-scan-ok
   agentDir?: string;
+  /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
+  yes?: YesSource;
 }): Promise<AuthProfileCredential> {
   let credential = params.credential; // secret-scan-ok
   const runtimeCredential = resolveInlineOAuthCredential(credential); // secret-scan-ok
@@ -435,6 +440,8 @@ export async function upsertAuthProfileWithLock(params: {
   agentDir?: string;
   /** A NEW key's uses that can bill start off until the last step of adding confirms them (section 05). */
   holdBillingUses?: boolean;
+  /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
+  yes?: YesSource;
 }): Promise<AuthProfileStore | null> {
   return await upsertAuthProfileWithLockInternal(params);
 }
@@ -558,6 +565,7 @@ async function upsertAuthProfileWithLockInternal(params: {
   runtimeCredential?: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
   agentDir?: string;
   holdBillingUses?: boolean;
+  yes?: YesSource;
 }): Promise<AuthProfileStore | null> {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
@@ -565,6 +573,7 @@ async function upsertAuthProfileWithLockInternal(params: {
     updater: (store) => {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
+        ...(params.yes ? { yes: params.yes } : {}),
       });
       return true;
     },
@@ -604,19 +613,28 @@ async function upsertAuthProfileWithLockInternal(params: {
  * (`providers.confirmPlaces`). Every other kind of account has no stored place
  * and is routable.
  */
-function placeNewApiKey(store: AuthProfileStore, profileId: string, options?: { holdBillingUses?: boolean }): void {
+function placeNewApiKey(
+  store: AuthProfileStore,
+  profileId: string,
+  options?: { holdBillingUses?: boolean; yes?: YesSource },
+): void {
   const credential = store.profiles[profileId]; // secret-scan-ok: credential shape only
   if (credential?.type !== "api_key") {
     return;
   }
-  writeNewAccountPlacements({ store, profileId, holdBillingUses: options?.holdBillingUses });
+  writeNewAccountPlacements({
+    store,
+    profileId,
+    holdBillingUses: options?.holdBillingUses,
+    ...(options?.yes ? { yes: options.yes } : {}),
+  });
 }
 
 function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
-  options?: { holdBillingUses?: boolean },
+  options?: { holdBillingUses?: boolean; yes?: YesSource },
 ): void {
   const isNew = !(profileId in store.profiles);
   store.profiles[profileId] = carryForwardOperatorMetadata(

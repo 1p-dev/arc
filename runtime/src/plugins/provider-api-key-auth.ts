@@ -169,6 +169,8 @@ export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodO
             profileId,
             credential,
             agentDir: ctx.agentDir,
+            // The operator's own sign-in with a key, from the command line or the setup flow: their yes.
+            yes: { via: "add" },
           });
         }
       }

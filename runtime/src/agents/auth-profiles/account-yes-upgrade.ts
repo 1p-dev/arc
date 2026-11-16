@@ -53,7 +53,11 @@ export function recordYesInStore(store: AuthProfileStore, now: number): AccountY
   return { uses, since: now };
 }
 
-/** The boot step: record once, through the locked writer. Returns what it recorded, or undefined when done before. */
+/**
+ * The boot step: record once, through the locked writer. Returns what it recorded, or undefined when done before or
+ * when it could not run. A store it cannot read is never written (the writer refuses), and the step says so once, at
+ * warn: until a later boot records, the places alone answer, as before.
+ */
 export async function recordYesForAutomaticUses(
   params: {
     agentDir?: string;
@@ -62,25 +66,30 @@ export async function recordYesForAutomaticUses(
   } = {},
 ): Promise<AccountYesUpgrade | undefined> {
   let recorded: AccountYesUpgrade | undefined;
+  let read = false;
   try {
     await updateAuthProfileStoreWithLock({
       // The main store: the records are the instance's, as the place writers' are.
       agentDir: params.agentDir ?? resolvePlayerOneCodingAgentDir(),
       updater: (store) => {
+        read = true;
         recorded = recordYesInStore(store, params.now ?? Date.now());
         return recorded !== undefined;
       },
     });
+    if (!read) {
+      params.log?.warn(`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=store_unreadable`);
+      return undefined;
+    }
     if (recorded) {
+      const which = [...new Set(recorded.uses)];
       params.log?.info(
-        `evt=${ACCOUNT_YES_RECORDED_EVENT} uses=${recorded.uses.length} ${recorded.uses.length > 0 ? `which=${[...new Set(recorded.uses)].join(",")}` : ""}`.trim(),
+        `evt=${ACCOUNT_YES_RECORDED_EVENT} uses=${recorded.uses.length}${which.length > 0 ? ` which=${which.join(",")}` : ""}`,
       );
     }
     return recorded;
   } catch (err) {
-    params.log?.warn(
-      `evt=${ACCOUNT_YES_RECORDED_EVENT}-failed error=${err instanceof Error ? err.message : String(err)}`,
-    );
+    params.log?.warn(`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=${err instanceof Error ? err.message : String(err)}`);
     return undefined;
   }
 }

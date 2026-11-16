@@ -121,17 +121,23 @@ export type AccountYes = {
  * THE RULE for a use that bills, once an instance keeps the operator's yes (`yesKept`, set by the upgrade that
  * recorded every use already automatic): an account placed for a use, or never placed, is used automatically for it
  * only with a recorded yes while the use can bill. Without one it waits for the operator's OK, whatever wrote the
- * place: a key a path stored with no place, a use switched on by something that is not the operator. A use that
- * cannot bill needs no yes. Before the records are kept the place alone answers, with `placeOfUnstoredKind` for a
- * kind an account gained later, so the upgrade holds nothing it did not. `canBill` is asked only when it decides.
+ * place: a key a path stored with no place, a use switched on by something that is not the operator. A yes counts
+ * only for what it was given to: one given while the use could bill covers it (a key swapped for a key keeps it, Frank's
+ * answer 4), and one given while it could not (a sign-in's) does not cover a use that bills now, so a change in how a
+ * use bills asks again. A use that cannot bill needs no yes. Before the records are kept the place alone answers, with
+ * `placeOfUnstoredKind` for a kind an account gained later, so the upgrade holds nothing it did not. `canBill` is asked
+ * only when it decides.
  */
 export function placeWithOperatorYes(facts: {
   place: AccountPlace | undefined;
   yesKept: boolean;
-  hasYes: boolean;
+  yes: Pick<AccountYes, "phrase"> | undefined;
   canBill: () => boolean;
 }): AccountPlace | undefined {
-  if (facts.place === "not_routable" || !facts.yesKept || facts.hasYes) {
+  if (facts.place === "not_routable" || !facts.yesKept) {
+    return facts.place;
+  }
+  if (facts.yes && phraseCanBill(facts.yes.phrase)) {
     return facts.place;
   }
   return facts.canBill() ? "not_routable" : facts.place;
