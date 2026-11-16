@@ -5,8 +5,9 @@
  * `agents.list`, is the only existence authority (`isRegisteredAgentId`, as
  * the project presence check uses). An agent on a connected instance is
  * registered here and may be a member. A customer-facing agent may not, nor
- * may the two system agents, `engram` for memory and `passthrough` for relays:
- * none of them can take a team mate's work. Customer-facing is two facts,
+ * may a system agent (`isRequiredSystemAgentId`: `engram` for memory,
+ * `passthrough` for relays, `flowdown-compiler` and `coordinator`): none of
+ * them is a team member. Customer-facing is two facts,
  * because sandboxing is not a profile choice (`agents/agent-profiles/table.ts`):
  * an agent in a jail, and an agent whose profile is `public`, jailed or not.
  * A member need not be in the team's project; the reads say so instead
@@ -23,7 +24,7 @@ import { resolveAgentProfileId } from "../agents/agent-profiles/resolve.js";
 import type { AgentProfileId } from "../agents/agent-profiles/table.js";
 import { isRegisteredAgentId } from "../agents/agent-scope.js";
 import { readAgentJailStatus, type AgentJailStatus } from "../agents/policy/local-resource-principal.js";
-import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
+import { isRequiredSystemAgentId } from "../agents/policy/system-agents.js";
 import { loadConfig } from "../config/config.js";
 import { teamRefusal, type TeamRefusal } from "./types.js";
 
@@ -35,17 +36,15 @@ export type TeamAgentFacts = {
   profile: (agentId: string) => AgentProfileId;
 };
 
-const SYSTEM_AGENT_IDS: ReadonlySet<string> = new Set([ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]);
-
 /** The profile of customer-facing agents, sandboxed or not. */
 const CUSTOMER_FACING_PROFILE: AgentProfileId = "public";
 
 /** Null when the agent may be a member; otherwise the refusal to answer with. */
 export function teamMemberAgentRefusal(agentId: string, facts: TeamAgentFacts): TeamRefusal | null {
-  if (SYSTEM_AGENT_IDS.has(agentId)) {
+  if (isRequiredSystemAgentId(agentId)) {
     return teamRefusal(
       "team_agent_not_eligible",
-      `${agentId} is a system agent and cannot be a team member: it does not take work from team mates. Choose another agent.`,
+      `${agentId} is a system agent and cannot be a team member: it is part of the platform, not a team mate. Choose another agent.`,
     );
   }
   if (!facts.isRegistered(agentId)) {

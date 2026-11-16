@@ -40,7 +40,7 @@ describe("which agents may be team members", () => {
     });
   });
 
-  it.each(["engram", "passthrough"])("the system agent %s is refused even though it is registered", (agentId) => {
+  it.each(["engram", "passthrough", "flowdown-compiler", "coordinator"])("the system agent %s is refused even though it is registered", (agentId) => {
     expect(teamMemberAgentRefusal(agentId, facts(["main", agentId]))).toMatchObject({
       ok: false,
       code: "team_agent_not_eligible",

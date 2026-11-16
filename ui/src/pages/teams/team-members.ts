@@ -1,5 +1,5 @@
 import type { Team, TeamMember } from "@/gateway/teamsApi";
-import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { isRequiredSystemAgentId } from "@/lib/agent-project-policy";
 import type { AgentEntry } from "@/monitors/agents";
 import { TEAM_LIMITS } from "./team-limits";
 
@@ -49,12 +49,11 @@ export function listNames(names: readonly string[]): string {
 
 /**
  * Whether the picker offers an agent as a new member. The runtime refuses the
- * same agents (the build contract: sandboxed agents and the memory and relay
- * system agents are never members); this only keeps the picker from offering
- * a choice that would be refused.
+ * same agents (sandboxed agents and the system agents are never members); this
+ * only keeps the picker from offering a choice that would be refused.
  */
 export function canBeTeamMember(agent: AgentEntry): boolean {
-  return !agent.sandbox && agent.id !== ENGRAM_AGENT_ID && agent.id !== PASSTHROUGH_AGENT_ID;
+  return !agent.sandbox && !isRequiredSystemAgentId(agent.id);
 }
 
 /**
