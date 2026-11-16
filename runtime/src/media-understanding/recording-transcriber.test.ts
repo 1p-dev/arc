@@ -68,13 +68,23 @@ describe("resolveRecordingTranscriber", () => {
     // allowed too (test-utils/kind-lists.ts), so it is chosen on purpose.
     expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND, onPurpose: true });
     await placeKindRowsFromConfig({
-      tools: { media: { audio: { models: [{ provider: SECOND, model: "transcribe-live" }] } } },
+      tools: { media: { audio: { models: [{ provider: SECOND, model: "a-private-model" }] } } },
     } as PlayerOneConfig);
     expect(resolveRecordingTranscriber({}, deps())).toEqual({
       provider: SECOND,
-      model: "transcribe-live",
+      model: "a-private-model",
       onPurpose: true,
     });
+  });
+
+  it("never takes a live-call transcriber that cannot take a file, even placed first", async () => {
+    // SECOND's transcribe-live streams and is not its file default: calls listen with it, a file cannot be sent to it.
+    await placeKindRowsFromConfig({
+      tools: { media: { audio: { models: [{ provider: SECOND, model: "transcribe-live" }] } } },
+    } as PlayerOneConfig);
+    const chain = resolveRecordingTranscribers({}, deps());
+    expect(chain.length).toBeGreaterThan(0);
+    expect(chain.map((entry) => entry.model)).not.toContain("transcribe-live");
   });
 
   it("reads a CLI entry as nothing and takes the first provider entry, with its catalogue default when it names no model", async () => {

@@ -57,6 +57,7 @@ import {
   transcriptionKindOrder,
 } from "../../media-understanding/recording-transcriber.js";
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
+import { transcribesFiles } from "../../media-understanding/transcribes-files.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
@@ -394,9 +395,13 @@ function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
   const kind = kindOfPurpose(purpose);
   if (kind) {
     const rows = curatedKindModels(kind, provider);
-    // A live call streams, so only a streaming row can listen on one.
+    // A live call streams, so only a streaming row can listen on one; a file needs a row that takes files.
     const usable =
-      purpose === "realtime-transcription" ? rows.filter((row) => "realtime" in row && row.realtime) : rows;
+      purpose === "realtime-transcription"
+        ? rows.filter((row) => "realtime" in row && row.realtime)
+        : purpose === "transcription"
+          ? rows.filter((row) => transcribesFiles(provider, row.id))
+          : rows;
     // Spoken replies are a live call's too: a row no socket the connected
     // voice-bot speaks serves is still offered (audio_say and channel replies
     // use it) and marked. A voice-bot that speaks Text to Dialogue takes
@@ -511,6 +516,8 @@ const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
 export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
   const { cfg } = deps;
+  // The providers a call and Fast voice run on, so each voice list's row says what it is used for.
+  const voiceCalls = { calls: deps.voiceProviders(), fastVoice: deps.voiceProviders("realtime-voice") };
   // The kind each list shows beside a provider: its own accounts' for a use
   // that runs on them, an API key's for one that reads a key of its own.
   const accountsKind = (provider: string, kind: RoutingKind) => kindField(deps.accountKind?.(provider, kind));
@@ -668,12 +675,17 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const transcription = fileAnswer("transcription");
   const audioDescription = fileAnswer("audio-description");
   // The list names Google's marked audio row beside the transcription rows, so its providers are one answer.
-  transcription.lists = purposeLists("transcription", transcriptionOrder, [
-    ...transcription.providers,
-    ...audioDescription.providers.filter(
-      (provider) => !transcription.providers.some((seen) => seen.provider === provider.provider),
-    ),
-  ]);
+  transcription.lists = purposeLists(
+    "transcription",
+    transcriptionOrder,
+    [
+      ...transcription.providers,
+      ...audioDescription.providers.filter(
+        (provider) => !transcription.providers.some((seen) => seen.provider === provider.provider),
+      ),
+    ],
+    voiceCalls,
+  );
 
   // Image generation: the models `image_generate` draws with, in the Image Models Generation list. A row is a model
   // on an image adapter (the ChatGPT sign-in's included); the first row the operator placed is the old pick.
@@ -952,13 +964,16 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       "audio-description": audioDescription,
       transcription,
       "realtime-transcription": voiceAnswer("realtime-transcription"),
-      speech: { ...voiceAnswer("speech"), lists: purposeLists("spoken-replies", speechOrder, speechListProviders) },
+      speech: {
+        ...voiceAnswer("speech"),
+        lists: purposeLists("spoken-replies", speechOrder, speechListProviders, voiceCalls),
+      },
       narration: voiceAnswer("narration"),
       "realtime-voice": voiceAnswer("realtime-voice"),
       embedding,
       judgement,
     },
-    liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders) },
+    liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders, voiceCalls) },
     pdfReading: { lists: purposeLists("pdf-reading", pdfOrder, pdfProviders) },
     ...autoAnswer(deps),
   };

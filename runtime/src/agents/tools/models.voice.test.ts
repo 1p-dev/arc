@@ -82,7 +82,10 @@ beforeEach(() => {
     },
     liveVoice: {
       lists: {
-        routable: [row("openai", "pay_per_use"), row("elevenlabs", "pay_per_use")],
+        routable: [
+          { ...row("openai", "pay_per_use"), uses: ["calls-listening", "calls-speaking", "fast-voice"] },
+          row("elevenlabs", "pay_per_use"),
+        ],
         notRoutable: [],
         off: [],
         customised: false,
@@ -111,6 +114,12 @@ describe("models list kind=live-voice", () => {
     expect(result).toMatchObject({ status: "ok", kind: "live-voice", settable: false });
     expect(result.routable).toEqual([expect.stringMatching(/^openai · /), expect.stringMatching(/^elevenlabs · /)]);
     expect(String(result.note)).toContain("models(action=voice");
+  });
+
+  it("ends a row with what it is used for, as the page's Used for line says it", async () => {
+    const result = await run({ action: "list", kind: "live-voice" });
+    expect((result.routable as string[])[0]).toMatch(/ · used for calls-listening, calls-speaking, fast-voice$/);
+    expect((result.routable as string[])[1]).not.toContain("used for");
   });
 });
 

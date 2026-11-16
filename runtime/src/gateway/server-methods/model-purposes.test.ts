@@ -245,12 +245,10 @@ describe("models.purposes", () => {
   });
 
   describe("transcription of files", () => {
-    it("lists a transcriber's rows with whether each streams, and its file default", () => {
+    it("lists a transcriber's rows that take a file, with whether each streams, and its file default", () => {
       const entry = provider(modelPurposesPayload(deps()), "transcription", KINDS);
-      expect(entry.rows).toEqual([
-        expect.objectContaining({ id: "transcribe-live", realtime: true }),
-        expect.objectContaining({ id: "transcribe-file", realtime: false }),
-      ]);
+      // transcribe-live streams and is not the file default: a call listens with it, never a file.
+      expect(entry.rows).toEqual([expect.objectContaining({ id: "transcribe-file", realtime: false })]);
       expect(entry.default).toBe("transcribe-file");
     });
 
@@ -918,8 +916,12 @@ describe("models.purposes on the real catalogue", () => {
     });
     expect(provider(connected, "transcription", "xai")).toMatchObject({ usable: true, accountKind: "subscription" });
     expect(provider(connected, "transcription", "elevenlabs")).toMatchObject({ usable: true, accountKind: "api" });
+    // Scribe v2 Realtime streams only: a call listens with it, so it is offered there and not for files.
     expect(provider(connected, "transcription", "elevenlabs").rows.map((row) => row.id)).toEqual(
-      realCatalogue.kindRows("transcription", "elevenlabs").map((row) => row.id),
+      realCatalogue
+        .kindRows("transcription", "elevenlabs")
+        .map((row) => row.id)
+        .filter((id) => id !== "scribe_v2_realtime"),
     );
   });
 

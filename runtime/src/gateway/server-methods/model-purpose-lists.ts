@@ -2,6 +2,7 @@ import type { KindOrder, KindRowState, ListedKind } from "../../agents/routing/k
 import type { AccountKind } from "../../canon/account-kind.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
 import type { DecidingLevel, ModelSwitch } from "../../canon/model-routability.js";
+import { type VoiceCallProviders, type VoiceUse, voiceListRowUses } from "../../voice/voice-list-uses.js";
 import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
 
 /**
@@ -42,6 +43,8 @@ export type PurposeListRow = {
   ignored?: true;
   /** The operator placed this row, or it is where the catalogue's order put it. */
   placed: boolean;
+  /** A voice list's row (Speech, Transcription, Live calls): what it can be used for (`voice/voice-list-uses.ts`). */
+  uses?: VoiceUse[];
 };
 
 export type PurposeLists = {
@@ -57,6 +60,7 @@ function rowOf(
   kind: ListedKind,
   state: KindRowState,
   providers: readonly PurposeProvider[],
+  voice: VoiceCallProviders | undefined,
 ): PurposeListRow | undefined {
   const { row } = state;
   // Web search, spoken replies and live voice list providers, not models: the row's key is the provider's id.
@@ -71,6 +75,8 @@ function rowOf(
   const id = byProvider ? undefined : row.key.slice(row.key.indexOf("/") + 1);
   const modelName = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.name : entry.rows[0]?.name;
   const blocked = state.kept?.drop === "provider_unavailable";
+  const streams = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.realtime : undefined;
+  const uses = voice ? voiceListRowUses(kind, { provider: entry.provider, streams }, voice) : undefined;
   return {
     key: row.key,
     provider: entry.provider,
@@ -90,13 +96,20 @@ function rowOf(
     ...(blocked && entry.reason ? { reason: entry.reason } : {}),
     ...(state.kept?.drop === "model_ignored" ? { ignored: true as const } : {}),
     placed: state.placed,
+    ...(uses ? { uses } : {}),
   };
 }
 
-export function purposeLists(kind: ListedKind, order: KindOrder, providers: readonly PurposeProvider[]): PurposeLists {
+/** `voice`: a voice list's call providers, so each row says what it is used for (`uses`). */
+export function purposeLists(
+  kind: ListedKind,
+  order: KindOrder,
+  providers: readonly PurposeProvider[],
+  voice?: VoiceCallProviders,
+): PurposeLists {
   const rows = (states: KindRowState[]) =>
     states.flatMap((state) => {
-      const row = rowOf(kind, state, providers);
+      const row = rowOf(kind, state, providers, voice);
       return row ? [row] : [];
     });
   return {

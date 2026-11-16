@@ -257,11 +257,6 @@
           "provider": "player-one-fixture-l6",
           "rows": [
             {
-              "id": "transcribe-live",
-              "name": "Fixture Transcribe Live",
-              "realtime": true
-            },
-            {
               "id": "transcribe-file",
               "name": "Fixture Transcribe File",
               "realtime": false
@@ -283,22 +278,13 @@
             "billing": "pay_per_use",
             "decidedBy": "nothing",
             "usable": true,
-            "placed": false
+            "placed": false,
+            "uses": [
+              "voice-notes"
+            ]
           }
         ],
-        "notRoutable": [
-          {
-            "key": "player-one-fixture-l6/transcribe-live",
-            "provider": "player-one-fixture-l6",
-            "id": "transcribe-live",
-            "name": "Fixture Transcribe Live",
-            "accountKind": "api",
-            "billing": "pay_per_use",
-            "decidedBy": "nothing",
-            "usable": true,
-            "placed": false
-          }
-        ],
+        "notRoutable": [],
         "off": [],
         "customised": false
       }
@@ -369,7 +355,11 @@
             "billing": "pay_per_use",
             "decidedBy": "nothing",
             "usable": true,
-            "placed": false
+            "placed": false,
+            "uses": [
+              "spoken-replies",
+              "calls-speaking"
+            ]
           },
           {
             "key": "microsoft",
@@ -379,7 +369,10 @@
             "billing": "free",
             "decidedBy": "nothing",
             "usable": true,
-            "placed": false
+            "placed": false,
+            "uses": [
+              "spoken-replies"
+            ]
           }
         ],
         "notRoutable": [],
@@ -558,7 +551,12 @@
           "billing": "pay_per_use",
           "decidedBy": "nothing",
           "usable": true,
-          "placed": false
+          "placed": false,
+          "uses": [
+            "calls-listening",
+            "calls-speaking",
+            "fast-voice"
+          ]
         }
       ],
       "notRoutable": [],

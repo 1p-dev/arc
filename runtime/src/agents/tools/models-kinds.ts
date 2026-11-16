@@ -39,6 +39,7 @@ import type {
   PurposeRow,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
+import { VOICE_USES } from "../../voice/voice-list-uses.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   compactGradeTokens,
@@ -323,7 +324,8 @@ const KIND_LEGEND =
   "states, streams, dims) · default = the catalogue's default on that provider · current = what this instance uses " +
   "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why. " +
   "`routable` is the kind's order, used automatically, and `notRoutable` what is used only when picked: each row as " +
-  "`key · how it bills · the level that decided it`, as the kind's page lists it. " +
+  "`key · how it bills · the level that decided it`, as the kind's page lists it, and on a voice list " +
+  `\`used for\` (${VOICE_USES.join(", ")}). ` +
   ROW_DECISION_LEGEND +
   " " +
   ACCOUNT_LEGEND;
@@ -343,7 +345,9 @@ export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: Rou
 
 /** One row of a kind's list as the tool says it: its key, how it bills and the level that decided it. */
 function listRowText(row: PurposeListRow): string {
-  const parts = [row.key, billingWords(row.billing), decidingLevelFlag(row.decidedBy)].filter(Boolean);
+  // A voice list's row ends with what it is used for, as the page's "Used for" line says it.
+  const usedFor = row.uses?.length ? `used for ${row.uses.join(", ")}` : undefined;
+  const parts = [row.key, billingWords(row.billing), decidingLevelFlag(row.decidedBy), usedFor].filter(Boolean);
   return `${parts.join(" · ")}${row.usable ? "" : " (cannot serve now)"}`;
 }
 
@@ -364,7 +368,7 @@ function listLiveVoice(payload: ModelPurposesPayload | undefined) {
     routable: lists.routable.map(listRowText),
     notRoutable: lists.notRoutable.map(listRowText),
     ...(lists.off.length > 0 ? { turnedOff: lists.off.map(listRowText) } : {}),
-    legend: `Row: provider · how it bills · the level that decided it. ${ROW_DECISION_LEGEND}`,
+    legend: `Row: provider · how it bills · the level that decided it · what it is used for. ${ROW_DECISION_LEGEND}`,
     note: "A call starts on the first routable provider that can serve and stays on it. An agent with a voice of its own, or with Fast voice on, does not follow this list: models(action=voice agent=<id>) says what an agent's call uses and why. The models a call listens and speaks with are each provider's realtime-transcription and speech picks (list those kinds). The main agent reorders the list with models(action=reorder kind=live-voice order=[...]).",
   });
 }

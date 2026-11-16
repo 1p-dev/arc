@@ -3,11 +3,17 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
-import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
+import {
+  resolveKindOrder,
+  type KindOrder,
+  type KindRow,
+  type KindStoredLists,
+} from "../agents/routing/kind-resolver.js";
 import {
   kindAccountReason,
   productionKindSources,
   type KindSources,
+  splitKindKey,
   withHandWrittenRows,
 } from "../agents/routing/kind-sources.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -25,6 +31,7 @@ import {
   getMediaUnderstandingProvider,
   normalizeMediaProviderId,
 } from "./provider-registry.js";
+import { transcribesFiles } from "./transcribes-files.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
@@ -127,13 +134,29 @@ function planRows(
       }
       plan.push({ provider, model: leading, leading: transcription !== undefined, tier });
       for (const row of curatedKindModels("transcription", provider)) {
-        if (row.id !== leading) {
+        // A live-call transcriber that cannot take a file is listened with on Live calls, never a row here.
+        if (row.id !== leading && transcribesFiles(provider, row.id)) {
           plan.push({ provider, model: row.id, leading: false, tier });
         }
       }
     }
   }
   return plan;
+}
+
+/** The stored transcription keys a hand-written row may come from: none that names a live-call transcriber only. */
+function storedFileRows(stored: KindStoredLists): KindStoredLists {
+  const files = (keys: readonly string[] | undefined) =>
+    keys?.filter((key) => {
+      const parts = splitKindKey(key);
+      return !parts || transcribesFiles(normalizeMediaProviderId(parts.provider), parts.model);
+    });
+  return {
+    routable: files(stored.routable) ?? [],
+    notRoutable: files(stored.notRoutable) ?? [],
+    ...(stored.allowed ? { allowed: files(stored.allowed) } : {}),
+    ...(stored.off ? { off: files(stored.off) } : {}),
+  };
 }
 
 export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConfig } & MediaKindDeps): KindOrder {
@@ -153,7 +176,8 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
     ...(leading ? {} : { offeredOnly: true }),
   }));
   // A row the operator wrote by hand for a provider that serves the kind (a model the catalogue does not list) is a row.
-  const rows = withHandWrittenRows(catalogue, stored, (written) => {
+  // A stored live-call transcriber that cannot take a file stays out too, so no stored place puts it back.
+  const rows = withHandWrittenRows(catalogue, kind === "transcription" ? storedFileRows(stored) : stored, (written) => {
     const provider = normalizeMediaProviderId(written);
     return provider && has(getMediaUnderstandingProvider(provider, registry), kind) ? provider : undefined;
   });
