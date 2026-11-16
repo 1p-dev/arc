@@ -126,3 +126,26 @@ describe("set_voice", () => {
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
 });
+
+// The voice-routing plan, section 04: an agent changes its own voice, and the main agent any agent's.
+describe("whose voice an agent may change", () => {
+  async function setVoiceAs(sessionKey: string, agentId: string) {
+    const result = (await createVoiceSetupTool({ sessionKey }).execute("owner-test", {
+      action: "set_voice",
+      agentId,
+      ttsSpeed: 1.1,
+    })) as ToolResult;
+    return JSON.parse(result.content[0].text) as Record<string, unknown>;
+  }
+
+  it("lets an agent change its own voice, and the main agent any agent's", async () => {
+    expect(await setVoiceAs("agent:nova:main", "nova")).not.toHaveProperty("error");
+    expect(await setVoiceAs("agent:main:main", "nova")).not.toHaveProperty("error");
+  });
+
+  it("refuses another agent's voice for an agent that is not main, and writes nothing", async () => {
+    setAgentVoiceConfig.mockClear();
+    expect(await setVoiceAs("agent:nova:main", "main")).toMatchObject({ error: "not_your_voice" });
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+});

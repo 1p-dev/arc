@@ -1,6 +1,6 @@
 ---
 name: voiceover
-description: "Rendering narration or a voiceover where delivery matters, through `audio_say` with the narration model (ElevenLabs eleven_v4): script direction, audio tags, stability, accented voices, repeatable takes. Ordinary spoken replies are `audio-respond`; setting up a voice is `voice-setup`."
+description: "Rendering narration or a voiceover where delivery matters, through `audio_say` with the narration model (ElevenLabs eleven_v4): script direction, audio tags, stability, accented voices, repeatable takes. Ordinary spoken replies are `audio-respond`; setting up a voice is `voice-router`."
 tier: deferred
 tags: [voiceover, voice-over, narration, narrate, tts, speech, audio_say, elevenlabs, eleven_v4, audio-tags, stability, accent, emphasis, emotion, take]
 metadata:
@@ -18,7 +18,7 @@ Before writing a script, read the provider's current prompting guide for the exa
 - Flash, Turbo and Multilingual v2 take no audio tags; pause with `<break time="0.35s" />`. Capitals did nothing audible on Flash.
 - `stability` is v4's main setting: lower is more expressive and varied, higher keeps the delivery steadier. v4 takes stability and similarity only; `style` and `speed` are not sent to it.
 - A rejected take is rendered again with a changed script or one changed setting, never pitch-shifted, stretched or boosted afterwards.
-- For a cloned or accented voice, check `voice_setup get_voice` `verifiedLanguages` before a v4 narration and render one short line first. A voice cloned before v4 sounds best once retrained on it. Across languages v4 speaks with a native accent, not the voice's own; if the voice must keep its accent, try `eleven_multilingual_v2` or change one setting at a time.
+- For a cloned or accented voice, check `voice(action: "voices", voiceId)` `verifiedLanguages` before a v4 narration and render one short line first. A voice cloned before v4 sounds best once retrained on it. Across languages v4 speaks with a native accent, not the voice's own; if the voice must keep its accent, try `eleven_multilingual_v2` or change one setting at a time.
 - The result names the `model` and the `voiceSettings` sent; anything unlisted was the voice's own (`get_voice` shows it), and `voiceSettingsNotSent` names any the model does not take. Reuse an approved take's model and settings for the rest of the script.
 - One call takes up to 4000 characters and bills per character. Agree a long script first, then render a section per call, so a rejected take costs only its section. Pass `filename` when another tool will use the file.
 - A render that fails with "ElevenLabs TTS timed out after N s" goes again as a shorter section, with the same `model` and `voiceSettings`.

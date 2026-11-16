@@ -103,7 +103,7 @@ export async function executeReorder(params: Record<string, unknown>) {
 
 /** What the `voice` read says of each level. */
 const LEVEL_WORDS =
-  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice_setup set_voice; follow_lists clears it); fast-voice = the agent's Fast voice switch (OpenAI Realtime); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = a transcriber the config names or one on this machine, which runs before the list.";
+  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice set_voice; clear_voice clears it); fast-voice = the agent's Fast voice switch (OpenAI Realtime); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = a transcriber the config names or one on this machine, which runs before the list.";
 
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
 export async function executeVoiceRoute(agentId: string) {

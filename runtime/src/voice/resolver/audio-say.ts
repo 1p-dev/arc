@@ -151,7 +151,7 @@ export function resolveAudioSay(
           code: "agent_voice_unavailable",
           message: `This agent's own voice is on ${own}, which ${
             status && !status.connected ? `cannot speak now: ${status.message}` : "audio_say cannot render."
-          } The clip was not made on another provider, because a voice is never moved to another provider's. Fix the provider, or change the agent's voice with voice_setup.`,
+          } The clip was not made on another provider, because a voice is never moved to another provider's. Fix the provider, or change the agent's voice with the voice tool (set_voice).`,
           details: { provider: own, ...(status && !status.connected ? { reason: status.reason } : {}) },
         },
         { provider: own, decidedBy: "agent" },
@@ -251,7 +251,7 @@ export function audioSayVoiceModel(
     return {
       refusal: {
         code: "no_model",
-        message: `The model catalogue names no ${provider} ${narration ? "narration" : "speech"} model. Pass a model id, or store one with voice_setup set_voice.`,
+        message: `The model catalogue names no ${provider} ${narration ? "narration" : "speech"} model. Pass a model id, or store one with voice(action=set_voice).`,
         details: { provider },
       },
     };

@@ -62,4 +62,5 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "gmail-send": "email-send", // 643d49e3e: renamed, as it sends from any connected inbox
   "execution-shape-gate": "work-router", // fb226e0852: its whole body moved into work-router
   healthcheck: "host-hardening", // f09c00d611: renamed, as it audits and hardens the host
+  "voice-setup": "voice-router", // voice-routing phase 2: the one voice skill, taught with the voice tool
 };

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const voiceSetupSkill = readFileSync(
-  join(__dirname, "../../runtime/assets/skills/voice-setup/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/voice-router/SKILL.md"),
   "utf-8",
 );
 const audioRespondSkill = readFileSync(
@@ -17,7 +17,7 @@ const mediaRouterSkill = readFileSync(
   "utf-8",
 );
 
-describe("voice setup skill", () => {
+describe("voice router skill, which replaced voice-setup", () => {
   it("recommends ElevenLabs while retaining OpenAI", () => {
     expect(voiceSetupSkill).toContain("**ElevenLabs (recommended)**");
     expect(voiceSetupSkill).toContain("**OpenAI**");
@@ -34,8 +34,8 @@ describe("voice setup skill", () => {
     expect(voiceSetupSkill).toContain('providers(action: "connect", provider: "<provider>", credentialRef: <native vault reference>)');
   });
 
-  it("keeps the credential contract in voice-setup", () => {
-    expect(audioRespondSkill).toContain("Load `voice-setup`");
+  it("keeps the credential contract in voice-router", () => {
+    expect(audioRespondSkill).toContain("Load `voice-router`");
     expect(audioRespondSkill).not.toContain('type: "secret"');
   });
 
@@ -53,7 +53,7 @@ describe("voice setup skill", () => {
     expect(audioRespondSkill).not.toMatch(/Long-form narration/);
     expect(mediaRouterSkill).toContain("| `voiceover` |");
     expect(voiceSetupSkill).toContain("narrationModel");
-    expect(voiceSetupSkill).toContain('voice_setup(action: "get_voice"');
-    expect(voiceSetupSkill).toContain('voice_setup(action: "get_account")');
+    expect(voiceSetupSkill).toContain("`voices` with `voiceId` shows a voice's verified languages");
+    expect(voiceSetupSkill).toContain("`account` the ElevenLabs plan and characters left");
   });
 });

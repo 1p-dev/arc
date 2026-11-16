@@ -1,0 +1,89 @@
+import type { VoiceAnswer, VoiceFunction, VoiceStep } from "../resolver/answer.js";
+import type { AgentVoiceExplanation } from "../resolver/explain.js";
+
+/**
+ * The `voice` tool's `explain`: the voice resolver's answer for an agent, each
+ * step with the call that changes the level that decided it (voice-routing
+ * plan, section 04: "explain first, then change the level that decided, never a
+ * level below it"). The answer is the one the call log, the pages and
+ * `voice.config.get` give.
+ */
+
+/** The list a function reads, as the `voice` tool names it. */
+function listOf(fn: VoiceFunction): "speech" | "transcription" | "live-calls" {
+  if (fn === "transcription") {
+    return "transcription";
+  }
+  return fn === "call" ? "live-calls" : "speech";
+}
+
+/** The call that changes what decided this step, at that level. */
+function changeFor(fn: VoiceFunction, step: VoiceStep, agentId: string): string {
+  switch (step.decidedBy) {
+    case "agent":
+      return `voice(action=clear_voice, agent=${agentId}) makes it follow the lists; voice(action=set_voice, agent=${agentId}, provider, voiceId) changes its own voice`;
+    case "fast-voice":
+      return "Fast voice is the operator's switch on the agent's voice page (Settings > Voice); switched off, the call follows the agent's own voice, then Live calls";
+    case "request":
+      return "the call itself named it";
+    case "call":
+      return "a reconnect stays on its call's choices; the next call decides afresh";
+    case "config":
+      return "the operator's transcribers in the config (tools.media.audio), or one installed on this machine";
+    case "fixed":
+      return "fixed in the code";
+    default:
+      // Transcription is ordered on its page; the tool reads it.
+      return listOf(fn) === "transcription"
+        ? "the operator orders Transcription on Admin > Voice Models > Transcription; voice(action=list, list=transcription) shows it"
+        : `voice(action=order, list=${listOf(fn)}, order=[...]) moves a row; voice(action=list, list=${listOf(fn)}) shows them`;
+  }
+}
+
+function stepView(fn: VoiceFunction, step: VoiceStep, agentId: string) {
+  return {
+    step: step.step,
+    ...(step.provider ? { provider: step.provider } : {}),
+    ...(step.model ? { model: step.model } : {}),
+    ...(step.voice ? { voice: step.voice } : {}),
+    decidedBy: step.decidedBy,
+    // A fixed choice is used or the function does not run; one that fails over tries the next candidate.
+    ...(step.fixed ? { fixed: true } : { failsOverTo: step.candidates.slice(1).map((entry) => entry.provider) }),
+    ...(step.passedBy.length > 0 ? { passedBy: step.passedBy } : {}),
+    ...(step.replaced ? { replaced: step.replaced } : {}),
+    change: changeFor(fn, step, agentId),
+  };
+}
+
+function answerView(answer: VoiceAnswer, agentId: string) {
+  return {
+    ...(answer.mode ? { mode: answer.mode } : {}),
+    steps: answer.steps.map((step) => stepView(answer.fn, step, agentId)),
+    ...(answer.refusal ? { refused: answer.refusal.message } : {}),
+  };
+}
+
+export const VOICE_FUNCTION_WORDS: Readonly<Record<VoiceFunction, string>> = {
+  "spoken-reply": "a written reply also sent as audio (channels, the tts tool, Talk)",
+  "audio-say": "audio_say: a clip played in the chat",
+  narration: "audio_say with model=narration",
+  "phone-speech": "the bundled phone plugin's speech",
+  transcription: "voice notes, recordings and audio attachments",
+  call: "a live call started from a chat",
+};
+
+/** Every function's answer, or the one asked for. */
+export function explainView(explanation: AgentVoiceExplanation, only?: VoiceFunction) {
+  const functions = only ? [only] : (Object.keys(explanation.answers) as VoiceFunction[]);
+  return {
+    agentId: explanation.agentId,
+    ownVoice: explanation.ownVoice,
+    functions: Object.fromEntries(
+      functions.map((fn) => [
+        fn,
+        { what: VOICE_FUNCTION_WORDS[fn], ...answerView(explanation.answers[fn], explanation.agentId) },
+      ]),
+    ),
+    note: "decidedBy, highest first: request (the call named it), agent (its own voice; fast-voice for its Fast voice switch on a call), call (a reconnect), list (the Voice Models list), config (a transcriber the config names or one on this machine). Change the level that decided, never one below it: a list order does not move an agent with its own voice. Spoken replies speak on the agent's provider with the speech settings' voice, not its voice id.",
+  };
+}

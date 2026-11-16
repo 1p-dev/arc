@@ -95,6 +95,8 @@ export const FLOW_AND_SURFACE_SUMMARIES: Readonly<Record<string, string>> = {
   // ── Voice ─────────────────────────────────────────────────────────────
   audio_say:
     "Renders text to speech as an MP3 with an inline player in web chat: a spoken reply, a pronunciation or a narration. oc_tts is for messaging channels. Runs on ElevenLabs' or OpenAI's connection from the Accounts page.",
+  voice:
+    "One tool for voice: explain what an agent speaks, listens and calls with and which level decided; list and reorder the voice lists; set a provider's model for a job; test a reply, a transcription or a call; set or clear an agent's own voice.",
   voice_setup:
-    "Lists provider voices and sets per-agent voice defaults, including the narration model audio_say uses; shows whether each voice provider's connection can serve. Keeps no key: providers connect on the Accounts page or the providers tool.",
+    "The older name of voice's agent actions: lists provider voices, sets per-agent voice defaults (the narration model audio_say uses too) and shows whether each voice provider's connection can serve. Providers connect on the Accounts page.",
 };

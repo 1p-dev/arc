@@ -14,6 +14,7 @@ import {
   type CallProviderChoice,
 } from "./call-providers.js";
 import { passedByOf } from "./passed-by.js";
+import { realtimeCallChoice } from "./realtime.js";
 
 /**
  * A live call's choices (voice-routing plan, section 03): its mode, its two
@@ -239,7 +240,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
   if (!listen.model) {
     const refusal = {
       code: "voice_no_listening_model",
-      message: `The model catalogue has no ${stt} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
+      message: `The model catalogue has no ${stt} live transcription model. Choose another speech-to-text provider for this agent with the voice tool (set_voice), then try again.`,
       provider: stt,
     };
     return { ...route, answer: answerOf(steps, refusal), refusal };
@@ -248,13 +249,29 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
     const refusal = {
       code: "voice_no_speaking_model",
       message: speech.unfit
-        ? `No ${tts} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with voice_setup, then try again.`
-        : `The model catalogue has no ${tts} speech model. Set one for this agent with voice_setup, then try again.`,
+        ? `No ${tts} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with the voice tool (set_voice), then try again.`
+        : `The model catalogue has no ${tts} speech model. Set one for this agent with the voice tool (set_voice), then try again.`,
       provider: tts,
     };
     return { ...route, answer: answerOf(steps, refusal), refusal };
   }
   return route;
+}
+
+/**
+ * A new call started from a chat, which names nothing: the agent's Fast voice switch, its own voice, then the Live
+ * calls list. `explain` and the `voice` tool's call test ask it; the call itself asks `resolveCallRoute` with the
+ * realtime session realtime-mode.ts built.
+ */
+export function resolveNewChatCall(
+  question: Pick<CallRouteQuestion, "agentId" | "agentVoice" | "connected">,
+  deps: CallRouteDeps,
+): CallRoute {
+  const realtime = realtimeCallChoice(deps.cfg, question.agentVoice, question.connected);
+  return resolveCallRoute(
+    { ...question, request: {}, ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}) },
+    deps,
+  );
 }
 
 /**

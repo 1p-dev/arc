@@ -38,4 +38,4 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - A TEAM of agents: who is on a team / who works for whom, handing work to a teammate or having it placed, creating or changing a team, adding / moving / removing a member → `team-router`.
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
-- Set up or change voice, or place a call → `voice-setup`.
+- Voice: why an agent sounds or listens as it does, set up or change a voice or the voice lists, or place a call → `voice-router`.

@@ -288,7 +288,7 @@ describe("SystemNoticeCard: a voice call a provider's terminal error ended", () 
     const [sent, prompt, shown] = send.mock.calls[0] as [string, string, string];
     expect(sent).toBe("Fix voice calling");
     expect(shown).toBe("Fix voice calling");
-    expect(prompt).toContain('voice_setup(action: "get_config", agentId: "general")');
+    expect(prompt).toContain('voice(action: "explain", agent: "general")');
     expect(prompt).toContain('"xAI refused the call: its key may be out of credit');
     expect(prompt).not.toContain('"Voice call ended:');
     expect(prompt).toContain("The user asked you to fix voice calling.");

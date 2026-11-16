@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Models and providers
 
-How this instance chooses what it runs on, and the calls that read and steer it. Load only the tool the task needs with `tools_load`: `whoami` for what this run is on, `models` for the catalogue, the kinds' lists and a switch, `providers` for accounts, `routing` for routes and `simulate`, `providers_info` for each provider's sign-in, and `voice_setup` for an agent's own voice. Each tool's description holds its parameters; this skill holds how the parts decide together.
+How this instance chooses what it runs on, and the calls that read and steer it. Load only the tool the task needs with `tools_load`: `whoami` for what this run is on, `models` for the catalogue, the kinds' lists and a switch, `providers` for accounts, `routing` for routes and `simulate`, `providers_info` for each provider's sign-in, and `voice` for everything about voice (the `voice-router` skill). Each tool's description holds its parameters; this skill holds how the parts decide together.
 
 ## How a choice is made
 
@@ -39,7 +39,7 @@ What a place does not record today: an account with no stored place for a kind r
 
 **Cooling.** A rate or weekly limit met in chat, or in describing images, describing video or reading PDFs, cools that account for every kind until it resets, so a key at its limit in chat is passed over for decisions and search too. A limit met by a decision, a search, speech, a call, an embedding or making an image cools nothing, so the same first row is tried again on the next call. `providers(action=cooldowns)` lists each cooling account with its reason and the time it comes back; give that time in the operator's time zone.
 
-**What a list does not decide.** An agent's own voice outranks Speech and Live calls until `voice_setup(action: "follow_lists")` clears it. Fast voice runs a call on OpenAI whatever Live calls says. A transcriber installed on the host, or one the config names, takes Discord voice and the mention check on group voice notes before the Transcription list (voice notes, recordings and attachments in chats follow the list), and phone lines transcribe with OpenAI. A built memory index keeps the model it was built on. A chat model that sees images reads them itself, and command-line describers in the config (`tools.media.*`) run before the Vision lists. `web_fetch`'s Firecrawl step and the `tavily_*` and `firecrawl_*` tools use their own keys whatever Web search says. Today a single call that names a model or a provider (one image, one decision, one spoken line) runs on it, even on an account kept out of that kind, with no card; whether one call should ask as a pin does is an open question for the operator's team, so never offer it as a way round routing. When the operator moved a row and nothing changed, one of these is usually why: say which.
+**What a list does not decide.** An agent's own voice outranks Speech and Live calls until `voice(action: "clear_voice")` clears it. Fast voice runs a call on OpenAI whatever Live calls says. A transcriber installed on the host, or one the config names, takes Discord voice and the mention check on group voice notes before the Transcription list (voice notes, recordings and attachments in chats follow the list), and phone lines transcribe with OpenAI. A built memory index keeps the model it was built on. A chat model that sees images reads them itself, and command-line describers in the config (`tools.media.*`) run before the Vision lists. `web_fetch`'s Firecrawl step and the `tavily_*` and `firecrawl_*` tools use their own keys whatever Web search says. Today a single call that names a model or a provider (one image, one decision, one spoken line) runs on it, even on an account kept out of that kind, with no card; whether one call should ask as a pin does is an open question for the operator's team, so never offer it as a way round routing. When the operator moved a row and nothing changed, one of these is usually why: say which.
 
 ## Auto
 
@@ -236,6 +236,6 @@ The older `/v1/chat/completions` route uses the same completion engine with runt
 | Model or provider looks WRONG: retired model still listed, "Unknown model", credential not taking effect, whole provider failing (outage check) | `heal-models-providers` |
 | Edit `models.*` in `1p.json` (add a provider or model on disk) | `config-models` (via `config-safety`: this config section has caused crash-loops) |
 | Where token spend goes: the heavy sessions and jobs, whether Fold, a schedule or the model is the cause, and cutting the bill | `model-usage` |
-| An agent's own voice, Fast voice, a voice's provider | `voice-setup` |
+| Anything about voice: an agent's own voice, Fast voice, the voice lists, why a voice was used | `voice-router` |
 
 Pick the one that matches and load it with `skills_load`. Each owns its own rules; this skill does not repeat them.

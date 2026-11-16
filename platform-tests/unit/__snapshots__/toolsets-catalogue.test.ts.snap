@@ -368,10 +368,11 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Configure the voice persona, defaults, and TTS for an agent.",
+    "description": "What an agent speaks, listens and calls with and why, the voice lists, a test of each, and an agent's own voice; TTS for channels.",
     "id": "voice",
     "label": "Voice configuration",
     "tools": [
+      "voice",
       "voice_setup",
       "oc_tts",
     ],

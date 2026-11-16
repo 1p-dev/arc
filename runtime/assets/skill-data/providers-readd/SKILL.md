@@ -85,7 +85,7 @@ An existing Vault key goes only to its provider's own endpoints. A custom endpoi
 `usable: true` in `models list` proves the connection, not that the key works. After connecting, make one real, cheap call for each feature that was lost and is used automatically now (`tools_load` a tool you lack). A use the connect held off is proven once the operator has confirmed it; meanwhile, where the tool lets you name the provider or model, that call proves the key:
 
 - web search: one `web_search`; it names the provider it ran on (DuckDuckGo means it fell back);
-- ElevenLabs: `voice_setup action=get_account provider=elevenlabs` reads the account on the connection, free; spoken replies or narration: one short `audio_say`;
+- ElevenLabs: `voice action=account provider=elevenlabs` reads the account on the connection, free; spoken replies or narration: one short `audio_say`;
 - image generation: one small `image_generate` on that provider's model (a few cents; say so);
 - decisions: one trivial `decide`;
 - embeddings: the Test button on Admin > Embedding Models sends the model one tiny request on the provider's connection (`embedding.probe`); the operator presses it;

@@ -12,7 +12,7 @@ export const VOICE_REPAIR_LABEL = "Fix voice calling";
 export type VoiceRepairRequest = { text: string; extraSystemPrompt: string; displayText: string };
 
 export function voiceRepairRequest(message: string, agentId?: string): VoiceRepairRequest {
-  const agentArg = agentId ? ", agentId: " + JSON.stringify(agentId) : "";
+  const agentArg = agentId ? ", agent: " + JSON.stringify(agentId) : "";
   return {
     text: VOICE_REPAIR_LABEL,
     extraSystemPrompt:
@@ -20,10 +20,10 @@ export function voiceRepairRequest(message: string, agentId?: string): VoiceRepa
       JSON.stringify(message) +
       ". The user asked you to fix voice calling. " +
       "Explain the problem briefly and give the user the exact next step in chat. " +
-      'Use voice_setup(action: "get_config"' +
+      'Use voice(action: "explain"' +
       agentArg +
-      ") to inspect the saved provider and voice, and whether each provider's connection can serve. " +
-      "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts): load the voice-setup skill for how to get it connected. " +
+      ") to see what the agent's calls listen and speak with, which level decided, and the call that changes it; voice(action: \"test\", function: \"call\") checks a call would start. " +
+      "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts): load the voice-router skill for how to get it connected. " +
       "Do not ask the user to paste an API key into ordinary chat.",
     displayText: VOICE_REPAIR_LABEL,
   };
@@ -48,7 +48,7 @@ export function voiceSetupRequest(need: VoiceSetupNeed): VoiceRepairRequest {
       text: label,
       extraSystemPrompt:
         "The user tapped the voice call button but no voice provider is connected, and they asked you to set up voice calling. " +
-        'Load the voice-setup skill now with skills_load({ skill: "voice-setup" }) and follow it to walk them through setup. ' +
+        'Load the voice-router skill now with skills_load({ skill: "voice-router" }) and follow it to walk them through setup. ' +
         "Voice runs on the provider's connection: let them choose OpenAI or ElevenLabs and connect it on the Accounts page, or with the providers tool.",
       displayText: label,
     };
@@ -60,8 +60,8 @@ export function voiceSetupRequest(need: VoiceSetupNeed): VoiceRepairRequest {
       "The user tapped the voice call button but agent " +
       agent +
       " has no voice assigned, and they asked you to pick a voice. " +
-      "Load the voice-setup skill, let the user choose OpenAI or ElevenLabs, then follow the skill to validate the key and assign a voice. " +
-      "When calling set_voice, include agentId and provider. " +
+      "Load the voice-router skill, let the user choose OpenAI or ElevenLabs, then follow the skill to check the connection and assign a voice. " +
+      "When calling voice(action: \"set_voice\"), include agent and provider. " +
       "They can also preview available voices on the agent's page, in Settings > Voice.",
     displayText: label,
   };

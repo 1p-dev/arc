@@ -1,0 +1,54 @@
+---
+name: voice-router
+description: "Any voice task with the `voice` tool: why an agent spoke, listened or called with a provider or voice, and how to change it; an agent's own voice (setting it, clearing it so the Voice Models lists decide, speed, narration model); the Speech, Transcription and Live calls lists (reading, reordering, a provider's model for a job); testing a spoken reply, a transcription or whether a call would start; getting ElevenLabs or OpenAI connected; a voice's verified languages and the ElevenLabs plan; fixing a call that will not start or speaks in the wrong voice. How to talk on a call is `channel-voice`; speaking on purpose is `audio-respond` and `voiceover`; phone numbers are `phone-lines`."
+tier: deferred
+tags: [voice, voice-router, voice-setup, explain, why-that-voice, own-voice, follow-the-lists, no-voice-of-its-own, speech, transcription, live-calls, fast-voice, elevenlabs, openai, xai, microsoft, tts, stt, narration-model, speed, voice-test, plan, characters, connection, call-will-not-start, wrong-voice]
+metadata:
+  player-one:
+    tools: [voice]
+    emoji: "🎙️"
+---
+
+# Voice router
+
+One tool, `voice`, for every voice task. Voice keeps no key of its own. Never ask the user to paste an API key into ordinary chat.
+
+## How a choice is made
+
+Three capabilities make every voice function: speaking (text to audio), listening (audio to text) and conversing (one speech-to-speech model, Fast voice). Each function reads one list on Admin > Voice Models for the capability it needs:
+
+| Function | Reads |
+| --- | --- |
+| Spoken replies (channels, the `tts` tool, Talk), `audio_say`, narration, the phone plugin's speech | Speech |
+| Voice notes, recordings and audio attachments | Transcription |
+| A live call | Live calls (both directions); Fast voice runs it on OpenAI Realtime instead |
+
+One resolver answers every path, highest first: what may be used at all (a provider turned off for that use serves nothing, named or not), then **the request** (a provider a call or a directive names), then **the agent's own** (its voice; its Fast voice switch, for a call), then **the list**. An agent's voice is part of the agent, who is speaking, so no list moves it: with one, it speaks on that voice's provider or stays unspoken and says why. Its stored voice and its Fast voice switch are the operator's own choice, so they run on their account as named; a list row whose account bills and was never allowed for that use waits and says Needs your OK (`models-providers` has the rule).
+
+## Explain first, then change the level that decided
+
+`voice(action: "explain", agent: "<id>")` is the first call for any voice question ("why did my call use ElevenLabs?"). It gives every function's answer: each step's provider, model and voice, `decidedBy` (`request`, `agent`, `fast-voice`, `call`, `list`, `config`), whether it is fixed or fails over and to what, the rows it passed by and why, and `change`, the call that changes that level. Answer from it, never from your own reading of the lists, and change the level that decided, never one below it: reordering Speech does nothing for an agent whose own voice decided.
+
+- **"Change the voice" means the agent, not a list.** `set_voice` with `provider` and `voiceId` (from `voices`); `clear_voice` with no `setting` leaves it with no voice of its own, so the lists decide ("use Microsoft", "follow the order I set"); `clear_voice` with `setting` clears one of its own settings (`speed`, `instructions`, `language`, `narration`, `speech-model`, `listens-with`). An agent changes its own voice; the main agent any agent's.
+- **The lists are the instance's.** `list` shows one (`speech`, `transcription`, `live-calls`); `order` moves rows of Speech or Live calls first, or one row `below` the line (used only when picked), and `set` a provider's model for a `job` (`speech`, `narration`, `calls-listening`, `fast-voice`). They run the `models` tool's own rules: the main agent's apply, a move up across the line can bill and stays the operator's on the page, and another agent's `set` asks the operator on a card. Say who an order does not reach: the agents `explain` names with a voice of their own.
+- **Fast voice** is the operator's switch on the agent's voice page (Settings > Voice): with it on, a call runs wholly on OpenAI Realtime, faster but not the agent's usual model.
+- **`test`** runs one function for real and says what it used: `spoken-reply` speaks a sentence, `transcription` speaks one and transcribes it back, `call` checks a call would start (its choices, both accounts and the voice service) without starting one. A spoken test costs a few characters; say so before testing on a paid plan.
+
+What each provider can do, as its row says: ElevenLabs and OpenAI speak replies, calls and `audio_say`; xAI is a call voice only (no Speech row); the free Microsoft voice (Edge's read-aloud, unofficial) speaks spoken replies only, never a call, a clip or the phone plugin. Spoken replies speak with the speech settings' voice on the provider chosen, while calls and `audio_say` speak with the agent's own voice. Voice notes in chats follow the Transcription list alone; Discord voice and the mention check on group voice notes run a transcriber the config names, or one installed on the machine, first; phone lines listen with OpenAI.
+
+## Setting a voice up
+
+1. `explain` for the agent; `voice(action: "voices", provider)` lists a provider's voices, or says why its connection cannot serve.
+2. A provider that cannot serve answers `error: "provider_not_connected"`, with `reason` (`not-connected`, `switched-off`, `unavailable`, `needs-api-key`) and a `message` naming the Accounts page: tell the operator what it says. Voice needs an API-key account; a provider connected only by a sign-in (a ChatGPT subscription) needs an API-key account added on the same provider. When the operator has no preference, offer **ElevenLabs (recommended)** first, the better-integrated voice with their own voices and its library, and **OpenAI** too. Connecting is once, for chat and voice alike: the operator connects it on the Accounts page (Admin > Accounts), or, as the main agent, collect the key in a form card with one required `VaultField` (the `fields` recipe) and call `providers(action: "connect", provider: "<provider>", credentialRef: <native vault reference>)`. There is no voice key step and no voice key store.
+3. Let them choose a voice, then `set_voice` with `agent`, `provider`, `voiceId` and `voiceName`. It stores a speech model only when the call names one (`speechModel`); otherwise the agent follows the Speech row's pick, then the catalogue's. A model calls cannot stream is stored for replies, and the result says what calls speak with instead. Changing the provider drops models stored for the old one.
+4. `explain` again, and say done only when the agent's calls and replies name the chosen provider and voice.
+
+Speed is 0.7 to 1.2 (`set_voice` with `speed` alone). `audio_say`'s `model: "narration"` renders with the agent's `narrationModel`, else the Speech page's narration pick (`eleven_v4` on ElevenLabs unless set); choose one the voice is verified on: `voices` with `voiceId` shows a voice's verified languages, accents and models, and `account` the ElevenLabs plan and characters left.
+
+## Boundaries
+
+- On a free ElevenLabs plan a Voice Library voice (category `professional` or `shared`) cannot speak through the API: a call on it speaks with a premade voice and the agent's voice page says why. Choose a premade voice, or tell the operator it needs a paid plan.
+- A call that could not start leaves `Voice call failed to start: <reason>` in its chat. A key, provider, model or voice reason is yours to repair here; a voice service that could not be reached or refused the call is the platform's: tell the operator what it said, and do not diagnose it with shell commands.
+- The model a call thinks with is the routing rules' for the voice surface (`routing`), except on Fast voice.
+- `voice_setup` is the older name of these agent actions (`list_voices`, `set_voice`, `follow_lists`, `get_config`, `get_voice`, `get_account`), kept for flows that name it.
+- Never repeat, log or show a key; do not infer a provider from a native vault reference, use the one the operator chose.

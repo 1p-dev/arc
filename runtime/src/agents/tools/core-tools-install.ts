@@ -181,6 +181,7 @@ import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
 import { createVoiceSetupTool } from "../../voice/setup-tool.js";
+import { createVoiceTool } from "../../voice/tool/voice-tool.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import {
   createWorkspaceCloudAttachTool,
@@ -552,7 +553,15 @@ export function installCoreAgentTools(): void {
     api.registerTool((ctx: any) => createToolSandboxMigrateTool(ctx.agentId, apiHandle));
   }
 
-  api.registerTool((_ctx: any) => createVoiceSetupTool());
+  // `voice` is the one voice tool (voice-routing plan, phase 2); `voice_setup` keeps its old name and runs the same code.
+  api.registerTool((ctx: any) =>
+    createVoiceTool({
+      sessionKey: ctx?.sessionKey,
+      agentId: ctx?.agentId,
+      operatorDeviceTurn: ctx?.operatorDeviceTurn,
+    }),
+  );
+  api.registerTool((ctx: any) => createVoiceSetupTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) => createAudioSayTool(workspaceCallerContext(ctx)));
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.

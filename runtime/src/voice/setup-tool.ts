@@ -6,8 +6,10 @@
  * page or with the `providers` tool (plan one-provider-connection, phase 6).
  */
 
+import { resolveSessionAgentIds } from "../agents/agent-scope.js";
 import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
+import { normalizeAgentId } from "../routing/session-key.js";
 import { type AgentVoiceConfig, getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 import {
   resolveVoiceConnection,
@@ -118,206 +120,249 @@ function notConnected(error: VoiceConnectionError) {
   };
 }
 
-export function createVoiceSetupTool() {
+/** Who is asking, from the tool's registration: its session key, else the agent it was registered for. */
+export type VoiceCaller = { sessionKey?: string; agentId?: string };
+
+/**
+ * Who may change an agent's voice: the agent itself, or the main agent for any agent (voice-routing plan, section
+ * 04). The caller is its session's agent, else the agent the tool was registered for; a registration that names
+ * neither is refused, as the models tool refuses a caller it cannot read. With no registration at all (an internal
+ * caller), the change is not the agent's to refuse.
+ */
+export function refuseOtherAgentsVoice(caller: VoiceCaller | undefined, agentId: string) {
+  if (!caller) {
+    return undefined;
+  }
+  const cfg = loadConfig();
+  const key = caller.sessionKey?.trim();
+  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
+    config: cfg,
+    ...(key ? { sessionKey: key } : {}),
+  });
+  const callerAgent = key ? sessionAgentId : caller.agentId?.trim() ? normalizeAgentId(caller.agentId) : undefined;
+  if (callerAgent && (callerAgent === normalizeAgentId(agentId) || callerAgent === defaultAgentId)) {
+    return undefined;
+  }
+  return fail(
+    "not_your_voice",
+    `Only ${agentId} itself or the main agent changes ${agentId}'s voice. Ask the operator, or the main agent, to change it.`,
+  );
+}
+
+/**
+ * The six `voice_setup` actions, which the `voice` tool runs too (`voices`, `set_voice`, `clear_voice`, `account`), so
+ * the old name keeps the same code and the same results (voice-routing plan, section 04).
+ */
+export async function runVoiceSetupAction(action: string, params: Record<string, unknown>, caller?: VoiceCaller) {
+  try {
+    switch (action) {
+      case "list_voices": {
+        const provider = (params.provider as string) || "elevenlabs";
+        const voices = await listProviderVoices({ provider });
+        // What the provider states about a voice (gender, accent,
+        // description, use case) rides along where it states it, so a
+        // voice can be chosen by more than its name.
+        return ok({
+          voices: voices.map((v) => ({
+            id: v.voiceId,
+            name: v.name,
+            category: v.category,
+            ...(v.gender ? { gender: v.gender } : {}),
+            ...(v.accent ? { accent: v.accent } : {}),
+            ...(v.description ? { description: v.description } : {}),
+            ...(v.useCase ? { useCase: v.useCase } : {}),
+          })),
+        });
+      }
+
+      case "set_voice": {
+        const agentId = params.agentId as string;
+        if (!agentId) {
+          return fail("missing_params", "agentId is required for set_voice");
+        }
+        const notYours = refuseOtherAgentsVoice(caller, agentId);
+        if (notYours) {
+          return notYours;
+        }
+        const provider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+        const changesVoice = Boolean(params.ttsVoiceId || params.ttsVoiceName || params.ttsModel);
+        if (changesVoice && !provider) {
+          return fail(
+            "missing_params",
+            "provider is required when setting a voice or TTS model. Use 'elevenlabs' or 'openai'.",
+          );
+        }
+        const defaults = provider ? providerDefaults(provider) : undefined;
+        if (provider && !defaults) {
+          return fail("invalid_provider", "provider must be 'elevenlabs' or 'openai'");
+        }
+        const connection = provider ? voiceConnectionStatus(provider) : undefined;
+        if (connection && !connection.connected) {
+          return notConnected(new VoiceConnectionError(connection.provider, connection.reason));
+        }
+        // Stored as given, like ttsModel: the provider refuses an id it does
+        // not know when audio_say renders. Only the alias itself is refused,
+        // because a stored "narration" would name no model at all.
+        const narrationModel = typeof params.narrationModel === "string" ? params.narrationModel.trim() : "";
+        if (isNarrationModelAlias(narrationModel)) {
+          return fail("invalid_model", "narrationModel must be a model id, not the alias itself.");
+        }
+        const narrationStability = params.narrationStability;
+        if (
+          narrationStability !== undefined &&
+          narrationStability !== null &&
+          (typeof narrationStability !== "number" ||
+            !Number.isFinite(narrationStability) ||
+            narrationStability < 0 ||
+            narrationStability > 1)
+        ) {
+          return fail("invalid_voice_settings", "narrationStability must be a number from 0 to 1.");
+        }
+        const rawVoiceId = typeof params.ttsVoiceId === "string" ? params.ttsVoiceId.trim() : "";
+        // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
+        // opaque and case-sensitive, so never normalise those values.
+        const voiceId = provider === "openai" ? rawVoiceId.toLowerCase() : rawVoiceId;
+        // A provider with built-in voices (OpenAI's live calls run on its
+        // realtime model) takes only the voices that model lists.
+        const builtInVoices = provider ? realtimeVoicesFor(provider) : undefined;
+        if (voiceId && builtInVoices && !builtInVoices.includes(voiceId)) {
+          return fail(
+            "invalid_voice",
+            `Unknown OpenAI voice '${voiceId}'. Run list_voices for openai and choose one of the returned IDs.`,
+          );
+        }
+        if (provider === "elevenlabs" && !voiceId) {
+          return fail(
+            "missing_params",
+            "ttsVoiceId is required for ElevenLabs. Run list_voices and choose one of the returned IDs.",
+          );
+        }
+        // A model stored for another provider cannot run on this one, so a
+        // provider change drops it unless the call names a new one.
+        const stored = provider ? getAgentVoiceConfig(agentId) : null;
+        const ttsModel = typeof params.ttsModel === "string" ? params.ttsModel.trim() : "";
+        const remove: Array<keyof AgentVoiceConfig> = [];
+        if (stored?.ttsProvider && stored.ttsProvider !== provider) {
+          if (!ttsModel) {
+            remove.push("ttsModel");
+          }
+          if (!narrationModel) {
+            remove.push("narrationModel");
+          }
+        }
+        if (stored?.sttProvider && stored.sttProvider !== provider) {
+          remove.push("sttModel");
+        }
+        const patch: Partial<AgentVoiceConfig> = {
+          sttProvider: provider || undefined,
+          ttsProvider: provider || undefined,
+          ttsVoiceId: voiceId || defaults?.ttsVoiceId,
+          ttsVoiceName: (params.ttsVoiceName as string | undefined) || defaults?.ttsVoiceName,
+          ttsModel: ttsModel || undefined,
+          ttsInstructions: params.ttsInstructions as string | undefined,
+          ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
+          narrationModel: narrationModel || undefined,
+          narrationStability: typeof narrationStability === "number" ? narrationStability : undefined,
+        };
+        const config =
+          remove.length > 0
+            ? setAgentVoiceConfig(agentId, patch, undefined, { remove })
+            : setAgentVoiceConfig(agentId, patch);
+        // A model a live call cannot speak with is stored all the same
+        // (audio_say and channel replies use it); the result says what
+        // live calls speak with instead, for the voice-bot connected now.
+        const live =
+          ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports) : undefined;
+        return ok({
+          agentId,
+          config,
+          models: MODELS_FOLLOW_DEFAULTS,
+          ...(live?.unfit
+            ? {
+                liveCalls: live.model
+                  ? `${live.unfit} is not served on a socket the voice-bot streams live calls over, so this agent's live calls speak with ${live.model}. audio_say and channel replies use ${live.unfit}.`
+                  : `${live.unfit} is not served on a socket the voice-bot streams live calls over, and no other ${provider} speech model is, so this agent cannot take live calls on ${provider}.`,
+              }
+            : {}),
+        });
+      }
+
+      case "follow_lists": {
+        const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
+        if (!agentId) {
+          return fail("missing_params", "agentId is required for follow_lists");
+        }
+        const notYours = refuseOtherAgentsVoice(caller, agentId);
+        if (notYours) {
+          return notYours;
+        }
+        const config = followVoiceLists(agentId);
+        return ok({ agentId, config, ownVoice: false, voiceSource: voiceSource(false) });
+      }
+
+      case "get_config": {
+        const agentId = (params.agentId as string) || "main";
+        const config = getAgentVoiceConfig(agentId);
+        const ownVoice = hasOwnVoice(config);
+        return ok({
+          agentId,
+          config: config || {},
+          ownVoice,
+          voiceSource: voiceSource(ownVoice),
+          // Each voice provider's connection: connected, or the seam's reason and where to fix it.
+          providers: voiceConnectionStatuses(),
+        });
+      }
+
+      case "get_voice":
+      case "get_account": {
+        const agentId = (params.agentId as string) || "main";
+        const stored = getAgentVoiceConfig(agentId);
+        const provider =
+          (typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "") ||
+          stored?.ttsProvider ||
+          "elevenlabs";
+        if (provider !== "elevenlabs") {
+          return fail("unsupported_provider", `${action} reads from ElevenLabs only.`);
+        }
+        const { apiKey, baseUrl } = await resolveVoiceConnection("elevenlabs");
+        if (action === "get_account") {
+          const read = await readElevenLabsAccount({ apiKey, baseUrl });
+          return read.ok ? ok({ provider, account: read.account }) : fail(read.reason, read.message);
+        }
+        const voiceId =
+          (typeof params.ttsVoiceId === "string" && params.ttsVoiceId.trim()) ||
+          (stored?.ttsProvider === "elevenlabs" ? stored.ttsVoiceId : undefined);
+        if (!voiceId) {
+          return fail("missing_params", "ttsVoiceId is required: this agent has no ElevenLabs voice set.");
+        }
+        return ok({
+          provider,
+          voice: await readElevenLabsVoice({ apiKey, baseUrl, voiceId }),
+        });
+      }
+
+      default:
+        return fail("unknown_action", `Unknown: ${action}`);
+    }
+  } catch (error) {
+    if (error instanceof VoiceConnectionError) {
+      return notConnected(error);
+    }
+    return fail("error", error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** `voice_setup`, the old name of the `voice` tool's agent actions, kept for skills and flows that name it. */
+export function createVoiceSetupTool(ctx?: VoiceCaller) {
   return {
     name: "voice_setup",
     label: "Voice Setup",
     description:
-      "List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. An agent either has a voice of its own (set_voice), which its calls and spoken replies use whatever the Voice Models lists say, or follows those lists (follow_lists). Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
+      "The older name of the voice tool's agent actions, kept so skills and flows that name it keep working: prefer the voice tool. Lists a voice provider's voices, inspects a voice or the ElevenLabs account, and sets per-agent voice defaults, including the narration model audio_say uses for expressive delivery. An agent either has a voice of its own (set_voice), which its calls and spoken replies use whatever the Voice Models lists say, or follows those lists (follow_lists). An agent changes its own voice; the main agent any agent's. Voice runs on the provider's connection: connect OpenAI or ElevenLabs on the Accounts page (or with the providers tool); this tool takes no key.",
     parameters: VoiceSetupInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const action = params.action as string;
-      try {
-        switch (action) {
-          case "list_voices": {
-            const provider = (params.provider as string) || "elevenlabs";
-            const voices = await listProviderVoices({ provider });
-            // What the provider states about a voice (gender, accent,
-            // description, use case) rides along where it states it, so a
-            // voice can be chosen by more than its name.
-            return ok({
-              voices: voices.map((v) => ({
-                id: v.voiceId,
-                name: v.name,
-                category: v.category,
-                ...(v.gender ? { gender: v.gender } : {}),
-                ...(v.accent ? { accent: v.accent } : {}),
-                ...(v.description ? { description: v.description } : {}),
-                ...(v.useCase ? { useCase: v.useCase } : {}),
-              })),
-            });
-          }
-
-          case "set_voice": {
-            const agentId = params.agentId as string;
-            if (!agentId) {
-              return fail("missing_params", "agentId is required for set_voice");
-            }
-            const provider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
-            const changesVoice = Boolean(params.ttsVoiceId || params.ttsVoiceName || params.ttsModel);
-            if (changesVoice && !provider) {
-              return fail(
-                "missing_params",
-                "provider is required when setting a voice or TTS model. Use 'elevenlabs' or 'openai'.",
-              );
-            }
-            const defaults = provider ? providerDefaults(provider) : undefined;
-            if (provider && !defaults) {
-              return fail("invalid_provider", "provider must be 'elevenlabs' or 'openai'");
-            }
-            const connection = provider ? voiceConnectionStatus(provider) : undefined;
-            if (connection && !connection.connected) {
-              return notConnected(new VoiceConnectionError(connection.provider, connection.reason));
-            }
-            // Stored as given, like ttsModel: the provider refuses an id it does
-            // not know when audio_say renders. Only the alias itself is refused,
-            // because a stored "narration" would name no model at all.
-            const narrationModel = typeof params.narrationModel === "string" ? params.narrationModel.trim() : "";
-            if (isNarrationModelAlias(narrationModel)) {
-              return fail("invalid_model", "narrationModel must be a model id, not the alias itself.");
-            }
-            const narrationStability = params.narrationStability;
-            if (
-              narrationStability !== undefined &&
-              narrationStability !== null &&
-              (typeof narrationStability !== "number" ||
-                !Number.isFinite(narrationStability) ||
-                narrationStability < 0 ||
-                narrationStability > 1)
-            ) {
-              return fail("invalid_voice_settings", "narrationStability must be a number from 0 to 1.");
-            }
-            const rawVoiceId = typeof params.ttsVoiceId === "string" ? params.ttsVoiceId.trim() : "";
-            // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
-            // opaque and case-sensitive, so never normalise those values.
-            const voiceId = provider === "openai" ? rawVoiceId.toLowerCase() : rawVoiceId;
-            // A provider with built-in voices (OpenAI's live calls run on its
-            // realtime model) takes only the voices that model lists.
-            const builtInVoices = provider ? realtimeVoicesFor(provider) : undefined;
-            if (voiceId && builtInVoices && !builtInVoices.includes(voiceId)) {
-              return fail(
-                "invalid_voice",
-                `Unknown OpenAI voice '${voiceId}'. Run list_voices for openai and choose one of the returned IDs.`,
-              );
-            }
-            if (provider === "elevenlabs" && !voiceId) {
-              return fail(
-                "missing_params",
-                "ttsVoiceId is required for ElevenLabs. Run list_voices and choose one of the returned IDs.",
-              );
-            }
-            // A model stored for another provider cannot run on this one, so a
-            // provider change drops it unless the call names a new one.
-            const stored = provider ? getAgentVoiceConfig(agentId) : null;
-            const ttsModel = typeof params.ttsModel === "string" ? params.ttsModel.trim() : "";
-            const remove: Array<keyof AgentVoiceConfig> = [];
-            if (stored?.ttsProvider && stored.ttsProvider !== provider) {
-              if (!ttsModel) {
-                remove.push("ttsModel");
-              }
-              if (!narrationModel) {
-                remove.push("narrationModel");
-              }
-            }
-            if (stored?.sttProvider && stored.sttProvider !== provider) {
-              remove.push("sttModel");
-            }
-            const patch: Partial<AgentVoiceConfig> = {
-              sttProvider: provider || undefined,
-              ttsProvider: provider || undefined,
-              ttsVoiceId: voiceId || defaults?.ttsVoiceId,
-              ttsVoiceName: (params.ttsVoiceName as string | undefined) || defaults?.ttsVoiceName,
-              ttsModel: ttsModel || undefined,
-              ttsInstructions: params.ttsInstructions as string | undefined,
-              ttsSpeed: params.ttsSpeed != null ? Number(params.ttsSpeed) : undefined,
-              narrationModel: narrationModel || undefined,
-              narrationStability: typeof narrationStability === "number" ? narrationStability : undefined,
-            };
-            const config =
-              remove.length > 0
-                ? setAgentVoiceConfig(agentId, patch, undefined, { remove })
-                : setAgentVoiceConfig(agentId, patch);
-            // A model a live call cannot speak with is stored all the same
-            // (audio_say and channel replies use it); the result says what
-            // live calls speak with instead, for the voice-bot connected now.
-            const live =
-              ttsModel && provider
-                ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports)
-                : undefined;
-            return ok({
-              agentId,
-              config,
-              models: MODELS_FOLLOW_DEFAULTS,
-              ...(live?.unfit
-                ? {
-                    liveCalls: live.model
-                      ? `${live.unfit} is not served on a socket the voice-bot streams live calls over, so this agent's live calls speak with ${live.model}. audio_say and channel replies use ${live.unfit}.`
-                      : `${live.unfit} is not served on a socket the voice-bot streams live calls over, and no other ${provider} speech model is, so this agent cannot take live calls on ${provider}.`,
-                  }
-                : {}),
-            });
-          }
-
-          case "follow_lists": {
-            const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
-            if (!agentId) {
-              return fail("missing_params", "agentId is required for follow_lists");
-            }
-            const config = followVoiceLists(agentId);
-            return ok({ agentId, config, ownVoice: false, voiceSource: voiceSource(false) });
-          }
-
-          case "get_config": {
-            const agentId = (params.agentId as string) || "main";
-            const config = getAgentVoiceConfig(agentId);
-            const ownVoice = hasOwnVoice(config);
-            return ok({
-              agentId,
-              config: config || {},
-              ownVoice,
-              voiceSource: voiceSource(ownVoice),
-              // Each voice provider's connection: connected, or the seam's reason and where to fix it.
-              providers: voiceConnectionStatuses(),
-            });
-          }
-
-          case "get_voice":
-          case "get_account": {
-            const agentId = (params.agentId as string) || "main";
-            const stored = getAgentVoiceConfig(agentId);
-            const provider =
-              (typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "") ||
-              stored?.ttsProvider ||
-              "elevenlabs";
-            if (provider !== "elevenlabs") {
-              return fail("unsupported_provider", `${action} reads from ElevenLabs only.`);
-            }
-            const { apiKey, baseUrl } = await resolveVoiceConnection("elevenlabs");
-            if (action === "get_account") {
-              const read = await readElevenLabsAccount({ apiKey, baseUrl });
-              return read.ok ? ok({ provider, account: read.account }) : fail(read.reason, read.message);
-            }
-            const voiceId =
-              (typeof params.ttsVoiceId === "string" && params.ttsVoiceId.trim()) ||
-              (stored?.ttsProvider === "elevenlabs" ? stored.ttsVoiceId : undefined);
-            if (!voiceId) {
-              return fail("missing_params", "ttsVoiceId is required: this agent has no ElevenLabs voice set.");
-            }
-            return ok({
-              provider,
-              voice: await readElevenLabsVoice({ apiKey, baseUrl, voiceId }),
-            });
-          }
-
-          default:
-            return fail("unknown_action", `Unknown: ${action}`);
-        }
-      } catch (error) {
-        if (error instanceof VoiceConnectionError) {
-          return notConnected(error);
-        }
-        return fail("error", error instanceof Error ? error.message : String(error));
-      }
+      return runVoiceSetupAction(params.action as string, params, ctx);
     },
   };
 }

@@ -1,5 +1,6 @@
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
+import { FAST_VOICE_PROVIDER } from "../../canon/voice-speech-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
 import { normalizeSpeechProviderId } from "../../tts/provider-registry.js";
@@ -11,8 +12,7 @@ import { hasOwnVoice } from "../own-voice.js";
 import { voiceBotSupports } from "../tunnel-slot.js";
 import { stepOf, type VoiceAnswer, type VoiceFunction, type VoiceLevel } from "./answer.js";
 import { audioSayVoiceModel, resolveAudioSay } from "./audio-say.js";
-import { resolveCallRoute } from "./call.js";
-import { realtimeCallChoice } from "./realtime.js";
+import { resolveNewChatCall } from "./call.js";
 import { resolveSpeaking, spokenReplySettings, type SpeechOrder } from "./speech.js";
 import { resolveTranscribing } from "./transcription.js";
 
@@ -71,15 +71,8 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const ownProvider = () => normalizeSpeechProviderId(agentVoice?.ttsProvider);
 
   // A call started from a chat names nothing: the agent's Fast voice switch, its own voice, then the Live calls list.
-  const realtime = realtimeCallChoice(cfg, agentVoice, connected);
-  const call = resolveCallRoute(
-    {
-      agentId,
-      request: {},
-      ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}),
-      agentVoice,
-      connected,
-    },
+  const call = resolveNewChatCall(
+    { agentId, agentVoice, connected },
     { cfg, supports: deps.supports ?? voiceBotSupports },
   ).answer;
 
@@ -150,6 +143,9 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const listening = stepOf(call, "listening");
   const speaking = stepOf(call, "speaking");
   const conversing = stepOf(call, "conversing");
+  const fastVoice: AgentVoiceExplanation["call"]["fastVoice"] = conversing?.voice
+    ? { provider: FAST_VOICE_PROVIDER, ...optional("model", conversing.model), voice: conversing.voice }
+    : undefined;
   return {
     agentId,
     ownVoice: hasOwnVoice(agentVoice),
@@ -175,9 +171,7 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
         ...optional("voice", speaking?.voice),
         decidedBy: speaking?.decidedBy ?? "list",
       },
-      ...(conversing && realtime
-        ? { fastVoice: { provider: realtime.provider, model: realtime.model, voice: realtime.voice } }
-        : {}),
+      ...(fastVoice ? { fastVoice } : {}),
     },
     speech: {
       decidedBy: spokenStep?.decidedBy ?? "list",

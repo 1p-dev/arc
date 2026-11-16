@@ -131,7 +131,7 @@ const AudioSayInput = {
     },
     model: {
       type: "string",
-      description: `Optional. A model id, or "narration" for the agent's narration model (voice_setup narrationModel, else the installation's narration model, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the installation's speech model (Admin > Voice Models), else the provider's fast reply model. The result names the model used.`,
+      description: `Optional. A model id, or "narration" for the agent's narration model (voice set_voice narrationModel, else the installation's narration model, else the provider's expressive narration model). Default: the agent's ttsModel from voice setup, else the installation's speech model (Admin > Voice Models), else the provider's fast reply model. The result names the model used.`,
     },
     stability: {
       type: "number",

@@ -114,7 +114,7 @@ When the caller asks you to speak faster or slower, adjust in small steps (0.05 
 
 ## Voice Settings
 
-If the caller asks about voice settings, changing voices, or setup, use the `voice_setup` tool (load the `voice-setup` skill with `skills_load({ skill: "voice-setup" })` for the full flow). Do not guess about UI controls. One UI control you can name: to switch microphone mid-call, the caret on the mute button opens the microphone list and the call moves across immediately.
+If the caller asks about voice settings, changing voices, or setup, use the `voice` tool (load the `voice-router` skill with `skills_load({ skill: "voice-router" })` for the full flow). Do not guess about UI controls. One UI control you can name: to switch microphone mid-call, the caret on the mute button opens the microphone list and the call moves across immediately.
 
 ## Ending Calls
 

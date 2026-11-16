@@ -1,6 +1,6 @@
 ---
 name: audio-respond
-description: "Speak a reply aloud in webchat with audio_say, an inline audio player in the chat bubble: for say it, read this out, send me an audio or voice message, how do you pronounce X, a different voice or accent, and every reply while Speak back is on; a missing text-to-speech key (no_credential) goes to voice-setup. Not live voice calls (channel-voice), not narration or voiceover (voiceover), never oc_tts for webchat."
+description: "Speak a reply aloud in webchat with audio_say, an inline audio player in the chat bubble: for say it, read this out, send me an audio or voice message, how do you pronounce X, a different voice or accent, and every reply while Speak back is on; a missing text-to-speech key (no_credential) goes to voice-router. Not live voice calls (channel-voice), not narration or voiceover (voiceover), never oc_tts for webchat."
 tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech]
 metadata:
   player-one:
@@ -83,9 +83,9 @@ After the tool succeeds, the operator sees the tool activity and the compact spe
 
 ### 2. Handle `no_credential`
 
-If the tool returns `error: no_credential`, no TTS provider key is configured. Don't fall back to shell hacks (espeak, festival, python urllib to ElevenLabs). Load `voice-setup` and follow its setup or repair flow. That skill owns provider choice, the ElevenLabs recommendation, permanent secure collection, validation, and recovery from an expired reference.
+If the tool returns `error: no_credential`, no TTS provider key is configured. Don't fall back to shell hacks (espeak, festival, python urllib to ElevenLabs). Load `voice-router` and follow its setup or repair flow. That skill owns provider choice, the ElevenLabs recommendation, permanent secure collection, validation, and recovery from an expired reference.
 
-Once `voice_setup` reports `validated: true`, retry `audio_say` with the original text.
+Once `voice(action: "explain")` names the provider for `audio-say`, retry `audio_say` with the original text.
 
 ### 3. Narration and voiceover
 
@@ -102,7 +102,7 @@ Narration or a voiceover file where delivery matters (emphasis, emotion, an acce
 
 You only need to pass `voiceId` if the operator specifically asked for a
 different voice (e.g. *"say it in a French accent"* -- pick a French voice
-via `voice_setup list_voices` first, then pass the id to `audio_say`).
+via `voice(action: "voices", provider)` first, then pass the id to `audio_say`).
 
 ElevenLabs' free plan refuses Voice Library voices through the API (`voice_needs_paid_plan`: the plan, not the key or the credits). Pick a premade voice (`list_voices` shows each voice's category), or tell the operator that voice needs a paid plan. A live call on such a voice speaks with the house default instead, and the agent's Voice page and Admin > Voice Models > Health and agents say why.
 
@@ -123,4 +123,4 @@ ElevenLabs' free plan refuses Voice Library voices through the API (`voice_needs
 
 ## Speed / personality
 
-`audio_say` takes `speed`, `stability`, `similarityBoost` and `style` per call on ElevenLabs. `voice_setup set_voice` stores the agent's voice, reply model, narration model and narration stability for `audio_say`; its `ttsSpeed` and `ttsInstructions` apply to live calls.
+`audio_say` takes `speed`, `stability`, `similarityBoost` and `style` per call on ElevenLabs. `voice(action: "set_voice")` stores the agent's voice, reply model, narration model and narration stability for `audio_say`; its `speed` and `instructions` apply to live calls.

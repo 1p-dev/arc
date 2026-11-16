@@ -1,0 +1,252 @@
+/**
+ * `voice`: the one tool an agent uses for voice (voice-routing plan, section
+ * 04; Frank, 2026-11-16). It reads what an agent uses for each voice function
+ * and why (`explain`, the voice resolver's answer), the voice lists (`list`) and
+ * a provider's voices (`voices`), runs a function once for real (`test`),
+ * changes the lists (`order`, `set`) and an agent's own voice (`set_voice`,
+ * `clear_voice`), and reads an ElevenLabs account (`account`).
+ *
+ * One writer: `order` and `set` run the `models` tool's own `reorder`, `block`
+ * and `set`, so the rules for who may change the whole instance live there;
+ * `voices`, `set_voice`, `clear_voice` and `account` run `voice_setup`'s code,
+ * where an agent changes its own voice and the main agent any agent's.
+ */
+
+import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
+import { executeListKind } from "../../agents/tools/models-kinds.js";
+import { createModelsTool } from "../../agents/tools/models.js";
+import { loadConfig } from "../../config/config.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
+import { type AgentVoiceConfig, setAgentVoiceConfig } from "../config.js";
+import { VOICE_FUNCTIONS, type VoiceFunction } from "../resolver/answer.js";
+import { explainAgentVoice } from "../resolver/explain.js";
+import { refuseOtherAgentsVoice, runVoiceSetupAction, type VoiceCaller } from "../setup-tool.js";
+import { explainView } from "./explain-view.js";
+import { testCall, testSpokenReply, testTranscription } from "./voice-test.js";
+
+const ACTIONS = ["explain", "list", "voices", "test", "order", "set", "set_voice", "clear_voice", "account"] as const;
+type VoiceAction = (typeof ACTIONS)[number];
+
+/** The voice lists by the names the tool takes, and the `models` kinds they are. */
+const LISTS = { speech: "spoken-replies", transcription: "transcription", "live-calls": "live-voice" } as const;
+type VoiceList = keyof typeof LISTS;
+const LIST_KINDS = { speech: "speech", transcription: "transcription", "live-calls": "live-voice" } as const;
+
+/** `set`'s jobs, and the `models` setting each writes for one provider. */
+const JOBS = {
+  speech: "speech",
+  narration: "narration",
+  "calls-listening": "realtime-transcription",
+  "fast-voice": "realtime-voice",
+} as const;
+type VoiceJob = keyof typeof JOBS;
+
+/** An agent's own settings `clear_voice` can clear one at a time, by the field each is stored in. */
+const OWN_SETTINGS: Readonly<Record<string, ReadonlyArray<keyof AgentVoiceConfig>>> = {
+  speed: ["ttsSpeed"],
+  instructions: ["ttsInstructions"],
+  language: ["sttLanguage"],
+  narration: ["narrationModel", "narrationStability"],
+  "speech-model": ["ttsModel"],
+  "listens-with": ["sttProvider", "sttModel"],
+};
+
+function text(data: Record<string, unknown>) {
+  return { content: [{ type: "text", text: JSON.stringify(data) }] };
+}
+function fail(code: string, message: string) {
+  return text({ error: code, message });
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+const VoiceInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: [...ACTIONS],
+      description:
+        "explain (first for every voice question): what an agent uses for each voice function and which level decided, with the call that changes it | list: a voice list's rows in order | voices: a provider's voices, or one voice's details | test: run a function once for real | order: move rows of Speech or Live calls, or one row below the line | set: a provider's model for a job | set_voice: an agent's own voice and settings | clear_voice: no voice of its own (follows the lists), or clear one setting | account: the ElevenLabs plan and characters left",
+    },
+    agent: { type: "string", description: "The agent, by id. Absent: you." },
+    function: {
+      type: "string",
+      enum: [...VOICE_FUNCTIONS],
+      description: "explain: one function only (absent: all). test: spoken-reply (default), transcription or call.",
+    },
+    list: {
+      type: "string",
+      enum: Object.keys(LISTS),
+      description: "list, order: speech (Speech), transcription (Transcription) or live-calls (Live calls).",
+    },
+    order: {
+      type: "array",
+      items: { type: "string" },
+      description: "order: the rows to put first, by key as list gives them (provider ids on Speech and Live calls).",
+    },
+    below: { type: "string", description: "order: one row to move below the line (used only when picked)." },
+    job: {
+      type: "string",
+      enum: Object.keys(JOBS),
+      description: "set: the job a provider's model is for.",
+    },
+    provider: { type: "string", description: "voices, set_voice: the provider. set: the provider whose pick it is." },
+    model: { type: "string", description: "set: provider/model, as list gives it." },
+    reason: { type: "string", description: "set: one sentence for the operator's card when the change asks." },
+    voiceId: { type: "string", description: "set_voice: the voice. voices: one voice to read." },
+    voiceName: { type: "string" },
+    speechModel: {
+      type: "string",
+      description: "set_voice: the agent's own speech model. Absent: the Speech row's pick, then the catalogue's.",
+    },
+    narrationModel: { type: "string", description: "set_voice: the model audio_say narrates with." },
+    narrationStability: { type: "number", description: "set_voice: ElevenLabs stability for narration, 0 to 1." },
+    speed: { type: "number", description: "set_voice: speaking speed, 0.7 to 1.2." },
+    instructions: { type: "string", description: "set_voice: a style instruction for the voice." },
+    setting: {
+      type: "string",
+      enum: Object.keys(OWN_SETTINGS),
+      description: "clear_voice: clear this one setting instead of the voice.",
+    },
+    text: { type: "string", description: "test: what to say (a short default otherwise)." },
+  },
+} as const;
+
+/**
+ * The `voice` tool for one session. `sessionKey` names the caller: its own agent is the default `agent`, and the
+ * rules for changes (its own voice, the main agent's instance changes) are read from it.
+ */
+export function createVoiceTool(ctx: NonNullable<Parameters<typeof createModelsTool>[0]> & { agentId?: string } = {}) {
+  const sessionKey = ctx.sessionKey?.trim() || "";
+  const caller: VoiceCaller = { sessionKey, ...(ctx.agentId ? { agentId: ctx.agentId } : {}) };
+  // The caller's own agent: its session's, else the one the tool was registered for.
+  const callerAgent = () =>
+    sessionKey || !ctx.agentId
+      ? resolveSessionAgentIds({ config: loadConfig(), sessionKey }).sessionAgentId
+      : normalizeAgentId(ctx.agentId);
+  // The models tool with this session's own facts, so a card it raises is raised from the operator's own chat.
+  const models = () => createModelsTool(ctx);
+  return {
+    name: "voice",
+    label: "Voice",
+    description:
+      "Everything about voice in one tool: what an agent speaks, listens and calls with and why (explain, the first call for any voice question), the voice lists on Admin > Voice Models (list, order, set), a provider's voices (voices), a test that runs a spoken reply, a transcription or a call check for real (test), and an agent's own voice (set_voice, clear_voice). An agent's own voice outranks the lists: to change how an agent sounds, change the agent, not a list. Reads are open; an agent changes its own voice and the main agent any agent's; order and set change the whole instance under the models tool's rules. Voice runs on each provider's account on the Accounts page; this tool takes no key.",
+    parameters: VoiceInput,
+    async execute(id: string, params: Record<string, unknown>) {
+      const action = params.action as VoiceAction;
+      const agentId = str(params.agent) ?? callerAgent();
+      switch (action) {
+        case "explain": {
+          const only = str(params.function) as VoiceFunction | undefined;
+          if (only && !VOICE_FUNCTIONS.includes(only)) {
+            return fail("invalid_function", `function is one of ${VOICE_FUNCTIONS.join(", ")}.`);
+          }
+          return text({ status: "ok", ...explainView(explainAgentVoice(agentId), only) });
+        }
+        case "list": {
+          const list = str(params.list) as VoiceList | undefined;
+          if (!list || !Object.hasOwn(LISTS, list)) {
+            return fail("invalid_list", `list is one of ${Object.keys(LISTS).join(", ")}.`);
+          }
+          return text(await executeListKind({ kind: LIST_KINDS[list], format: "compact", gradeBounds: {} }));
+        }
+        case "voices":
+          return runVoiceSetupAction(str(params.voiceId) ? "get_voice" : "list_voices", {
+            provider: str(params.provider),
+            agentId,
+            ttsVoiceId: str(params.voiceId),
+          });
+        case "account":
+          return runVoiceSetupAction("get_account", { agentId, provider: str(params.provider) });
+        case "test": {
+          const fn = str(params.function) ?? "spoken-reply";
+          const said = str(params.text);
+          if (fn === "call") {
+            return text(await testCall(agentId));
+          }
+          if (fn === "transcription") {
+            return text(await testTranscription(agentId, said));
+          }
+          if (fn !== "spoken-reply") {
+            return fail("invalid_function", "test runs spoken-reply, transcription or call.");
+          }
+          return text(await testSpokenReply(agentId, said));
+        }
+        case "order": {
+          const list = str(params.list) as VoiceList | undefined;
+          if (list !== "speech" && list !== "live-calls") {
+            return fail(
+              "invalid_list",
+              "order moves rows of speech or live-calls (Transcription is ordered on its page).",
+            );
+          }
+          const below = str(params.below);
+          return models().execute(
+            id,
+            below
+              ? { action: "block", kind: LISTS[list], model: below }
+              : { action: "reorder", kind: LISTS[list], order: params.order },
+          );
+        }
+        case "set": {
+          const job = str(params.job) as VoiceJob | undefined;
+          if (!job || !Object.hasOwn(JOBS, job)) {
+            return fail("invalid_job", `job is one of ${Object.keys(JOBS).join(", ")}.`);
+          }
+          // A bare model id names the provider's own row: provider/model, as list gives it.
+          const model = str(params.model);
+          const provider = str(params.provider);
+          return models().execute(id, {
+            action: "set",
+            setting: JOBS[job],
+            model: model && provider && !model.includes("/") ? `${provider}/${model}` : model,
+            ...(str(params.reason) ? { reason: str(params.reason) } : {}),
+          });
+        }
+        case "set_voice":
+          return runVoiceSetupAction(
+            "set_voice",
+            {
+              agentId,
+              provider: str(params.provider),
+              ttsVoiceId: str(params.voiceId),
+              ttsVoiceName: str(params.voiceName),
+              ttsModel: str(params.speechModel),
+              ttsInstructions: str(params.instructions),
+              ttsSpeed: params.speed,
+              narrationModel: str(params.narrationModel),
+              narrationStability: params.narrationStability,
+            },
+            caller,
+          );
+        case "clear_voice": {
+          const setting = str(params.setting);
+          if (!setting) {
+            return runVoiceSetupAction("follow_lists", { agentId }, caller);
+          }
+          const fields = Object.hasOwn(OWN_SETTINGS, setting) ? OWN_SETTINGS[setting] : undefined;
+          if (!fields) {
+            return fail("invalid_setting", `setting is one of ${Object.keys(OWN_SETTINGS).join(", ")}.`);
+          }
+          // The same owner rule as clearing the voice.
+          const refused = refuseOtherAgentsVoice(caller, agentId);
+          if (refused) {
+            return refused;
+          }
+          try {
+            const config = setAgentVoiceConfig(agentId, {}, undefined, { remove: [...fields] });
+            return text({ status: "ok", agentId, cleared: setting, config });
+          } catch (error) {
+            return fail("error", error instanceof Error ? error.message : String(error));
+          }
+        }
+        default:
+          return fail("unknown_action", `action is one of ${ACTIONS.join(", ")}.`);
+      }
+    },
+  };
+}

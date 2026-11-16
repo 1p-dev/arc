@@ -252,8 +252,9 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "voice",
     label: "Voice configuration",
-    description: "Configure the voice persona, defaults, and TTS for an agent.",
-    tools: ["voice_setup", "oc_tts"],
+    description:
+      "What an agent speaks, listens and calls with and why, the voice lists, a test of each, and an agent's own voice; TTS for channels.",
+    tools: ["voice", "voice_setup", "oc_tts"],
   },
   {
     id: "audio",

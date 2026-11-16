@@ -91,6 +91,7 @@ export const MAIN_EXTRA_TOOLS = [
   "operator_answer",
   // Trusted internal agents may invite the operator into a guided chat.
   "operator_open_chat",
+  "voice",
   "voice_setup",
   "audio_say",
   ...TOOLS_COMMUNICATION,
@@ -204,6 +205,7 @@ export const WORKER_TOOLS = [
   ...TOOLS_ANY_ACTIVE,
   "browser",
   "oc_message",
+  "voice",
   "voice_setup",
   "audio_say",
   "skills_load",
