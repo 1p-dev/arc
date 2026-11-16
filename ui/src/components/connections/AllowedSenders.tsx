@@ -7,18 +7,32 @@ import { useGateway } from "@/gateway/hooks";
 type AllowedSender = { id: string; label?: string };
 
 /**
- * Who may message a channel's bot, as approved through pairing, each with Remove. Senders approved
- * before names were kept show their id. `refreshKey` reads the list again, after an approval.
+ * Who may message one account of a channel's bot, as approved through pairing, each with Remove.
+ * Pairing approves a sender for the account they wrote to, so the list and Remove are that
+ * account's: without it the gateway reads and writes the default account alone, and a sender
+ * approved on a second bot never shows and cannot be removed. `accountName` heads the list when the
+ * channel has several accounts. Senders approved before names were kept show their id. `refreshKey`
+ * reads the list again, after an approval.
  */
-export function AllowedSenders({ channel, refreshKey = 0 }: { channel: string; refreshKey?: number }) {
+export function AllowedSenders({
+  channel,
+  accountId,
+  accountName,
+  refreshKey = 0,
+}: {
+  channel: string;
+  accountId?: string;
+  accountName?: string;
+  refreshKey?: number;
+}) {
   const gw = useGateway();
   const [entries, setEntries] = useState<AllowedSender[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await gw.request("channel.allow.list", { channel });
+    const res = await gw.request("channel.allow.list", { channel, ...(accountId ? { accountId } : {}) });
     if (res.ok) setEntries((res.payload as { entries?: AllowedSender[] }).entries ?? []);
-  }, [channel, gw]);
+  }, [accountId, channel, gw]);
 
   useEffect(() => {
     void load();
@@ -26,7 +40,11 @@ export function AllowedSenders({ channel, refreshKey = 0 }: { channel: string; r
 
   const remove = async (entry: AllowedSender) => {
     setBusy(entry.id);
-    const res = await gw.request("channel.allow.remove", { channel, id: entry.id });
+    const res = await gw.request("channel.allow.remove", {
+      channel,
+      id: entry.id,
+      ...(accountId ? { accountId } : {}),
+    });
     setBusy(null);
     const who = entry.label ?? entry.id;
     if (!res.ok) {
@@ -38,10 +56,11 @@ export function AllowedSenders({ channel, refreshKey = 0 }: { channel: string; r
   };
 
   if (entries.length === 0) return null;
+  const heading = accountName ? `Who can message ${accountName}` : "Who can message it";
   return (
     <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">Who can message it</div>
-      <ul className="flex flex-wrap gap-1.5" aria-label="Who can message it">
+      <div className="text-xs text-muted-foreground">{heading}</div>
+      <ul className="flex flex-wrap gap-1.5" aria-label={heading}>
         {entries.map((entry) => (
           <li key={entry.id} className="inline-flex items-center gap-1 rounded-full bg-muted py-0.5 pl-2.5 pr-1 text-xs">
             <span className={entry.label ? "" : "font-mono"}>{entry.label ?? entry.id}</span>

@@ -522,8 +522,10 @@ export const channelsHandlers: GatewayRequestHandlers = {
       channelAccounts: {} as Record<string, unknown>,
       channelDefaultAccountId: {} as Record<string, unknown>,
       channelCanDisconnect: {} as Record<string, boolean>,
+      channelHasPairing: {} as Record<string, boolean>,
     };
     const canDisconnectMap = payload.channelCanDisconnect as Record<string, boolean>;
+    const hasPairingMap = payload.channelHasPairing as Record<string, boolean>;
     const channelsMap = payload.channels as Record<string, unknown>;
     const accountsMap = payload.channelAccounts as Record<string, unknown>;
     const defaultAccountIdMap = payload.channelDefaultAccountId as Record<string, unknown>;
@@ -569,6 +571,8 @@ export const channelsHandlers: GatewayRequestHandlers = {
       defaultAccountIdMap[plugin.id] = defaultAccountId;
       // Only a plugin with a logout can honour `channels.logout`; say so, so no page offers what will be refused.
       canDisconnectMap[plugin.id] = Boolean(plugin.gateway?.logoutAccount);
+      // Only a channel that pairs has requests to approve and approved senders; say so, so no page asks the rest.
+      hasPairingMap[plugin.id] = Boolean(plugin.pairing);
     };
 
     for (const plugin of plugins) {

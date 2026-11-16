@@ -264,7 +264,23 @@ export default function ExternalConnections() {
               renderChannelExtras={(channel) => (
                 <PairingRequests channel={channel} onApproved={() => setApprovals((count) => count + 1)} />
               )}
-              renderChannelDetails={(channel) => <AllowedSenders channel={channel} refreshKey={approvals} />}
+              renderChannelDetails={(channel, accounts) =>
+                accounts.length === 0 ? (
+                  <AllowedSenders channel={channel} refreshKey={approvals} />
+                ) : (
+                  <div className="space-y-3 empty:hidden">
+                    {accounts.map((account) => (
+                      <AllowedSenders
+                        key={account.accountId}
+                        channel={channel}
+                        accountId={account.accountId}
+                        accountName={accounts.length > 1 ? (account.name ?? account.accountId) : undefined}
+                        refreshKey={approvals}
+                      />
+                    ))}
+                  </div>
+                )
+              }
             />
             {matches(query, "Phone lines") && (
               <Group title="Phone">

@@ -221,6 +221,7 @@ export const ChannelsStatusResultSchema = Type.Object(
     channelAccounts: Type.Record(NonEmptyString, Type.Array(ChannelAccountSnapshotSchema)),
     channelDefaultAccountId: Type.Record(NonEmptyString, NonEmptyString),
     channelCanDisconnect: Type.Optional(Type.Record(NonEmptyString, Type.Boolean())),
+    channelHasPairing: Type.Optional(Type.Record(NonEmptyString, Type.Boolean())),
   },
   { additionalProperties: false },
 );

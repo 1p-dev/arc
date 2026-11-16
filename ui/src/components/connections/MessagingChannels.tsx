@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from "sonner";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import EmptyState from "@/components/EmptyState";
+import { patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
 import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
 import { canTestOperatorChannel } from "@/lib/operator-test-channels";
@@ -61,6 +62,8 @@ type StatusPayload = {
   channelDefaultAccountId?: Record<string, string>;
   /** Which channels' plugins can log out; an older runtime leaves it out. */
   channelCanDisconnect?: Record<string, boolean>;
+  /** Which channels pair, and so have requests and approved senders; an older runtime leaves it out. */
+  channelHasPairing?: Record<string, boolean>;
 };
 
 // ---------------------------------------------------------------------------
@@ -177,10 +180,16 @@ export type MessagingChannelsProps = {
   /** Token apps the Connections page connects itself, by channel id. */
   tokenForms?: readonly string[];
   onTokenConnect?: (channel: string, label: string, enablePatch?: Record<string, unknown>) => void;
-  /** What the page shows under a set-up channel, such as who is waiting and who may message it. */
+  /**
+   * What the page shows under a set-up channel that pairs, such as who is waiting to message it. A
+   * channel with no pairing has none, and is not asked.
+   */
   renderChannelExtras?: (channel: string) => ReactNode;
-  /** Drawn inside a channel's card once it is opened, after its accounts: details, not calls to act. */
-  renderChannelDetails?: (channel: string) => ReactNode;
+  /**
+   * Drawn inside a pairing channel's card once it is opened, after its accounts: details, not calls
+   * to act. It is given the channel's accounts, since who may message a bot is kept per account.
+   */
+  renderChannelDetails?: (channel: string, accounts: ReadonlyArray<{ accountId: string; name?: string }>) => ReactNode;
   /** The page's search, applied to the channels' names. */
   query?: string;
 };
@@ -344,17 +353,12 @@ export function MessagingChannels({
    * silently lost. Answers the refusal's message, or null once written.
    */
   const writeConfigPatch = useCallback(async (patch: Record<string, unknown>): Promise<string | null> => {
-    const current = await gw.request("config.get", {});
-    const hash = (current.payload as { hash?: string } | undefined)?.hash;
-    const params: Record<string, unknown> = {
-      raw: JSON.stringify(patch),
-      acknowledged_skills_loaded: true,
-    };
-    if (hash) params.baseHash = hash;
-    const res = await gw.request("config.patch", params);
-    if (res.ok) return null;
-    const errPayload = (res.payload ?? {}) as { error?: string; message?: string };
-    return errPayload.message ?? errPayload.error ?? "Couldn't save.";
+    try {
+      await patchConfig(gw, patch);
+      return null;
+    } catch (refusal) {
+      return refusal instanceof Error ? refusal.message : "Couldn't save.";
+    }
   }, [gw]);
 
   /** Write `inbound.unclaimed` for one account. */
@@ -730,7 +734,7 @@ export function MessagingChannels({
                       )}
                     </div>
 
-                    {enabled && renderChannelExtras && (
+                    {enabled && renderChannelExtras && status?.channelHasPairing?.[id] !== false && (
                       <div className="space-y-2 px-4 pb-3 empty:hidden">{renderChannelExtras(id)}</div>
                     )}
 
@@ -851,8 +855,13 @@ export function MessagingChannels({
                             </div>
                           );
                         })}
-                        {enabled && renderChannelDetails && (
-                          <div className="px-4 py-3 empty:hidden">{renderChannelDetails(id)}</div>
+                        {enabled && renderChannelDetails && status?.channelHasPairing?.[id] !== false && (
+                          <div className="px-4 py-3 empty:hidden">
+                            {renderChannelDetails(
+                              id,
+                              accounts.map((acc) => ({ accountId: acc.accountId, name: acc.name ?? undefined })),
+                            )}
+                          </div>
                         )}
                       </div>
                     )}

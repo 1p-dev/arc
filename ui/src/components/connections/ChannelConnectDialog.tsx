@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { mergeConfigPatches, patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { FieldInput, WhatToSetUp } from "./ConnectDialog";
@@ -40,17 +41,6 @@ export function ChannelConnectDialog({
   const [done, setDone] = useState(false);
   const [approved, setApproved] = useState<string | null>(null);
 
-  const patch = async (change: Record<string, unknown>) => {
-    const current = await gw.request("config.get", {});
-    const hash = (current.payload as { hash?: string } | undefined)?.hash;
-    const res = await gw.request("config.patch", {
-      raw: JSON.stringify(change),
-      acknowledged_skills_loaded: true,
-      ...(hash ? { baseHash: hash } : {}),
-    });
-    if (!res.ok) throw new Error(res.error?.message ?? "The setting could not be saved.");
-  };
-
   const submit = async () => {
     const problem = firstProblem(form.step, values);
     if (problem) {
@@ -80,8 +70,10 @@ export function ChannelConnectDialog({
         refs[key] = captured.persisted.ref;
       }
       setValues(initialValues(steps));
-      if (enablePatch) await patch(enablePatch);
-      await patch({ channels: { [form.channel]: { ...form.config, ...refs } } });
+      // One write. Switching a channel on restarts the gateway, and a second write would race that
+      // restart: the app would be on, its tokens in Vault, and no config pointing at them.
+      const channelConfig = { channels: { [form.channel]: { ...form.config, ...refs } } };
+      await patchConfig(gw, enablePatch ? mergeConfigPatches(enablePatch, channelConfig) : channelConfig);
       setDone(true);
       onConnected();
     } catch (failure) {

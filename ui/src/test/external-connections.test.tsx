@@ -90,12 +90,15 @@ function answers(overrides: Record<string, unknown> = {}) {
     "channel.allow.remove": { removed: true },
     ...overrides,
   };
-  request.mockImplementation(async (method: string) =>
+  answered = async (method: string) =>
     table[method] instanceof Error
       ? { ok: false, error: { message: (table[method] as Error).message } }
-      : { ok: true, payload: table[method] },
-  );
+      : { ok: true, payload: table[method] };
+  request.mockImplementation(async (method: string) => await answered(method));
 }
+
+/** The current table's answer to a method, for a test that answers a few methods of its own. */
+let answered: (method: string) => Promise<unknown> = async () => ({ ok: true, payload: undefined });
 
 /** A messaging app's card in the section, found by the panel its header controls. */
 const channelCard = async (id: string) => {
@@ -381,6 +384,62 @@ describe("the Connections page", () => {
     expect(JSON.stringify(request.mock.calls)).not.toContain("123:abc");
   });
 
+  it("switches an app on and gives it its tokens in one write, since switching it on restarts the gateway", async () => {
+    const form = {
+      channel: "telegram",
+      secretKeys: { botToken: "botToken" },
+      config: { dmPolicy: "pairing" },
+      step: {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Connect Telegram",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-9" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: {
+          telegram: {
+            available: false,
+            disabledReason: "disabled_in_config",
+            enablePatch: { channels: { telegram: { enabled: true } } },
+          },
+        },
+        channelAccounts: { telegram: [] },
+      },
+      "config.get": { hash: "h1" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    const patches = request.mock.calls.filter(([method]) => method === "config.patch");
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse((patches[0]?.[1] as { raw: string }).raw)).toEqual({
+      channels: { telegram: { enabled: true, dmPolicy: "pairing", botToken: ref } },
+    });
+  });
+
   it("shows who is waiting to message a connected app, and approves them with one press", async () => {
     answers({
       "channel.pair.list": { requests: [{ id: "4242", code: "AB12CD", label: "@branko", createdAt: "2026-11-09" }] },
@@ -404,9 +463,66 @@ describe("the Connections page", () => {
     expect(await within(row).findByText("@branko")).toBeInTheDocument();
     expect(within(row).getByText("222")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "Remove @branko" }));
+    // The account's own list: pairing approved them for the account they wrote to.
+    expect(request).toHaveBeenCalledWith("channel.allow.list", { channel: "telegram", accountId: "a" });
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "111" }),
+      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "111", accountId: "a" }),
     );
+  });
+
+  it("keeps each bot account's senders apart, so one approved on a second bot shows and can be removed", async () => {
+    answers({
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: { telegram: {} },
+        channelAccounts: {
+          telegram: [
+            { accountId: "default", name: "Main bot", connected: true },
+            { accountId: "support", name: "Support bot", connected: true },
+          ],
+        },
+      },
+    });
+    request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "channel.allow.list") {
+        const entries = params.accountId === "support" ? [{ id: "999", label: "@customer" }] : [{ id: "111", label: "@branko" }];
+        return { ok: true, payload: { entries } };
+      }
+      if (method === "channel.allow.remove") return { ok: true, payload: { removed: true } };
+      return (await answered(method)) as never;
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    expect(await within(row).findByText("Who can message Support bot")).toBeInTheDocument();
+    expect(within(row).getByText("Who can message Main bot")).toBeInTheDocument();
+    fireEvent.click(await within(row).findByRole("button", { name: "Remove @customer" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "999", accountId: "support" }),
+    );
+  });
+
+  it("asks nothing about pairing of an app that has none, such as email", async () => {
+    answers({
+      "channels.status": {
+        channelOrder: ["telegram", "email"],
+        channelLabels: { telegram: "Telegram", email: "Email" },
+        channels: { telegram: {}, email: {} },
+        channelAccounts: {
+          telegram: [{ accountId: "a", connected: true }],
+          email: [{ accountId: "inbox", connected: true }],
+        },
+        channelHasPairing: { telegram: true, email: false },
+      },
+    });
+    page();
+    await channelCard("email");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-email"]') as HTMLElement);
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    await waitFor(() => expect(request).toHaveBeenCalledWith("channel.allow.list", { channel: "telegram", accountId: "a" }));
+    const asked = request.mock.calls.filter(([method]) => String(method).startsWith("channel.pair") || String(method).startsWith("channel.allow"));
+    expect(asked.some(([, params]) => (params as { channel?: string }).channel === "email")).toBe(false);
   });
 
   it("hands a person to the assistant from a row", async () => {
