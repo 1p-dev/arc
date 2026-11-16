@@ -49,6 +49,7 @@ beforeEach(() => {
         state.config = { ttsSpeed: state.config.ttsSpeed };
         state.ownVoice = false;
       }
+      if (params.config) state.config = { ...state.config, ...params.config };
       return { ok: true, payload: { config: state.config, ownVoice: state.ownVoice } };
     }
     return { ok: true, payload: {} };
@@ -71,7 +72,7 @@ describe("where the agent's voice comes from", () => {
     state.ownVoice = true;
     const { own, lists } = await renderEditor();
     expect(own).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText(/whatever the Voice Models lists say/)).toBeInTheDocument();
+    expect(screen.getByText("The voice below, whatever the voice lists say.")).toBeInTheDocument();
 
     fireEvent.click(lists);
 
@@ -97,9 +98,48 @@ describe("where the agent's voice comes from", () => {
     expect(state.request).not.toHaveBeenCalledWith("voice.config.set", expect.anything());
   });
 
-  it("says that Fast voice runs the calls either way while it is on", async () => {
+});
+
+describe("while Fast voice is on", () => {
+  it("folds the rest: Fast voice first, then one closed row for spoken replies that says the choice, opening to it unchanged", async () => {
+    state.config = { realtimeMode: true, ttsProvider: "openai", ttsVoiceId: "marin", ttsVoiceName: "Marin" };
+    state.ownVoice = true;
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="ada" />
+      </MemoryRouter>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    // Only Fast voice shows; the source and the voices are folded away, and nothing says "either way".
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByTestId("agent-voice-list")).toBeNull();
+    expect(screen.queryByText(/either way/)).toBeNull();
+    const fold = screen.getByRole("button", { name: /Spoken replies \(outside calls\)/ });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).toHaveTextContent("Marin · OpenAI");
+    // Fast voice comes before the fold.
+    expect(toggle.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(fold);
+    expect(await screen.findByRole("radio", { name: /Use this agent's own voice/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("searchbox", { name: "Search voices" })).toBeInTheDocument();
+  });
+
+  it("says an agent following the lists does so, and turning Fast voice off shows the source and the voices again", async () => {
     state.config = { realtimeMode: true };
-    await renderEditor();
-    expect(screen.getByText(/calls run on OpenAI Realtime either way/)).toBeInTheDocument();
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="ada" />
+      </MemoryRouter>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
+    expect(screen.getByRole("button", { name: /Spoken replies/ })).toHaveTextContent("Follows the voice lists");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Follow the voice lists/ })).toHaveAttribute("aria-checked", "true"));
+    expect(screen.queryByRole("button", { name: /Spoken replies/ })).toBeNull();
   });
 });

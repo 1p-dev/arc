@@ -170,7 +170,7 @@ describe("the agent's provider on an endpoint of its own", () => {
 });
 
 describe("the agent's Voice section", () => {
-  it("is one section on the page: the header with the voices counted, the shared search, and the voices on one surface", async () => {
+  it("is one section on the page: the header with the voice in use, the shared search with the voices counted, and the voices on one bounded surface", async () => {
     state.connected = ["elevenlabs"];
     state.api.listProviderVoices.mockImplementation(async () => [
       { voiceId: "v1", name: "Aria", category: "premade", gender: "female" },
@@ -181,18 +181,23 @@ describe("the agent's Voice section", () => {
     const section = screen.getByTestId("agent-voice");
     const heading = within(section).getByRole("heading", { level: 2, name: "Voice" });
     const header = heading.closest("header")!;
-    await waitFor(() => expect(header.querySelector("[data-section-count]")).toHaveTextContent("2 voices"));
     expect(header).toHaveTextContent("No voice chosen, so it speaks with the provider's default.");
 
-    const search = within(screen.getByTestId("agent-voice-toolbar")).getByRole("searchbox", { name: "Search voices" });
+    // The count, Refresh and Save act on the list, so they sit in its toolbar, not the section's header.
+    const toolbar = await waitFor(() => screen.getByTestId("agent-voice-toolbar"));
+    expect(toolbar.querySelector("[data-voice-count]")).toHaveTextContent("2 voices");
+    expect(within(toolbar).getByRole("button", { name: "Refresh voices" })).toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: "Refresh voices" })).toBeNull();
+    const search = within(toolbar).getByRole("searchbox", { name: "Search voices" });
     expect(search.closest("[data-shell-search-field]")).not.toBeNull();
     fireEvent.change(search, { target: { value: "Aria" } });
-    expect(screen.getByText("1 result")).toBeInTheDocument();
+    expect(toolbar.querySelector("[data-voice-count]")).toHaveTextContent("1 result");
 
     // The section draws no card; the voices' list is the one surface.
     expect(section.className).not.toMatch(/bg-card|shadow-surface/);
     const list = screen.getByTestId("agent-voice-list");
-    expect(list).toHaveClass("bg-card", "shadow-surface");
+    expect(list).toHaveClass("bg-card", "shadow-surface", "overflow-y-auto");
+    expect(list.className).toMatch(/max-h-/);
     expect(list.parentElement?.closest(".bg-card, .shadow-surface")).toBeNull();
   });
 });

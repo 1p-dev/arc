@@ -10,6 +10,9 @@ type Source = "own" | "lists";
  * use whatever the Voice Models lists say, or the lists (Speech for spoken replies, Live calls for calls). The
  * runtime says which holds (`ownVoice`). Choosing the lists clears the agent's own provider, voice and model pins at
  * once; choosing its own voice waits for a voice to be chosen below and saved, since a voice is what makes it its own.
+ * Each choice says itself in one line, and the lists' pages, linked from it, say how each list chooses (Frank,
+ * 2026-11-16: the Voice page "has gotten a bit messy"). While Fast voice is on, this sits in the editor's "Spoken
+ * replies (outside calls)" fold, since Fast voice takes the calls whichever is chosen here.
  */
 export function VoiceSourceChoice({ voice, className }: { voice: AgentVoice; className?: string }) {
   const id = useId();
@@ -43,9 +46,7 @@ export function VoiceSourceChoice({ voice, className }: { voice: AgentVoice; cla
           <span className="min-w-0 space-y-0.5">
             <span className="block text-sm text-foreground">Use this agent&apos;s own voice</span>
             <span className="block text-xs text-muted-foreground">
-              {current === "own"
-                ? "Its calls and spoken replies use the voice below, whatever the Voice Models lists say."
-                : "Choose a voice below and save it. Its calls and spoken replies then use it, whatever the lists say."}
+              {current === "own" ? "The voice below, whatever the voice lists say." : "Choose a voice below and save it."}
             </span>
           </span>
         </label>
@@ -54,24 +55,19 @@ export function VoiceSourceChoice({ voice, className }: { voice: AgentVoice; cla
           <span className="min-w-0 space-y-0.5">
             <span className="block text-sm text-foreground">Follow the voice lists</span>
             <span className="block text-xs text-muted-foreground">
-              Spoken replies use the first provider on{" "}
+              The first that can serve on{" "}
               <Link to="/admin/voice" className="underline underline-offset-2 hover:text-foreground">
                 Speech
               </Link>{" "}
-              that can serve, and calls start on the first of{" "}
+              and{" "}
               <Link to="/admin/voice/calls" className="underline underline-offset-2 hover:text-foreground">
                 Live calls
               </Link>
-              . Choosing this clears the agent&apos;s own provider, voice and model choices.
+              . Choosing it clears the agent&apos;s own voice.
             </span>
           </span>
         </label>
       </RadioGroup>
-      {voice.fastVoice.on ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Fast voice is on, so this agent&apos;s calls run on OpenAI Realtime either way.
-        </p>
-      ) : null}
     </div>
   );
 }

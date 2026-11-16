@@ -8,6 +8,7 @@
  * - `view=page|agent`: the Voice Test page (the default) or the agent's Voice tab.
  * - `scenario=public|own-endpoint`: both providers on their public address (the default), or OpenAI connected with
  *   an endpoint of its own, which speaks replies there and takes no live call.
+ * - `fastVoice=1`: the agent with Fast voice on, its voice's source and picker folded under "Spoken replies".
  * - `theme=dark`.
  */
 /* eslint-disable react-refresh/only-export-components */
@@ -29,6 +30,7 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const view = params.get("view") === "agent" ? "agent" : "page";
 const ownEndpoint = params.get("scenario") === "own-endpoint";
+const fastVoice = params.get("fastVoice") === "1";
 document.documentElement.classList.toggle("dark", theme === "dark");
 
 /** The runtime's sentence for a connection with an endpoint of its own (connection.ts `liveCallEndpointRefusal`). */
@@ -57,7 +59,11 @@ gateway.request = async (method: string, request: Record<string, unknown> = {}) 
     case "voice.models":
       return reply(method, { revision: 1, providers: {} });
     case "voice.config.get":
-      return reply(method, { config: { ttsProvider: "openai", ttsVoiceId: "alloy", ttsVoiceName: "Alloy" }, voiceEnabled: true });
+      return reply(method, {
+        config: { ttsProvider: "openai", ttsVoiceId: "alloy", ttsVoiceName: "Alloy", ...(fastVoice ? { realtimeMode: true } : {}) },
+        ownVoice: true,
+        voiceEnabled: true,
+      });
     case "voice.provider.listVoices":
       return reply(method, { voices: request.provider === "openai" ? VOICES : [] });
     default:
