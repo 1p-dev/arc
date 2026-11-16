@@ -201,6 +201,8 @@ export function fastVoiceIdentity(agentName: string, withTools: boolean): string
  * What the voice is told of the chat's recent part it was given: that it is
  * only the recent part, to answer from it, and never to guess at the rest
  * (Frank, 2026-11-16: "it should know it's not got the whole conversation").
+ * A hand-off for an older part says it asks the agent about it, not that the
+ * voice will look through the chat history it was never given.
  */
 export function recentChatSection(context: RealtimeVoiceContext, agentName: string, withTools: boolean): string {
   const count = context.messages.length;
@@ -211,7 +213,7 @@ export function recentChatSection(context: RealtimeVoiceContext, agentName: stri
     .filter(Boolean)
     .join(" and ");
   const rest = withTools
-    ? `Anything older, or not in them, you do not know: never guess at it, ask ${agentName} with ask_agent.`
+    ? `Anything older, or not in them, you do not know: never guess at it, ask ${agentName} with ask_agent. For an earlier part of this chat, say so in words like "I'll ask ${agentName} about the earlier part", never that you will look through the chat history yourself.`
     : `Anything older, or not in them, you do not know: never guess at it, say ${agentName} can answer it in the chat.`;
   return [
     "## This chat so far",

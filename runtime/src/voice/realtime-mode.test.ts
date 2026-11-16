@@ -405,12 +405,16 @@ describe("what the Realtime session is told", () => {
       "Its assistant turns are what Ada said (or a voice on an earlier call), not your own words.",
     );
     expect(withTools).toContain("never guess at it, ask Ada with ask_agent");
+    // A hand-off for an older part asks the agent about it; the voice never says it will read the history itself.
+    expect(withTools).toContain(`in words like "I'll ask Ada about the earlier part"`);
+    expect(withTools).toContain("never that you will look through the chat history yourself");
     // The messages themselves are conversation items, not instructions.
     expect(withTools).not.toContain("Book the dentist");
 
     const one = recentChatSection({ messages: [{ role: "user", text: "Hi" }] }, "Ada", false);
     expect(one).toContain("You were given the last message of this chat, as the turns before this call.");
     expect(one).toContain("say Ada can answer it in the chat");
+    expect(one).not.toContain("I'll ask Ada");
 
     const none = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true });
     expect(none).not.toContain("## This chat so far");
