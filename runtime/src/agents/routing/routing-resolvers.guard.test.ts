@@ -131,7 +131,6 @@ const PICKING: Allowed = new Map([
   ["src/embeddings/probe.ts", "resolver: the embeddings' seam for its tests, which hands on its caller's use"],
   ["src/embeddings/ollama.ts", "on purpose: Ollama's own key, for the provider the embedding caller already chose"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
-  ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],
 ]);
 
 const JUDGING: Allowed = new Map([
