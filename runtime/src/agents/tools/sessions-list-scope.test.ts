@@ -243,12 +243,13 @@ describe("sessions_list lists the caller's own tree by default", () => {
   });
 
   // Test 2's measure: the check costs a small fraction of the old listing,
-  // and stays under about 2,000 tokens (4 characters a token, roughly).
+  // far under its 2,000-token aim (4 characters a token, roughly). Measured
+  // 2026-11-17: 835 characters against the instance's full 12,287.
   it("is compact: the management chat's check is a fraction of the full listing", async () => {
     const tree = text(await listFor(MGMT).tool.execute("t2", {}));
     const instance = text(await listFor(MGMT).tool.execute("t3", { scope: "instance", full: true }));
-    expect(tree.length).toBeLessThan(8_000);
-    expect(tree.length * 5).toBeLessThan(instance.length);
+    expect(tree.length).toBeLessThan(1_500);
+    expect(tree.length * 10).toBeLessThan(instance.length);
   });
 
   it("a session the catalogue files below the caller but the stored links place elsewhere is not listed", async () => {
