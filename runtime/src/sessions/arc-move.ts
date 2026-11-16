@@ -79,6 +79,8 @@ export type ArcMovePlan = {
   depth: number;
   /** A division the new manager comes to lead by this move. */
   founds?: string;
+  /** The label it takes, its position, when one is given (the operator's adopting). */
+  label?: string;
 };
 
 function refuse(status: ArcMoveRefusalStatus, error: string): ArcMoveRefusal {
@@ -171,5 +173,6 @@ export function movedRowPatch(plan: ArcMovePlan, rootKey: string): Partial<Sessi
     role: plan.role,
     spawnDepth: plan.depth,
     rootSessionKey: rootKey,
+    ...(plan.label ? { label: plan.label } : {}),
   };
 }

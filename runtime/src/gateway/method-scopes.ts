@@ -966,6 +966,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from an operator connection,
     // which the handler checks, so ADMIN like `routing.agentsMayAsk.set`.
     "arc.approve",
+    // The operator brings an existing chat into a division (sessions/arc-move-rpc.ts): operator-only in the
+    // handler as well, like `arc.approve`.
+    "arc.move",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",

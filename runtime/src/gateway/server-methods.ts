@@ -9,6 +9,7 @@ import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { createArcApprovalHandlers } from "../sessions/arc-approval-rpc.js";
+import { createArcMoveHandlers } from "../sessions/arc-move-rpc.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
@@ -214,6 +215,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPinsHandlers(),
   // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from their own connection.
   ...createArcApprovalHandlers(),
+  ...createArcMoveHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

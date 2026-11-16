@@ -79,6 +79,7 @@ const ADVERTISED = [
   "apikeys.setPreview",
   "apikeys.setSeatKeys",
   "arc.approve",
+  "arc.move",
   "browser.request",
   "channel.allow.list",
   "channel.allow.remove",

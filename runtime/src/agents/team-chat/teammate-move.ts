@@ -2,7 +2,7 @@ import { loadConfig } from "../../config/config.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { rebindHarnessSessionCredential } from "../../mcp-server/harness-session/credential.js";
-import { moveArcSession, runArcMoveSerially } from "../../sessions/arc-move-store.js";
+import { moveArcSession, runArcMoveSerially, type ArcMoveDone } from "../../sessions/arc-move-store.js";
 import type { ArcMovePlan } from "../../sessions/arc-move.js";
 import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
@@ -153,30 +153,44 @@ export async function runTeammateMove(
     if (!moved.ok) {
       return { status: moved.status, error: moved.error };
     }
-    const { plan, below } = moved.done;
-    const placeChanged = plan.from.manager !== plan.to.manager || plan.from.division !== plan.to.division;
-    repointSubagentRunsToManager(sessionKey, underKey);
-    rebindHarnessSessionCredential(sessionKey, underKey);
-    const entry = loadSessionEntry(sessionKey).entry;
-    if (placeChanged) {
-      await appendSystemEntryInSessionLane({
-        sessionKey,
-        type: "arc-moved",
-        text: movedNoticeText(plan, loadSessionEntry(underKey).entry?.label?.trim() || undefined),
-        idempotencyKey: `arc-moved:${idempotencyKey}`,
-      });
-    }
-    return {
-      status: "moved",
-      sessionKey,
-      from: plan.from,
-      to: plan.to,
-      below: below.length,
-      running: Boolean(
-        (entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)) || isSubagentSessionRunActive(sessionKey),
-      ),
-    };
+    return await followArcMove(moved.done, idempotencyKey);
   });
+}
+
+/**
+ * What follows a move's write outside the session store, for a move and for
+ * the operator's adopting alike: the registry's runs go to the new manager, a
+ * coding harness's credential is minted again for it, and the session is told
+ * once. Answers the move's result.
+ */
+export async function followArcMove(
+  done: ArcMoveDone,
+  idempotencyKey: string,
+): Promise<Extract<TeammateMoveResult, { status: "moved" }>> {
+  const { plan, below } = done;
+  const { sessionKey } = plan;
+  const managerKey = plan.to.manager;
+  repointSubagentRunsToManager(sessionKey, managerKey);
+  rebindHarnessSessionCredential(sessionKey, managerKey);
+  if (plan.from.manager !== managerKey || plan.from.division !== plan.to.division) {
+    await appendSystemEntryInSessionLane({
+      sessionKey,
+      type: "arc-moved",
+      text: movedNoticeText(plan, loadSessionEntry(managerKey).entry?.label?.trim() || undefined),
+      idempotencyKey: `arc-moved:${idempotencyKey}`,
+    });
+  }
+  const entry = loadSessionEntry(sessionKey).entry;
+  return {
+    status: "moved",
+    sessionKey,
+    from: plan.from,
+    to: plan.to,
+    below: below.length,
+    running: Boolean(
+      (entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)) || isSubagentSessionRunActive(sessionKey),
+    ),
+  };
 }
 
 /**
