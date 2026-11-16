@@ -617,7 +617,7 @@ describe("runReplyAgent fallback promotion", () => {
       totalTokens: 1,
       compactionCount: 0,
     };
-    const sessionStore: Record<string, Record<string, unknown>> = { [sessionKey]: sessionEntry };
+    const sessionStore: Record<string, typeof sessionEntry> = { [sessionKey]: sessionEntry };
 
     await runReplyAgent({
       commandBody: "hello",
