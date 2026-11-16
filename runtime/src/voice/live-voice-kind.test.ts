@@ -183,13 +183,21 @@ describe("an xAI key never allowed for live calls, with its row allowed", () => 
   const allowed = sources({ routable: ["xai"], notRoutable: [], allowed: ["xai"] }, ["xai"]);
 
   it("never starts a call on xAI by itself, and does once the key is allowed for live calls", () => {
-    const held = liveVoiceKindOrder({ sources: allowed, connected: ["xai", "openai"], authStore: xaiStore("not_routable") });
+    const held = liveVoiceKindOrder({
+      sources: allowed,
+      connected: ["xai", "openai"],
+      authStore: xaiStore("not_routable"),
+    });
     expect(chooseLiveVoiceProvider(held)).toBe("openai");
     expect(held.notRoutable.find((state) => state.row.key === "xai")).toMatchObject({
       needsOk: true,
       needsOkAccount: "xai:api-key",
     });
-    const placed = liveVoiceKindOrder({ sources: allowed, connected: ["xai", "openai"], authStore: xaiStore("routable") });
+    const placed = liveVoiceKindOrder({
+      sources: allowed,
+      connected: ["xai", "openai"],
+      authStore: xaiStore("routable"),
+    });
     expect(chooseLiveVoiceProvider(placed)).toBe("xai");
     expect(liveVoiceRowAllowed(placed, "xai")).toBe(true);
   });
