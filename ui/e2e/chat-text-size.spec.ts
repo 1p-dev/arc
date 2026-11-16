@@ -9,6 +9,8 @@
  *   the reply's or the operator's own text, which SmartText marks) keeps its size, the input's buttons and the chat's
  *   controls keep their boxes, the input's frame grows by no more than a line's extra leading, and nothing runs off
  *   the side.
+ * - The working line (the progress line's words and spinner) reads at 7/8 of the reply's size, 12.25, 14 and 15.75px, its
+ *   spinner at the reply's size, as the line's own classes draw it.
  * - The size chosen in Chat settings › All chats › Display shows at once, behind the modal, and is kept: a reload
  *   paints it from the first frame.
  * - The Help panel beside a page (Frank, 2026-11-15: "the admin chat doesnt respect the font size settings from
@@ -54,6 +56,8 @@ type Measures = {
   footer: number | null;
   /** A card's prose and a card's 15px text in a message, outside the marked text. */
   card: { prose: number; literal: number };
+  /** The working line as ProgressLine draws it (its real classes): the words' size and the spinner's box. */
+  line: { text: number; spinner: number };
   inputFrame: { width: number; height: number };
   inputButton: { width: number; height: number } | null;
   controls: { width: number; height: number };
@@ -77,6 +81,17 @@ function measure(page: Page): Promise<Measures> {
     document.querySelector("[data-message-id]")?.appendChild(probe);
     const card = { prose: px(probe.querySelector("p")), literal: px(probe.querySelector(".text-\\[15px\\]")) };
     probe.remove();
+    // The working line, built from ProgressLine's own classes and put in a message for the measure.
+    const lineProbe = document.createElement("div");
+    lineProbe.innerHTML =
+      '<div class="progress-line flex items-center gap-2 font-mono text-sm"><span class="progress-line__spinner inline-flex">' +
+      '<svg class="h-4 w-4" viewBox="0 0 24 24"></svg></span><span>Reading a file</span></div>';
+    document.querySelector("[data-message-id]")?.appendChild(lineProbe);
+    const line = {
+      text: px(lineProbe.querySelector(".progress-line")),
+      spinner: lineProbe.querySelector("svg")?.getBoundingClientRect().width ?? NaN,
+    };
+    lineProbe.remove();
     const input = document.querySelector("[data-thread-composer-area] textarea");
     const frame = document.querySelector("[data-thread-composer-area] .composer-root");
     const button = document.querySelector("[data-thread-composer-area] [data-composer-controls] button");
@@ -87,6 +102,7 @@ function measure(page: Page): Promise<Measures> {
       input: px(input),
       footer: document.querySelector(".footer-meta") ? px(document.querySelector(".footer-meta")) : null,
       card,
+      line,
       inputFrame: size(frame) ?? { width: 0, height: 0 },
       inputButton: size(button),
       controls: size(document.querySelector("[data-testid=chat-header-controls]")) ?? { width: 0, height: 0 },
@@ -113,6 +129,9 @@ function expectSizes(seen: Record<Size, Measures>): void {
     expect(at.operator, `${size}: the operator's text`).toBe(OPERATOR_PX[size]);
     expect(at.input, `${size}: the chat input's text`).toBe(REPLY_PX[size]);
     expect(at.overflowsSideways, `${size}: nothing runs off the side`).toBe(false);
+    // Frank, 2026-11-16: the working line follows the setting, a step under the reply (7/8), its spinner one reply high.
+    expect(at.line.text, `${size}: the working line's words`).toBe(REPLY_PX[size] * 0.875);
+    expect(at.line.spinner, `${size}: the working line's spinner`).toBe(REPLY_PX[size]);
   }
 }
 
@@ -190,6 +209,8 @@ type HelpMeasures = {
   operator: number;
   input: number;
   title: number;
+  /** The working line, drawn from ProgressLine's classes inside the panel's conversation. */
+  line: number;
   /** The words of the reply measured, so a check can tell the conversation's reply from the opening line. */
   replyText: string;
   /** The operator's words as the bubble shows them, the panel's hidden site-context marker taken off. */
@@ -202,7 +223,14 @@ function measureHelp(page: Page): Promise<HelpMeasures> {
     const px = (element: Element | null | undefined) => (element ? parseFloat(getComputedStyle(element).fontSize) : NaN);
     const reply = panel?.querySelector('[data-chat-text-part="reply"] .prose p');
     const operator = panel?.querySelector('[data-chat-text-part="operator"] .prose p');
+    const lineProbe = document.createElement("div");
+    lineProbe.className = "progress-line font-mono text-sm";
+    lineProbe.textContent = "Reading a file";
+    panel?.querySelector("[data-message-id]")?.appendChild(lineProbe);
+    const line = px(lineProbe);
+    lineProbe.remove();
     return {
+      line,
       root: document.documentElement.getAttribute("data-chat-text"),
       reply: px(reply),
       replyText: reply?.textContent ?? "",
@@ -229,6 +257,7 @@ test.describe("the Help panel beside a page", () => {
       expect(at.operatorText, `${size}: the operator's question, as sent from a page`).toBe("What does the fallback chain on this page do?");
       expect(at.operator, `${size}: the operator's text in the panel`).toBe(OPERATOR_PX[size]);
       expect(at.input, `${size}: the panel's input`).toBe(REPLY_PX[size]);
+      expect(at.line, `${size}: the panel's working line`).toBe(REPLY_PX[size] * 0.875);
       expect(at.title, `${size}: the panel's title keeps its size`).toBe(14);
     }
   });

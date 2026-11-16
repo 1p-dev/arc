@@ -2951,8 +2951,9 @@ html[data-presentation="sidebar"] {
  * container in em, so paragraphs, lists, quotes, tables and code blocks follow.
  * Small takes the type scale's 14px step for a reply and Large 18px, between the
  * scale's 16 and its 20px page headings; the operator's 15px moves with them, to
- * 13 and 17. Unmarked, nothing moves: names, times, footers, a reply's steps and
- * reasoning, every card (a teammate's message, a system event, a todo list, the
+ * 13 and 17. The working line (the progress line and its spinner) follows at 7/8
+ * of the reply's size, as it reads at Default. Unmarked, nothing moves: names,
+ * times, footers, a reply's logged steps and reasoning, every card (a teammate's message, a system event, a todo list, the
  * compaction card, ui-cards), the input's frame and buttons and the controls
  * beside it. The modal's sample carries the "reply" mark too.
  *
@@ -3002,4 +3003,19 @@ html[data-presentation="sidebar"] {
 :root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] textarea {
   font-size: var(--chat-text-reply);
   line-height: 1.5;
+}
+
+/* The working line: the progress line's words and spinner, and the waiting and
+   stuck lines beside it. They read a step under the reply (text-sm, 14px, at
+   the reply's 16px; operator ruling 2026-09-05), so they keep that ratio, 7/8
+   of the reply's size, and the spinner is one reply's size, as its h-4 w-4 is
+   at Default. The line's slot (30px) holds the Large size. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) .progress-line,
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-reply-stuck],
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-remote-reply-waiting] {
+  font-size: calc(var(--chat-text-reply) * 0.875);
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) .progress-line__spinner > svg {
+  width: var(--chat-text-reply);
+  height: var(--chat-text-reply);
 }
