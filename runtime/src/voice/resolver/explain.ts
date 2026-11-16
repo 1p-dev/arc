@@ -38,8 +38,8 @@ export type AgentVoiceExplanation = {
     listensWith: { provider?: string; model?: string; decidedBy: VoiceLevel };
     /** `voice` absent: the provider's default voice. */
     speaksWith: { provider?: string; model?: string; voice?: string; decidedBy: VoiceLevel };
-    /** Present when Fast voice runs the call on OpenAI Realtime. */
-    fastVoice?: { provider: "openai"; model?: string; voice: string };
+    /** The realtime model a call runs on: OpenAI's, or xAI's on a voice-bot that runs it. */
+    fastVoice?: { provider: string; model?: string; voice: string };
   };
   /** Spoken replies: the provider, and the voice it speaks them with. */
   speech: { decidedBy: VoiceLevel; provider?: string; voice?: string };
@@ -156,7 +156,11 @@ export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): Agen
   const speaking = stepOf(call, "speaking");
   const conversing = stepOf(call, "conversing");
   const fastVoice: AgentVoiceExplanation["call"]["fastVoice"] = conversing?.voice
-    ? { provider: FAST_VOICE_PROVIDER, ...optional("model", conversing.model), voice: conversing.voice }
+    ? {
+        provider: conversing.candidates?.[0]?.provider || FAST_VOICE_PROVIDER,
+        ...optional("model", conversing.model),
+        voice: conversing.voice,
+      }
     : undefined;
   return {
     agentId,

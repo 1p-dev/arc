@@ -58,7 +58,7 @@ export type CallRouteQuestion = {
    * The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime, and who chose
    * realtime: the agent's own call mode (`fast-voice`, the default) or the installation's (`config`).
    */
-  realtime?: { model: string; voice: string; decidedBy?: "fast-voice" | "config" };
+  realtime?: { provider?: string; model: string; voice: string; decidedBy?: "fast-voice" | "config" };
   agentVoice: AgentVoiceConfig | null | undefined;
   /** The voice providers whose connection can serve voice now. */
   connected: readonly string[];
@@ -106,7 +106,7 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
       : inferListeningProvider(agentVoice, question.connected, deps.cfg);
   // A reconnect stays on the providers its call started on: the lists are read for a new call only.
   const chosen = chooseCallProviders({
-    ...(realtime ? { realtime: realtime.decidedBy ?? "fast-voice" } : {}),
+    ...(realtime ? { realtime: realtime.decidedBy ?? "fast-voice", realtimeProvider: realtime.provider } : {}),
     request: { sttProvider: request.sttProvider, ttsProvider: request.ttsProvider },
     agentVoice,
     call,
@@ -305,13 +305,20 @@ export function resolveNewChatCall(
   question: Pick<CallRouteQuestion, "agentId" | "agentVoice" | "connected">,
   deps: CallRouteDeps,
 ): CallRoute {
-  const realtime = realtimeCallChoice(deps.cfg, question.agentVoice, question.connected);
+  const realtime = realtimeCallChoice(deps.cfg, question.agentVoice, question.connected, undefined, deps.supports);
   return resolveCallRoute(
     {
       ...question,
       request: {},
       ...(realtime
-        ? { realtime: { model: realtime.model, voice: realtime.voice, decidedBy: realtime.decidedBy } }
+        ? {
+            realtime: {
+              provider: realtime.provider,
+              model: realtime.model,
+              voice: realtime.voice,
+              decidedBy: realtime.decidedBy,
+            },
+          }
         : {}),
     },
     deps,

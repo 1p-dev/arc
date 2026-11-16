@@ -25,6 +25,7 @@ import {
 } from "../agents/prompt-config/instruction-files.js";
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
+import type { VoiceBotSupports } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
 import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
@@ -38,6 +39,8 @@ import { realtimeCallChoice } from "./resolver/realtime.js";
 
 /** What a fast-voice call's Realtime session is given. */
 export type RealtimeVoiceSession = {
+  /** The provider the realtime model runs on: OpenAI, or xAI on a voice-bot that runs it (resolver/realtime.ts). */
+  provider: string;
   model: string;
   voice: string;
   /** Who chose realtime: the agent's own call mode (`fast-voice`) or the installation's (`config`). */
@@ -441,9 +444,17 @@ export async function resolveRealtimeVoiceSession(params: {
   endCallSupported?: boolean;
   /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
+  /** What the connected voice bot announced: which providers' realtime models it runs. Absent, OpenAI's alone. */
+  supports?: VoiceBotSupports;
 }): Promise<RealtimeVoiceSession | undefined> {
-  // Whether the call runs realtime, and on which model and voice, is the voice resolver's (resolver/realtime.ts).
-  const choice = realtimeCallChoice(loadConfig(), params.agentVoice, params.connectedProviders);
+  // Whether the call runs realtime, and on which provider, model and voice, is the voice resolver's (resolver/realtime.ts).
+  const choice = realtimeCallChoice(
+    loadConfig(),
+    params.agentVoice,
+    params.connectedProviders,
+    undefined,
+    params.supports,
+  );
   if (!choice) {
     return undefined;
   }
@@ -454,6 +465,7 @@ export async function resolveRealtimeVoiceSession(params: {
     contextSupported && params.readRecentChat ? await params.readRecentChat().catch(() => undefined) : undefined;
   const context = recentChat ? buildRealtimeVoiceContext(recentChat) : undefined;
   return {
+    provider: choice.provider,
     model: choice.model,
     voice: choice.voice,
     decidedBy: choice.decidedBy,

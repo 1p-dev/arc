@@ -36,6 +36,8 @@ from pipecat.services.openai.realtime.llm import (
     OpenAIRealtimeLLMSettings,
 )
 from pipecat.services.openai.realtime import events as realtime_events
+from pipecat.services.xai.realtime import events as grok_events
+from pipecat.services.xai.realtime.llm import GrokRealtimeLLMService
 from pipecat.services.xai.stt import XAISTTService
 from pipecat.services.xai.tts import XAITTSService
 from pipecat.transcriptions.language import Language
@@ -627,8 +629,13 @@ def realtime_instructions(session: SessionDescriptor, language_label: str) -> st
     return text
 
 
-class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
-    """OpenAI Realtime for a Fast voice call: its session set once, and its tool results answered.
+class _FastChatRealtimeMixin:
+    """A realtime call's own behaviour on any provider's realtime service: its session set once, and its tool results answered.
+
+    Shared by OpenAI Realtime (FastVoiceRealtimeLLMService) and xAI's
+    (FastVoiceGrokRealtimeLLMService): Pipecat builds both alike, with the
+    same session, conversation-item and response handling, so what follows
+    holds on either. ``_events`` is the provider's own event module.
 
     **One session update per connection.** The call's pipeline runs no
     context aggregator, so the service holds no context until a tool's result
@@ -654,12 +661,6 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
     keepalive pong is never read, and some 20 to 50 s later the socket closes
     with every audio send queued behind it failing. `connection_ended` says
     the connection is done, and the bot ends the call at once on it.
-
-    **The caller's line as it grows.** OpenAI sends the caller's transcript
-    in pieces (`input_audio_transcription.delta`), and Pipecat passes each
-    piece on as an interim transcript, which the browser's orb shows in
-    place of the last: so it showed fragments. Each interim transcript here
-    carries the line so far for its item, until the item's completed one.
 
     **The chat so far.** A call started in a chat that has turns is given
     its recent part (`realtime_context`), and each connection replays it as
@@ -703,18 +704,19 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
         await super()._handle_evt_session_updated(evt)
         await self._replay_chat_context()
 
-    def _chat_context_items(self) -> list[realtime_events.ConversationItem]:
+    def _chat_context_items(self) -> list[Any]:
         context = self._chat_context
         if context is None:
             return []
-        items: list[realtime_events.ConversationItem] = []
+        events = self._events
+        items: list[Any] = []
         if context.summary:
             items.append(
-                realtime_events.ConversationItem(
+                events.ConversationItem(
                     type="message",
                     role="system",
                     content=[
-                        realtime_events.ItemContent(
+                        events.ItemContent(
                             type="input_text", text=f"A summary of the earlier part of this chat: {context.summary}"
                         )
                     ],
@@ -722,11 +724,11 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
             )
         for message in context.messages:
             items.append(
-                realtime_events.ConversationItem(
+                events.ConversationItem(
                     type="message",
                     role="user" if message.role == "user" else "assistant",
                     content=[
-                        realtime_events.ItemContent(
+                        events.ItemContent(
                             type="input_text" if message.role == "user" else "output_text", text=message.text
                         )
                     ],
@@ -742,28 +744,13 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
         for item in items:
             self.context_item_ids.add(item.id)
             self._messages_added_manually[item.id] = True
-            await self.send_client_event(realtime_events.ConversationItemCreateEvent(item=item))
+            await self.send_client_event(self._events.ConversationItemCreateEvent(item=item))
         # Counts only: the items are the chat's text.
         logger.info(
             "fast voice: gave the call %d of its chat's messages%s",
             len(self._chat_context.messages),
             " and its summary" if self._chat_context.summary else "",
         )
-
-    async def _handle_evt_input_audio_transcription_delta(self, evt):
-        item_id = getattr(evt, "item_id", None) or ""
-        line = self._caller_lines.pop(item_id, "") + (evt.delta or "")
-        self._caller_lines[item_id] = line
-        while len(self._caller_lines) > self._CALLER_LINES_KEPT:
-            self._caller_lines.pop(next(iter(self._caller_lines)))
-        await self.push_frame(
-            InterimTranscriptionFrame(line, "", time_now_iso8601(), result=evt),
-            direction=FrameDirection.UPSTREAM,
-        )
-
-    async def handle_evt_input_audio_transcription_completed(self, evt):
-        self._caller_lines.pop(getattr(evt, "item_id", None) or "", None)
-        await super().handle_evt_input_audio_transcription_completed(evt)
 
     async def _handle_evt_error(self, evt):
         # Pipecat's receive loop returns after this: nothing more is read on
@@ -820,7 +807,108 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
         return True
 
 
+class FastVoiceRealtimeLLMService(_FastChatRealtimeMixin, OpenAIRealtimeLLMService):
+    """OpenAI Realtime for a realtime call (_FastChatRealtimeMixin), and the caller's line as it grows.
+
+    OpenAI sends the caller's transcript in pieces
+    (`input_audio_transcription.delta`), and Pipecat passes each piece on as
+    an interim transcript, which the browser's orb shows in place of the last:
+    so it showed fragments. Each interim transcript here carries the line so
+    far for its item, until the item's completed one.
+    """
+
+    _events = realtime_events
+
+    async def _handle_evt_input_audio_transcription_delta(self, evt):
+        item_id = getattr(evt, "item_id", None) or ""
+        line = self._caller_lines.pop(item_id, "") + (evt.delta or "")
+        self._caller_lines[item_id] = line
+        while len(self._caller_lines) > self._CALLER_LINES_KEPT:
+            self._caller_lines.pop(next(iter(self._caller_lines)))
+        await self.push_frame(
+            InterimTranscriptionFrame(line, "", time_now_iso8601(), result=evt),
+            direction=FrameDirection.UPSTREAM,
+        )
+
+    async def handle_evt_input_audio_transcription_completed(self, evt):
+        self._caller_lines.pop(getattr(evt, "item_id", None) or "", None)
+        await super().handle_evt_input_audio_transcription_completed(evt)
+
+
+class FastVoiceGrokRealtimeLLMService(_FastChatRealtimeMixin, GrokRealtimeLLMService):
+    """xAI's realtime voice model (Grok's realtime API) for a realtime call: the same call as on OpenAI.
+
+    Pipecat's GrokRealtimeLLMService keeps OpenAI's shape (session update,
+    conversation items, function call outputs, responses), so the shared
+    behaviour holds unchanged. Its caller transcript is cumulative already
+    (`input_audio_transcription.updated`), so nothing is pieced together here.
+    """
+
+    _events = grok_events
+
+
+FAST_CHAT_REALTIME_SERVICES = (FastVoiceRealtimeLLMService, FastVoiceGrokRealtimeLLMService)
+
+
+REALTIME_LANGUAGE_LABELS = {
+    "en": "English",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "nl": "Dutch",
+}
+
+# xAI's realtime model and voice when the session names none: the catalogue's
+# default for realtime voice, and the voice its realtime API starts with.
+XAI_REALTIME_DEFAULT_MODEL = "grok-voice-think-fast-2.0"
+XAI_REALTIME_DEFAULT_VOICE = "eve"
+# The transcription model that streams the caller's line (input_audio_transcription.updated).
+XAI_REALTIME_TRANSCRIPTION_MODEL = "grok-transcribe"
+
+
 def build_realtime_service(
+    session: SessionDescriptor, config: AppConfig, *, tools: ToolsSchema | None = None
+) -> FastVoiceRealtimeLLMService | FastVoiceGrokRealtimeLLMService:
+    """The call's realtime service: its provider's, both directions being that provider (OpenAI or xAI)."""
+    if (session.stt_provider or "").strip().lower() == "xai":
+        return build_grok_realtime_service(session, config, tools=tools)
+    return build_openai_realtime_service(session, config, tools=tools)
+
+
+def build_grok_realtime_service(
+    session: SessionDescriptor, config: AppConfig, *, tools: ToolsSchema | None = None
+) -> FastVoiceGrokRealtimeLLMService:
+    """xAI's realtime voice model (wss://api.x.ai/v1/realtime) on the call's xAI key, with its tools and chat."""
+    validate_voice_session_configuration(session, config)
+    api_key = session.stt_api_key or session.tts_api_key  # secret-scan-ok: the call's key passed on, no literal
+    language = realtime_transcription_language(session.stt_language)
+    session_properties = grok_events.SessionProperties(
+        instructions=realtime_instructions(session, REALTIME_LANGUAGE_LABELS.get(language, "English")),
+        voice=(session.realtime_voice or XAI_REALTIME_DEFAULT_VOICE).strip().lower(),
+        turn_detection=grok_events.TurnDetection(type="server_vad"),
+        audio=grok_events.AudioConfiguration(
+            input=grok_events.AudioInput(
+                transcription=grok_events.InputAudioTranscription(
+                    model=XAI_REALTIME_TRANSCRIPTION_MODEL,
+                    language_hint=language,
+                )
+            )
+        ),
+        **({"tools": tools} if tools else {}),
+    )
+    return FastVoiceGrokRealtimeLLMService(
+        api_key=api_key,
+        settings=GrokRealtimeLLMService.Settings(
+            model=(session.realtime_model or XAI_REALTIME_DEFAULT_MODEL).strip(),
+            session_properties=session_properties,
+        ),
+        chat_context=session.realtime_context,
+    )
+
+
+def build_openai_realtime_service(
     session: SessionDescriptor, config: AppConfig, *, tools: ToolsSchema | None = None
 ) -> FastVoiceRealtimeLLMService:
     """Single unified audio-in/audio-out OpenAI Realtime API path.
@@ -843,16 +931,7 @@ def build_realtime_service(
     voice = session.realtime_voice or session.tts_voice_id or "alloy"
     language = realtime_transcription_language(session.stt_language)
 
-    language_label_map = {
-        "en": "English",
-        "fr": "French",
-        "de": "German",
-        "es": "Spanish",
-        "it": "Italian",
-        "pt": "Portuguese",
-        "nl": "Dutch",
-    }
-    language_label = language_label_map.get(language, "English")
+    language_label = REALTIME_LANGUAGE_LABELS.get(language, "English")
 
     # Server-side turn detection: semantic_vad gives ChatGPT-like
     # "knows when you're done speaking" behavior.

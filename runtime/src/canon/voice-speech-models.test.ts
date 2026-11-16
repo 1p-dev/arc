@@ -30,6 +30,7 @@ import {
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
+  VOICE_TUNNEL_CAPABILITY_REALTIME_XAI,
   VOICE_TUNNEL_CAPABILITY_VOICE_RESUME,
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
@@ -232,6 +233,13 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_FAST_VOICE_END_CALL = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_END_CALL[^)]*\)$/m);
     expect(voiceBot("fast_voice_tools.py")).toContain('END_CALL = "end_call"');
+  });
+
+  it("is the capability the voice-bot announces when it runs a realtime call on xAI", () => {
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_REALTIME_XAI = "${VOICE_TUNNEL_CAPABILITY_REALTIME_XAI}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_REALTIME_XAI[^)]*\)$/m);
   });
 
   it("is the capability the voice-bot announces when it asks for a cut-off reply's rest itself and speaks it", () => {

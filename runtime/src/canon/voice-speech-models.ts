@@ -73,11 +73,43 @@ export const HOUSE_SPEECH_VOICES: Readonly<Record<string, string>> = {
 export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai", "xai"];
 
 /**
- * The provider a Fast voice call runs on, both ways: OpenAI Realtime, the
- * voice-bot's FastVoiceRealtimeLLMService. Another call provider's realtime
- * model is never one a call runs on.
+ * The provider a realtime call runs on when nothing else decides: OpenAI
+ * Realtime, the one every voice-bot that runs realtime calls at all builds.
+ * Another provider's realtime rows join the Realtime list only on a voice-bot
+ * that announces it runs them (`REALTIME_PROVIDER_CAPABILITY`).
  */
 export const FAST_VOICE_PROVIDER = "openai";
+
+/**
+ * The tunnel capability a voice-bot announces when it runs a realtime call on
+ * xAI's speech-to-speech model (Grok's realtime API, Pipecat's
+ * GrokRealtimeLLMService), with the same tools, opening, chat context and
+ * end_call as on OpenAI.
+ */
+export const VOICE_TUNNEL_CAPABILITY_REALTIME_XAI = "realtime-xai-v1";
+
+/**
+ * The providers a realtime call can run on, each with the capability a
+ * voice-bot must announce to run it; undefined is OpenAI's, which every
+ * voice-bot that runs realtime calls builds.
+ */
+export const REALTIME_PROVIDER_CAPABILITY: Readonly<Record<string, string | undefined>> = {
+  [FAST_VOICE_PROVIDER]: undefined,
+  xai: VOICE_TUNNEL_CAPABILITY_REALTIME_XAI,
+};
+
+/** A realtime provider's own default voice: OpenAI's `marin`, and xAI's `eve`, the one its realtime API starts with. */
+export const REALTIME_DEFAULT_VOICE: Readonly<Record<string, string>> = {
+  [FAST_VOICE_PROVIDER]: OPENAI_REALTIME_DEFAULT_VOICE,
+  xai: "eve",
+};
+
+/** The realtime providers the connected voice-bot can run a call on, OpenAI first. */
+export function realtimeCallProviders(supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES): string[] {
+  return Object.entries(REALTIME_PROVIDER_CAPABILITY)
+    .filter(([, capability]) => capability === undefined || supports(capability))
+    .map(([provider]) => provider);
+}
 
 /**
  * The tunnel capability a voice-bot announces (`auth_ok`'s `capabilities`)

@@ -10,6 +10,8 @@ VOICE_TERMINAL_CLOSE_CODE = 4003
 # The providers build_stt_service and build_tts_service build (providers.py);
 # the runtime's VOICE_CALL_PROVIDERS, pinned by voice-speech-models.test.ts.
 _SUPPORTED_PROVIDERS = frozenset({"elevenlabs", "openai", "xai"})
+# The providers a realtime call can run on (providers.build_realtime_service).
+_REALTIME_PROVIDERS = frozenset({"openai", "xai"})
 _ELEVENLABS_MODEL_PREFIXES = ("eleven_", "scribe_")
 _OPENAI_MODEL_PREFIXES = ("gpt-", "whisper-")
 _XAI_MODEL_PREFIXES = ("grok-",)
@@ -430,23 +432,30 @@ def validate_voice_session_configuration(session: Any, config: Any) -> None:
     _validate_model_provider("tts", tts_provider, getattr(session, "tts_model", ""))
 
     if getattr(session, "realtime_mode", False):
-        if stt_provider != "openai" or tts_provider != "openai":
+        # A realtime call runs on one provider both ways: OpenAI's Realtime, or
+        # xAI's (wire.CAPABILITY_REALTIME_XAI).
+        realtime_provider = stt_provider if stt_provider in _REALTIME_PROVIDERS else "openai"
+        if stt_provider != tts_provider or stt_provider not in _REALTIME_PROVIDERS:
             raise _configuration_failure(
                 code="voice_realtime_provider_mismatch",
-                message="OpenAI Realtime voice requires both speech providers to be OpenAI.",
-                provider="openai",
+                message="A realtime voice call needs both speech directions on one realtime provider (OpenAI or xAI).",
+                provider=realtime_provider,
                 action="selection",
             )
+        label = _provider_label(realtime_provider)
         if not (
-            _configured_key(session, config, "stt", "openai")
-            or _configured_key(session, config, "tts", "openai")
+            _configured_key(session, config, "stt", realtime_provider)
+            or _configured_key(session, config, "tts", realtime_provider)
         ):
             raise _configuration_failure(
                 code="voice_provider_missing_credential",
-                message="OpenAI is not connected for this realtime voice call.",
-                provider="openai",
+                message=f"{label} is not connected for this realtime voice call.",
+                provider=realtime_provider,
                 action="connect",
             )
+        if realtime_provider == "xai":
+            # xAI takes its built-in voices and an account's custom voice ids alike.
+            return
         realtime_voice = (
             getattr(session, "realtime_voice", None)
             or getattr(session, "tts_voice_id", None)

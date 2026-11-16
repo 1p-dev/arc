@@ -2,8 +2,10 @@ import type { KindOrder } from "../../agents/routing/kind-resolver.js";
 import { splitKindKey } from "../../agents/routing/kind-sources.js";
 import {
   FAST_VOICE_PROVIDER,
-  OPENAI_REALTIME_DEFAULT_VOICE,
+  NO_VOICE_BOT_CAPABILITIES,
+  REALTIME_DEFAULT_VOICE,
   realtimeVoicesFor,
+  type VoiceBotSupports,
 } from "../../canon/voice-speech-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentVoiceConfig } from "../config.js";
@@ -17,11 +19,16 @@ import { realtimeKindOrder } from "../realtime-kind.js";
  * installation's the operator's, so either is the operator's choice under the billing consent guard (Frank,
  * 2026-11-16): the call runs on the row's connection as named.
  *
+ * Which row: the Realtime list's first that can serve, except that an agent whose own voice is on a provider with a
+ * row that can serve runs on that provider's row (its own voice outranks the lists, as on a chained call). The rows
+ * are those of the providers the connected voice-bot runs realtime on (`realtimeCallProviders`).
+ *
  * Read once, when a call starts; realtime-mode.ts builds the session it then runs (instructions, tools, opening,
  * context) from this choice.
  */
 export type RealtimeCallChoice = {
-  provider: typeof FAST_VOICE_PROVIDER;
+  /** The provider the row is on: OpenAI, or xAI on a voice-bot that runs it. */
+  provider: string;
   model: string;
   voice: string;
   /** The agent's own call mode (`fast-voice`) or the installation's default (`config`). */
@@ -64,47 +71,53 @@ export function realtimeVoiceEnabled(
 }
 
 /**
- * The agent's own OpenAI voice when the catalogue's Realtime model speaks it,
- * else the default voice, else (should the model's row not list the default)
- * the row's first voice.
+ * The agent's own voice on `provider` when the catalogue's Realtime model there speaks it, else the provider's
+ * default voice (`REALTIME_DEFAULT_VOICE`), else (should the model's row not list the default) the row's first voice.
  */
-export function realtimeVoiceFor(agentVoice: AgentVoiceConfig | null | undefined): string {
-  const voices = realtimeVoicesFor(FAST_VOICE_PROVIDER) ?? [];
-  const voice =
-    agentVoice?.ttsProvider === FAST_VOICE_PROVIDER ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
+export function realtimeVoiceFor(
+  agentVoice: AgentVoiceConfig | null | undefined,
+  provider: string = FAST_VOICE_PROVIDER,
+): string {
+  const voices = realtimeVoicesFor(provider) ?? [];
+  const voice = agentVoice?.ttsProvider === provider ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
   if (voice && voices.includes(voice)) {
     return voice;
   }
-  return voices.length === 0 || voices.includes(OPENAI_REALTIME_DEFAULT_VOICE)
-    ? OPENAI_REALTIME_DEFAULT_VOICE
-    : voices[0];
+  const fallback = REALTIME_DEFAULT_VOICE[provider] ?? REALTIME_DEFAULT_VOICE[FAST_VOICE_PROVIDER];
+  return voices.length === 0 || voices.includes(fallback) ? fallback : voices[0];
 }
 
 /**
  * The realtime model, provider and voice a call on this agent runs on, or undefined when it runs chained: its call
  * mode is realtime (the agent's, else the installation's) and the Realtime list has a row that can serve (its first,
- * fixed for the call). `decidedBy` is the agent's own mode (`fast-voice`, the level the pages name) or the
- * installation's (`config`).
+ * fixed for the call; the agent's own voice provider's row first when it has one). `decidedBy` is the agent's own
+ * mode (`fast-voice`, the level the pages name) or the installation's (`config`). `supports` is what the connected
+ * voice-bot announced: which providers' rows it can run.
  */
 export function realtimeCallChoice(
   cfg: PlayerOneConfig | undefined,
   agentVoice: AgentVoiceConfig | null | undefined,
   connectedProviders: readonly string[],
-  order: (connected: readonly string[]) => KindOrder = (connected) => realtimeKindOrder({ cfg, connected }),
+  order?: (connected: readonly string[]) => KindOrder,
+  supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
 ): RealtimeCallChoice | undefined {
   const mode = callModeOf(cfg, agentVoice);
   if (mode.mode !== "realtime") {
     return undefined;
   }
-  const row = order(connectedProviders).candidates[0];
+  const candidates = (order ?? ((connected) => realtimeKindOrder({ cfg, connected, supports })))(
+    connectedProviders,
+  ).candidates;
+  const own = agentVoice?.ttsProvider?.trim().toLowerCase();
+  const row = (own ? candidates.find((candidate) => candidate.provider === own) : undefined) ?? candidates[0];
   const split = row ? splitKindKey(row.key) : undefined;
   if (!split) {
     return undefined;
   }
   return {
-    provider: FAST_VOICE_PROVIDER,
+    provider: split.provider,
     model: split.model,
-    voice: realtimeVoiceFor(agentVoice),
+    voice: realtimeVoiceFor(agentVoice, split.provider),
     decidedBy: mode.decidedBy === "agent" ? "fast-voice" : "config",
   };
 }

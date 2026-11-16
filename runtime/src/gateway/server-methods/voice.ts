@@ -197,7 +197,11 @@ async function readAgentVoicePlan(
     const provider = chainedCallProvider(config, connectedVoiceProviders());
     // A call that runs realtime speaks with the Realtime voice; one whose mode is realtime with no row that can serve
     // runs chained on this voice, so its plan is checked.
-    if (provider !== "elevenlabs" || !voiceId || realtimeCallChoice(loadConfig(), config, connectedVoiceProviders())) {
+    if (
+      provider !== "elevenlabs" ||
+      !voiceId ||
+      realtimeCallChoice(loadConfig(), config, connectedVoiceProviders(), undefined, connectedVoiceBotSupports)
+    ) {
       return undefined;
     }
     const connection = await resolveVoiceConnection(provider);
@@ -382,6 +386,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),
         contextSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT),
         endCallSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL),
+        // Which providers' realtime models the voice bot runs (OpenAI's, and xAI's when it announces realtime-xai-v1).
+        supports: connectedVoiceBotSupports,
         // A call started in a chat that has turns is given its recent part.
         ...(requestedSessionKey
           ? {
@@ -413,7 +419,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
           },
           call: preexistingCall,
           ...(realtime
-            ? { realtime: { model: realtime.model, voice: realtime.voice, decidedBy: realtime.decidedBy } }
+            ? {
+                realtime: {
+                  provider: realtime.provider,
+                  model: realtime.model,
+                  voice: realtime.voice,
+                  decidedBy: realtime.decidedBy,
+                },
+              }
             : {}),
           agentVoice,
           connected,

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { KindOrder } from "../../agents/routing/kind-resolver.js";
-import { agentCallMode, callModeOf, realtimeCallChoice } from "./realtime.js";
+import { agentCallMode, callModeOf, realtimeCallChoice, realtimeVoiceFor } from "./realtime.js";
 
 const order =
   (keys: string[]) =>
@@ -58,5 +58,40 @@ describe("a realtime call's model", () => {
   it("is none for a chained call, or when no row can serve, so the call runs chained", () => {
     expect(realtimeCallChoice({}, {}, ["openai"], order(["openai/m"]))).toBeUndefined();
     expect(realtimeCallChoice({}, { callMode: "realtime" }, [], order([]))).toBeUndefined();
+  });
+});
+
+// Fast voice on any provider (2026-11-16): a realtime call runs on its row's provider, and an agent whose own voice is
+// on a provider with a row that can serve runs on that provider's row (Arc coordinator: the per-agent path).
+describe("a realtime call on another provider", () => {
+  it("runs on the row's provider, with that provider's voice", () => {
+    expect(realtimeCallChoice({}, { callMode: "realtime" }, ["xai"], order(["xai/grok-voice-think-fast-2.0"]))).toEqual(
+      {
+        provider: "xai",
+        model: "grok-voice-think-fast-2.0",
+        voice: "eve",
+        decidedBy: "fast-voice",
+      },
+    );
+  });
+
+  it("takes the agent's own voice provider's row over the list's first, with its own voice when the model speaks it", () => {
+    const both = order(["openai/gpt-realtime-x", "xai/grok-voice-think-fast-2.0"]);
+    expect(
+      realtimeCallChoice({}, { callMode: "realtime", ttsProvider: "xai", ttsVoiceId: "Rex" }, ["openai", "xai"], both),
+    ).toMatchObject({ provider: "xai", model: "grok-voice-think-fast-2.0", voice: "rex" });
+    // An agent whose own voice is elsewhere, or whose provider has no row that serves, takes the list's first.
+    expect(
+      realtimeCallChoice({}, { callMode: "realtime", ttsProvider: "elevenlabs" }, ["openai", "xai"], both),
+    ).toMatchObject({ provider: "openai", model: "gpt-realtime-x" });
+    expect(
+      realtimeCallChoice({}, { callMode: "realtime", ttsProvider: "xai" }, ["openai"], order(["openai/m"])),
+    ).toMatchObject({ provider: "openai", model: "m" });
+  });
+
+  it("speaks the provider's default voice when the agent's own is not one the model has", () => {
+    expect(realtimeVoiceFor({ ttsProvider: "xai", ttsVoiceId: "not-a-grok-voice" }, "xai")).toBe("eve");
+    expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "eve" }, "xai")).toBe("eve");
+    expect(realtimeVoiceFor({ ttsProvider: "openai", ttsVoiceId: "cedar" })).toBe("cedar");
   });
 });

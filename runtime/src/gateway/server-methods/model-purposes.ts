@@ -13,7 +13,7 @@ import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-sea
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
-import { FAST_VOICE_PROVIDER, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { realtimeCallProviders, speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
@@ -362,8 +362,8 @@ export type VoicePurpose = "speech" | "narration" | "realtime-transcription" | "
  * The live call providers, or those a voice purpose's picks are offered for: a
  * call provider is offered only for what runs on it. Narration is `audio_say`'s,
  * so it is offered for a Spoken replies provider `audio_say` renders on
- * (`AUDIO_SAY_PROVIDERS`), and a Fast voice call runs on one provider alone, so
- * xAI, which speaks calls and spoken replies, has neither pick.
+ * (`AUDIO_SAY_PROVIDERS`), and the realtime pick is offered for each provider
+ * the connected voice-bot runs realtime calls on (`realtimeCallProviders`).
  */
 export function voiceProvidersFor(
   purpose?: VoicePurpose,
@@ -375,7 +375,8 @@ export function voiceProvidersFor(
     return VOICE_CALL_PROVIDERS.filter((provider) => spoken.has(provider) && renders.has(provider));
   }
   if (purpose === "realtime-voice") {
-    return VOICE_CALL_PROVIDERS.filter((provider) => provider === FAST_VOICE_PROVIDER);
+    const realtime = new Set(realtimeCallProviders(voiceBotSupports));
+    return VOICE_CALL_PROVIDERS.filter((provider) => realtime.has(provider));
   }
   return VOICE_CALL_PROVIDERS;
 }
@@ -852,6 +853,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const realtimeOrder = realtimeKindOrder({
     cfg,
     connected: callConnected,
+    // A provider's realtime rows join the list only when the connected voice-bot runs them (realtime-xai-v1).
+    supports: voiceBotSupports,
     ...(deps.kindSources ? { sources: deps.kindSources("realtime") } : {}),
   });
   // Listening on calls, what a chained call listens with (voice/call-listening-kind.ts), on the Transcription tab.

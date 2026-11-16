@@ -67,6 +67,11 @@ CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1"
 CAPABILITY_VOICE_RESUME = "voice-resume-v1"
 VOICE_RESUME_HEADER = "x-player-one-voice-resume"
 VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard"
+# With this one, the runtime offers xAI's realtime voice model on the Realtime
+# list, and this voice-bot runs a realtime call on it
+# (providers.FastVoiceGrokRealtimeLLMService), with the same tools, opening,
+# chat context and end_call as on OpenAI.
+CAPABILITY_REALTIME_XAI = "realtime-xai-v1"
 TUNNEL_CAPABILITIES = (
     CAPABILITY_PREPARATION_ACK,
     CAPABILITY_TEXT_TO_DIALOGUE,
@@ -74,6 +79,7 @@ TUNNEL_CAPABILITIES = (
     CAPABILITY_FAST_VOICE_CONTEXT,
     CAPABILITY_FAST_VOICE_END_CALL,
     CAPABILITY_VOICE_RESUME,
+    CAPABILITY_REALTIME_XAI,
 )
 
 

@@ -34,6 +34,22 @@ describe("a call's providers and the level that chose them", () => {
     });
   });
 
+  it("runs both directions on the realtime row's provider when it is another's", () => {
+    expect(
+      chooseCallProviders({
+        realtime: "fast-voice",
+        realtimeProvider: "xai",
+        request: {},
+        agentVoice: { ttsProvider: "xai" },
+        inferred: { provider: "xai", automatic: false, decidedBy: "agent" },
+        listening: listensFromList,
+      }),
+    ).toEqual({
+      tts: { provider: "xai", decidedBy: "fast-voice" },
+      stt: { provider: "xai", decidedBy: "fast-voice" },
+    });
+  });
+
   it("takes the request's provider over the agent's own voice", () => {
     const { tts, stt } = chooseCallProviders({
       request: { ttsProvider: "OpenAI" },

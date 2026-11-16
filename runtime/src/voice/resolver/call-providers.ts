@@ -160,11 +160,13 @@ export type CallProviderChoice = { provider: string; decidedBy: VoiceDecidingLev
  * A call's speaking and listening providers, each by its own steps. Speaking: the request's, else the agent's own,
  * else the started call's (a reconnect), else the inferred one (its voice's, else Speech's order). Listening: the
  * same, with its own fields, else the agent's "listens with" or Listening on calls (`listening`); it no longer
- * follows speaking. A realtime call takes both to OpenAI.
+ * follows speaking. A realtime call takes both to its Realtime row's provider (OpenAI unless the row is another's).
  */
 export function chooseCallProviders(input: {
   /** The call runs realtime, chosen by the agent's own call mode (`fast-voice`) or the installation's (`config`). */
   realtime?: "fast-voice" | "config";
+  /** The provider of the realtime call's row (resolver/realtime.ts); absent, OpenAI. */
+  realtimeProvider?: string;
   request: { sttProvider?: string; ttsProvider?: string };
   agentVoice: AgentVoiceConfig | null | undefined;
   call?: { sttProvider?: string; ttsProvider?: string };
@@ -173,8 +175,8 @@ export function chooseCallProviders(input: {
   listening: Pick<InferredListening, "provider" | "decidedBy">;
 }): { tts: CallProviderChoice; stt: CallProviderChoice } {
   if (input.realtime) {
-    const openai: CallProviderChoice = { provider: "openai", decidedBy: input.realtime };
-    return { tts: openai, stt: openai };
+    const both: CallProviderChoice = { provider: input.realtimeProvider ?? "openai", decidedBy: input.realtime };
+    return { tts: both, stt: both };
   }
   // Nothing named a provider: the level that should have (an own voice the catalogue cannot place, or an empty list).
   const first = (

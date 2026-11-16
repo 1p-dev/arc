@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
-import { REALTIME_CALL_PROVIDERS, realtimeKindOrder, realtimeRows } from "./realtime-kind.js";
+import { realtimeCallProviders } from "../canon/voice-speech-models.js";
+import { realtimeKindOrder, realtimeRows } from "./realtime-kind.js";
 
 const none: KindStoredLists = { routable: [], notRoutable: [] };
 const sources = (stored: KindStoredLists = none): KindSources => ({
@@ -22,7 +23,7 @@ describe("the Realtime list", () => {
   const rows = realCatalogue.kindRows("realtime", "openai").map((row) => row.id);
 
   it("is OpenAI's realtime models, the pick first and used by itself, the rest below the line", () => {
-    expect(REALTIME_CALL_PROVIDERS).toEqual(["openai"]);
+    expect(realtimeCallProviders()).toEqual(["openai"]);
     const order = realtimeKindOrder({ cfg: {}, connected: ["openai"], sources: sources(), authStore });
     expect(order.candidates.map((row) => row.key)).toEqual([`openai/${pick}`]);
     expect(order.notRoutable.map((state) => state.row.key).toSorted()).toEqual(
@@ -54,5 +55,33 @@ describe("the Realtime list", () => {
     expect(realtimeKindOrder({ cfg: {}, connected: ["openai"], sources: placed, authStore }).candidates[0]?.key).toBe(
       `openai/${other}`,
     );
+  });
+});
+
+// Fast voice on any provider (2026-11-16): xAI's realtime rows join the list on a voice-bot that runs them.
+describe("the Realtime list on a voice-bot that runs xAI realtime", () => {
+  const xaiPick = realCatalogue.kindDefault("realtime", "xai", "realtime-voice").id;
+  const runsXai = (capability: string) => capability === "realtime-xai-v1";
+
+  it("offers xAI's rows only when the voice-bot announces realtime-xai-v1", () => {
+    expect(realtimeCallProviders(runsXai)).toEqual(["openai", "xai"]);
+    expect(realtimeRows({}).some((row) => row.provider === "xai")).toBe(false);
+    expect(realtimeRows({}, runsXai).find((row) => row.provider === "xai")).toMatchObject({
+      key: `xai/${xaiPick}`,
+      tier: 0,
+    });
+  });
+
+  it("lets an xAI row serve once xAI is connected", () => {
+    const order = realtimeKindOrder({
+      cfg: {},
+      connected: ["openai", "xai"],
+      sources: sources(),
+      authStore,
+      supports: runsXai,
+    });
+    expect(order.candidates.map((row) => row.key)).toContain(`xai/${xaiPick}`);
+    const without = realtimeKindOrder({ cfg: {}, connected: ["openai", "xai"], sources: sources(), authStore });
+    expect(without.candidates.map((row) => row.key)).not.toContain(`xai/${xaiPick}`);
   });
 });

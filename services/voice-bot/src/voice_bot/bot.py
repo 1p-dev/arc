@@ -72,6 +72,7 @@ from voice_bot.failures import (
 )
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import (
+    FAST_CHAT_REALTIME_SERVICES,
     FastVoiceRealtimeLLMService,
     build_realtime_service,
     build_stt_service,
@@ -1240,7 +1241,7 @@ def _realtime_connection_ended(error: ErrorFrame) -> bool:
     though Pipecat reports the error as one it can.
     """
     processor = error.processor
-    return isinstance(processor, FastVoiceRealtimeLLMService) and processor.connection_ended
+    return isinstance(processor, FAST_CHAT_REALTIME_SERVICES) and processor.connection_ended
 
 
 def _is_silent_speech_report(error: ErrorFrame) -> bool:
@@ -2317,12 +2318,14 @@ async def _run_realtime_session(
     all the intermediate processors. The only added stage is RTVI for the
     browser overlay (transcript / interruption events).
     """
+    realtime_provider = (session.stt_provider or "openai").strip().lower()
     logger.info(
-        "starting REALTIME voice session agent=%s session_key=%s model=%s voice=%s tools=%s",
+        "starting REALTIME voice session agent=%s session_key=%s provider=%s model=%s voice=%s tools=%s",
         session.agent_id,
         session.session_key,
-        openai_realtime_model(session.realtime_model),
-        session.realtime_voice or session.tts_voice_id or "alloy",
+        realtime_provider,
+        session.realtime_model if realtime_provider == "xai" else openai_realtime_model(session.realtime_model),
+        session.realtime_voice or session.tts_voice_id or ("eve" if realtime_provider == "xai" else "alloy"),
         ",".join(tool.name for tool in session.realtime_tools) or "none",
     )
 
