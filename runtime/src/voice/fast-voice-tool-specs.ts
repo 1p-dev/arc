@@ -63,6 +63,6 @@ export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
 export const FAST_VOICE_END_CALL_TOOL: FastVoiceTool = {
   name: FAST_VOICE_END_CALL,
   description:
-    "End the call yourself. You can hang up: never tell the caller to press a button. Use it only when the caller clearly says goodbye or asks you to hang up, never on your own in the middle of the conversation. Say a short goodbye first, then call it. If an answer from ask_agent has not come back yet, tell the caller the agent will reply in the chat, then call it.",
+    'End the call yourself. You can hang up: never tell the caller to press a button. Use it only when the caller clearly says goodbye or asks you to hang up: a thank-you or an "okay" is not a goodbye. Never use it on your own in the middle of the conversation, and while a request is with the agent, only when the caller says goodbye. Say a short goodbye first, then call it. If an answer from ask_agent has not come back yet, tell the caller the agent will reply in the chat, then call it.',
   parameters: { type: "object", properties: {}, required: [] },
 };

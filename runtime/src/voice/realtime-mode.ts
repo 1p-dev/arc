@@ -206,7 +206,7 @@ export function recentChatSection(context: RealtimeVoiceContext, agentName: stri
  * `end_call` (Frank, 2026-11-16: "it needs to know it can use it").
  */
 export const FAST_VOICE_END_CALL_LINE =
-  "- You can end the call yourself with end_call. When the caller clearly says goodbye or asks you to hang up, say a short goodbye, then call end_call; never tell them to press a button. Never end the call on your own in the middle of the conversation. If an answer from ask_agent has not come back yet, tell them the agent will reply in the chat, then end the call.";
+  '- You can end the call yourself with end_call. When the caller clearly says goodbye or asks you to hang up, say a short goodbye, then call end_call; never tell them to press a button. A thank-you or an "okay" is not a goodbye: carry on. Never end the call on your own in the middle of the conversation, and while a request is with the agent, end it only when the caller says goodbye. If an answer from ask_agent has not come back yet when they do, tell them the agent will reply in the chat, then end the call.';
 
 /**
  * When the voice speaks before it answers, the only rule on it (Frank,

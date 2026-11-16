@@ -195,10 +195,17 @@ describe("which calls run on OpenAI Realtime", () => {
     expect(withEndCall?.instructions).toContain(FAST_VOICE_END_CALL_LINE);
     expect(FAST_VOICE_END_CALL_LINE).toContain("You can end the call yourself with end_call.");
     expect(FAST_VOICE_END_CALL_LINE).toContain("never tell them to press a button");
-    expect(FAST_VOICE_END_CALL_LINE).toContain("Never end the call on your own in the middle of the conversation.");
+    expect(FAST_VOICE_END_CALL_LINE).toContain("Never end the call on your own in the middle of the conversation");
+    // Live check on xAI (2026-11-16): Grok hung up on "Okay, thank you." while Pip was still working on a request.
+    expect(FAST_VOICE_END_CALL_LINE).toContain('A thank-you or an "okay" is not a goodbye: carry on.');
+    expect(FAST_VOICE_END_CALL_LINE).toContain(
+      "while a request is with the agent, end it only when the caller says goodbye",
+    );
     expect(FAST_VOICE_END_CALL_LINE).toContain("tell them the agent will reply in the chat, then end the call");
     const tool = withEndCall?.tools.find((entry) => entry.name === "end_call");
     expect(tool?.description).toContain("You can hang up: never tell the caller to press a button.");
+    expect(tool?.description).toContain('a thank-you or an "okay" is not a goodbye');
+    expect(tool?.description).toContain("while a request is with the agent, only when the caller says goodbye");
 
     const without = await resolveRealtimeVoiceSession({
       agentId: "ada",
