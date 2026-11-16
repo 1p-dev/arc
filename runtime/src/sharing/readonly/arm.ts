@@ -322,10 +322,7 @@ async function updateLocked(
   return { ok: true, view: readonlyShareView(updated, now) };
 }
 
-type ReadonlySettings = Pick<
-  ReadonlyCopyRecord,
-  "operatorLabel" | "live" | "includeFiles" | "files"
->;
+type ReadonlySettings = Pick<ReadonlyCopyRecord, "operatorLabel" | "live" | "includeFiles" | "files">;
 
 /** Take a copy again with these settings, through the same rules every time. */
 function retake(copy: ReadonlyCopyRecord, settings: ReadonlySettings, now: number, deps?: TakeReadonlyDeps) {

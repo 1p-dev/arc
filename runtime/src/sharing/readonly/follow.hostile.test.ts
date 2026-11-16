@@ -181,7 +181,9 @@ describe("Live", () => {
     const body = await live.text();
     const scripts = [...body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
     expect(scripts).toHaveLength(1);
-    const hash = `'sha256-${createHash("sha256").update(scripts[0] ?? "").digest("base64")}'`;
+    const hash = `'sha256-${createHash("sha256")
+      .update(scripts[0] ?? "")
+      .digest("base64")}'`;
     const csp = live.headers.get("content-security-policy") ?? "";
     expect(csp).toContain(`script-src ${hash}`);
     expect(csp).toContain("connect-src 'self'");
@@ -347,7 +349,7 @@ describe("A Copy takes in no newer message unasked", () => {
     expect(await asTaken(copy)).toContain("Anyone with the link can read this");
   });
 
-  it("never shows a tool step, by name or in detail (Frank, 2026-11-16: \"all this stuff can go\")", async () => {
+  it('never shows a tool step, by name or in detail (Frank, 2026-11-16: "all this stuff can go")', async () => {
     const copy = await frozen();
     const body = await asTaken(copy);
     expect(body).toContain("Here is the first plan.");
@@ -358,7 +360,6 @@ describe("A Copy takes in no newer message unasked", () => {
   });
 
   describe("showing readers less applies at once, to the copy they have", () => {
-
     it("Show me as Operator on", async () => {
       const copy = await frozen();
       expect(await page(copy.path)).toContain("Frank with Mai");
