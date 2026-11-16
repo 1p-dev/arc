@@ -43,12 +43,32 @@ export const SHARING_TAB_CLASS = "space-y-12";
 export const SHARING_SECTION_CLASS = "space-y-5";
 
 /**
- * One share on "Shared now" (`ShareRow`): its kind icon, a title with at most
- * one chip and one meta line, and its actions. A single line on a desktop; on a
- * phone the actions drop under the text and take the full width.
+ * One share on "Shared now" (`ShareRow`). The row is a size container named
+ * `share-row`, and lays out by its own width, never the viewport's, because the
+ * same row sits beside the page's open Help panel on a wide screen as well as
+ * on a phone. From 42rem of room the actions stand at the right of the text;
+ * under it they drop below the title and details, at the title's left edge,
+ * and wrap among themselves.
  */
 export const SHARE_ROW_CLASS =
-  "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-4 py-3.5 first:rounded-t-xl last:rounded-b-xl sm:px-5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-4";
+  "px-4 py-3.5 first:rounded-t-xl last:rounded-b-xl sm:px-5 [container-name:share-row] [container-type:inline-size]";
 
-/** A share row's actions: under the text on a phone, at the right from `md`. */
-export const SHARE_ROW_ACTIONS_CLASS = "col-span-2 flex flex-wrap items-center gap-2 md:col-span-1 md:justify-end";
+/** The row's grid, inside its container (a container cannot query itself). */
+export const SHARE_ROW_GRID_CLASS =
+  "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 " +
+  "[@container_share-row_(min-width:42rem)]:grid-cols-[auto_minmax(0,1fr)_auto] " +
+  "[@container_share-row_(min-width:42rem)]:items-center [@container_share-row_(min-width:42rem)]:gap-x-4";
+
+/** A share row's actions: below the text from its left edge when the row is narrow, at the right when it is wide. */
+export const SHARE_ROW_ACTIONS_CLASS =
+  "col-start-2 flex flex-wrap items-center gap-x-3 gap-y-2 " +
+  "[@container_share-row_(min-width:42rem)]:col-start-3 [@container_share-row_(min-width:42rem)]:row-start-1 " +
+  "[@container_share-row_(min-width:42rem)]:justify-end [@container_share-row_(min-width:42rem)]:gap-x-2";
+
+/**
+ * Stop sharing: no box, so when it stands alone on a line its words start where
+ * the title's do (no padding); beside the others in a wide row it is padded as a button.
+ */
+export const SHARE_ROW_STOP_CLASS =
+  "border-transparent bg-transparent px-0 shadow-none " +
+  "[@container_share-row_(min-width:42rem)]:ml-1 [@container_share-row_(min-width:42rem)]:px-3";

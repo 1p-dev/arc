@@ -87,8 +87,30 @@ describe("a files share on Shared by you", () => {
     expect(row.querySelector('[data-share-document="Agreement.md"]')).not.toBeNull();
     expect(row.querySelector('[data-share-document="Notes.txt"]')).not.toBeNull();
     expect(row).not.toHaveTextContent("contracts/2026");
+    // A turned-off file is struck through on a share that stands, and the long name wraps rather than being cut.
+    expect(row.querySelector('[data-share-document="Notes.txt"]')?.className).toContain("line-through");
+    expect(row.querySelector('[data-share-document="Agreement.md"] span')?.className).not.toContain("truncate");
     // A share this installation joined is not one it shares.
     expect(document.querySelector('[data-share-row="share_joined"]')).toBeNull();
+  });
+
+  it("draws no strike-through on an ended share, whose heading already says nothing is shared", async () => {
+    h.request.mockImplementation(async (method: string) => ({
+      ok: true,
+      payload:
+        method === "shares.list"
+          ? { ok: true, shares: [{ ...FILES, state: "ended" }] }
+          : ({ "a2a.publication.list": { publications: [] } } as Record<string, unknown>)[method] ?? { ok: true },
+    }));
+    render(
+      <MemoryRouter initialEntries={["/admin/agent-sharing"]}>
+        <Connections />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-share-row="share_files"]')).not.toBeNull());
+    const chip = document.querySelector('[data-share-row="share_files"] [data-share-document="Notes.txt"]');
+    expect(chip).not.toBeNull();
+    expect(chip?.className).not.toContain("line-through");
   });
 
   it("offers Open, Copy link, New link and Stop sharing, and no version, Go back or Changes control", async () => {

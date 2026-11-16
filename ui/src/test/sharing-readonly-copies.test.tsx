@@ -104,8 +104,25 @@ describe("a read-only copy on Shared by you", () => {
     expect(row).toHaveTextContent("Quarterly plan");
     const meta = row.querySelector("[data-share-meta]") as HTMLElement;
     expect(meta).toHaveTextContent(/^Read-only copy by you · /);
-    expect(meta).toHaveTextContent("9 messages · 4 views · files included · no expiry");
+    expect(meta).toHaveTextContent("9 messages · 4 views");
     expect(row.textContent ?? "").not.toContain("/__a2a__/read/");
+  });
+
+  it("says only what is not the default: no expiry and files included stay unsaid, an expiry and excluded files are said", async () => {
+    let row = await renderPage();
+    const meta = () => row.querySelector("[data-share-meta]") as HTMLElement;
+    expect(meta().textContent ?? "").not.toMatch(/no expiry|files included|files excluded|expire/i);
+    cleanup();
+    const odd = {
+      ...COPY,
+      expiresAt: Date.now() + 3 * 24 * 60 * 60 * 1000,
+      readonlyCopy: { ...COPY.readonlyCopy, files: [{ id: "plan-id", name: "plan.md", excluded: true }] },
+    };
+    h.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "shares.list" ? { ok: true, payload: { ok: true, shares: [odd] } } : answer(method, params),
+    );
+    row = await renderPage();
+    expect(meta()).toHaveTextContent(/9 messages · 4 views · files excluded · expires in [23] days$/);
   });
 
   it("shows Open, Copy link and Stop sharing, and keeps New link, Update copy and Make it Live in the more menu", async () => {

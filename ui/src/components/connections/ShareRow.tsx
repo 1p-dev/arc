@@ -24,8 +24,14 @@ import { Button } from "@/components/ui/button";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { cn } from "@/lib/utils";
 
-import { isOwnedShareLive, shareRowChip, shareRowMeta } from "./share-row-words";
-import { SHARE_ROW_ACTIONS_CLASS, SHARE_ROW_CLASS, SHARING_ACTION_CLASS } from "./sharing-page-classes";
+import { isOwnedShareLive, shareRowChip, shareRowMetaParts } from "./share-row-words";
+import {
+  SHARE_ROW_ACTIONS_CLASS,
+  SHARE_ROW_CLASS,
+  SHARE_ROW_GRID_CLASS,
+  SHARE_ROW_STOP_CLASS,
+  SHARING_ACTION_CLASS,
+} from "./sharing-page-classes";
 
 const KIND_ICON = { readonly: BookOpen, files: FileText, chat: MessageSquarePlus, agent: Link2 } as const;
 
@@ -76,6 +82,9 @@ export function ShareRow({
   const chip = shareRowChip(share, live);
   const name = share.name || (share.kind === "readonly" ? "Read-only copy" : "Shared");
   const documents = share.documents.filter((doc) => doc.state !== "dropped");
+  // The strike-through says "turned off" on a share that stands; on an ended one the heading says it all.
+  const struck = (doc: (typeof documents)[number]) => live && doc.state === "off";
+  const metaParts = shareRowMetaParts(share, now, live);
   const chatPath = share.sessionKey ? chatPathForSessionKey(share.sessionKey) : null;
 
   // A read-only copy is opened at its own address; any other share, in its chat.
@@ -115,83 +124,87 @@ export function ShareRow({
 
   return (
     <li className={SHARE_ROW_CLASS} data-share-row={share.shareId} data-share-kind={share.kind}>
-      {face ?? <SharingKindIcon icon={KIND_ICON[share.kind]} />}
-      <div className="min-w-0 space-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <p
-            className={cn("min-w-0 break-words text-sm font-semibold", live ? "text-foreground" : "text-muted-foreground")}
-          >
-            {name}
-          </p>
-          {chip ? (
-            <SharingStateBadge
-              tone={chip.tone}
-              data-share-state={live ? share.state : "ended"}
-              data-share-copy-follow={share.kind === "readonly" && live ? (following ? "live" : "copy") : undefined}
+      <div className={SHARE_ROW_GRID_CLASS}>
+        {face ?? <SharingKindIcon icon={KIND_ICON[share.kind]} />}
+        <div className="min-w-0 space-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <p
+              className={cn("min-w-0 break-words text-sm font-semibold", live ? "text-foreground" : "text-muted-foreground")}
             >
-              {chip.text}
-            </SharingStateBadge>
+              {name}
+            </p>
+            {chip ? (
+              <SharingStateBadge
+                tone={chip.tone}
+                data-share-state={live ? share.state : "ended"}
+                data-share-copy-follow={share.kind === "readonly" && live ? (following ? "live" : "copy") : undefined}
+              >
+                {chip.text}
+              </SharingStateBadge>
+            ) : null}
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground" data-share-meta>
+            {metaParts.map((part, index) => (
+              <span key={`${index}-${part}`}>{index < metaParts.length - 1 ? `${part} · ` : part}</span>
+            ))}
+          </p>
+          {share.kind === "files" && documents.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5 pt-0.5" aria-label="Documents">
+              {documents.map((doc) => (
+                <li
+                  key={doc.filename}
+                  className={cn(
+                    "inline-flex min-w-0 max-w-full items-start gap-1 rounded-md bg-muted px-2 py-0.5 text-xs",
+                    struck(doc) ? "text-muted-foreground line-through" : "text-foreground",
+                  )}
+                  title={struck(doc) ? "Turned off: not shared now" : undefined}
+                  data-share-document={doc.filename}
+                  translate="no"
+                >
+                  <FileText className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{doc.filename}</span>
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
-        <p className="text-xs leading-5 text-muted-foreground" data-share-meta>
-          {shareRowMeta(share, now, live)}
-        </p>
-        {share.kind === "files" && documents.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5 pt-0.5" aria-label="Documents">
-            {documents.map((doc) => (
-              <li
-                key={doc.filename}
-                className={cn(
-                  "inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs",
-                  doc.state === "off" ? "text-muted-foreground line-through" : "text-foreground",
-                )}
-                title={doc.state === "off" ? "Turned off: not shared now" : undefined}
-                data-share-document={doc.filename}
-                translate="no"
-              >
-                <FileText className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="truncate">{doc.filename}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-      <div className={SHARE_ROW_ACTIONS_CLASS}>
-        {open}
-        {usable && share.hasLink ? (
-          <RowAction icon={Copy} disabled={busy} onClick={handlers.onCopyLink}>
-            Copy link
-          </RowAction>
-        ) : null}
-        {more.length > 0 ? (
-          <RowActionsDropdown
-            items={more}
-            ariaLabel={`More for ${name}`}
-            trigger={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={cn(SHARING_ACTION_CLASS, "w-11 shrink-0 px-0 sm:w-8")}
-                disabled={busy}
-                aria-label={`More for ${name}`}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
-            }
-          />
-        ) : null}
-        {live ? (
-          <RowAction
-            destructive
-            icon={Trash2}
-            disabled={busy}
-            onClick={handlers.onStop}
-            className="border-transparent bg-transparent shadow-none md:ml-1"
-          >
-            Stop sharing
-          </RowAction>
-        ) : null}
+        <div className={SHARE_ROW_ACTIONS_CLASS}>
+          {open}
+          {usable && share.hasLink ? (
+            <RowAction icon={Copy} disabled={busy} onClick={handlers.onCopyLink}>
+              Copy link
+            </RowAction>
+          ) : null}
+          {more.length > 0 ? (
+            <RowActionsDropdown
+              items={more}
+              ariaLabel={`More for ${name}`}
+              trigger={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={cn(SHARING_ACTION_CLASS, "w-11 shrink-0 px-0 sm:w-8")}
+                  disabled={busy}
+                  aria-label={`More for ${name}`}
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </Button>
+              }
+            />
+          ) : null}
+          {live ? (
+            <RowAction
+              destructive
+              icon={Trash2}
+              disabled={busy}
+              onClick={handlers.onStop}
+              className={SHARE_ROW_STOP_CLASS}
+            >
+              Stop sharing
+            </RowAction>
+          ) : null}
+        </div>
       </div>
     </li>
   );

@@ -108,11 +108,13 @@ export function shareRowChip(
 }
 
 /**
- * A row's meta line, in one run: what it is, who shared it and when, then the
- * facts of its kind and how long it works. Written for one line on a desktop;
- * on a phone it wraps at a separator.
+ * A row's meta line, as its parts: what it is, who shared it and when, then the
+ * facts of its kind. It says only what is not the default, so it stays short:
+ * an expiry only when there is one, "files excluded" only when a copy leaves
+ * some of its chat's files out. The row joins the parts with a separator that
+ * trails each one, so a wrap never starts a line with it.
  */
-export function shareRowMeta(share: ShareView, now: number, live: boolean): string {
+export function shareRowMetaParts(share: ShareView, now: number, live: boolean): string[] {
   const slot = share.readonlyCopy;
   const parts: Array<string | null> = [
     `${KIND_WORDS[share.kind]} by ${sharedByWords(share)}`,
@@ -125,7 +127,7 @@ export function shareRowMeta(share: ShareView, now: number, live: boolean): stri
       parts.push(`${slot.live ? "updated" : "copied"} ${shortWhen(taken)}`);
     }
     parts.push(count(slot.messages, "message", "messages"), count(slot.views, "view", "views"));
-    if (slot.files.length > 0) parts.push("files included");
+    if (slot.files.some((file) => file.excluded)) parts.push("files excluded");
   } else if (share.kind === "files") {
     const others = share.members.filter((member) => !member.isSelf).length;
     parts.push(count(others, "member", "members"));
@@ -134,6 +136,8 @@ export function shareRowMeta(share: ShareView, now: number, live: boolean): stri
   } else if (share.kind === "agent" && share.agent) {
     parts.push(count(share.agent.counters.conversations, "conversation", "conversations"));
   }
-  if (live) parts.push(lowerFirst(shareExpiryWords(share.expiresAt, now)));
-  return parts.filter(Boolean).join(" · ");
+  if (live && share.expiresAt !== null && share.expiresAt !== undefined) {
+    parts.push(lowerFirst(shareExpiryWords(share.expiresAt, now)));
+  }
+  return parts.filter((part): part is string => Boolean(part));
 }
