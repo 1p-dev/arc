@@ -34,8 +34,8 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";

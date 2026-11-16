@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { KindRow } from "./kind-resolver.js";
-import type { ResolvedRoute } from "./router.js";
 import {
   __testing,
   KIND_ROUTE_DECISION_EVT,
@@ -11,6 +9,8 @@ import {
   modelRouteDecisionFields,
   PIN_MOVED_TO_PLAN_EVT,
 } from "./decision-log.js";
+import type { KindRow } from "./kind-resolver.js";
+import type { ResolvedRoute } from "./router.js";
 
 // One line for each model decision (production sweep, phase 1): what a run
 // starts on and what decided it, so "why did it use X?" is in the log.
@@ -107,7 +107,9 @@ describe("the model decision line", () => {
       by: "job",
     });
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[model-route\] lvl=info evt=model-route-decision job=8e1f0c2a session=cron:nightly:run:1 /);
+    expect(lines[0]).toMatch(
+      /^\[model-route\] lvl=info evt=model-route-decision job=8e1f0c2a session=cron:nightly:run:1 /,
+    );
     expect(lines[0]).toContain("agent=main");
     expect(lines[0]).toContain("by=job");
   });

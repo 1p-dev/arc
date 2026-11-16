@@ -72,7 +72,10 @@ export type ResolveCronModelSelectionResult =
     };
 
 /** The tiers a scheduled job's first model comes from, as its decision line names them. */
-export type CronModelDecidedBy = Extract<ModelDecidedBy, "job" | "gmail-hook" | "pin" | "role-default" | "caller" | "route">;
+export type CronModelDecidedBy = Extract<
+  ModelDecidedBy,
+  "job" | "gmail-hook" | "pin" | "role-default" | "caller" | "route"
+>;
 
 /** The shared ladder's tier, as a job's decision line names it. */
 const LADDER_DECIDED_BY: Readonly<Record<string, CronModelDecidedBy>> = {
@@ -221,7 +224,11 @@ export async function resolveCronModelSelection(
 
   const hooksGmailEffort = params.isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
   const effort = resolveSessionModelChoice(authority).effort ?? hooksGmailEffort;
-  const selected = (provider: string, model: string, decidedBy: CronModelDecidedBy): ResolveCronModelSelectionResult => ({
+  const selected = (
+    provider: string,
+    model: string,
+    decidedBy: CronModelDecidedBy,
+  ): ResolveCronModelSelectionResult => ({
     ok: true,
     provider,
     model,

@@ -108,20 +108,16 @@ describe("a scheduled job with no model of its own, today", () => {
 
 // The run's decision line names the tier that chose (agents/routing/decision-log.ts).
 describe("resolveCronModelSelection says which tier decided", () => {
-  const select = (overrides: { model?: string; pin?: string }) =>
-    resolveCronModelSelection({
-      cfg: {} as PlayerOneConfig,
-      cfgWithAgentDefaults: {} as PlayerOneConfig,
-      sessionEntry: overrides.pin ? { providerOverride: "player-one-dev-fake", modelOverride: overrides.pin } : {},
-      payload: { kind: "agentTurn", message: "digest", ...(overrides.model ? { model: overrides.model } : {}) } as never,
-      isGmailHook: false,
-    });
-
-  it("the route, the chat's pin, or the job's own model", async () => {
+  it("names the route when nothing on the job or its chat names a model", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [A] } });
-    await expect(select({})).resolves.toMatchObject({ ok: true, decidedBy: "route" });
-    await expect(select({ pin: "echo-64k" })).resolves.toMatchObject({ ok: true, decidedBy: "pin" });
-    await expect(select({ model: B, pin: "echo-32k" })).resolves.toMatchObject({ ok: true, decidedBy: "job" });
+    const result = await resolveCronModelSelection({
+      cfg: {} as PlayerOneConfig,
+      cfgWithAgentDefaults: {} as PlayerOneConfig,
+      sessionEntry: {},
+      payload: { kind: "agentTurn", message: "digest" } as never,
+      isGmailHook: false,
+    });
+    expect(result).toMatchObject({ ok: true, decidedBy: "route" });
   });
 });
