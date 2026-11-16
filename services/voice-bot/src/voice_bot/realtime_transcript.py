@@ -57,6 +57,10 @@ CALLER_HOLD_SECONDS = 10.0
 REPLY_HOLD_SECONDS = 180.0
 
 
+# How many sent items the recorder remembers, to tell a repeated transcription from a new line.
+_SENT_ITEMS_KEPT = 64
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -98,6 +102,9 @@ class RealtimeTranscriptRecorder:
         self._stopped = False
         self._closing = False
         self._caller_started_at: Optional[int] = None
+        # The items whose line has been sent, newest last: a repeat of one's
+        # transcription is not a new line.
+        self._sent_items: dict[str, None] = {}
 
     # -- what the taps and the service report ---------------------------------
 
@@ -132,7 +139,28 @@ class RealtimeTranscriptRecorder:
         self._kick()
 
     def caller_line(self, text: str, item_id: Optional[str] = None) -> None:
-        """The caller's finished transcription, for the item it belongs to."""
+        """The caller's finished transcription, for the item it belongs to.
+
+        An item's transcription can finish twice (xAI's realtime API sent a
+        second `completed` for an item already transcribed, on Wanda's call on
+        mai, 2026-11-16). Before, the repeat found no open slot and went on
+        the end as a new line, dated when it came: every caller line was in
+        the chat twice, the copy after the reply. A repeat for a line already
+        sent is dropped, and one for a line still waiting replaces its text.
+        """
+        words = (text or "").strip()
+        if item_id and item_id in self._sent_items:
+            logger.debug("fast voice transcript: repeat transcription for item %s, already recorded", item_id)
+            return
+        waiting = next(
+            (line for line in self._lines if line.role == "user" and line.filled and line.item_id == item_id),
+            None,
+        ) if item_id else None
+        if waiting is not None:
+            # A blank repeat never erases the words a line already has.
+            if words:
+                waiting.text = words
+            return
         slot = next(
             (line for line in self._lines if line.role == "user" and not line.filled and line.item_id == item_id),
             None,
@@ -191,6 +219,10 @@ class RealtimeTranscriptRecorder:
                 self._lines.pop(0)
                 continue
             self._lines.pop(0)
+            if head.item_id and head.text:
+                self._sent_items[head.item_id] = None
+                while len(self._sent_items) > _SENT_ITEMS_KEPT:
+                    self._sent_items.pop(next(iter(self._sent_items)))
             if not head.text:
                 continue
             seq = self._seq

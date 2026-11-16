@@ -336,6 +336,48 @@ class ConversationOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["seq"], 0)
 
 
+class RepeatedTranscriptionTests(unittest.IsolatedAsyncioTestCase):
+    """An item's transcription that finishes twice is one line (Wanda's call on mai, 2026-11-16).
+
+    xAI's realtime API sent a second `completed` for an item already
+    transcribed, and the repeat went on the end as a new line, after the reply.
+    """
+
+    asyncSetUp = ConversationOrderTests.asyncSetUp
+    up = ConversationOrderTests.up
+    reply_with = ConversationOrderTests.reply_with
+
+    async def test_a_repeat_after_the_line_was_sent_is_dropped(self):
+        await self.up(UserStartedSpeakingFrame())
+        self.service.item_created(caller_item("item_q1"))
+        await self.up(transcribed("Okay so, um, I'm just checking how this works.", "item_q1"))
+        await self.reply_with("item_a1", "Go ahead.")
+        await asyncio.sleep(0.01)
+        await self.up(transcribed("Okay so, um, I'm just checking how this works.", "item_q1"))
+        await self.recorder.close()
+        self.assertEqual(
+            self.sent,
+            [
+                ("user", "Okay so, um, I'm just checking how this works."),
+                ("assistant", "Go ahead."),
+            ],
+        )
+
+    async def test_a_repeat_while_the_line_waits_replaces_its_text(self):
+        await self.up(UserStartedSpeakingFrame())
+        self.service.item_created(reply_item("item_a0"))
+        self.service.item_created(caller_item("item_q1"))
+        # The reply ahead of it is still open, so the caller's line waits.
+        await self.up(transcribed("Write a test email", "item_q1"))
+        await self.up(transcribed("Write a test email and then send it.", "item_q1"))
+        down = FrameDirection.DOWNSTREAM
+        await self.reply.process_frame(LLMFullResponseStartFrame(), down)
+        await self.reply.process_frame(TTSTextFrame("Sure.", text_type="sentence"), down)
+        await self.reply.process_frame(LLMFullResponseEndFrame(), down)
+        await self.recorder.close()
+        self.assertEqual(self.sent, [("assistant", "Sure."), ("user", "Write a test email and then send it.")])
+
+
 class ChatContextReplayTests(unittest.IsolatedAsyncioTestCase):
     """A call started in a chat with turns is given its recent part as the conversation's first items (2026-11-16)."""
 
