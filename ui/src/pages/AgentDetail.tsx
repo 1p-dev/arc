@@ -12,6 +12,7 @@ import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, isAutoPick, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList, useSkillList } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -754,6 +755,10 @@ function AgentDetailContent({
                         description="The first model runs the agent's chats, and the rest take over in order when it fails. Within a provider, each signed-in account is tried before the next model."
                         actions={addModel}
                       />
+                      <ListScopeNote scope="agent-models">
+                        A chat's own pick, and a rule in Advanced Routing that matches first, come before these models.
+                        Switching a model on here with Use it automatically switches it on for every agent.
+                      </ListScopeNote>
                       <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
                     </>
                   )}

@@ -4,6 +4,7 @@ import { testAccount } from "@/gateway/accountTest";
 import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
 import { accountTestState } from "@/components/account-test/account-test-state";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { TestButton, TestResult } from "@/components/routing-list/TestControl";
 import { testAnswered } from "@/components/routing-list/test-state";
 import type { TestState } from "@/components/routing-list/types";
@@ -84,6 +85,10 @@ export function WebSearchSection() {
   }
   return (
     <section className="space-y-6" aria-label="Web search providers">
+      <ListScopeNote scope="web-search">
+        A search that names its provider uses that provider, and the Tavily and Firecrawl tools use their own accounts
+        whatever this order says.
+      </ListScopeNote>
       <KindLists
         kind="web-search"
         lists={purposes?.purposes["web-search"].lists}

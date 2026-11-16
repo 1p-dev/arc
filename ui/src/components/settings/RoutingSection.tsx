@@ -23,6 +23,7 @@ import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import { setUsedForPlace } from "@/gateway/accountUsedFor";
@@ -867,7 +868,7 @@ export function SimulateBox(props: {
                   rule <span className="font-mono">{result.matchedRuleId}</span>
                 </>
               ) : result.source === "default" ? (
-                "the default chain"
+                "the default order"
               ) : result.source === "platform" ? (
                 "the built-in default: first provider, first model"
               ) : result.source === "need" ? (
@@ -1464,7 +1465,7 @@ export function RoutingSection() {
             <Notice tone="info" accent>
               <Info aria-hidden="true" />
               <NoticeText>
-                Nothing selected — your first provider's first model is used:
+                Nothing is in the default order, so your first provider's first model is used:
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
                 ) : noProviderConnected ? (
@@ -1508,11 +1509,14 @@ export function RoutingSection() {
       {subTab === "advanced" && (
         <>
           <div className="space-y-4">
+            <ListScopeNote scope="advanced-routing">
+              A chat's own pick comes before every rule, and the first rule that matches a run serves it.
+            </ListScopeNote>
             <RoutingDiagnostics diagnostics={globalDiagnostics} />
             {rules.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
                 <p className="text-sm text-muted-foreground">
-                  No rules — everything uses the default chain.
+                  No rules. Everything uses the default order.
                 </p>
               </div>
             ) : (
@@ -1835,7 +1839,7 @@ export function RoutingSection() {
               <div className="space-y-1.5">
                 <h3 className="text-[15px] font-bold text-foreground">Delete this rule?</h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Runs that matched it will fall through to the next rule or the default chain.
+                  Runs that matched it will fall through to the next rule or the default order.
                   This takes effect when you Apply.
                 </p>
               </div>

@@ -5,6 +5,7 @@ import { AgentsMayAskSwitch } from "@/components/settings/AgentsMayAskSwitch";
 import { AlsoUsedAutomatically } from "@/components/settings/AlsoUsedAutomatically";
 import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
+import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useDragIntoOrder } from "@/components/settings/useDragIntoOrder";
 import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
@@ -126,30 +127,35 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
         {/* Never disabled while saving: the autosave lands mid-typing. */}
         <AutoNoteField note={props.autoNote} onChange={props.onAutoNote} />
       </AutoPickToggle>
-      <div ref={orderRef} className="relative">
-        <ModelRoutingEditor
-          label="Default order"
-          subtitle="The first that can serve answers. The rest are for when it cannot."
-          addLabel="Add a model"
-          modelList={props.chain}
-          onChange={props.onChainChange}
-          connectedModels={props.connectedModels}
-          connectedProviders={accounts}
-          saving={props.saving}
-          unavailableModels={props.unavailableModels}
-          // Every row of the default order is used automatically.
-          chainKind="default"
-          switches={props.switches}
-          onSetSwitch={props.onSetSwitch}
-          onRowDragMove={(_entry, pointer) => setDropOut(pointer !== null && inside(groupsRef.current, pointer))}
-          onRowDragRelease={(entry, pointer) => {
-            if (!inside(groupsRef.current, pointer)) return false;
-            const index = props.chain.indexOf(entry);
-            props.onChainChange(props.chain.filter((_, j) => j !== index));
-            return true;
-          }}
-        />
-        <DropIndicator list={dragIn.drag && dragIn.drag.index !== null ? orderList() : null} index={dragIn.drag?.index ?? null} host={orderRef.current} />
+      <div className="space-y-3">
+        <ListScopeNote scope="default-order">
+          A chat's own pick, an agent's own models and the rules in Advanced Routing all come before the default order.
+        </ListScopeNote>
+        <div ref={orderRef} className="relative">
+          <ModelRoutingEditor
+            label="Default order"
+            subtitle="The first that can serve answers. The rest are for when it cannot."
+            addLabel="Add a model"
+            modelList={props.chain}
+            onChange={props.onChainChange}
+            connectedModels={props.connectedModels}
+            connectedProviders={accounts}
+            saving={props.saving}
+            unavailableModels={props.unavailableModels}
+            // Every row of the default order is used automatically.
+            chainKind="default"
+            switches={props.switches}
+            onSetSwitch={props.onSetSwitch}
+            onRowDragMove={(_entry, pointer) => setDropOut(pointer !== null && inside(groupsRef.current, pointer))}
+            onRowDragRelease={(entry, pointer) => {
+              if (!inside(groupsRef.current, pointer)) return false;
+              const index = props.chain.indexOf(entry);
+              props.onChainChange(props.chain.filter((_, j) => j !== index));
+              return true;
+            }}
+          />
+          <DropIndicator list={dragIn.drag && dragIn.drag.index !== null ? orderList() : null} index={dragIn.drag?.index ?? null} host={orderRef.current} />
+        </div>
       </div>
       <AlsoUsedAutomatically
         ref={groupsRef}

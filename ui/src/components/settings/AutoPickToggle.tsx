@@ -12,7 +12,8 @@ import { decisionModelReadiness } from "@/components/chat-home/notices/decision-
  * a route that already is one keeps its switch, so it can be turned off.
  * While no chat model is used automatically (`models.purposes` says
  * `auto.routable: false`), Auto has nothing to choose and does not start, so
- * the switch cannot be turned on, and one line says why.
+ * the switch cannot be turned on, and one line says why. Ready, the line also says where Auto does not run: a
+ * chat on a messaging channel and a scheduled job never ask it (the production sweep, surprise 4).
  *
  * The control is a native checkbox (`role="checkbox"`, `data-auto-pick-toggle`)
  * drawn as a switch: the input itself is visually hidden and a sibling track
@@ -74,7 +75,7 @@ export function AutoPickToggle(props: {
             {nothingToChoose
               ? "No model is used automatically, so Auto has nothing to pick from."
               : ready
-                ? "Your decision model reads the chat's first message and picks its model and effort."
+                ? "Your decision model reads the chat's first message and picks its model and effort. Chats on messaging channels and scheduled jobs don't ask it."
                 : "No decision model is ready, so chats run on routing's own answer for now."}
           </span>
         </span>

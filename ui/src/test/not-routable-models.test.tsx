@@ -267,6 +267,13 @@ describe("Agent Models' Default tab", () => {
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 
+  it("names what comes before the default order: a chat's own pick, an agent's own models and the rules", () => {
+    renderDefault();
+    expect(document.querySelector("[data-list-scope-note='default-order']")?.textContent).toBe(
+      "A chat's own pick, an agent's own models and the rules in Advanced Routing all come before the default order.",
+    );
+  });
+
   it("puts Add a model under the order, as its last action, and not in its heading", () => {
     renderDefault();
     const add = screen.getByRole("button", { name: "Add a model" });

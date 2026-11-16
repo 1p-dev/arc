@@ -79,6 +79,12 @@ describe("AutoPickToggle", () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
+  it("says chats on messaging channels and scheduled jobs do not ask Auto", async () => {
+    const { container } = render(<AutoPickToggle on={false} onChange={vi.fn()} />);
+    await screen.findByRole("checkbox");
+    expect(container.textContent).toContain("Chats on messaging channels and scheduled jobs don't ask it.");
+  });
+
   it("cannot be turned on while no model is used automatically, and says why; a route on Auto can still be turned off", async () => {
     purposes.autoRoutable = false;
     const onChange = vi.fn();

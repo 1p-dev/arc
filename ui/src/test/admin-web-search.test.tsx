@@ -118,6 +118,14 @@ describe("Agent Models: Web Search", () => {
     expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
   });
 
+  it("says a search that names its provider, and the Tavily and Firecrawl tools, do not follow the order", async () => {
+    renderTab();
+    await waitFor(() => routable());
+    const line = document.querySelector<HTMLElement>("[data-list-scope-note='web-search']");
+    expect(line?.textContent).toContain("A search that names its provider uses that provider");
+    expect(line?.textContent).toContain("the Tavily and Firecrawl tools use their own accounts");
+  });
+
   it("draws no row for a search provider that was never connected", async () => {
     setLists(kindLists([listRow({ ...BRAVE, usable: false, reason: "not-connected" }), GEMINI], [DDG]));
     renderTab();
