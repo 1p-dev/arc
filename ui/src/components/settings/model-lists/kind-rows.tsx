@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { NeedsOkBadge, needsOkReason } from "@/components/routing-list/NeedsOkAllow";
+import { needsOkReason } from "@/components/routing-list/copy";
+import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import type { RoutingPlace, RoutingRow } from "@/components/routing-list/types";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";

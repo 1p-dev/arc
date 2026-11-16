@@ -1,3 +1,5 @@
+import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
+
 /**
  * The words of the routing lists, in one place so every page says the same
  * thing (section 05, "The words"). "Routable" stays the name in the code and
@@ -36,4 +38,9 @@ export function moveAnnouncement(name: string, place: "routable" | "notRoutable"
   return place === "routable"
     ? `${name}: used automatically, position ${position} of ${count}`
     : `${name}: only when you pick it, position ${position} of ${count}`;
+}
+
+/** The words on a row held for the operator's OK (the runtime's `needsOk`): what it is waiting for. */
+export function needsOkReason(kind: RoutingKind): string {
+  return `Needs your OK: you chose to use it automatically, but its account is not allowed for ${ROUTING_KIND_LABELS[kind].toLowerCase()} yet, and it bills.`;
 }

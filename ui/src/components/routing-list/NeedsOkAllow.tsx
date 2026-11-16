@@ -16,11 +16,6 @@ import { BillingConfirmDialog } from "./BillingConfirmDialog";
  * automatic as normal. With no account named, it is the way to Accounts, where the Used for panel asks.
  */
 
-/** The words on a held row: what it is waiting for. */
-export function needsOkReason(kind: RoutingKind): string {
-  return `Needs your OK: you chose to use it automatically, but its account is not allowed for ${ROUTING_KIND_LABELS[kind].toLowerCase()} yet, and it bills.`;
-}
-
 /** The small badge on a held row, in the row's right-hand cluster. */
 export function NeedsOkBadge() {
   return (
