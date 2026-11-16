@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
-import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
+import type { ModelChosenBy } from "@/lib/modelChosenBy";
 import {
   splitModelRef,
   useSingleModelLookup,
@@ -104,9 +104,13 @@ export interface ModelEffortState {
   routeIsAutoPick: boolean;
   /** Set this new chat to Auto. */
   pickAuto: () => void;
-  /** Who pinned the model the chat shows, when it was not the operator: only
-   *  while the picker shows the server's own pin, never a pick of this tab. */
-  pinnedBy: ModelInitiatedBy | null;
+  /** What chose the model the chat shows, from the runtime's records: the
+   *  chat's own for a pin (who pinned it, Auto with its route, the move to a
+   *  plan), routing.test's for a chat that follows routing (a rule, the
+   *  agent's models, the default order). A pick of this tab is the
+   *  operator's. Null while the chat is on Auto and has not chosen, or when
+   *  the runtime does not say. */
+  chosenBy: ModelChosenBy | null;
 }
 
 /** The model-choice revision as React state, for a reader that keys a
@@ -172,6 +176,26 @@ function labelFor(row: ModelChoice | null, ref: string | null): string {
   if (!ref) return "Model";
   const [provider, id] = splitModelRef(ref);
   return displayModelName({ id: id ?? ref, provider: provider ?? undefined });
+}
+
+/** What chose the model the chat shows (ModelEffortState.chosenBy). */
+export function chosenByFor(params: {
+  autoModel: boolean;
+  activeModel: string | null;
+  pendingApply: boolean;
+  session: { pin: string | null; chosenBy: ModelChosenBy } | null;
+  routed: ModelChosenBy | null;
+}): ModelChosenBy | null {
+  const { activeModel, session } = params;
+  if (params.autoModel) return null;
+  if (activeModel !== null) {
+    // The server's record describes the server's pin; a pick of this tab, or
+    // one waiting for the turn, is the operator's own.
+    return !params.pendingApply && session?.pin === activeModel ? session.chosenBy : { by: "you" };
+  }
+  // Following routing: Auto's record when the operator's route for the work
+  // served it, else what the router says chose.
+  return (session?.pin === null ? session.chosenBy : null) ?? params.routed;
 }
 
 export function useModelEffortState(): ModelEffortState | null {
@@ -330,9 +354,12 @@ export function useModelEffortState(): ModelEffortState | null {
     canStartOnAuto: ctx.isChatStarted?.() === false,
     routeIsAutoPick: ctx.routeIsAutoPick === true && ctx.isChatStarted?.() === false,
     pickAuto: () => ctx.selectAuto?.(),
-    pinnedBy:
-      !autoModel && activeModel !== null && ctx.pinActor?.pin === activeModel && !ctx.pendingApply
-        ? ctx.pinActor.actor
-        : null,
+    chosenBy: chosenByFor({
+      autoModel,
+      activeModel,
+      pendingApply: ctx.pendingApply,
+      session: ctx.sessionChosenBy ?? null,
+      routed: ctx.routedChosenBy ?? null,
+    }),
   };
 }

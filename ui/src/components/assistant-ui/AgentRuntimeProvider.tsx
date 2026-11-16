@@ -533,6 +533,7 @@ export function AgentRuntimeProvider({
   const {
     restoreModel,
     restorePinActor,
+    restoreChatChoice,
     isModelPickPending,
     restoreSettings,
     restoreFallback,
@@ -588,6 +589,7 @@ export function AgentRuntimeProvider({
     isQueuePaused,
     modelOverride,
     modelInitiatedBy,
+    modelChosenBy,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,
@@ -848,6 +850,11 @@ export function AgentRuntimeProvider({
   useEffect(() => {
     restorePinActor(modelOverride, modelInitiatedBy);
   }, [modelOverride, modelInitiatedBy, restorePinActor]);
+  // What chose the model, from the chat's own record, with the chat's key: the
+  // chip reads it for a pin, and the route is asked with that key.
+  useEffect(() => {
+    restoreChatChoice({ sessionKey: effectiveKey, pin: modelOverride, chosenBy: modelChosenBy });
+  }, [effectiveKey, modelOverride, modelChosenBy, restoreChatChoice]);
 
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;

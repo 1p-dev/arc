@@ -1,6 +1,6 @@
 import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
-import { MODEL_PIN_CHIP_WORDS } from "@/lib/modelInitiatedBy";
+import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
 import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
@@ -76,7 +76,9 @@ function ModelEffortPickerImpl({
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
           : state.pendingApply
             ? "Your change applies from the next turn."
-            : "Choose which model answers in this chat, and how much it thinks."
+            : state.chosenBy && !state.needsSelection
+              ? `${chosenBySentence(state.chosenBy, state.label)} Choose which model answers in this chat, and how much it thinks.`
+              : "Choose which model answers in this chat, and how much it thinks."
       }
       delayMs={EXPANDING_CONTROL_TOOLTIP_DELAY_MS}
       suppressed={open || !(state.ready || handoff.modelLabel != null)}
@@ -168,7 +170,8 @@ export const ModelEffortPicker = memo(ModelEffortPickerImpl);
  * The one trigger (mock `.trigger`): the model name, a dot and the effort in
  * the muted tone, a fast glyph while fast mode is on, the amber state while
  * runs land on a fallback, an hourglass while a change waits for the next
- * turn. The name and effort spans carry the attributes the sidebar handoff
+ * turn, and after the effort what chose the model ("Rule: Coding", "Your
+ * pick", "On your plan"). The name and effort spans carry the attributes the sidebar handoff
  * reads, so a chat-to-chat move holds the old labels until the new ones are
  * ready (lib/sidebar-navigation.ts). When the composer leaves it under 200px
  * of room, every portrait phone, it shows the model alone (B63; the room is
@@ -241,7 +244,9 @@ const PickerTrigger = forwardRef<
           </span>
         </>
       )}
-      {state.pinnedBy && (
+      {/* What chose the model (lib/modelChosenByWords.ts), not shown while a
+          fallback serves: the trigger then names another model. */}
+      {state.chosenBy && !state.needsSelection && !state.fallback && (
         <>
           <span
             aria-hidden
@@ -249,7 +254,7 @@ const PickerTrigger = forwardRef<
           />
           <span className="sr-only">, </span>
           <span data-composer-model-actor className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
-            {MODEL_PIN_CHIP_WORDS[state.pinnedBy]}
+            {chosenByChipWords(state.chosenBy)}
           </span>
         </>
       )}

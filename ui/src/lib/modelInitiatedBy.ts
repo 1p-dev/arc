@@ -12,12 +12,6 @@ export const MODEL_SWITCH_ACTOR_WORDS: Readonly<Record<ModelInitiatedBy, string>
   auto: "chosen by Auto",
 };
 
-/** The composer chip's words for who pinned the chat's model, when it was not the operator. */
-export const MODEL_PIN_CHIP_WORDS: Readonly<Record<ModelInitiatedBy, string>> = {
-  agent: "pinned by the agent",
-  auto: "chosen by Auto",
-};
-
 /** The `sessions.changed` reason the runtime sends when Auto pins a chat's model: re-read the pin. */
 export const AUTO_MODEL_PINNED_REASON = "auto-model";
 

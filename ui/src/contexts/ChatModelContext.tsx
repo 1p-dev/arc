@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, type ReactNode } from "react";
 import type { ModelInitiatedBy } from "@/lib/modelInitiatedBy";
+import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
 import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
@@ -200,6 +201,14 @@ interface ChatModelContextValue {
   restorePinActor: (pin: string | null, actor: ModelInitiatedBy | null) => void;
   /** The server's pin and who made it, as last restored. */
   pinActor: { pin: string; actor: ModelInitiatedBy } | null;
+  /** The chat's own record of what chose its model (chat.activity's
+   *  `modelChosenBy`), with the pin it describes and the chat's key, which
+   *  the route is then asked with (routing.test's `chatSessionKey`). */
+  restoreChatChoice: (choice: { sessionKey: string; pin: string | null; chosenBy: ModelChosenBy | null }) => void;
+  /** What chose the chat's pinned model, while the pin it describes is the one shown. */
+  sessionChosenBy: { pin: string | null; chosenBy: ModelChosenBy } | null;
+  /** What chose the model routing gives this chat, as routing.test says it. */
+  routedChosenBy: ModelChosenBy | null;
   /** Whether a model pick of this tab is drafted or queued and the server has
    *  not answered for it, read when the server reports a pin
    *  (lib/sessionPinSync.ts). */
@@ -358,6 +367,25 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [autoModel, setAutoModel] = useState(false);
   const [pinActor, setPinActor] = useState<{ pin: string; actor: ModelInitiatedBy } | null>(null);
+  const [chatChoice, setChatChoice] = useState<{
+    sessionKey: string;
+    pin: string | null;
+    chosenBy: ModelChosenBy | null;
+  } | null>(null);
+  const restoreChatChoice = useCallback(
+    (next: { sessionKey: string; pin: string | null; chosenBy: ModelChosenBy | null }) => {
+      setChatChoice((cur) =>
+        // A read-back carries a fresh object each time: keep the state when it says the same.
+        cur &&
+        cur.sessionKey === next.sessionKey &&
+        cur.pin === next.pin &&
+        JSON.stringify(cur.chosenBy) === JSON.stringify(next.chosenBy)
+          ? cur
+          : next,
+      );
+    },
+    [],
+  );
   const restorePinActor = useCallback((pin: string | null, actor: ModelInitiatedBy | null) => {
     setPinActor(pin && actor ? { pin, actor } : null);
   }, []);
@@ -403,6 +431,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
   const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
   const [routedAutoPick, setRoutedAutoPick] = useState<boolean | null>(null);
+  const [routedChosenBy, setRoutedChosenBy] = useState<ModelChosenBy | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
   const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
   const [defaultEntryEfforts, setDefaultEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
@@ -445,6 +474,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         gw.request("routing.test", { context: { agentId } }).then((res) => {
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
+            setRoutedChosenBy(readModelChosenBy((res.payload as { chosenBy?: unknown } | undefined)?.chosenBy));
             setRoutedModel(routePrimary(res.payload));
             setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
             setRoutedAutoPick(routeIsAutoPick(res.payload));
@@ -455,6 +485,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         });
       } else {
         setRoutedModel(null);
+        setRoutedChosenBy(null);
         setRoutedNoRoutable(false);
         setRoutedAutoPick(null);
         setRoutedAgentEffort(null);
@@ -1019,6 +1050,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 restoreModel,
                 restorePinActor,
                 pinActor,
+                restoreChatChoice,
+                sessionChosenBy:
+                  chatChoice?.chosenBy ? { pin: chatChoice.pin, chosenBy: chatChoice.chosenBy } : null,
+                routedChosenBy,
                 isModelPickPending,
                 restoreSettings,
                 restoreFallback,

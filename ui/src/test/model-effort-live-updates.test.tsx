@@ -59,6 +59,8 @@ const state = vi.hoisted(() => {
     routeAutoPick: false,
     /** models.purposes' `auto.routable`: whether Auto has a chat model used automatically. Undefined: left out. */
     autoRoutable: undefined as boolean | undefined,
+    /** routing.test's `chosenBy` for the agent's route. */
+    routeChosenBy: null as unknown,
   };
 });
 
@@ -132,13 +134,15 @@ beforeEach(() => {
   state.decisionReady = false;
   state.routeAutoPick = false;
   state.autoRoutable = undefined;
+  state.routeChosenBy = null;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
     const rows = state.list as ModelChoice[];
     switch (method) {
       case "routing.test": {
         const agent = (params.context as { agentId?: string } | undefined)?.agentId;
-        const payload = routePayload(agent ? state.agentRoute : state.defaultRoute);
+        const routed = routePayload(agent ? state.agentRoute : state.defaultRoute);
+        const payload = agent ? { ...routed, chosenBy: state.routeChosenBy } : routed;
         return {
           ok: true,
           payload: state.routeAutoPick ? { ...payload, route: { ...payload.route, autoPick: { models: [] } } } : payload,
@@ -514,27 +518,39 @@ describe("the picker against the chat's own session", () => {
   };
   const actorLabel = () => trigger().querySelector("[data-composer-model-actor]")?.textContent ?? null;
 
-  it("says on the chip who pinned the chat's model, while it shows that pin", async () => {
+  // The production sweep, phase 1: the chip says what chose the model, from the runtime's own records.
+  it("says on the chip what chose a pinned model, while it shows the server's pin", async () => {
     const { setServerPin } = await renderChat({ live: true });
     setServerPin(ref(OTHER));
-    act(() => context!.restorePinActor(ref(OTHER), "auto"));
-    await waitFor(() => expect(actorLabel()).toBe("chosen by Auto"));
-    act(() => context!.restorePinActor(ref(OTHER), "agent"));
-    await waitFor(() => expect(actorLabel()).toBe("pinned by the agent"));
-    // A pick of this tab is the operator's: the server's actor no longer describes it.
+    const restore = (chosenBy: unknown) =>
+      act(() => context!.restoreChatChoice({ sessionKey: SESSION, pin: ref(OTHER), chosenBy: chosenBy as never }));
+    restore({ by: "auto", model: ref(OTHER), route: "coding" });
+    await waitFor(() => expect(actorLabel()).toBe("Auto (route: coding)"));
+    restore({ by: "agent" });
+    await waitFor(() => expect(actorLabel()).toBe("Agent's pick"));
+    restore({ by: "plan", from: "openai/gpt-6" });
+    await waitFor(() => expect(actorLabel()).toBe("On your plan"));
+    restore({ by: "you" });
+    await waitFor(() => expect(actorLabel()).toBe("Your pick"));
+    // A pick of this tab is the operator's: the server's record no longer describes it.
+    restore({ by: "agent" });
+    await waitFor(() => expect(actorLabel()).toBe("Agent's pick"));
     act(() => context!.selectModel(ref(NARROW)));
     await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
-    expect(actorLabel()).toBeNull();
+    expect(actorLabel()).toBe("Your pick");
   });
 
-  it("says nothing for the operator's own pin", async () => {
-    const { setServerPin } = await renderChat({ live: true });
-    setServerPin(ref(OTHER));
-    act(() => context!.restorePinActor(ref(OTHER), null));
-    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
-    expect(actorLabel()).toBeNull();
+  it("says what chose a chat that follows routing", async () => {
+    state.routeChosenBy = { by: "agent-models" };
+    await renderChat();
+    act(() => context!.restoreChatChoice({ sessionKey: SESSION, pin: null, chosenBy: null }));
+    await waitFor(() => expect(actorLabel()).toBe("Agent's models"));
+    // Auto's record wins when the operator's route for the work served the chat with nothing pinned.
+    act(() =>
+      context!.restoreChatChoice({ sessionKey: SESSION, pin: null, chosenBy: { by: "auto", route: "coding" } }),
+    );
+    await waitFor(() => expect(actorLabel()).toBe("Auto (route: coding)"));
   });
-
 
   it("offers Auto on a new chat while a decision model is ready, and the first message carries Auto alone", async () => {
     state.decisionReady = true;

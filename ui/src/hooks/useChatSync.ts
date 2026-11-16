@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
+import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { useGateway } from "@/gateway/hooks";
@@ -431,6 +432,8 @@ export interface UseChatSyncResult {
   modelOverride: string | null;
   /** Who pinned it when it was not the operator: an agent, or Auto. */
   modelInitiatedBy: ModelInitiatedBy | null;
+  /** What chose the pinned model, from the session's own record (lib/modelChosenBy.ts); null when it follows routing. */
+  modelChosenBy: ModelChosenBy | null;
   /** EFFECTIVE session thinking level from the server (override or resolved default). */
   sessionThinkingLevel: string | null;
   /** Whether the effective thinking level is an explicit session override. */
@@ -597,6 +600,8 @@ interface FetchHistoryResult {
   modelOverride: string | null;
   /** Who pinned it when it was not the operator: an agent, or Auto. */
   modelInitiatedBy: ModelInitiatedBy | null;
+  /** What chose the pinned model, from the session's own record (lib/modelChosenBy.ts); null when it follows routing. */
+  modelChosenBy: ModelChosenBy | null;
   /** EFFECTIVE session thinking level (override or resolved default); null on old runtimes. */
   thinkingLevel: string | null;
   /** Whether thinkingLevel came from an explicit session override. */
@@ -1141,6 +1146,7 @@ type ChatActivityPayload = {
   providerOverride?: string;
   modelOverride?: string;
   modelInitiatedBy?: unknown;
+  modelChosenBy?: unknown;
   thinkingLevel?: string;
   thinkingLevelIsOverride?: boolean;
   thinkingLevelSource?: string;
@@ -1161,6 +1167,8 @@ export interface SessionSettingsSnapshot {
   modelOverride: string | null;
   /** Who pinned it when it was not the operator; null for the operator or no pin. */
   modelInitiatedBy: ModelInitiatedBy | null;
+  /** What chose the pinned model, from the session's own record (lib/modelChosenBy.ts); null when it follows routing. */
+  modelChosenBy: ModelChosenBy | null;
   thinkingLevel: string | null;
   thinkingLevelIsOverride: boolean | null;
   thinkingLevelSource: string | null;
@@ -1178,6 +1186,7 @@ export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSn
   return {
     modelOverride: prov && model ? `${prov}/${model}` : null,
     modelInitiatedBy: prov && model ? (readModelInitiatedBy(act?.modelInitiatedBy) ?? null) : null,
+    modelChosenBy: readModelChosenBy(act?.modelChosenBy),
     thinkingLevel: typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null,
     thinkingLevelIsOverride:
       typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null,
@@ -1226,6 +1235,7 @@ function historyResultFromPage(
   const {
     modelOverride,
     modelInitiatedBy,
+    modelChosenBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -1245,6 +1255,7 @@ function historyResultFromPage(
     queuedRunPending,
     modelOverride,
     modelInitiatedBy,
+    modelChosenBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -1326,6 +1337,7 @@ async function fetchOpenedHistory(
       queuedRunPending: false,
       modelOverride: null,
       modelInitiatedBy: null,
+      modelChosenBy: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
       thinkingLevelSource: null,
@@ -1398,6 +1410,7 @@ async function fetchHistoryLegacy(
       queuedRunPending: false,
       modelOverride: null,
       modelInitiatedBy: null,
+      modelChosenBy: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
       thinkingLevelSource: null,
@@ -1417,6 +1430,7 @@ async function fetchHistoryLegacy(
     providerOverride?: string;
     modelOverride?: string;
     modelInitiatedBy?: unknown;
+    modelChosenBy?: unknown;
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
     thinkingLevelSource?: string;
@@ -1443,6 +1457,7 @@ async function fetchHistoryLegacy(
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const modelInitiatedBy = modelOverride ? (readModelInitiatedBy(payload.modelInitiatedBy) ?? null) : null;
+  const modelChosenBy = readModelChosenBy(payload.modelChosenBy);
   const thinkingLevel = typeof payload.thinkingLevel === "string" ? payload.thinkingLevel : null;
   const thinkingLevelIsOverride =
     typeof payload.thinkingLevelIsOverride === "boolean"
@@ -1464,6 +1479,7 @@ async function fetchHistoryLegacy(
     queuedRunPending,
     modelOverride,
     modelInitiatedBy,
+    modelChosenBy,
     thinkingLevel,
     thinkingLevelIsOverride,
     thinkingLevelSource,
@@ -2938,6 +2954,7 @@ export function useChatSync(
   // Session-level model override from runtime (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [modelInitiatedBy, setModelInitiatedBy] = useState<ModelInitiatedBy | null>(null);
+  const [modelChosenBy, setModelChosenBy] = useState<ModelChosenBy | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
   const [sessionThinkingLevelIsOverride, setSessionThinkingLevelIsOverride] = useState<
     boolean | null
@@ -3860,6 +3877,7 @@ export function useChatSync(
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
       setModelInitiatedBy(result.modelInitiatedBy);
+      setModelChosenBy(result.modelChosenBy);
       setSessionThinkingLevel(result.thinkingLevel);
       setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
       setSessionThinkingLevelSource(result.thinkingLevelSource);
@@ -5150,6 +5168,7 @@ export function useChatSync(
               setModelOverride(`${prov}/${model}`);
               // A promoted fallback is routing's move, not the agent's or Auto's.
               setModelInitiatedBy(null);
+              setModelChosenBy(null);
             }
             setSessionModelFallback(null);
           } else if (prov && model) {
@@ -5576,6 +5595,7 @@ export function useChatSync(
       const settings = sessionSettingsFromActivity(res.payload);
       setModelOverride(settings.modelOverride);
       setModelInitiatedBy(settings.modelInitiatedBy);
+      setModelChosenBy(settings.modelChosenBy);
       setSessionThinkingLevel(settings.thinkingLevel);
       setSessionThinkingLevelIsOverride(settings.thinkingLevelIsOverride);
       setSessionThinkingLevelSource(settings.thinkingLevelSource);
@@ -7989,6 +8009,7 @@ export function useChatSync(
     isQueuePaused,
     modelOverride,
     modelInitiatedBy,
+    modelChosenBy,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,

@@ -1,5 +1,6 @@
 import { modelKey } from "../../agents/model-key.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
+import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -448,6 +449,8 @@ export const routingHandlers: GatewayRequestHandlers = {
         true,
         {
           route,
+          // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
+          chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the

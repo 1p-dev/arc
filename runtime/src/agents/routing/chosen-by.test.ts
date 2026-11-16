@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import type { RoutingRule } from "../../config/types.model-routing.js";
+import { routeModelChosenBy, sessionModelChosenBy } from "./chosen-by.js";
+import type { ResolvedRoute } from "./router.js";
+
+// The chat's model chip says what chose the model, from the runtime's own records (the production sweep, phase 1).
+
+const pinned = (extra: Partial<SessionEntry> = {}): SessionEntry =>
+  ({ sessionId: "s", updatedAt: 1, providerOverride: "openai", modelOverride: "gpt-6", ...extra }) as SessionEntry;
+
+describe("sessionModelChosenBy", () => {
+  it("names who pinned the model: the operator, the agent, Auto with its route, or the move to a plan", () => {
+    expect(sessionModelChosenBy(pinned())).toEqual({ by: "you" });
+    expect(sessionModelChosenBy(pinned({ modelInitiatedBy: "agent" }))).toEqual({ by: "agent" });
+    expect(
+      sessionModelChosenBy(
+        pinned({
+          modelInitiatedBy: "auto",
+          autoModelChoice: { via: "classified", model: "openai/gpt-6", route: "coding" },
+        }),
+      ),
+    ).toEqual({ by: "auto", model: "openai/gpt-6", route: "coding" });
+    // The move says more than who picked: the pin is not on the row the pick named.
+    expect(
+      sessionModelChosenBy(pinned({ modelInitiatedBy: "auto", modelOnPlan: { from: "openai/gpt-6" } })),
+    ).toEqual({ by: "plan", from: "openai/gpt-6" });
+  });
+
+  it("names Auto for a chat its route served with nothing pinned, and nothing for a chat that follows routing", () => {
+    const routeServed = {
+      sessionId: "s",
+      updatedAt: 1,
+      autoModelChoice: { via: "route", model: "anthropic/claude-x", route: "coding" },
+    } as SessionEntry;
+    expect(sessionModelChosenBy(routeServed)).toEqual({ by: "auto", model: "anthropic/claude-x", route: "coding" });
+    expect(sessionModelChosenBy({ sessionId: "s", updatedAt: 1 } as SessionEntry)).toBeUndefined();
+    expect(sessionModelChosenBy(undefined)).toBeUndefined();
+  });
+});
+
+describe("routeModelChosenBy", () => {
+  const primary = { provider: "openai", model: "gpt-6" };
+  const rules: RoutingRule[] = [
+    { id: "coding", when: [{ provider: "scope", value: "coding" }], use: { models: ["openai/gpt-6"] } },
+    { id: "agent-writer", when: [{ provider: "agent", value: "writer" }], use: { models: ["openai/gpt-6"] } },
+  ];
+  const route = (source: string, matchedRuleId?: string) =>
+    ({ primary, fallbacks: [], source, ...(matchedRuleId ? { matchedRuleId } : {}) }) as ResolvedRoute;
+
+  it("names the rule with its conditions, an agent's own models, the default order and the chat's own route", () => {
+    expect(routeModelChosenBy(route("rule", "coding"), rules)).toEqual({
+      by: "rule",
+      ruleId: "coding",
+      when: [{ provider: "scope", value: "coding" }],
+    });
+    expect(routeModelChosenBy(route("rule", "agent-writer"), rules)).toEqual({ by: "agent-models" });
+    expect(routeModelChosenBy(route("default"), rules)).toEqual({ by: "default-order" });
+    expect(routeModelChosenBy(route("platform"), rules)).toEqual({ by: "default-order" });
+    expect(routeModelChosenBy(route("session"), rules)).toEqual({ by: "chat-route" });
+  });
+
+  it("says nothing for the tiers a web chat does not meet by itself, or a rule it cannot find", () => {
+    expect(routeModelChosenBy(route("activation"), rules)).toBeUndefined();
+    expect(routeModelChosenBy(route("need"), rules)).toBeUndefined();
+    expect(routeModelChosenBy(route("rule", "gone"), rules)).toBeUndefined();
+    expect(routeModelChosenBy({ fallbacks: [], source: "none", reason: "x" } as ResolvedRoute, rules)).toBeUndefined();
+  });
+});
