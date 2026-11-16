@@ -14,8 +14,9 @@ import { createTaskLatestReader } from "./task-status.js";
 /**
  * One page of a journal read. It takes no write lock and is bounded by the
  * walk in `query-plan.ts`: at most `scanRows` rows of one index, then one
- * primary-key read of the files of the entries returned, and one indexed probe
- * per task the page names, for its current status (`task-status.ts`).
+ * primary-key read of the files of the entries returned, and one probe of the
+ * task index per task the walk meets, for its current status
+ * (`task-status.ts`).
  */
 
 /** Rows one read may walk before it stops and hands back a cursor. */

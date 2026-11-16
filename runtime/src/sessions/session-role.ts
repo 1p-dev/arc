@@ -6,8 +6,9 @@
  * role: role is core and shared, and Arc's own team id is Arc's).
  *
  * What a role means is the reader's to say. For Arc a manager leads and every
- * other role is a worker (`arcRoleOf`), which is what the journal stamps and
- * the role pills show.
+ * other role is a worker (`arcRoleOf`): what the journal stamps for every
+ * session a start gave a role, in an arc or not, and what the role pills show
+ * in an arc.
  */
 
 /** The role that leads, for Arc: the one word a reader acts on. */

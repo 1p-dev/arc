@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createJournalTool } from "../agents/tools/journal-tool.js";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 
@@ -11,10 +12,14 @@ import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./ser
 
 type Who = (typeof ARC)[keyof typeof ARC];
 
-function journal() {
+function journal(
+  clock: () => number = (() => {
+    let at = 1_000;
+    return () => (at += 1);
+  })(),
+) {
   const { db, store } = memoryJournal();
-  let clock = 1_000;
-  return { db, deps: arcServiceDeps(store, () => (clock += 1)) };
+  return { db, deps: arcServiceDeps(store, clock) };
 }
 
 async function write(deps: JournalServiceDeps, who: Who, status: string, taskId: string | null, note: string) {
@@ -29,9 +34,9 @@ async function write(deps: JournalServiceDeps, who: Who, status: string, taskId:
   expect(written.ok).toBe(true);
 }
 
-function read(deps: JournalServiceDeps, raw: Record<string, unknown>) {
+function read(deps: JournalServiceDeps, raw: Record<string, unknown>, reader: Who = ARC.manager) {
   const result = queryJournal(
-    { readerSessionKey: ARC.manager.sessionKey, raw: { scope: "tree", ...raw }, maxBytes: 100_000 },
+    { readerSessionKey: reader.sessionKey, raw: { scope: "tree", ...raw }, maxBytes: 100_000 },
     deps,
   );
   if (!result.ok) {
@@ -80,6 +85,41 @@ describe("a task's current status", () => {
     expect(read(deps, { taskId: "T-1", project: "all" })).toEqual([
       ["Done elsewhere", "completed", null],
       ["Waiting here", "waiting", null],
+    ]);
+  });
+
+  it("goes by the order of writing, so a clock that steps back does not reopen a closed task", async () => {
+    const times = [5_000, 4_000];
+    const { deps } = journal(() => times.shift() ?? 0);
+    await write(deps, ARC.worker1, "waiting", "R-e5f6", "Asked");
+    await write(deps, ARC.worker1, "completed", "R-e5f6", "Answered");
+    expect(read(deps, { status: "waiting" })).toEqual([]);
+    expect(read(deps, { status: "completed" })).toEqual([["Answered", "completed", null]]);
+  });
+
+  it("reopens a task with a later entry, and is seen from a branch the later entry is not in", async () => {
+    const { deps } = journal();
+    await write(deps, ARC.worker1, "completed", "T-7", "Done");
+    await write(deps, ARC.manager, "active", "T-7", "Reopened: one more case");
+    expect(read(deps, { status: "completed" })).toEqual([]);
+    // The worker's own branch holds only its entry, which shows where the task stands now.
+    expect(read(deps, { taskId: "T-7", scope: "branch" }, ARC.worker1)).toEqual([["Done", "completed", "active"]]);
+    const tool = createJournalTool({ sessionKey: ARC.worker1.sessionKey }, () => deps);
+    const result = await tool.execute("", { action: "read", taskId: "T-7" });
+    const answer = JSON.parse((result.content[0] as { text: string }).text) as { entries: unknown[] };
+    expect(answer.entries).toMatchObject([{ status: "completed", currentStatus: "active", taskId: "T-7" }]);
+  });
+
+  it("holds for entries not yet tagged with a project, among themselves", async () => {
+    const { db, deps } = journal();
+    const insert = db.prepare(
+      `INSERT INTO journal_entries (at, who, session_key, root_key, status, task_id, note) VALUES (?, 'w', ?, ?, ?, 'T-old', ?)`,
+    );
+    insert.run(1, ARC.worker1.sessionKey, ARC.main.sessionKey, "waiting", "old wait");
+    insert.run(2, ARC.worker1.sessionKey, ARC.main.sessionKey, "completed", "old done");
+    expect(read(deps, { taskId: "T-old", project: "all" })).toEqual([
+      ["old done", "completed", null],
+      ["old wait", "waiting", "completed"],
     ]);
   });
 });
