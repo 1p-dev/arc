@@ -33,7 +33,7 @@
 import { randomUUID } from "node:crypto";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findSessionEntriesByLabel, type SessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
-import { resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js";
+import { resolveGatewaySessionStoreTarget, resolveGatewaySessionStoreTargets } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -75,6 +75,8 @@ export type LabelTakeoverDeps = {
     target: { agentId: string; storePath: string },
     label: string,
   ) => Array<{ sessionKey: string; entry: SessionEntry }>;
+  /** Every session holding the label, in every agent's store. */
+  findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ agentId: string; sessionKey: string }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
   /** Whether any session below the holder is running, so its position is still at work. */
@@ -87,6 +89,7 @@ export type LabelTakeoverDeps = {
 // this module through the team-chat runtime, and a read at load fails them.
 const defaultDeps: LabelTakeoverDeps = {
   findHolders: (target, label) => findSessionEntriesByLabel([target], label),
+  findHoldersAnywhere: (cfg, label) => findSessionEntriesByLabel(resolveGatewaySessionStoreTargets(cfg), label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
   isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId),
   branchHasLiveRun: (holderKey) => {
@@ -139,6 +142,37 @@ function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): 
 
 const branchRunning = (label: string) =>
   `label already in use: ${label}. The session holding it was stopped, but a session below it is still running: stop its branch first (oc_subagents action=kill on ${label}), or choose another label.`;
+
+/**
+ * The agent whose session below the caller holds `label`, for a start that
+ * gives the label and names no agent: a label is a position (private-repo
+ * `1p/plans/arc/sections/02-the-tree.md`, "Positions"), and it is unique only
+ * within its agent's store, where `planLabelTakeover` looks. Started as any
+ * other agent, the replacement would hold a second copy of the label instead
+ * of the position. Undefined when no session below holds it, sessions of two
+ * agents do, or the caller's reach is narrowed, so the start goes on as it
+ * would. A lookup that throws is not caught, as in `planLabelTakeover`.
+ */
+export function positionAgentBelow(params: {
+  cfg: PlayerOneConfig;
+  label: string;
+  callerSessionKey: string;
+  reach: SubagentReach;
+  deps?: Partial<LabelTakeoverDeps>;
+}): string | undefined {
+  if (params.reach !== "descendants" || !params.callerSessionKey) {
+    return undefined;
+  }
+  const deps: LabelTakeoverDeps = { ...defaultDeps, ...params.deps };
+  const caller = params.callerSessionKey;
+  const agents = new Set<string>();
+  for (const row of deps.findHoldersAnywhere(params.cfg, params.label)) {
+    if (row.sessionKey !== caller && deps.isBelow(caller, row.sessionKey)) {
+      agents.add(row.agentId);
+    }
+  }
+  return agents.size === 1 ? [...agents][0] : undefined;
+}
 
 /**
  * Before the new session exists: may its start take `label` from the session

@@ -21,7 +21,12 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
-import type { claimLabelFromHolder, LabelTakeoverPlan, planLabelTakeover } from "./label-takeover.js";
+import type {
+  claimLabelFromHolder,
+  LabelTakeoverPlan,
+  planLabelTakeover,
+  positionAgentBelow,
+} from "./label-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -44,7 +49,11 @@ export type TeamChatRuntimeDeps = {
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
   /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
-  labelTakeover: { plan: typeof planLabelTakeover; claim: typeof claimLabelFromHolder };
+  labelTakeover: {
+    plan: typeof planLabelTakeover;
+    claim: typeof claimLabelFromHolder;
+    positionAgent: typeof positionAgentBelow;
+  };
   /** The new session's team and role, and the team its manager founds (`sessions/arc-team-store.ts`). */
   arcTeams: {
     read: ArcTeamEntryReader;

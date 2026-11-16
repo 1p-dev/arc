@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import { positionAgentBelow } from "./label-takeover.js";
 
 /**
  * Arc: a position is a teammate label, and a session is given it in the call
@@ -33,7 +34,7 @@ afterEach(() => {
 });
 
 const config = {
-  agents: { list: [{ id: "main" }, { id: "worker" }] },
+  agents: { list: [{ id: "main" }, { id: "worker" }, { id: "writer" }] },
   tools: { sessions: { visibility: "all" } },
   session: { agentToAgent: { maxPingPongTurns: 7 } },
 } as PlayerOneConfig;
@@ -120,6 +121,9 @@ describe("teammate action=start replacing a session in its position", () => {
     handOverFails?: boolean;
     claimFails?: boolean;
     options?: Record<string, unknown>;
+    /** The sessions every store holds the label in, and whether each is below the starter. */
+    holders?: Array<{ agentId: string; sessionKey: string }>;
+    below?: boolean;
   }) {
     const operations: string[] = [];
     const created: Array<Record<string, unknown> | undefined> = [];
@@ -151,18 +155,28 @@ describe("teammate action=start replacing a session in its position", () => {
       deliveryId: "delivery-1",
       status: "queued" as const,
     }));
+    // The real rule, over the stores and the stored links this case says.
+    const positionAgent = vi.fn((args: Parameters<typeof positionAgentBelow>[0]) =>
+      positionAgentBelow({
+        ...args,
+        deps: { findHoldersAnywhere: () => params.holders ?? [], isBelow: () => params.below ?? false },
+      }),
+    );
+    // Placement is not under test here: asked, it answers with a sentence.
+    const place = vi.fn(async () => ({ ok: false as const, message: "placement asked" }));
     const execute = createAgentChatRuntime(
       { agentSessionKey: "agent:main:main", config, callGateway: gateway as never, ...params.options },
       {
         deliverSessionInput,
         inheritSessionProjectId: vi.fn(() => "default"),
-        labelTakeover: { plan: plan as never, claim: claim as never },
+        labelTakeover: { plan: plan as never, claim: claim as never, positionAgent },
+        teams: { list: () => [], writeSessionTeam: vi.fn(async () => true), place },
         applySessionHandOver: vi.fn(async () =>
           params.handOverFails ? { ok: false as const, message: "pinnedFiles: nope" } : { ok: true as const },
         ) as never,
       },
     );
-    return { execute, plan, claim, operations, created, patches, deliverSessionInput };
+    return { execute, plan, claim, positionAgent, place, operations, created, patches, deliverSessionInput };
   }
 
   it("creates the new session under a claiming label, takes the position as the last step, and says which session it replaced", async () => {
@@ -262,5 +276,82 @@ describe("teammate action=start replacing a session in its position", () => {
     await execute(start({}));
 
     expect(plan).not.toHaveBeenCalled();
+  });
+
+  // A label is unique only within its agent's store, so a replacement placed
+  // on another agent would make a second session with the label, and a send by
+  // that label would find two. A start that gives a label a session below
+  // holds, and names no agent, is for that session's agent.
+  describe("with no agent named", () => {
+    const OWN_RUN = { sandboxed: false, runId: "run-own" };
+    const HOLDER = { agentId: "worker", sessionKey: "agent:worker:subagent:a2a-old" };
+    const noAgent = (extra: Record<string, unknown> = {}) =>
+      start({ agentId: undefined, label: "release-notes-writer", ...extra });
+
+    it("and the label held below the caller, starts the holder's agent, which takes the position over", async () => {
+      const { execute, plan, place, created } = takeoverHarness({
+        plan: planned,
+        options: OWN_RUN,
+        holders: [HOLDER],
+        below: true,
+      });
+      const result = await execute(noAgent());
+
+      expect(result.details).toMatchObject({
+        status: "accepted",
+        replaced: { sessionKey: HOLDER.sessionKey, label: "release-notes-writer~s-old" },
+      });
+      expect(created[0]).toMatchObject({ agentId: "worker", label: "release-notes-writer~new-1234abcd" });
+      expect(plan.mock.calls[0]?.[0]).toMatchObject({ newSessionKey: expect.stringMatching(/^agent:worker:/) });
+      expect(place).not.toHaveBeenCalled();
+    });
+
+    it("and the label held only outside the caller's subtree, places the work as today", async () => {
+      const { execute, plan, place, created } = takeoverHarness({
+        plan: planned,
+        options: OWN_RUN,
+        holders: [HOLDER],
+        below: false,
+      });
+      const result = await execute(noAgent());
+
+      expect(place).toHaveBeenCalledTimes(1);
+      expect(result.details).toMatchObject({ status: "error", error: "placement asked" });
+      expect(plan).not.toHaveBeenCalled();
+      expect(created).toEqual([]);
+    });
+
+    it("beside among, is refused with a sentence, since the label decides the agent", async () => {
+      const { execute, place, created } = takeoverHarness({
+        plan: planned,
+        options: OWN_RUN,
+        holders: [HOLDER],
+        below: true,
+      });
+      const result = await execute(noAgent({ among: "any" }));
+
+      expect(result.details).toMatchObject({
+        status: "error",
+        error: expect.stringMatching(/holds the label release-notes-writer.*leave among out/),
+      });
+      expect(place).not.toHaveBeenCalled();
+      expect(created).toEqual([]);
+    });
+  });
+
+  it("a start naming an agent other than the holder's starts that agent, as today", async () => {
+    const { execute, plan, place, positionAgent, created } = takeoverHarness({
+      plan: { kind: "none" },
+      options: { sandboxed: false, runId: "run-own" },
+      holders: [{ agentId: "worker", sessionKey: "agent:worker:subagent:a2a-old" }],
+      below: true,
+    });
+    const result = await execute(start({ agentId: "writer", label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(created[0]).toMatchObject({ agentId: "writer", label: "release-notes-writer" });
+    expect(plan.mock.calls[0]?.[0]).toMatchObject({ newSessionKey: expect.stringMatching(/^agent:writer:/) });
+    expect(positionAgent).not.toHaveBeenCalled();
+    expect(place).not.toHaveBeenCalled();
   });
 });

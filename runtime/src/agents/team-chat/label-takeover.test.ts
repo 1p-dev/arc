@@ -15,6 +15,7 @@ import {
   type LabelTakeoverDeps,
   type PlannedLabelTakeover,
   planLabelTakeover,
+  positionAgentBelow,
 } from "./label-takeover.js";
 
 /**
@@ -148,6 +149,29 @@ describe("movedLabel", () => {
     const moved = movedLabel("x".repeat(SESSION_LABEL_MAX_LENGTH), OLD_WORKER, "0123456789abcdef");
     expect(moved).toHaveLength(SESSION_LABEL_MAX_LENGTH);
     expect(moved.endsWith("~01234567")).toBe(true);
+  });
+});
+
+// A label is unique only within its agent's store, so a start that gives one a
+// session below holds, and names no agent, is for that session's agent: every
+// store is read, and only a session below the caller counts.
+describe("positionAgentBelow: the agent whose session below the caller holds the label", () => {
+  const position = (callerSessionKey: string, reach: "descendants" | "children" = "descendants") =>
+    positionAgentBelow({ cfg, label: LABEL, callerSessionKey, reach, deps: deps() });
+
+  it("is the holder's agent, for a caller at any depth above it", () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+
+    expect(position(MANAGER)).toBe("worker");
+    expect(position(MAIN)).toBe("worker");
+  });
+
+  it("is nothing for a label held only outside the caller's subtree, or with the caller's reach narrowed", () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+
+    expect(position(SIBLING)).toBeUndefined();
+    expect(position(OTHER_ROOT)).toBeUndefined();
+    expect(position(MANAGER, "children")).toBeUndefined();
   });
 });
 

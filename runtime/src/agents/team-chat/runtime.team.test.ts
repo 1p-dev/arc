@@ -80,6 +80,7 @@ function harness(
             labelTakeover: {
               plan: vi.fn(async () => params.plan) as never,
               claim: vi.fn(async () => ({ ok: true as const })) as never,
+              positionAgent: vi.fn(() => undefined),
             },
           }
         : {}),

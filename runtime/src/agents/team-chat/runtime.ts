@@ -26,11 +26,12 @@ import {
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
+import { claimLabelFromHolder, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -182,7 +183,11 @@ export function createAgentChatRuntime(
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
     applySessionHandOver: overrides?.applySessionHandOver ?? applySessionHandOver,
-    labelTakeover: overrides?.labelTakeover ?? { plan: planLabelTakeover, claim: claimLabelFromHolder },
+    labelTakeover: overrides?.labelTakeover ?? {
+      plan: planLabelTakeover,
+      claim: claimLabelFromHolder,
+      positionAgent: positionAgentBelow,
+    },
     arcTeams: overrides?.arcTeams ?? {
       read: readArcTeamEntryFromStore,
       write: writeArcTeam,
@@ -359,6 +364,33 @@ export function createAgentChatRuntime(
         return jsonResult({ status: "error", error: arcStart.message });
       }
       arcPlace = arcStart.value;
+      // A label a session below holds is a position: a start that gives it and
+      // names no agent is for that session's agent, so the replacement takes
+      // the position over rather than making a second session with the label.
+      const label = typeof args.label === "string" ? args.label.trim() : "";
+      const namesAgent = typeof args.agentId === "string" && args.agentId.trim() !== "";
+      if (label && !namesAgent) {
+        const holder = deps.labelTakeover.positionAgent({
+          cfg: context.cfg,
+          label,
+          callerSessionKey: context.requesterSessionKey,
+          reach: resolveSubagentReach({
+            sessionKey: context.requesterSessionKey,
+            sandboxed: options.sandboxed,
+            runId: options.runId,
+            senderIsOwner: options.senderIsOwner,
+          }),
+        });
+        if (holder && args.among != null) {
+          return jsonResult({
+            status: "error",
+            error: `A session of ${holder} below you holds the label ${label}, so this start takes its position as ${holder}: leave among out, or choose another label. No session was created.`,
+          });
+        }
+        if (holder) {
+          args = { ...args, agentId: holder };
+        }
+      }
       // The core team the new session works in, and, when the start names no
       // agent, the one placement chooses, which is then started as if named.
       const resolvedTeam = await resolveStartTeam({ args, context, deps, options });
