@@ -1,4 +1,5 @@
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { modelKey } from "../../agents/model-key.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
 import {
   buildModelAliasIndex,
@@ -81,17 +82,39 @@ const LADDER_DECIDED_BY: Readonly<Record<string, CronModelDecidedBy>> = {
   "session-pin": "pin",
 };
 
+/**
+ * The fallback chain a fire hands the walk, from the route asked as the fire:
+ * its fallbacks when the route chose the first model, and the route's own
+ * first model ahead of them when a pin chose it, so the route's head is still
+ * tried (the walk drops a candidate equal to the model it started on).
+ */
+export function cronFallbacks(selection: {
+  decidedBy: CronModelDecidedBy;
+  route?: ResolvedRoute;
+}): string[] | undefined {
+  const route = selection.route;
+  if (!route) {
+    return undefined;
+  }
+  if (selection.decidedBy === "route" || !route.primary) {
+    return route.fallbacks;
+  }
+  return [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks];
+}
+
 /** The run scope every fire of the scheduler carries, as a rule names it (Advanced Routing's "Scheduled jobs"). */
 export const CRON_ROUTING_SCOPE = "cron";
 
 /**
  * The router's context for one scheduled fire (Frank, 2026-11-16: a job runs
  * on its own pin, else its agent's models and the rules for jobs): its agent,
- * the session it runs in, what that session's key says about the run, and the
- * `cron` scope for a fire of the scheduler. A webhook's run keeps the scope
- * its own key carries. Not `taskKind: "job"`: that names the workers of a
- * multi-agent job (Advanced Routing's "Job workers"), which a scheduled job is
- * not.
+ * what the key of the session it runs in says about the run, and the `cron`
+ * scope for a fire of the scheduler. A webhook's run keeps the scope its own
+ * key carries. Not `taskKind: "job"`: that names the workers of a multi-agent
+ * job (Advanced Routing's "Job workers"), which a scheduled job is not. No
+ * `sessionId`: a chat's own route (`routing set_chat`) and an activation are
+ * that chat's, and would sit in front of the rule for scheduled jobs and the
+ * agent's own models for a job aimed at the chat.
  */
 export function cronRoutingContext(params: {
   agentId: string;
@@ -100,7 +123,6 @@ export function cronRoutingContext(params: {
 }): RoutingContext {
   return {
     agentId: params.agentId,
-    sessionId: params.sessionKey,
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     ...(params.fromScheduler ? { scope: CRON_ROUTING_SCOPE } : {}),
   };
@@ -178,12 +200,15 @@ function supersedeRawModel(params: { cfg: PlayerOneConfig; raw: string; defaultP
  *   every rule while its fallbacks followed the agent's (the production sweep,
  *   surprise 1).
  *
- * What counts as the job's own pin (Frank, 2026-11-16: its own pin first,
- * then its agent's models and the rules for jobs): the model named on the job,
- * the Gmail hook's model for that hook's runs, and a pin on the session the
- * fire runs in, which is the job's own session or the chat it was told to run
- * in, whose every turn runs on that pin. `subagents.model` is not a job's: it
- * is the default for an agent's sub-agents, and a scheduled job is not one.
+ * What comes before the route (Frank, 2026-11-16: its own pin first, then
+ * its agent's models and the rules for jobs): the job's own pin, which is the
+ * model named on the job or the Gmail hook's model for that hook's runs; then
+ * a pin on the session the fire runs in. On the job's own session that pin is
+ * the job's; on a chat the job was aimed at it is the CHAT's pin, not the
+ * job's, kept as before (2026-09-10) because a job aimed at a chat runs as
+ * that chat's turn. Whether the chat's pin should give way to the route is a
+ * question for Frank. `subagents.model` is not a job's: it is the default for
+ * an agent's sub-agents, and a scheduled job is not one.
  *
  * A payload model wins for the run it starts, above a pin on the session that
  * run happens in, and is never written to that pin (the operator's cron

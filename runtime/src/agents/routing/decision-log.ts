@@ -25,6 +25,8 @@ export const MODEL_ROUTE_DECISION_EVT = "model-route-decision";
 export const KIND_ROUTE_DECISION_EVT = "kind-route-decision";
 /** The `evt` of the line logged when a chat's pin on a per-token key moves to a subscription. */
 export const PIN_MOVED_TO_PLAN_EVT = "pin-moved-to-plan";
+/** A scheduled job that no longer takes `subagents.model` (Frank, 2026-11-16), once per job per process. */
+export const JOB_SUBAGENTS_MODEL_IGNORED_EVT = "job-subagents-model-ignored";
 
 /** Which path ran the decision: the agent command (web chats, workers, teammates), the reply pipeline (messaging channels, chat.send), or a scheduled job. */
 export type ModelDecisionPath = "turn" | "channel" | "job";
@@ -172,10 +174,35 @@ export function logPinMovedToPlan(params: {
   );
 }
 
+const jobsToldSubagentsModelIgnored = new Set<string>();
+
+/**
+ * Logs, once per job per process, that a scheduled job ran on its route while
+ * `subagents.model` is set: until 2026-11-16 that setting chose a job's model
+ * when nothing on the job or its session did, so this says why a nightly
+ * model changed. Bounded by the number of jobs.
+ */
+export function logJobIgnoresSubagentsModel(params: { job: string; agent: string; setting: string }): void {
+  if (jobsToldSubagentsModelIgnored.has(params.job)) {
+    return;
+  }
+  jobsToldSubagentsModelIgnored.add(params.job);
+  decisionLogger().info(
+    {
+      evt: JOB_SUBAGENTS_MODEL_IGNORED_EVT,
+      job: params.job,
+      agent: params.agent,
+      setting: params.setting,
+    },
+    "subagents.model is for an agent's sub-agents; a scheduled job runs on its agent's models or a rule for scheduled jobs",
+  );
+}
+
 export const __testing = {
   /** Sends every decision line to `base` until reset with undefined; a fresh logger, so dedup starts empty. */
   setBaseForTest(base: PluginLogger | undefined): void {
     baseForTest = base;
     logger = undefined;
+    jobsToldSubagentsModelIgnored.clear();
   },
 };

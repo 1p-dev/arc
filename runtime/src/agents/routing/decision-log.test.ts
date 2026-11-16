@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   __testing,
+  JOB_SUBAGENTS_MODEL_IGNORED_EVT,
   KIND_ROUTE_DECISION_EVT,
+  logJobIgnoresSubagentsModel,
   logKindRouteDecision,
   logModelRouteDecision,
   logPinMovedToPlan,
@@ -161,5 +163,19 @@ describe("the pin's move to a plan", () => {
     expect(lines[0]).toContain("session=agent:main:aa:5208330e");
     expect(lines[0]).toContain("from=openai/gpt-6-sol");
     expect(lines[0]).toContain("to=openai-codex/gpt-6-sol");
+  });
+});
+
+// Frank, 2026-11-16: subagents.model no longer chooses a scheduled job's model, and the job says so once.
+describe("a scheduled job that no longer takes subagents.model", () => {
+  it("logs one line per job per process, naming the job and the setting", () => {
+    logJobIgnoresSubagentsModel({ job: "nightly", agent: "main", setting: "ollama/llama3.2:3b" });
+    logJobIgnoresSubagentsModel({ job: "nightly", agent: "main", setting: "ollama/llama3.2:3b" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`evt=${JOB_SUBAGENTS_MODEL_IGNORED_EVT}`);
+    expect(lines[0]).toContain("job=nightly");
+    expect(lines[0]).toContain("setting=ollama/llama3.2:3b");
+    logJobIgnoresSubagentsModel({ job: "weekly", agent: "main", setting: "ollama/llama3.2:3b" });
+    expect(lines).toHaveLength(2);
   });
 });

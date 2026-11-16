@@ -27,13 +27,13 @@ import {
   resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
-import { isCliProvider } from "../../agents/model-selection.js";
+import { isCliProvider, normalizeModelSelection } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -96,7 +96,7 @@ import {
   resolveCronPayloadOutcome,
   resolveSentryAckMaxChars,
 } from "./helpers.js";
-import { cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
+import { cronFallbacks, cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
 import { recordCronRunGeneration } from "./run-generation.js";
 import { fileCronRunSessionsInJobProject } from "./run-project.js";
@@ -423,6 +423,14 @@ export async function runCronIsolatedAgentTurn(params: {
       : {}),
     ...(resolvedModelSelection.route ? { route: resolvedModelSelection.route } : {}),
   });
+  // `subagents.model` chose a job's model until 2026-11-16 when nothing on the
+  // job or its session did; say once per job why its model may have changed.
+  const subagentsModel =
+    normalizeModelSelection(agentConfigOverride?.subagents?.model) ??
+    normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model);
+  if (subagentsModel && resolvedModelSelection.decidedBy === "route") {
+    logJobIgnoresSubagentsModel({ job: params.job.id, agent: agentId, setting: subagentsModel });
+  }
 
   // The thinking level, per attempt (agents/thinking-resolution.ts). Whoever
   // named a level for this run fills the explicit slot, and which tier that
@@ -712,10 +720,11 @@ export async function runCronIsolatedAgentTurn(params: {
         runId: cronSession.sessionEntry.sessionId,
         agentDir,
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
-        // The route the first model came from, asked as this fire: a rule for
-        // scheduled jobs or the agent's own models give the fallbacks too, so the
-        // first model and the rest of the chain are one answer.
-        fallbacksOverride: payloadFallbacks ?? resolvedModelSelection.route?.fallbacks,
+        // The route asked as this fire gives the chain: a rule for scheduled
+        // jobs or the agent's own models. When the route chose the first model
+        // its fallbacks follow it; when a pin chose it, the route's own first
+        // model leads the fallbacks (the walk drops the one already tried).
+        fallbacksOverride: payloadFallbacks ?? cronFallbacks(resolvedModelSelection),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.

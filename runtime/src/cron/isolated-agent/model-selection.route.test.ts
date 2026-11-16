@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
-import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
+import { setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
+import { cronFallbacks, cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 
 const A = "player-one-dev-fake/echo-32k";
 const B = "player-one-dev-fake/echo-64k";
@@ -118,6 +118,17 @@ describe("a scheduled job with no model of its own", () => {
     expect(result).toMatchObject({ ok: true, decidedBy: "route" });
   });
 
+  it("is not served by a route set for the chat it runs in: that route is the chat's", async () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [A] } });
+    await setSessionRoute("agent:main:aa:1234", { models: [B] });
+    const result = await fire({
+      routingContext: cronRoutingContext({ agentId: "main", sessionKey: "agent:main:aa:1234", fromScheduler: true }),
+    });
+    expect(result.ok && `${result.provider}/${result.model}`).toBe(A);
+    expect(result.ok && result.route?.source).toBe("default");
+  });
+
   it("is not served by a rule for job workers, which names the workers of a multi-agent job", async () => {
     freshStore();
     writeRoutingTable({
@@ -152,8 +163,9 @@ describe("a scheduled job never asks Auto", () => {
 });
 
 describe("cronRoutingContext", () => {
-  it("gives a fire of the scheduler its agent, its session and the cron scope", () => {
-    expect(FIRE).toMatchObject({ agentId: "main", sessionId: "agent:main:cron:nightly", scope: "cron" });
+  it("gives a fire of the scheduler its agent and the cron scope, and no session for a chat's own route", () => {
+    expect(FIRE).toMatchObject({ agentId: "main", scope: "cron" });
+    expect(FIRE.sessionId).toBeUndefined();
     expect(FIRE.taskKind).toBeUndefined();
     // A job told to run in a chat is still a scheduled job to the router.
     expect(cronRoutingContext({ agentId: "main", sessionKey: "agent:main:aa:1234", fromScheduler: true }).scope).toBe(
@@ -182,5 +194,25 @@ describe("resolveCronModelSelection says which tier decided", () => {
       isGmailHook: false,
     });
     expect(result).toMatchObject({ ok: true, decidedBy: "route" });
+  });
+});
+
+// The chain the walk gets: the route's fallbacks when the route chose the first model; when a pin chose it, the
+// route's own first model leads them, so the route's head is still tried.
+describe("cronFallbacks", () => {
+  const route = {
+    primary: { provider: "player-one-dev-fake", model: "echo-32k" },
+    fallbacks: [B],
+    source: "default",
+  } as never;
+  it("puts the route's first model ahead of its fallbacks when a pin chose the job's model", () => {
+    expect(cronFallbacks({ decidedBy: "job", route })).toEqual([A, B]);
+    expect(cronFallbacks({ decidedBy: "pin", route })).toEqual([A, B]);
+    expect(cronFallbacks({ decidedBy: "gmail-hook", route })).toEqual([A, B]);
+  });
+
+  it("hands the route's fallbacks alone when the route chose it, and nothing with no route", () => {
+    expect(cronFallbacks({ decidedBy: "route", route })).toEqual([B]);
+    expect(cronFallbacks({ decidedBy: "job" })).toBeUndefined();
   });
 });
