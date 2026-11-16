@@ -31,6 +31,13 @@ export const getModelRefStatusMock = createMock();
 export const isCliProviderMock = createMock();
 export const resolveAllowedModelRefMock = createMock();
 export const resolveConfiguredModelRefMock = createMock();
+/**
+ * The route a fire is asked as (cron/isolated-agent/model-selection.ts,
+ * cronRoutingContext). By default it answers the harness's default model,
+ * `resolveConfiguredModelRefMock`'s, with no fallbacks, so a case that sets
+ * that default sets the job's first model too.
+ */
+export const resolveRouteMock = createMock();
 export const resolveHooksGmailModelMock = createMock();
 export const resolveThinkingDefaultMock = createMock();
 export const runWithModelFallbackMock = createMock();
@@ -106,6 +113,11 @@ vi.mock("../../agents/model-selection.js", async (importOriginal) => {
     resolveHooksGmailModel: resolveHooksGmailModelMock,
     resolveThinkingDefault: resolveThinkingDefaultMock,
   };
+});
+
+vi.mock("../../agents/routing/router.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/routing/router.js")>();
+  return { ...actual, resolveRoute: resolveRouteMock };
 });
 
 vi.mock("../../agents/model-fallback.js", async (importOriginal) => {
@@ -370,6 +382,12 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
   resolveAgentSkillsFilterMock.mockReturnValue(undefined);
 
   resolveConfiguredModelRefMock.mockReturnValue({ provider: "openai", model: "gpt-4" });
+  resolveRouteMock.mockImplementation(() => {
+    const primary = resolveConfiguredModelRefMock() as { provider: string; model: string } | undefined;
+    return primary
+      ? { primary, fallbacks: [], source: "default" }
+      : { fallbacks: [], source: "none", reason: "no provider is connected" };
+  });
   resolveAllowedModelRefMock.mockReturnValue({ ref: { provider: "openai", model: "gpt-4" } });
   resolveHooksGmailModelMock.mockReturnValue(null);
   resolveThinkingDefaultMock.mockReturnValue("off");

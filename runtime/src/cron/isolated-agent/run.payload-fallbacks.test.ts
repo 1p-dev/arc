@@ -4,11 +4,7 @@ import {
   makeIsolatedAgentTurnParams,
   setupRunCronIsolatedAgentTurnSuite,
 } from "./run.suite-helpers.js";
-import {
-  loadRunCronIsolatedAgentTurn,
-  resolveAgentModelFallbacksOverrideMock,
-  runWithModelFallbackMock,
-} from "./run.test-harness.js";
+import { loadRunCronIsolatedAgentTurn, resolveRouteMock, runWithModelFallbackMock } from "./run.test-harness.js";
 
 const runCronIsolatedAgentTurn = await loadRunCronIsolatedAgentTurn();
 
@@ -28,20 +24,26 @@ describe("runCronIsolatedAgentTurn — payload.fallbacks", () => {
       expectedFallbacks: ["anthropic/claude-sonnet-4-6", "openai/gpt-5"],
     },
     {
-      name: "falls back to agent-level fallbacks when payload.fallbacks is undefined",
+      // Frank, 2026-11-16: with nothing named on the job, the route asked as the job (its agent's own models, or a
+      // rule for scheduled jobs) gives the first model and the fallbacks alike.
+      name: "takes the fallbacks of the route asked as the job when payload.fallbacks is undefined",
       payload: { kind: "agentTurn", message: "test" },
-      agentFallbacks: ["openai/gpt-4o"],
+      routeFallbacks: ["openai/gpt-4o"],
       expectedFallbacks: ["openai/gpt-4o"],
     },
     {
-      name: "payload.fallbacks=[] disables fallbacks even when agent config has them",
+      name: "payload.fallbacks=[] disables fallbacks even when the route has them",
       payload: { kind: "agentTurn", message: "test", fallbacks: [] },
-      agentFallbacks: ["openai/gpt-4o"],
+      routeFallbacks: ["openai/gpt-4o"],
       expectedFallbacks: [],
     },
-  ])("$name", async ({ payload, agentFallbacks, expectedFallbacks }) => {
-    if (agentFallbacks) {
-      resolveAgentModelFallbacksOverrideMock.mockReturnValue(agentFallbacks);
+  ])("$name", async ({ payload, routeFallbacks, expectedFallbacks }) => {
+    if (routeFallbacks) {
+      resolveRouteMock.mockReturnValue({
+        primary: { provider: "openai", model: "gpt-4" },
+        fallbacks: routeFallbacks,
+        source: "rule",
+      });
     }
 
     const result = await runCronIsolatedAgentTurn(

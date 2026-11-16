@@ -115,7 +115,7 @@ async function runSubagentModelCase(params: {
   return vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
 }
 
-describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
+describe("runCronIsolatedAgentTurn: a scheduled job's model and subagents.model (#11461)", () => {
   beforeEach(() => {
     vi.mocked(runEmbeddedPiAgent).mockReset();
     vi.mocked(loadModelCatalog).mockResolvedValue([]);
@@ -132,9 +132,12 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
     flushRouterCaches();
   });
 
+  // Frank, 2026-11-16: a scheduled job runs on its own pin, else its agent's models and the rules for jobs.
+  // `subagents.model` is the default for an agent's sub-agents, and a scheduled job is not one, so it no longer
+  // decides a job's model (it did until then; this case was changed on purpose).
   it.each([
     {
-      name: "uses agents.defaults.subagents.model when set",
+      name: "a scheduled job takes no subagents.model: the route asked as the job answers",
       cfgOverrides: {
         agents: {
           defaults: {
@@ -143,17 +146,13 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
           },
         },
       } satisfies Partial<PlayerOneConfig>,
-      expectedProvider: "ollama",
-      expectedModel: "llama3.2:3b",
     },
     {
-      name: "falls back to main model when subagents.model is unset",
+      name: "runs on the route's model when subagents.model is unset",
       cfgOverrides: undefined,
-      expectedProvider: MAIN_MODEL.provider,
-      expectedModel: MAIN_MODEL.id,
     },
     {
-      name: "supports subagents.model with {primary} object format",
+      name: "takes no subagents.model in its {primary} object format either",
       cfgOverrides: {
         agents: {
           defaults: {
@@ -162,10 +161,8 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
           },
         },
       } satisfies Partial<PlayerOneConfig>,
-      expectedProvider: "google",
-      expectedModel: "gemini-2.5-flash",
     },
-  ])("$name", async ({ cfgOverrides, expectedProvider, expectedModel }) => {
+  ])("$name", async ({ cfgOverrides }) => {
     await withTempHome(async (home) => {
       const resolvedCfg =
         cfgOverrides === undefined
@@ -179,12 +176,12 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
               },
             } satisfies Partial<PlayerOneConfig>);
       const call = await runSubagentModelCase({ home, cfgOverrides: resolvedCfg });
-      expect(call?.provider).toBe(expectedProvider);
-      expect(call?.model).toBe(expectedModel);
+      expect(call?.provider).toBe(MAIN_MODEL.provider);
+      expect(call?.model).toBe(MAIN_MODEL.id);
     });
   });
 
-  it("explicit job model override takes precedence over subagents.model", async () => {
+  it("the model named on the job wins, subagents.model or not", async () => {
     await withTempHome(async (home) => {
       const call = await runSubagentModelCase({
         home,
