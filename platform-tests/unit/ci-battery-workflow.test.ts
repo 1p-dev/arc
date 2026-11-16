@@ -270,10 +270,12 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     const entries = matrixEntries(undefined, { BATTERY_WITH_E2E: "1" });
     const poolOf = (lane: string) => [...new Set(entries.filter((e) => e.lane === lane).map((e) => e.pool))];
     expect(new Set(entries.map((e) => e.pool))).toEqual(new Set(["hosted", "nas"]));
-    for (const lane of ["ui", "web-sdk", "tc-ui", "runtime-boundaries", "runtime-agents-timing"]) {
+    // runtime-lint is hosted for now (Frank, 2026-11-16, "yes for now"): the
+    // type-aware lint ran the NAS out of memory and was SIGKILLed.
+    for (const lane of ["ui", "web-sdk", "tc-ui", "runtime-boundaries", "runtime-agents-timing", "runtime-lint"]) {
       expect(poolOf(lane), lane).toEqual(["hosted"]);
     }
-    for (const lane of ["runtime-unit", "runtime-e2e", "runtime-e2e-mesh", "tests-unit", "tc-runtime", "runtime-lint"]) {
+    for (const lane of ["runtime-unit", "runtime-e2e", "runtime-e2e-mesh", "tests-unit", "tc-runtime"]) {
       expect(poolOf(lane), lane).toEqual(["nas"]);
     }
     // GitHub's cache serves the hosted lanes only: from the NAS it cost 4 to
