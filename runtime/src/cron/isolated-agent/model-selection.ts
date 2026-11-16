@@ -12,6 +12,7 @@ import {
   type ModelRef,
 } from "../../agents/model-selection.js";
 import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
+import type { ModelDecidedBy } from "../../agents/routing/decision-log.js";
 import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import {
   resolveNamedEffortChoice,
@@ -62,11 +63,24 @@ export type ResolveCronModelSelectionResult =
        * own level from it (agents/thinking-resolution.ts).
        */
       route?: ResolvedRoute;
+      /** Which tier chose the model, for the run's decision line (agents/routing/decision-log.ts). */
+      decidedBy: CronModelDecidedBy;
     }
   | {
       ok: false;
       error: string;
     };
+
+/** The tiers a scheduled job's first model comes from, as its decision line names them. */
+export type CronModelDecidedBy = Extract<ModelDecidedBy, "job" | "gmail-hook" | "pin" | "role-default" | "caller" | "route">;
+
+/** The shared ladder's tier, as a job's decision line names it. */
+const LADDER_DECIDED_BY: Readonly<Record<string, CronModelDecidedBy>> = {
+  run: "job",
+  "session-pin": "pin",
+  spawn: "caller",
+  "role-default": "role-default",
+};
 
 /**
  * A ref moved to the model that replaced it, when the catalogue superseded it.
@@ -207,11 +221,12 @@ export async function resolveCronModelSelection(
 
   const hooksGmailEffort = params.isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
   const effort = resolveSessionModelChoice(authority).effort ?? hooksGmailEffort;
-  const selected = (provider: string, model: string): ResolveCronModelSelectionResult => ({
+  const selected = (provider: string, model: string, decidedBy: CronModelDecidedBy): ResolveCronModelSelectionResult => ({
     ok: true,
     provider,
     model,
     route,
+    decidedBy,
     ...(effort ? { effort } : {}),
   });
 
@@ -232,7 +247,7 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model);
+        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model, "gmail-hook");
       }
     }
   }
@@ -303,7 +318,7 @@ export async function resolveCronModelSelection(
         };
       }
     }
-    return selected(resolved.ref.provider, resolved.ref.model);
+    return selected(resolved.ref.provider, resolved.ref.model, LADDER_DECIDED_BY[candidate.source] ?? "route");
   }
 
   if (!resolvedDefault) {
@@ -312,5 +327,5 @@ export async function resolveCronModelSelection(
     // auth arm every other turn path gives; it never picks a model.
     return { ok: false, error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults)) };
   }
-  return selected(resolvedDefault.provider, resolvedDefault.model);
+  return selected(resolvedDefault.provider, resolvedDefault.model, "route");
 }

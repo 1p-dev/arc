@@ -13,11 +13,13 @@ import {
   resolveReasoningDefault,
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
+import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
@@ -404,11 +406,13 @@ export async function createModelSelectionState(params: {
   // was resolved. Heartbeat runs without heartbeat.model should still inherit
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
+  let pinRan = false;
   if (storedOverride?.model && !skipStoredOverride) {
     const normalizedStoredOverride = modelRefFor(storedOverride.provider || defaultProvider, storedOverride.model, cfg);
     if (normalizedStoredOverride && pinIsAdmitted(normalizedStoredOverride)) {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
+      pinRan = true;
     }
   }
 
@@ -479,6 +483,26 @@ export async function createModelSelectionState(params: {
       catalog: catalogForReasoning,
     });
   };
+
+  // One line for the model this turn starts on and what decided it
+  // (agents/routing/decision-log.ts), before any inline /model directive: the
+  // chat's pin, the heartbeat's model, a channel's override, or the route.
+  logModelRouteDecision({
+    path: "channel",
+    ...(sessionKey ? { session: sessionKey } : {}),
+    ...(params.agentId ? { agent: params.agentId } : {}),
+    model: model ? { provider, model } : undefined,
+    by: pinRan
+      ? "pin"
+      : params.hasResolvedSentryModelOverride === true
+        ? "heartbeat"
+        : params.provider !== defaultProvider || params.model !== defaultModel
+          ? "channel-override"
+          : "route",
+    ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+    ...(params.route ? { route: params.route } : {}),
+    ...(sessionEntry?.authProfileOverride ? { account: sessionEntry.authProfileOverride } : {}),
+  });
 
   return {
     provider,

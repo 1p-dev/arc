@@ -19,6 +19,7 @@ import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { __testing as decisionLogTesting } from "../agents/routing/decision-log.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
@@ -2475,6 +2476,73 @@ describe("agentCommand", () => {
     afterEach(() => {
       resetModelFallbackFixture();
       resetVoiceRoutingSessionsForTests();
+    });
+
+    it("logs one decision line per turn: the operator's pin, then the voice route over it", async () => {
+      const lines: string[] = [];
+      const push = (line: string) => lines.push(line);
+      decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+      try {
+        await withTempHome(async (home) => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:voice:decision-line";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-decision-line",
+              updatedAt: Date.now(),
+              providerOverride: "openai",
+              modelOverride: "gpt-4.1-mini",
+            },
+          });
+          seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
+          writeRoutingTable({
+            rules: [
+              {
+                id: "voice-calls",
+                when: [{ provider: "surface", value: "voice" }],
+                use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
+              },
+            ],
+            default: { models: ["anthropic/claude-test-sonnet"] },
+          });
+          mockConfig(home, store, {
+            models: {
+              "anthropic/claude-haiku-4-5-20251001": {},
+              "anthropic/claude-test-sonnet": {},
+              "openai/gpt-4.1-mini": {},
+            },
+          });
+          vi.mocked(loadModelCatalog).mockResolvedValue([
+            { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
+            { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+            { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+          ]);
+
+          await agentCommand({ message: "a chat turn", sessionKey }, runtime);
+          beginVoiceRoutingSession({ sessionKey, instanceId: "call-1" });
+          await agentCommand(
+            { message: "voice turn", sessionKey, runContext: { routing: { surface: "voice", voiceMode: true } } },
+            runtime,
+          );
+
+          const decisions = lines.filter((line) => line.includes("evt=model-route-decision"));
+          expect(decisions).toHaveLength(2);
+          for (const line of decisions) {
+            expect(line).toContain(`session=${sessionKey}`);
+            expect(line).toContain("agent=main");
+            expect(line).toContain("path=turn");
+            expect(line).toMatch(/ run=\S+/);
+          }
+          expect(decisions[0]).toContain("model=openai/gpt-4.1-mini");
+          expect(decisions[0]).toContain("by=pin");
+          expect(decisions[0]).toContain("pinBy=you");
+          expect(decisions[1]).toContain("model=anthropic/claude-haiku-4-5-20251001");
+          expect(decisions[1]).toContain("by=voice-route");
+          expect(decisions[1]).toContain("rule=voice-calls");
+        });
+      } finally {
+        decisionLogTesting.setBaseForTest(undefined);
+      }
     });
 
     it("temporarily routes a voice turn while preserving the chat model", async () => {

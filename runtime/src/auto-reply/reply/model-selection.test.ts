@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { __testing as decisionLogTesting } from "../../agents/routing/decision-log.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
@@ -678,5 +679,63 @@ describe("createModelSelectionState resolveDefaultReasoningLevel", () => {
       hasModelDirective: false,
     });
     await expect(state.resolveDefaultReasoningLevel()).resolves.toBe("off");
+  });
+});
+
+// The reply pipeline's turn logs the model it starts on and what decided it,
+// once, with its session and agent (agents/routing/decision-log.ts).
+describe("createModelSelectionState logs its decision", () => {
+  let lines: string[] = [];
+  beforeEach(() => {
+    lines = [];
+    const push = (line: string) => lines.push(line);
+    decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+  });
+  afterEach(() => {
+    decisionLogTesting.setBaseForTest(undefined);
+  });
+
+  async function decide(sessionEntry: SessionEntry, overrides: { provider?: string; model?: string } = {}) {
+    const sessionKey = "agent:main:telegram:direct:42";
+    await createModelSelectionState({
+      cfg: {} as PlayerOneConfig,
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry,
+      sessionStore: { [sessionKey]: sessionEntry },
+      sessionKey,
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o-mini",
+      provider: overrides.provider ?? "openai",
+      model: overrides.model ?? "gpt-4o-mini",
+      hasModelDirective: false,
+    });
+    expect(lines).toHaveLength(1);
+    return lines[0] ?? "";
+  }
+
+  it("names the route when nothing is pinned", async () => {
+    const line = await decide(makeEntry());
+    expect(line).toContain("evt=model-route-decision");
+    expect(line).toContain("session=agent:main:telegram:direct:42");
+    expect(line).toContain("agent=main");
+    expect(line).toContain("path=channel");
+    expect(line).toContain("model=openai/gpt-4o-mini");
+    expect(line).toContain("by=route");
+  });
+
+  it("names the pin and who pinned it", async () => {
+    const line = await decide(
+      makeEntry({ providerOverride: "openai", modelOverride: "gpt-4o", modelInitiatedBy: "agent" }),
+    );
+    expect(line).toContain("model=openai/gpt-4o");
+    expect(line).toContain("by=pin");
+    expect(line).toContain("pinBy=agent");
+  });
+
+  it("names a channel's own model when it stands in for the route", async () => {
+    const line = await decide(makeEntry(), { provider: "xai", model: "grok-4" });
+    expect(line).toContain("model=xai/grok-4");
+    expect(line).toContain("by=channel-override");
   });
 });

@@ -35,6 +35,7 @@ import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
+import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -72,6 +73,7 @@ import {
   resolveHookExternalContentSource,
 } from "../../security/external-content.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
@@ -400,6 +402,21 @@ export async function runCronIsolatedAgentTurn(params: {
   }
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
+  // One line for the model this fire starts on and what decided it
+  // (agents/routing/decision-log.ts): the job's own model, the Gmail hook's,
+  // the chat's pin, `subagents.model`, or the route asked with no context.
+  logModelRouteDecision({
+    path: "job",
+    job: params.job.id,
+    session: runSessionKey,
+    agent: agentId,
+    model: { provider, model },
+    by: resolvedModelSelection.decidedBy,
+    ...(resolvedModelSelection.decidedBy === "pin"
+      ? { pinBy: readModelInitiatedBy(cronSession.sessionEntry.modelInitiatedBy) ?? "you" }
+      : {}),
+    ...(resolvedModelSelection.route ? { route: resolvedModelSelection.route } : {}),
+  });
 
   // The thinking level, per attempt (agents/thinking-resolution.ts). Whoever
   // named a level for this run fills the explicit slot, and which tier that

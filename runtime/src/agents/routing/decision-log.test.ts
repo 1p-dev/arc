@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { KindRow } from "./kind-resolver.js";
+import type { ResolvedRoute } from "./router.js";
+import {
+  __testing,
+  KIND_ROUTE_DECISION_EVT,
+  logKindRouteDecision,
+  logModelRouteDecision,
+  logPinMovedToPlan,
+  MODEL_ROUTE_DECISION_EVT,
+  modelRouteDecisionFields,
+  PIN_MOVED_TO_PLAN_EVT,
+} from "./decision-log.js";
+
+// One line for each model decision (production sweep, phase 1): what a run
+// starts on and what decided it, so "why did it use X?" is in the log.
+
+let lines: string[] = [];
+
+beforeEach(() => {
+  lines = [];
+  const push = (line: string) => lines.push(line);
+  __testing.setBaseForTest({ info: push, warn: push, error: push });
+});
+
+afterEach(() => {
+  __testing.setBaseForTest(undefined);
+});
+
+const ruleRoute: ResolvedRoute = {
+  primary: { provider: "anthropic", model: "claude-opus-5" },
+  fallbacks: ["openai/gpt-6"],
+  source: "rule",
+  matchedRuleId: "agent-main",
+  dropped: [
+    { ref: "openai/gpt-5", reason: "account_not_routable", wasPrimary: true },
+    { ref: "xai/grok-5", reason: "account_not_routable" },
+    { ref: "google/gemini-3", reason: "operator_ignored" },
+  ],
+};
+
+describe("the model decision line", () => {
+  it("names the route's tier and rule, and counts what it passed over by reason", () => {
+    expect(
+      modelRouteDecisionFields({
+        path: "turn",
+        session: "agent:main:aa:5208330e",
+        agent: "main",
+        run: "run-1",
+        model: { provider: "anthropic", model: "claude-opus-5" },
+        by: "route",
+        route: ruleRoute,
+      }),
+    ).toEqual({
+      evt: MODEL_ROUTE_DECISION_EVT,
+      session: "agent:main:aa:5208330e",
+      run: "run-1",
+      path: "turn",
+      agent: "main",
+      model: "anthropic/claude-opus-5",
+      by: "route",
+      route: "rule",
+      rule: "agent-main",
+      passed: 3,
+      passedWhy: "account_not_routable:2,operator_ignored:1",
+    });
+  });
+
+  it("says who pinned the chat, and what routing would have run instead", () => {
+    const fields = modelRouteDecisionFields({
+      path: "channel",
+      session: "agent:main:telegram:direct:1",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "pin",
+      pinBy: "auto",
+      route: ruleRoute,
+    });
+    expect(fields).toMatchObject({ by: "pin", pinBy: "auto", routed: "anthropic/claude-opus-5" });
+  });
+
+  it("logs a named account by its redacted id, never its name", () => {
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "pin",
+      pinBy: "you",
+      account: "openai:person@example.com",
+    });
+    expect(String(fields.account)).toMatch(/^sha256:[0-9a-f]{12}$/);
+    expect(JSON.stringify(fields)).not.toContain("example.com");
+  });
+
+  it("says none when nothing names a model, and drops pinBy for anything but a pin", () => {
+    const fields = modelRouteDecisionFields({ path: "job", job: "job-1", model: undefined, by: "route", pinBy: "you" });
+    expect(fields.model).toBe("none");
+    expect(fields).not.toHaveProperty("pinBy");
+    expect(fields.passed).toBe(0);
+  });
+
+  it("fires once per call, tagged, at info", () => {
+    logModelRouteDecision({
+      path: "job",
+      job: "8e1f0c2a-0000-4000-8000-000000000000",
+      session: "cron:nightly:run:1",
+      agent: "main",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "job",
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[model-route\] lvl=info evt=model-route-decision job=8e1f0c2a session=cron:nightly:run:1 /);
+    expect(lines[0]).toContain("agent=main");
+    expect(lines[0]).toContain("by=job");
+  });
+});
+
+describe("the kind decision line", () => {
+  const row = (key: string): KindRow => ({ key, provider: key.split("/")[0] ?? key, tier: 1 });
+  const order = {
+    candidates: [row("brave"), row("tavily")],
+    passedOver: [{ row: row("exa"), drop: "model_off" as const }],
+  };
+
+  it("names the kind, its first row and what it passed over", () => {
+    logKindRouteDecision("web-search", order);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`evt=${KIND_ROUTE_DECISION_EVT}`);
+    expect(lines[0]).toContain("kind=web-search");
+    expect(lines[0]).toContain("first=brave");
+    expect(lines[0]).toContain("candidates=2");
+    expect(lines[0]).toContain("passedWhy=model_off:1");
+    expect(lines[0]).not.toContain("sig=");
+  });
+
+  it("logs an unchanged order once, and again when it changes", () => {
+    logKindRouteDecision("web-search", order);
+    logKindRouteDecision("web-search", order);
+    logKindRouteDecision("web-search", { candidates: [row("tavily")], passedOver: order.passedOver });
+    logKindRouteDecision("judgement", order);
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("first=tavily");
+    expect(lines[2]).toContain("kind=judgement");
+  });
+
+  it("says none when nothing can serve", () => {
+    logKindRouteDecision("embedding", { candidates: [], passedOver: [] });
+    expect(lines[0]).toContain("first=none");
+  });
+});
+
+describe("the pin's move to a plan", () => {
+  it("names the chat, the key's row and the subscription", () => {
+    logPinMovedToPlan({
+      session: "agent:main:aa:5208330e",
+      from: { provider: "openai", model: "gpt-6-sol" },
+      to: { provider: "openai-codex", model: "gpt-6-sol" },
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`evt=${PIN_MOVED_TO_PLAN_EVT}`);
+    expect(lines[0]).toContain("session=agent:main:aa:5208330e");
+    expect(lines[0]).toContain("from=openai/gpt-6-sol");
+    expect(lines[0]).toContain("to=openai-codex/gpt-6-sol");
+  });
+});

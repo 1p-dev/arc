@@ -112,6 +112,7 @@ import {
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
@@ -194,7 +195,7 @@ import { isToolsLoadContinuationInputProvenance } from "../sessions/input-proven
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
-import { AUTO_MODEL_PINNED_REASON } from "../sessions/model-initiated-by.js";
+import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
@@ -2455,6 +2456,30 @@ async function agentCommandInternalAdmitted(
         }
       }
     }
+
+    // One line for the model this turn starts on and what decided it
+    // (agents/routing/decision-log.ts): a model the caller named, the chat's
+    // pin and who pinned it, a live voice route over the pin, or the route.
+    const pinRan = normalizedStored
+      ? !hasExplicitRunOverride && provider === normalizedStored.provider && model === normalizedStored.model
+      : false;
+    logModelRouteDecision({
+      path: "turn",
+      ...(sessionKey ? { session: sessionKey } : {}),
+      agent: sessionAgentId,
+      run: runId,
+      model: { provider, model },
+      by: hasExplicitRunOverride
+        ? "caller"
+        : pinRan
+          ? "pin"
+          : hasStoredOverride && voiceRouteOverridesSessionModel
+            ? "voice-route"
+            : "route",
+      ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+      route,
+      ...(sessionEntryForRun?.authProfileOverride ? { account: sessionEntryForRun.authProfileOverride } : {}),
+    });
 
     // Every attempt asks the one ladder for the model it is about to try
     // (agents/thinking-resolution.ts): a chain entry's level rides with its
