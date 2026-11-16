@@ -155,6 +155,15 @@ describe("the phone's frame holds the phone's room", () => {
     expect(block(".phone-frame.page-backdrop .page-backdrop")).toContain("background-image: none;");
   });
 
+  // Frank, 2026-11-16: on a page with tabs the strip's white runs edge to edge, under the top row's icons too.
+  it("makes the top row and a page's strip of tabs one edge-to-edge band in the strip's card", () => {
+    expect(block(".phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row]")).toContain(
+      "background-color: hsl(var(--card));",
+    );
+    expect(block(".phone-frame [data-page-shell-sticky-gutter]")).toContain("padding-inline: 0;");
+    expect(read("src/components/PageShell.tsx")).toContain("<div data-page-shell-sticky-gutter className=");
+  });
+
   it("zeroes the home indicator's room for the whole frame while the keyboard is open", () => {
     expect(block('.phone-frame[data-keyboard="open"]')).toContain("--safe-bottom: 0px;");
   });

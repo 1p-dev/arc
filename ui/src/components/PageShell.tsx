@@ -62,7 +62,7 @@ export default function PageShell({
           className={`sticky top-0 z-20 transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
         >
           {fullBleedHeader ? stickyHeader : (
-            <div className={`${widthClass} px-[var(--page-gutter)]`}>
+            <div data-page-shell-sticky-gutter className={`${widthClass} px-[var(--page-gutter)]`}>
               {stickyHeader}
             </div>
           )}

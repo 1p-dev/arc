@@ -138,6 +138,37 @@ test("in an iPhone's Home Screen app the strip under the clock is the page's col
   }
 });
 
+// Frank, 2026-11-16: "the white backing of the tabs should extend edge to edge - under the icons". On a page with tabs
+// of its own the top row and the strip are one band in the strip's card, edge to edge, and the clock's room keeps the
+// page's colour.
+test("on a page with tabs the top row and the strip of tabs are one edge-to-edge band, light and dark", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    await open(page, FRANK, `page=accounts&app=installed${theme === "dark" ? "&theme=dark" : ""}`);
+    const band = await page.evaluate(() => {
+      const row = document.querySelector("[data-phone-top-row]")!;
+      const header = document.querySelector("[data-page-shell-sticky-header]")!;
+      const painted = [header, ...header.querySelectorAll("*")].find(
+        (el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
+      )!;
+      const strip = painted.getBoundingClientRect();
+      return {
+        row: getComputedStyle(row).backgroundColor,
+        strip: getComputedStyle(painted).backgroundColor,
+        left: strip.left,
+        right: strip.right,
+        width: window.innerWidth,
+        gap: strip.top - row.getBoundingClientRect().bottom,
+        clock: getComputedStyle(document.querySelector("[data-phone-top-strip]")!).backgroundColor,
+      };
+    });
+    expect(band.row, theme).toBe(band.strip);
+    expect(band.left, theme).toBeCloseTo(0, 0);
+    expect(band.right, theme).toBeCloseTo(band.width, 0);
+    expect(band.gap, theme).toBeCloseTo(0, 0);
+    expect(band.clock, theme).toBe("rgba(0, 0, 0, 0)");
+  }
+});
+
 test("the keyboard closes the bar's row and the home indicator's room, so the composer sits on the frame's foot", async ({ page }) => {
   await open(page, FRANK, "page=chat&app=installed");
   await page.getByPlaceholder("Write to Mai...").focus();

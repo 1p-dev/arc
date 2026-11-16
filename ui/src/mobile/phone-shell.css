@@ -93,6 +93,20 @@ html[data-phone-shell] [data-player-one-modal-layer] {
 }
 
 /*
+ * A page with tabs of its own (PageShell's sticky header): its strip of tabs and the top row are one band in the strip's
+ * surface, edge to edge, with the Menu's icon, the assistant's button and the bell standing on it (Frank, 2026-11-16:
+ * "the white backing of the tabs should extend edge to edge - under the icons"). The strip loses the page's gutter
+ * round it, so its card runs to the screen's sides, and the top row takes the same card. The clock's room above keeps
+ * the page's colour and its wash.
+ */
+.phone-frame:has([data-page-shell-sticky-header]) [data-phone-top-row] {
+  background-color: hsl(var(--card));
+}
+.phone-frame [data-page-shell-sticky-gutter] {
+  padding-inline: 0;
+}
+
+/*
  * One wash on a phone page with the top row: the frame wears it from the screen's top, behind the clock, the top row
  * and the page, and a page's own (PageShell, the chat page, the Dashboard) steps aside inside it. Two gradients
  * anchored to two boxes would meet in a seam under the top row, as on the Search page (index.css, .search-page).
