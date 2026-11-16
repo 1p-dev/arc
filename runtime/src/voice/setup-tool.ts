@@ -314,7 +314,7 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         // A Realtime with that cannot serve now is stored all the same; the result says its calls run as Default.
         const realtimeWith =
           realtimeProvider &&
-          !realtimeWithOptions(loadConfig(), connectedVoiceProviders(), voiceBotSupports).some(
+          !realtimeWithOptions(loadConfig(), null, connectedVoiceProviders(), voiceBotSupports).some(
             (option) => option.provider === realtimeProvider,
           )
             ? `${realtimeProvider} has no Realtime row that can serve now, so this agent's realtime calls run as Default until it has; voice(action=explain, function=call) says why.`

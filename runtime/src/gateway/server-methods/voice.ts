@@ -186,13 +186,13 @@ async function readVoiceRoute(agentId: string, config: AgentVoiceConfig) {
 }
 
 /**
- * The providers an agent's Realtime with can name now, each with the realtime model a call there runs on and its
- * voices (the voice resolver's `realtimeWithOptions`); undefined when they cannot be read, so the voice settings still
- * answer.
+ * The providers an agent's Realtime with can name now, each with the realtime model a call there runs on, its voices
+ * and the one this agent's call would speak with (the voice resolver's `realtimeWithOptions`); undefined when they
+ * cannot be read, so the voice settings still answer.
  */
-function readRealtimeWithOptions() {
+function readRealtimeWithOptions(agentVoice: AgentVoiceConfig) {
   try {
-    return realtimeWithOptions(loadConfig(), connectedVoiceProviders(), connectedVoiceBotSupports);
+    return realtimeWithOptions(loadConfig(), agentVoice, connectedVoiceProviders(), connectedVoiceBotSupports);
   } catch (error) {
     logVoice.warn(
       `voice.config.get: no Realtime with options: ${error instanceof Error ? error.message : String(error)}`,
@@ -994,7 +994,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
     // read).
     const route = params?.route === true ? await readVoiceRoute(agentId, config) : undefined;
     // `realtimeWith` asks what the agent's Realtime with can name now (its control on the agent's voice page).
-    const realtimeWith = params?.realtimeWith === true ? readRealtimeWithOptions() : undefined;
+    const realtimeWith = params?.realtimeWith === true ? readRealtimeWithOptions(config) : undefined;
     respond(true, {
       agentId,
       config,

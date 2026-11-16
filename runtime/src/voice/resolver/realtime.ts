@@ -210,21 +210,25 @@ export type RealtimeWithOption = {
   /** The catalogue's name for the model, where it has one. */
   modelName?: string;
   voices: string[];
-  /** The voice a call there speaks with when Realtime with names none of these. */
+  /** The voice this agent's call there speaks with when Realtime with names none (its own, else the provider's). */
   defaultVoice: string;
 };
 
 /**
  * What an agent's Realtime with can name now: each provider of the Realtime list whose row would serve a call that
  * names it, the same rule `realtimeCallChoice` applies, so a page offers only what a call would run on. The rows do not
- * depend on the agent: a named provider brings its own pick into the order.
+ * depend on the agent (a named provider brings its own pick into the order); the default voice does, since a call
+ * naming no voice speaks the agent's own there when the model lists it.
  */
 export function realtimeWithOptions(
   cfg: PlayerOneConfig | undefined,
+  agentVoice: AgentVoiceConfig | null | undefined,
   connectedProviders: readonly string[],
   supports: VoiceBotSupports = NO_VOICE_BOT_CAPABILITIES,
   order?: RealtimeOrder,
 ): RealtimeWithOption[] {
+  // The voice a call takes when Realtime with names a provider and no voice.
+  const unnamedVoice = agentVoice ? { ...agentVoice, realtimeVoice: undefined } : null;
   return realtimeCallProviders(supports).flatMap((provider) => {
     const row = (order ?? orderWith(cfg, supports, provider))(connectedProviders).candidates.find(
       (candidate) => candidate.provider === provider,
@@ -240,7 +244,7 @@ export function realtimeWithOptions(
         model: split.model,
         ...(name ? { modelName: name } : {}),
         voices: rowVoices(provider, split.model),
-        defaultVoice: realtimeVoiceFor(null, provider, split.model),
+        defaultVoice: realtimeVoiceFor(unnamedVoice, provider, split.model),
       },
     ];
   });

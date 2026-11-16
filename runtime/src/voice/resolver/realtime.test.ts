@@ -202,7 +202,7 @@ describe("an agent's Realtime with", () => {
 
 describe("what Realtime with can name", () => {
   it("is each provider of the Realtime list whose row would serve a call naming it, with that row's voices", () => {
-    const options = realtimeWithOptions({}, ["openai", "xai"], runsXai);
+    const options = realtimeWithOptions({}, null, ["openai", "xai"], runsXai);
     expect(options.map((option) => [option.provider, option.model, option.defaultVoice])).toEqual([
       ["openai", "gpt-realtime-x", "marin"],
       ["xai", "grok-voice-think-fast-2.0", "eve"],
@@ -212,8 +212,13 @@ describe("what Realtime with can name", () => {
     expect(xai.modelName).toMatch(/Grok/);
   });
 
+  it("names as each provider's default the voice this agent's call there speaks with: its own when the model lists it", () => {
+    const agent = { ttsProvider: "openai", ttsVoiceId: "Cedar", realtimeVoice: "marin" };
+    expect(realtimeWithOptions({}, agent, ["openai"])[0]?.defaultVoice).toBe("cedar");
+  });
+
   it("leaves out a provider the voice service does not run, or whose connection cannot serve", () => {
-    expect(realtimeWithOptions({}, ["openai", "xai"]).map((option) => option.provider)).toEqual(["openai"]);
-    expect(realtimeWithOptions({}, ["xai"], runsXai).map((option) => option.provider)).toEqual(["xai"]);
+    expect(realtimeWithOptions({}, null, ["openai", "xai"]).map((option) => option.provider)).toEqual(["openai"]);
+    expect(realtimeWithOptions({}, null, ["xai"], runsXai).map((option) => option.provider)).toEqual(["xai"]);
   });
 });
