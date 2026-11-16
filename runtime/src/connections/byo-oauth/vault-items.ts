@@ -41,7 +41,8 @@ export function callerVaultContext(caller: ConnectionCallerContext): VaultAuthor
     consumer: "connections",
     purpose: "manage a tenant-owned external connection",
     mainAgent: isConnectionOwnerAgent(agentId),
-    sandboxed: false,
+    sandboxed: caller.sandboxed === true,
+    // The passthrough agent never gets this far: the connections tool refuses it, as oc_vault does.
     passthrough: false,
   };
 }

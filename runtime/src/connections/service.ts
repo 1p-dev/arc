@@ -1,6 +1,7 @@
+import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
-import type { VaultAuthorizationContext } from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
 import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
 import {
   CLOUD_DRIVE_DESCRIPTORS,
@@ -81,9 +82,28 @@ function agentContext(caller: ConnectionCallerContext, consumer: string, purpose
     consumer,
     purpose,
     mainAgent: isConnectionOwnerAgent(agentId),
-    sandboxed: false,
+    sandboxed: caller.sandboxed === true,
+    // The passthrough agent never gets this far: the connections tool refuses it, as oc_vault does.
     passthrough: false,
   };
+}
+
+/**
+ * Who is given a connection of their own project without asking: the installation's owner agent,
+ * and a flow the operator runs there. The grant is theirs alone. A grant to the project would let
+ * every agent in it use the account, and any other agent asks for one through Vault, where a
+ * person approves it.
+ */
+function unaskedGrantPrincipal(
+  context: VaultAuthorizationContext,
+): { principalType: VaultPrincipalType; principalId?: string } | undefined {
+  if (context.mainAgent === true) {
+    return { principalType: "main-agent" };
+  }
+  if (isFlowRuntimePrincipalId(context.agentId)) {
+    return { principalType: "agent", principalId: context.agentId };
+  }
+  return undefined;
 }
 
 async function discoverConnectionItem(params: {
@@ -108,7 +128,8 @@ async function discoverConnectionItem(params: {
   }
 
   const projectId = params.caller.projectId?.trim();
-  if (!(accessError instanceof VaultAccessDeniedError) || !projectId) {
+  const principal = unaskedGrantPrincipal(params.context);
+  if (!(accessError instanceof VaultAccessDeniedError) || !projectId || !principal) {
     throw accessError;
   }
   try {
@@ -117,7 +138,7 @@ async function discoverConnectionItem(params: {
       principalId: "connections",
       projectId,
       consumer: "connections",
-      purpose: "maintain project access for a connected account",
+      purpose: "maintain the owner's access to a connected account",
       operator: true,
     };
     const item = await params.vault.getManagedItem(management, params.ref.id);
@@ -135,26 +156,13 @@ async function discoverConnectionItem(params: {
     ) {
       throw accessError;
     }
-    const grants = await params.vault.listItemGrants(management, item.id);
-    const projectUse = grants.some(
-      (grant) =>
-        grant.effect === "allow" &&
-        grant.principalType === "project" &&
-        grant.principalId === projectId &&
-        grant.projectId === projectId &&
-        grant.actions.includes("discover") &&
-        grant.actions.includes("use") &&
-        (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
-    );
-    if (!projectUse) {
-      await params.vault.grantItem(management, {
-        itemId: item.id,
-        principalType: "project",
-        principalId: projectId,
-        projectId,
-        actions: ["discover", "use"],
-      });
-    }
+    // Writing the same grant twice returns the first, so there is nothing to look up before it.
+    await params.vault.grantItem(management, {
+      itemId: item.id,
+      ...principal,
+      projectId,
+      actions: ["discover", "use"],
+    });
     const upgraded = await params.vault.checkItemAccess(params.context, {
       itemId: params.ref.id,
       mode: "use",

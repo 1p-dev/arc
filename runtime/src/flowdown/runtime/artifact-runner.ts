@@ -23,6 +23,7 @@ import type { FlowRun, FlowRunStatus } from "../lib/types.js";
 import { appendRuntimeEvent, applyTransition, createRun, FlowRunNotFoundError, getRun, newId } from "../store/runs.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
+import { FLOW_RUNTIME_PRINCIPAL_PREFIX } from "./principal-id.js";
 import {
   assessResumeProgress,
   MAX_NO_PROGRESS_RESUMES,
@@ -422,7 +423,7 @@ export function clearFlowVaultInvocationsForTests(): void {
 }
 
 export function flowRuntimePrincipalId(workspaceId: string, flowName: string): string {
-  return `flow:${requiredString(workspaceId, "workspaceId")}:${requiredString(flowName, "flowName")}`;
+  return `${FLOW_RUNTIME_PRINCIPAL_PREFIX}${requiredString(workspaceId, "workspaceId")}:${requiredString(flowName, "flowName")}`;
 }
 
 export function parseFlowVaultBindingDefinitions(input: unknown): FlowVaultBindingDefinition[] {

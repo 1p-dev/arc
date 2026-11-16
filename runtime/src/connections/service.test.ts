@@ -4,6 +4,7 @@ import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VaultAccessDeniedError } from "../vault/service.js";
 import { googleWorkspaceScopes, normalizeGoogleWorkspaceOptions } from "./google-workspace-config.js";
 import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
+import { connectionOwnerAgentId } from "./owner-agent.js";
 import { createConnectionService } from "./service.js";
 
 function connectedGoogleItem() {
@@ -501,7 +502,7 @@ describe("generic connection service", () => {
     });
   });
 
-  it("backfills project use for an existing connection in the same project", async () => {
+  it("gives a flow of the connection's own project use of it, under the flow's name and not the project's", async () => {
     const checkItemAccess = vi
       .fn()
       .mockRejectedValueOnce(new VaultAccessDeniedError())
@@ -522,7 +523,6 @@ describe("generic connection service", () => {
             provenance: { provider: "google-workspace" },
           },
         })),
-        listItemGrants: vi.fn(async () => []),
         grantItem,
         resolveForIntegration: vi.fn(async () =>
           serializeGoogleWorkspaceOAuthBundle({
@@ -558,12 +558,85 @@ describe("generic connection service", () => {
       expect.objectContaining({ principalType: "operator", projectId: "project-1" }),
       {
         itemId: "google-account-1",
-        principalType: "project",
-        principalId: "project-1",
+        principalType: "agent",
+        principalId: "flow:workspace:calendar",
         projectId: "project-1",
         actions: ["discover", "use"],
       },
     );
+  });
+
+  /** A Vault that refuses the caller until a grant is written, over a Google connection in project-1. */
+  function refusingVault() {
+    const grantItem = vi.fn(async () => ({}));
+    const checkItemAccess = vi.fn(async () => {
+      if (grantItem.mock.calls.length === 0) {
+        throw new VaultAccessDeniedError();
+      }
+      return { allowed: true, item: connectedGoogleItem() };
+    });
+    const vault = {
+      checkItemAccess,
+      getManagedItem: vi.fn(async () => ({
+        ...connectedGoogleItem(),
+        projectId: "project-1",
+        metadata: { kind: "oauth-bundle", tags: ["google-workspace"], provenance: { provider: "google-workspace" } },
+      })),
+      grantItem,
+      resolveForIntegration: vi.fn(async () =>
+        serializeGoogleWorkspaceOAuthBundle({
+          clientId: "client-id",
+          clientSecret: "client-secret", // secret-scan-ok: fixture
+          refreshToken: "refresh-token", // secret-scan-ok: fixture
+          scopes: ["https://www.googleapis.com/auth/calendar"],
+        }),
+      ),
+      requestUse: vi.fn(async () => ({ status: "already-granted", binding: { id: "binding-1" } })),
+    };
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: vault as any,
+    });
+    const use = (agentId: string) =>
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "player-one",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability: "calendar",
+        caller: { agentId, sessionKey: `agent:${agentId}:chat-1`, projectId: "project-1" },
+      });
+    return { use, grantItem, vault };
+  }
+
+  it("gives the installation's owner agent use of a connection in its project, as the owner and not the project", async () => {
+    const { use, grantItem } = refusingVault();
+    await use(connectionOwnerAgentId());
+
+    expect(grantItem).toHaveBeenCalledWith(
+      expect.objectContaining({ principalType: "operator", projectId: "project-1" }),
+      { itemId: "google-account-1", principalType: "main-agent", projectId: "project-1", actions: ["discover", "use"] },
+    );
+  });
+
+  it("refuses a worker agent that Vault has given nothing, in the connection's own project, and writes it no grant", async () => {
+    const { use, grantItem, vault } = refusingVault();
+
+    await expect(use("worker")).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    expect(grantItem).not.toHaveBeenCalled();
+    expect(vault.requestUse).not.toHaveBeenCalled();
+  });
+
+  it("lets a worker agent use a connection once Vault has given it one of its own", async () => {
+    const { use, grantItem, vault } = refusingVault();
+    vault.checkItemAccess.mockImplementation(async () => ({ allowed: true, item: connectedGoogleItem() }));
+
+    await expect(use("worker")).resolves.toMatchObject({ status: "ready", bindingId: "binding-1" });
+    expect(grantItem).not.toHaveBeenCalled();
   });
 
   it("does not expose a connection owned by another project", async () => {

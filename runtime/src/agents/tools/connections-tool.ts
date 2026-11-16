@@ -9,6 +9,7 @@ import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
+import { isVaultAgentSurfaceAllowed } from "../../vault/access.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
@@ -172,6 +173,8 @@ export type ConnectionsToolCaller = {
   agentId?: string;
   sessionKey?: string;
   senderIsOwner?: boolean;
+  /** The agent runs jailed: it holds no connected account, as it holds nothing of Vault. */
+  sandboxed?: boolean;
   messageChannel?: string;
   agentAccountId?: string;
   messageTo?: string;
@@ -313,6 +316,17 @@ export function createConnectionsTool(
           "access_denied",
           "Setting up a connection is restricted to this installation's main agent.",
           `Tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}, or in their main chat.`,
+          "policy",
+        );
+      }
+      // A connected account is Vault's to give, and Vault's agent surface belongs to a full local
+      // agent: oc_vault is not built for a jailed agent, the passthrough agent or one whose turns run
+      // on another instance, so none of them reaches an account here either.
+      if (caller.sandboxed === true || !isVaultAgentSurfaceAllowed({ agentId: caller.agentId })) {
+        return failure(
+          "access_denied",
+          "This agent cannot reach connected accounts.",
+          "Tell the person that an agent which runs sandboxed, or outside this installation, has no connected accounts. Their main agent can use the account for them.",
           "policy",
         );
       }

@@ -63,12 +63,13 @@ describe("connecting from the Connections page, against a real Vault", () => {
     }).runtime;
 
   /** What the page's capture does: the operator's secret, saved as main's, as a form card saves it. */
-  const captureSecret = async (name = "dropbox-app") =>
+  const captureSecret = async (name = "dropbox-app", projectId?: string) =>
     await saveUserPromptVaultCredential(
       {
         name,
         value: "dropbox-app-secret",
         agentId: "main",
+        ...(projectId ? { projectId } : {}),
         fieldId: "credentialRef",
         title: "Dropbox app client secret",
         kind: "credential-bundle",
@@ -197,8 +198,8 @@ describe("connecting from the Connections page, against a real Vault", () => {
         options: {},
       });
     /** A connected Dropbox holding a real bundle, as a finished sign-in leaves it. */
-    const connected = async () => {
-      const saved = await captureSecret();
+    const connected = async (projectId?: string) => {
+      const saved = await captureSecret("dropbox-app", projectId);
       const item = await vault.getManagedItem(OPERATOR, saved.item.id);
       const descriptor = CLOUD_DRIVE_DESCRIPTORS.find((entry) => entry.id === "dropbox");
       await vault.replaceItem(OPERATOR, saved.item.id, {
@@ -299,14 +300,46 @@ describe("connecting from the Connections page, against a real Vault", () => {
       ).rejects.toThrow(VaultAccessDeniedError);
     });
 
+    it("refuses a worker agent in the connection's own project, after the owner agent has used it there", async () => {
+      const projectId = "project-1";
+      const connectionRef = await connected(projectId);
+      expect((await vault.getManagedItem(OPERATOR, connectionRef.id)).projectId).toBe(projectId);
+      const call = { connectionRef, capability: "api", method: "POST", path: "/2/files/list_folder" };
+      const runtime = connections(FRESH);
+      // The owner's use leaves a grant behind. It is the owner's, so the project's other agents gain nothing by it.
+      await expect(runtime.request({ ...call, caller: { ...PAGE_CALLER, projectId } })).resolves.toMatchObject({
+        status: 200,
+      });
+      await expect(
+        runtime.request({ ...call, caller: { sessionKey: "agent:worker:main", agentId: "worker", projectId } }),
+      ).rejects.toThrow(VaultAccessDeniedError);
+      const grants = await vault.listItemGrants(OPERATOR, connectionRef.id);
+      expect(grants.filter((grant) => grant.principalType === "project")).toEqual([]);
+    });
+
     it("gives the broker a short-lived token, never the bundle", async () => {
       const connectionRef = await connected();
       connections(FRESH);
+      // The binding `connections use` writes for Dropbox's API: the broker hands the token to no other.
       const projected = await projectConnectionBrokerMaterial({
         material: bundle(),
-        binding: { consumer: "dropbox", itemId: connectionRef.id },
-        session: {},
-        context: {},
+        binding: {
+          consumer: "dropbox",
+          itemId: connectionRef.id,
+          policy: {
+            protocol: "http",
+            transport: "structured",
+            scheme: "https",
+            host: "api.dropboxapi.com",
+            port: 443,
+            pathPrefixes: ["/2/"],
+            injection: { type: "bearer" },
+            envAliases: [],
+            allowPrivateNetwork: false,
+          },
+        },
+        session: { consumer: "dropbox" },
+        context: { consumer: "dropbox" },
       } as never);
       const text = projected.toString("utf8");
       expect(text).toBe("short-lived-token");

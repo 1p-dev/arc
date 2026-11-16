@@ -167,6 +167,37 @@ describe("connections tool: using a connection", () => {
     expect(result.includes("connectCard") && result.includes("/admin/connections?connect=dropbox")).toBe(offersCard);
   });
 
+  it("gives a sandboxed agent, or the passthrough agent, no connected account at all, as oc_vault gives them nothing", async () => {
+    const runtime = { list: vi.fn(), prepareUse: vi.fn(), request: vi.fn() };
+    const callers = [
+      { agentId: "worker", sandboxed: true },
+      { agentId: "passthrough", sandboxed: false },
+    ];
+    for (const { agentId, sandboxed } of callers) {
+      const tool = createConnectionsTool(
+        { agentId, sessionKey: `agent:${agentId}:main`, senderIsOwner: true, sandboxed },
+        { getRuntime: () => runtime as any, getProjectId: () => "project-1", getEmailAccounts: () => [] },
+      );
+      for (const args of [
+        { action: "list" },
+        { action: "use", connectionRef: ref, capability: "api" },
+        {
+          action: "request",
+          connectionRef: ref,
+          capability: "api",
+          method: "GET",
+          path: "/2/users/get_current_account",
+        },
+      ]) {
+        const result = JSON.stringify(await execute(tool, args));
+        expect(result, `${agentId} ${args.action}`).toContain("access_denied");
+      }
+    }
+    expect(runtime.list).not.toHaveBeenCalled();
+    expect(runtime.prepareUse).not.toHaveBeenCalled();
+    expect(runtime.request).not.toHaveBeenCalled();
+  });
+
   it("names a refusal from Vault not_allowed", async () => {
     const prepareUse = vi.fn(async () => {
       throw new VaultAccessDeniedError();

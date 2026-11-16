@@ -204,6 +204,11 @@ export type ConnectionCallerContext = {
   sessionKey: string;
   agentId?: string;
   projectId?: string;
+  /**
+   * The caller runs jailed. Vault refuses a sandboxed agent on this flag, and only whoever builds
+   * the caller knows it, so it comes from the real agent and is never assumed.
+   */
+  sandboxed?: boolean;
   origin?: SessionInputOrigin;
 };
 
