@@ -83,7 +83,7 @@ V.10 is that invariant seen from the other side, and it is why the lane has no c
 | S.1 | `oc_sessions_history({format:"summary", limit:20, maxBytes:16384})` | typed system events plus short excerpts, with sequence, entry, turn and timestamp coordinates |
 | S.2 | Page with the returned `older` / `newer` actions | continuous, with no gaps or repeats |
 | S.3 | Expand one row with its exact `expand` action | that entry's detail only |
-| S.4 | `oc_sessions_list` filtered by project, then by agent | both filters correct |
+| S.4 | `oc_sessions_list` with `scope: "instance"`, filtered by project, then by agent | both filters correct |
 | S.5 | `session_digest` and `session_reports` on a finished probe session | a usable summary without reading the transcript |
 | S.6 | Delete a probe chat, then `oc_sessions_restore_from_trash` | it comes back intact |
 | S.7 | `oc_session_index_repair` on a stale index | the session is findable again |

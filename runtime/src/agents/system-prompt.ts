@@ -231,7 +231,7 @@ export function buildAgentSystemPrompt(params: {
     gateway: "Restart, apply config, or run updates on the running Player One process",
     agents_list:
       "Authoritative roster of Player One agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
-    sessions_list: "List other sessions (incl. sub-agents) with filters/last",
+    sessions_list: "List the sessions below you (your own tree), or every session you may see with scope instance",
     sessions_history: "Fetch history for another session/sub-agent",
     sessions_send: "Deprecated compatibility alias; use teammate",
     teammate: "Start a new agent chat or send to an exact existing agent session",

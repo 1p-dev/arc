@@ -219,7 +219,7 @@ describe("sessions tools", () => {
       throw new Error("missing sessions_list tool");
     }
 
-    const result = await tool.execute("call1", { messageLimit: 1 });
+    const result = await tool.execute("call1", { scope: "instance", messageLimit: 1 });
     const details = result.details as {
       sessions?: Array<{
         key?: string;
@@ -245,7 +245,7 @@ describe("sessions tools", () => {
     expect(group?.estimatedCostUsd).toBe(0.0042);
     expect(group?.childSessions).toEqual(["agent:main:subagent:worker"]);
 
-    const cronOnly = await tool.execute("call2", { kinds: ["cron"] });
+    const cronOnly = await tool.execute("call2", { scope: "instance", full: true, kinds: ["cron"] });
     const cronDetails = cronOnly.details as {
       sessions?: Array<Record<string, unknown>>;
     };
@@ -281,7 +281,7 @@ describe("sessions tools", () => {
       throw new Error("missing sessions_list tool");
     }
 
-    const result = await tool.execute("call-title-1", { includeDerivedTitles: true });
+    const result = await tool.execute("call-title-1", { scope: "instance", full: true, includeDerivedTitles: true });
     expect(result.details).toMatchObject({
       sessions: [
         {
@@ -319,7 +319,7 @@ describe("sessions tools", () => {
       throw new Error("missing sessions_list tool");
     }
 
-    const result = await tool.execute("call-title-2", { includeDerivedTitles: true });
+    const result = await tool.execute("call-title-2", { scope: "instance", full: true, includeDerivedTitles: true });
     expect(result.details).toMatchObject({
       sessions: [{ key: sessionKey, derivedTitle: "Gateway fallback title" }],
     });
@@ -351,7 +351,7 @@ describe("sessions tools", () => {
       throw new Error("missing sessions_list tool");
     }
 
-    const result = await tool.execute("call2b", {});
+    const result = await tool.execute("call2b", { scope: "instance", full: true });
     const details = result.details as {
       sessions?: Array<{
         key?: string;

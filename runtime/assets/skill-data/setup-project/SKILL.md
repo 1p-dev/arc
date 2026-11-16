@@ -22,7 +22,7 @@ Build a compact, named set of useful options before asking the operator:
 - ordinary Agents which could join the Project; explain once that adding an Agent also brings its primary Memory Space and canonical Workspace;
 - a parent, when the Project has none and clearly belongs under an existing one (a client under a holding, a region under a group); it then gets the Knowledge that parent and its parent pass on;
 - standalone Workspaces and shared Memory Spaces which can be connected with `use` or `manage`. When the Project has a parent (`project_get` `ancestors`), first list what it already gets from above (`context_connections` `inspect`, rows with `fromProject`) and offer only what it still needs;
-- recent existing chats that look related; load `session-logs` and use `oc_sessions_list` when candidate discovery is needed;
+- recent existing chats that look related; load `session-logs` and use `oc_sessions_list` with `scope: "instance"` when candidate discovery is needed;
 - Jobs, Flows and Scheduled Tasks that appear related to the same work.
 
 Required `main` and System Agents are already present. `general` starts present but remains removable. Do not offer owner-bound Memory Spaces or Workspaces as independent resources.

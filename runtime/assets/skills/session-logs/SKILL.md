@@ -36,9 +36,7 @@ Each `.jsonl` file contains messages with:
 
 ## Finding sessions with `oc_sessions_list`
 
-To pick which sessions to inspect, call the `oc_sessions_list` tool instead of
-globbing the directory -- it reads the runtime session store and filters
-server-side. Filters (all AND-combined):
+To pick which sessions to inspect, call the `oc_sessions_list` tool instead of globbing the directory -- it reads the runtime session store and filters server-side. It lists your own tree unless asked: the sessions below you, one line each. For past conversations anywhere, pass `scope: "instance"` (every session you may see), and `full: true` for the fields below. Filters (all AND-combined, in either scope):
 
 - `agentId` - restrict to one agent (e.g. `main`).
 - `updatedAfter` / `updatedBefore` - absolute time range; epoch ms or an ISO date
@@ -54,13 +52,11 @@ server-side. Filters (all AND-combined):
 Examples:
 
 - Chats whose title starts with "Summarise":
-  `{ "search": "^summari[sz]e", "regex": true, "includeDerivedTitles": true }`
+  `{ "scope": "instance", "search": "^summari[sz]e", "regex": true, "includeDerivedTitles": true }`
 - Main-agent chats from one day:
-  `{ "agentId": "main", "updatedAfter": "2026-06-14", "updatedBefore": "2026-06-15" }`
+  `{ "scope": "instance", "agentId": "main", "updatedAfter": "2026-06-14", "updatedBefore": "2026-06-15" }`
 
-Each row carries `key`, `sessionId`, `transcriptPath`, `updatedAt`, plus model and
-token info. Use `transcriptPath` (or `<sessionId>.jsonl` under the agent's sessions
-dir) with the jq/rg patterns below to read content.
+With `full: true` each row carries `key`, `sessionId`, `transcriptPath`, `updatedAt`, plus model and token info. Use `transcriptPath` (or `<sessionId>.jsonl` under the agent's sessions dir) with the jq/rg patterns below to read content.
 
 ## Common Queries
 

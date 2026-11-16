@@ -132,7 +132,8 @@ function selfLine(self: SubagentTreeSelf): string | undefined {
   ].join("; ");
 }
 
-function sessionLine(node: SessionTreeNode): string {
+/** One session as one line: shared with the compact `sessions_list`, so a session reads the same in both. */
+export function sessionLine(node: SessionTreeNode): string {
   // The label is what a teammate message names, so a titled session shows both.
   const name = node.title && node.label ? `${node.title} (${node.label})` : (node.title ?? node.label);
   const halted = node.halted ? ", halted" : "";
@@ -152,8 +153,8 @@ function sessionLine(node: SessionTreeNode): string {
  * one branch's children under the last session of the level above. A session
  * whose listed parent is not in the view comes last, at its own depth.
  */
-function depthFirst(nodes: readonly SessionTreeNode[], rootKey: string): SessionTreeNode[] {
-  const children = new Map<string, SessionTreeNode[]>();
+export function depthFirst<T extends SessionTreeNode>(nodes: readonly T[], rootKey: string): T[] {
+  const children = new Map<string, T[]>();
   for (const node of nodes) {
     const parent = node.parentKey ?? rootKey;
     const list = children.get(parent);
@@ -163,7 +164,7 @@ function depthFirst(nodes: readonly SessionTreeNode[], rootKey: string): Session
       children.set(parent, [node]);
     }
   }
-  const ordered: SessionTreeNode[] = [];
+  const ordered: T[] = [];
   const placed = new Set<string>();
   const visit = (key: string) => {
     for (const child of children.get(key) ?? []) {

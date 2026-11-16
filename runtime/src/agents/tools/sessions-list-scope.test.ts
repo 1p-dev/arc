@@ -1,0 +1,315 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSessionsListTool } from "./sessions-list-tool.js";
+import { __testing as resolutionTesting } from "./sessions-resolution.js";
+
+/**
+ * `sessions_list` lists the caller's own tree unless asked for the instance
+ * (Arc protocol test 2: a management chat checking its own work got 15 of the
+ * host's 23 sessions, other agents' among them, for about 17,000 tokens).
+ *
+ * The tree is read the production way: the catalogue lists the branch (a
+ * temporary 1p.db, as session-subtree.test.ts seeds it) and the stored links
+ * prove each row below the caller, through the one reader of who is above a
+ * session. Only the two stores are stood in for: the session entries behind
+ * the catalogue's rows and the lineage read, both from one map, and the
+ * gateway's `sessions.list`, a fake that honours `keys`, `spawnedBy` and
+ * `agentId` as the real one does.
+ */
+
+const entries = new Map<string, SessionEntry>();
+
+vi.mock("../../config/sessions/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/sessions/store.js")>();
+  return {
+    ...actual,
+    getManySessionEntries: (_storePath: string, keys: readonly string[]) =>
+      new Map(keys.flatMap((key) => (entries.has(key) ? [[key, entries.get(key)!] as const] : []))),
+  };
+});
+
+vi.mock("../../sessions/session-lineage-stamp.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-lineage-stamp.js")>()),
+  readLeadEntryFromStore: (key: string) => {
+    const entry = entries.get(key);
+    return entry ? { spawnedBy: entry.spawnedBy, parentSessionKey: entry.parentSessionKey } : undefined;
+  },
+}));
+
+// Test 2's shape: a management chat with two divisions, each with workers,
+// one worker with a helper of another agent's, and the rest of the instance.
+const MGMT = "agent:main:dashboard:mgmt";
+const DIV_A = "agent:main:subagent:div-a-manager";
+const A_W1 = "agent:main:subagent:div-a-worker-1";
+const A_W2 = "agent:main:subagent:div-a-worker-2";
+const A_W1_HELPER = "agent:coder:subagent:div-a-worker-1-helper";
+const DIV_B = "agent:main:subagent:div-b-manager";
+const B_W1 = "agent:main:subagent:div-b-worker-1";
+const ELSEWHERE = [
+  "agent:main:main",
+  "agent:main:dashboard:groceries",
+  "agent:main:dashboard:trip",
+  "agent:main:subagent:trip-helper",
+  "agent:writer:dashboard:newsletter",
+  "agent:writer:subagent:newsletter-helper",
+  "agent:coder:acp:4b0e5f",
+  "agent:research:dashboard:market",
+];
+const TREE = [DIV_A, A_W1, A_W2, A_W1_HELPER, DIV_B, B_W1];
+
+let directory = "";
+
+function seedCatalogue(key: string, leadKey: string | null, rootKey: string, depth: number): void {
+  const stamp = new Date("2026-11-16T12:00:00.000Z").toISOString();
+  getChatCatalogDb()
+    .prepare(
+      `INSERT INTO session_index
+         (sessionKey, sessionId, agentId, title, leadKey, rootKey, depth, messageCount,
+          lastTextAt, createdAt, updatedAt, deletedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL)`,
+    )
+    .run(key, `sid-${key}`, key.split(":")[1] ?? "main", `title ${key}`, leadKey, rootKey, depth, stamp, stamp, stamp);
+}
+
+function seedSession(key: string, lead: string | null, extra: Partial<SessionEntry> = {}): void {
+  entries.set(key, {
+    sessionId: `sid-${key}`,
+    updatedAt: 1_763_294_400_000 + entries.size * 60_000,
+    ...(lead ? { spawnedBy: lead } : {}),
+    ...extra,
+  } as SessionEntry);
+}
+
+function seedInstance(): void {
+  const manager = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "manager", arcTeam, status });
+  const worker = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "worker", arcTeam, status });
+  seedSession(MGMT, null, { label: "mgmt", role: "manager", arcTeamsLed: ["div-arc"] });
+  seedSession(DIV_A, MGMT, { label: "div-a", ...manager("div-a", "running") });
+  seedSession(A_W1, DIV_A, { label: "a-w1", ...worker("div-a", "running") });
+  seedSession(A_W2, DIV_A, { label: "a-w2", ...worker("div-a", "done") });
+  seedSession(A_W1_HELPER, A_W1, { label: "a-w1-helper", status: "done" });
+  seedSession(DIV_B, MGMT, { label: "div-b", ...manager("div-b", "done") });
+  seedSession(B_W1, DIV_B, { label: "b-w1", ...worker("div-b", "done") });
+  for (const key of ELSEWHERE) {
+    seedSession(key, key.includes("trip-helper") ? "agent:main:dashboard:trip" : null);
+  }
+  seedCatalogue(MGMT, null, MGMT, 0);
+  seedCatalogue(DIV_A, MGMT, MGMT, 1);
+  seedCatalogue(DIV_B, MGMT, MGMT, 1);
+  seedCatalogue(A_W1, DIV_A, MGMT, 2);
+  seedCatalogue(A_W2, DIV_A, MGMT, 2);
+  seedCatalogue(B_W1, DIV_B, MGMT, 2);
+  seedCatalogue(A_W1_HELPER, A_W1, MGMT, 3);
+  seedCatalogue("agent:main:dashboard:trip", null, "agent:main:dashboard:trip", 0);
+  seedCatalogue("agent:main:subagent:trip-helper", "agent:main:dashboard:trip", "agent:main:dashboard:trip", 1);
+}
+
+/** A gateway row as `sessions.list` builds one, with the fields that make a full row heavy. */
+function gatewayRow(key: string): Record<string, unknown> {
+  const entry = entries.get(key)!;
+  return {
+    key,
+    kind: "direct",
+    label: entry.label,
+    displayName: entry.label ? `Chat ${entry.label}` : undefined,
+    updatedAt: entry.updatedAt,
+    sessionId: entry.sessionId,
+    spawnedBy: entry.spawnedBy,
+    status: entry.status,
+    model: "claude-opus-4-6",
+    modelProvider: "anthropic",
+    contextTokens: 200_000,
+    totalTokens: 48_211,
+    estimatedCostUsd: 1.2345,
+    startedAt: 1_763_294_000_000,
+    runtimeMs: 123_456,
+    thinkingLevel: "medium",
+    verboseLevel: "off",
+    systemSent: true,
+    abortedLastRun: false,
+    deliveryContext: { channel: "webchat", to: "operator", accountId: "default" },
+    lastChannel: "webchat",
+    lastTo: "operator",
+    childSessions: [...entries.entries()].filter(([, child]) => child.spawnedBy === key).map(([childKey]) => childKey),
+  };
+}
+
+type ListParams = { keys?: string[]; spawnedBy?: string; agentId?: string; limit?: number };
+
+function fakeGateway() {
+  return vi.fn(async (request: { method: string; params: ListParams }) => {
+    if (request.method !== "sessions.list") {
+      return {};
+    }
+    const { keys, spawnedBy, agentId, limit = 100 } = request.params;
+    const rows = [...entries.keys()]
+      .filter((key) => !keys || keys.includes(key))
+      .filter((key) => !spawnedBy || entries.get(key)?.spawnedBy === spawnedBy)
+      .filter((key) => !agentId || key.startsWith(`agent:${agentId}:`))
+      .toSorted((a, b) => (entries.get(b)?.updatedAt ?? 0) - (entries.get(a)?.updatedAt ?? 0))
+      .map(gatewayRow);
+    return { path: "(multiple)", total: rows.length, sessions: rows.slice(0, limit) };
+  });
+}
+
+const ALL_VISIBLE = { tools: { sessions: { visibility: "all" } } } as PlayerOneConfig;
+
+function listFor(callerKey: string, options: { config?: PlayerOneConfig; sandboxed?: boolean } = {}) {
+  const gateway = fakeGateway();
+  const tool = createSessionsListTool({
+    agentSessionKey: callerKey,
+    sandboxed: options.sandboxed,
+    config: options.config ?? ALL_VISIBLE,
+    callGateway: gateway as never,
+  });
+  return { gateway, tool };
+}
+
+type CompactDetails = {
+  scope: string;
+  sessions: Array<{ key: string; depth: number; parentKey: string | null; state: string }>;
+  tree?: { sessions: number; running: number; truncated: boolean };
+};
+
+function text(result: unknown): string {
+  return (result as { content: Array<{ text?: string }> }).content[0]?.text ?? "";
+}
+
+function listedKeys(result: unknown): string[] {
+  return ((result as { details: CompactDetails }).details.sessions ?? []).map((row) => row.key).toSorted();
+}
+
+function listRequest(gateway: ReturnType<typeof fakeGateway>): ListParams | undefined {
+  return gateway.mock.calls.find(([request]) => request.method === "sessions.list")?.[0].params;
+}
+
+beforeEach(() => {
+  entries.clear();
+  directory = mkdtempSync(join(tmpdir(), "player-one-sessions-list-scope-"));
+  setChatCatalogDbPathForTests(join(directory, "1p.db"));
+  seedInstance();
+});
+
+afterEach(() => {
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("sessions_list lists the caller's own tree by default", () => {
+  it("a worker sees its own helpers only", async () => {
+    const { tool } = listFor(A_W1);
+    const result = await tool.execute("w1", {});
+    expect(listedKeys(result)).toEqual([A_W1_HELPER]);
+  });
+
+  it("a manager sees its tree, at every depth", async () => {
+    const { tool, gateway } = listFor(DIV_A);
+    const result = await tool.execute("m1", {});
+    expect(listedKeys(result)).toEqual([A_W1, A_W2, A_W1_HELPER].toSorted());
+    expect(listRequest(gateway)?.keys?.toSorted()).toEqual([A_W1, A_W2, A_W1_HELPER].toSorted());
+    const helper = (result.details as CompactDetails).sessions.find((row) => row.key === A_W1_HELPER);
+    expect(helper).toMatchObject({ depth: 2, parentKey: A_W1 });
+  });
+
+  it("a sibling's tree is hidden", async () => {
+    const { tool } = listFor(DIV_B);
+    const result = await tool.execute("s1", {});
+    expect(listedKeys(result)).toEqual([B_W1]);
+    expect(text(result)).not.toContain("div-a");
+  });
+
+  it("the management chat sees both divisions and nothing else of the instance", async () => {
+    const { tool } = listFor(MGMT);
+    const result = await tool.execute("t1", {});
+    expect(listedKeys(result)).toEqual(TREE.toSorted());
+    expect((result.details as CompactDetails).tree).toEqual({ sessions: 6, running: 2, truncated: false });
+    const out = text(result);
+    expect(out).toMatch(/^Your tree: 6 sessions below you, 2 running\./);
+    for (const key of ELSEWHERE) {
+      expect(out).not.toContain(key);
+    }
+  });
+
+  // Test 2's measure: the check costs a small fraction of the old listing,
+  // and stays under about 2,000 tokens (4 characters a token, roughly).
+  it("is compact: the management chat's check is a fraction of the full listing", async () => {
+    const tree = text(await listFor(MGMT).tool.execute("t2", {}));
+    const instance = text(await listFor(MGMT).tool.execute("t3", { scope: "instance", full: true }));
+    expect(tree.length).toBeLessThan(8_000);
+    expect(tree.length * 5).toBeLessThan(instance.length);
+  });
+
+  it("a session the catalogue files below the caller but the stored links place elsewhere is not listed", async () => {
+    // A stale catalogue row: it says B_W1 hangs under DIV_A, its own row says DIV_B.
+    getChatCatalogDb().prepare(`UPDATE session_index SET leadKey = ? WHERE sessionKey = ?`).run(DIV_A, B_W1);
+    const result = await listFor(DIV_A).tool.execute("p1", {});
+    expect(listedKeys(result)).not.toContain(B_W1);
+  });
+
+  it("asks the gateway nothing when nothing hangs below the caller, and points to the instance", async () => {
+    const { tool, gateway } = listFor("agent:main:dashboard:groceries");
+    const result = await tool.execute("e1", {});
+    expect(listRequest(gateway)).toBeUndefined();
+    expect(listedKeys(result)).toEqual([]);
+    expect(text(result)).toContain('scope: "instance"');
+  });
+
+  it("returns every field with full, still only the tree", async () => {
+    const result = await listFor(DIV_B).tool.execute("f1", { full: true });
+    const details = result.details as { scope: string; sessions: Array<{ key: string; totalTokens?: number }> };
+    expect(details.scope).toBe("tree");
+    expect(details.sessions.map((row) => row.key)).toEqual([B_W1]);
+    expect(details.sessions[0]?.totalTokens).toBe(48_211);
+  });
+});
+
+describe("sessions_list scope instance", () => {
+  it("lists every session the caller may see, as today", async () => {
+    const result = await listFor(DIV_A).tool.execute("i1", { scope: "instance" });
+    expect(listedKeys(result)).toEqual([...entries.keys()].toSorted());
+  });
+
+  it("is refused for a caller without instance reach, and asks the gateway nothing", async () => {
+    const sandboxed = listFor(DIV_A, { sandboxed: true });
+    const refused = await sandboxed.tool.execute("r1", { scope: "instance" });
+    expect(refused.details).toMatchObject({ status: "forbidden" });
+    expect(sandboxed.gateway).not.toHaveBeenCalled();
+
+    const treeOnly = listFor(DIV_A, { config: { tools: { sessions: { visibility: "tree" } } } as PlayerOneConfig });
+    expect((await treeOnly.tool.execute("r2", { scope: "instance" })).details).toMatchObject({ status: "forbidden" });
+    const selfOnly = listFor(DIV_A, { config: { tools: { sessions: { visibility: "self" } } } as PlayerOneConfig });
+    expect((await selfOnly.tool.execute("r3", { scope: "instance" })).details).toMatchObject({ status: "forbidden" });
+  });
+});
+
+describe("the tree scope widens nothing", () => {
+  it("keeps another agent's helper out when agent-to-agent visibility is off", async () => {
+    const config = {
+      tools: { sessions: { visibility: "all" }, agentToAgent: { enabled: false } },
+    } as PlayerOneConfig;
+    const result = await listFor(A_W1, { config }).tool.execute("n1", {});
+    expect(listedKeys(result)).toEqual([]);
+    expect((result.details as CompactDetails).tree).toMatchObject({ sessions: 0 });
+  });
+
+  it("keeps a sandboxed caller to the sessions it started itself", async () => {
+    // The tree visibility a sandbox clamps to checks each row against the
+    // caller's own spawned sessions, read through the same fake gateway.
+    const { tool, gateway } = listFor(MGMT, { sandboxed: true });
+    resolutionTesting.setDepsForTest({ callGateway: gateway as never });
+    try {
+      const result = await tool.execute("n2", {});
+      expect(listRequest(gateway)).toMatchObject({ spawnedBy: MGMT, includeGlobal: false, includeUnknown: false });
+      expect(listedKeys(result)).toEqual([DIV_A, DIV_B].toSorted());
+      expect(text(result)).not.toContain('scope: "instance"');
+    } finally {
+      resolutionTesting.setDepsForTest();
+    }
+  });
+});

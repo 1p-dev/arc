@@ -45,10 +45,7 @@ role lacks this surface — tell the operator, do not self-grant.
   operator said yes to first.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the
   model the background jobs run on.
-- **`oc_sessions_list`** — the core tool. Every session with `model`, `totalTokens`,
-  `contextTokens`, `updatedAt`, and **`kind`** (`main | group | cron | hook |
-  node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by
-  `kind`; `oc_sessions_history` opens a heavy one.
+- **`oc_sessions_list`** with `scope: "instance"` and `full: true` — the core tool. Every session with `model`, `totalTokens`, `contextTokens`, `updatedAt`, and **`kind`** (`main | group | cron | hook | node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by `kind`; `oc_sessions_history` opens a heavy one.
 - **Operator-visible too** (point them here): `/status`, `/usage`, `/usage cost`,
   `/context list` in any chat; the status corner's provider panel for provider quota windows.
 

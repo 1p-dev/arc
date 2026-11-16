@@ -67,7 +67,7 @@ The house rules for the code itself, a checklist before starting and code kept i
 
 ## Before you start a coding session, reuse a warm one
 
-Keep one coding session per repository or area. A harness session or `coder` worker that is idle or just finished there gets the follow-on work, when sending it is practical, the work follows on from what it did, and its warm context and cache are worth more than a fresh start that has to read everything again. Start fresh when the work is unrelated, its context is nearly full (its token count in `oc_sessions_list`), or it is on the wrong repository or branch. Never redirect one that is running: queue the change and send it when it finishes. A `coder` worker gets it with `teammate` send (`delegate`), a harness session as `acp-router` says.
+Keep one coding session per repository or area. A harness session or `coder` worker that is idle or just finished there gets the follow-on work, when sending it is practical, the work follows on from what it did, and its warm context and cache are worth more than a fresh start that has to read everything again. Start fresh when the work is unrelated, its context is nearly full (its token count in `oc_sessions_list` with `full: true`), or it is on the wrong repository or branch. Never redirect one that is running: queue the change and send it when it finishes. A `coder` worker gets it with `teammate` send (`delegate`), a harness session as `acp-router` says.
 
 ## Step 3 — Send coding work to a coding agent
 

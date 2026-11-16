@@ -25,4 +25,4 @@ If you know a skill's or tool's name, load it with `skills_load` or `tools_load`
 
 **Using the rows.** A label ending `[memory space <slug>, <audience>]` gives the slug to pass as `save_memory.target_slug` (in raw output, the `memory-space:<slug>` of a `[fold:...]` hit). A `chat` row opens with `oc_sessions_history`, its reference passed as `sessionKey`.
 
-**Day notes lag.** Day and event notes are written after the fact, often the next day: check that day's chats (`oc_sessions_list`) and cron runs (`oc_cron`, action `runs`) before saying nothing happened.
+**Day notes lag.** Day and event notes are written after the fact, often the next day: check that day's chats (`oc_sessions_list` with `scope: "instance"`) and cron runs (`oc_cron`, action `runs`) before saying nothing happened.

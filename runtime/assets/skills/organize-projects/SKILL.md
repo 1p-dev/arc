@@ -36,7 +36,7 @@ Group the proposal by Project and separate:
 - Contact List changes;
 - Memory Space binding repairs, intentional Workspace indexing or live-search checks which still need operator action.
 
-Offer to search existing conversations when useful. Ask for a topic, date range or Agent if the candidate set would be broad, then use `oc_sessions_list` and inspect only plausible transcripts. Include descendant subagent chats and related Jobs or runs in the review, but do not infer that a referenced shared resource should move.
+Offer to search existing conversations when useful. Ask for a topic, date range or Agent if the candidate set would be broad, then use `oc_sessions_list` with `scope: "instance"` and inspect only plausible transcripts. Include descendant subagent chats and related Jobs or runs in the review, but do not infer that a referenced shared resource should move.
 
 Ask one bundled confirmation question. Make no membership, connection, Workspace, chat, Automation or Fold change until the operator confirms the named items. Keep deferred items where they are.
 

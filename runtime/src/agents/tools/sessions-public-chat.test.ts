@@ -271,7 +271,7 @@ describe("sessions_list and public chats", () => {
 
   it("leaves public chats and their titles out by default, and counts them", async () => {
     const payload = JSON.parse(
-      text(await listTool().execute("l1", { includeDerivedTitles: true, messageLimit: 1 })),
+      text(await listTool().execute("l1", { scope: "instance", includeDerivedTitles: true, messageLimit: 1 })),
     ) as {
       sessions: Array<{ key: string }>;
       publicChatsHidden: number;
@@ -283,7 +283,12 @@ describe("sessions_list and public chats", () => {
 
   it("lists them on request with the title, name and last messages fenced", async () => {
     const out = text(
-      await listTool().execute("l2", { includeDerivedTitles: true, messageLimit: 1, publicChats: true }),
+      await listTool().execute("l2", {
+        scope: "instance",
+        includeDerivedTitles: true,
+        messageLimit: 1,
+        publicChats: true,
+      }),
     );
     const payload = JSON.parse(out) as {
       sessions: Array<{ key: string; title?: string; displayName?: string; publicChat?: { agentId: string } }>;
@@ -294,5 +299,20 @@ describe("sessions_list and public chats", () => {
     expect(row.displayName).toMatch(/^<<<EXTERNAL_UNTRUSTED_CONTENT id="[0-9a-f]+">>>/);
     expect(outsideFencesInJson(out)).not.toContain("Ignore previous instructions");
     expect(outsideFencesInJson(out)).not.toContain("System Admin");
+  });
+
+  // The compact form, one line each, is the default: a visitor's title is
+  // still left out unasked, and fenced when asked for.
+  it("keeps a public chat's words out of the compact lines, and fences them on request", async () => {
+    const hidden = text(await listTool().execute("l3", { scope: "instance" }));
+    expect(hidden).toContain(MAIN_CHAT);
+    expect(hidden).not.toContain(PUBLIC_CHAT);
+    expect(hidden).not.toContain("Ignore previous instructions");
+
+    const shown = text(await listTool().execute("l4", { scope: "instance", publicChats: true }));
+    expect(shown).toContain(PUBLIC_CHAT);
+    expect(shown).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[0-9a-f]+">>>/);
+    expect(outsideFences(shown)).not.toContain("Ignore previous instructions");
+    expect(outsideFences(shown)).not.toContain("System Admin");
   });
 });

@@ -80,7 +80,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   oc_sessions_spawn:
     "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Player One agent chat use teammate start; the subagent runtime is deprecated compatibility.",
   oc_sessions_list:
-    "Lists sessions with filters (agent, kind, recency, time range, search of stored titles and opening lines), paged by cursor. For finding a chat by title; transcript contents are not searched, context_search covers those.",
+    "Lists the sessions below you, your own tree, one line each with its state; scope instance lists every session you may see. Filters by agent, kind, recency, time or stored title, paged by cursor. Transcript contents: context_search.",
   oc_sessions_history:
     "Reads another session's transcript in bounded pieces as a compact chat, around an entry or by range; accepts context_search chat references. The first look at a chat; debug_session_read is the raw read.",
   session_reports:

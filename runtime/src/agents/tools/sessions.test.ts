@@ -47,8 +47,9 @@ function createMainSessionsListTool() {
   });
 }
 
+/** Today's instance-wide listing, every field: what these cases pin. */
 async function executeMainSessionsList() {
-  return createMainSessionsListTool().execute("call1", {});
+  return createMainSessionsListTool().execute("call1", { scope: "instance", full: true });
 }
 
 function createMainSessionsSendTool() {
@@ -169,7 +170,7 @@ describe("sessions_list gating", () => {
 
   it("filters out other agents when tools.agentToAgent.enabled is false", async () => {
     const tool = createMainSessionsListTool();
-    const result = await tool.execute("call1", {});
+    const result = await tool.execute("call1", { scope: "instance" });
     expect(result.details).toMatchObject({
       count: 1,
       sessions: [{ key: "main" }],
@@ -186,7 +187,7 @@ describe("sessions_list gating", () => {
       .mockResolvedValueOnce({ sessions: [{ key: "current" }] })
       .mockResolvedValueOnce({ messages: [{ role: "assistant", content: [] }] });
 
-    await createMainSessionsListTool().execute("call1", { messageLimit: 1 });
+    await createMainSessionsListTool().execute("call1", { scope: "instance", messageLimit: 1 });
 
     expect(callGatewayMock).toHaveBeenLastCalledWith({
       method: "chat.history",
@@ -330,18 +331,18 @@ describe("sessions_list paging", () => {
   }
 
   it("clamps a limit above the tool's maximum, and keeps one inside it", async () => {
-    await createMainSessionsListTool().execute("call1", { limit: 5_000 });
+    await createMainSessionsListTool().execute("call1", { scope: "instance", limit: 5_000 });
     expect(listParams().limit).toBe(SESSIONS_LIST_TOOL_MAX_LIMIT);
     callGatewayMock.mockClear();
-    await createMainSessionsListTool().execute("call1", { limit: 7 });
+    await createMainSessionsListTool().execute("call1", { scope: "instance", limit: 7 });
     expect(listParams().limit).toBe(7);
   });
 
   it("hands the next page's cursor to the model and takes it back", async () => {
-    const result = await createMainSessionsListTool().execute("call1", {});
+    const result = await createMainSessionsListTool().execute("call1", { scope: "instance" });
     expect(result.details).toMatchObject({ total: 900, nextCursor: "next-page" });
     callGatewayMock.mockClear();
-    await createMainSessionsListTool().execute("call1", { cursor: "next-page" });
+    await createMainSessionsListTool().execute("call1", { scope: "instance", cursor: "next-page" });
     expect(listParams().cursor).toBe("next-page");
   });
 

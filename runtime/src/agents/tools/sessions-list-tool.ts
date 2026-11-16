@@ -1,7 +1,5 @@
-import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
-import { resolveSessionFilePath, resolveSessionFilePathOptions, resolveStorePath } from "../../config/sessions.js";
 import { callGateway } from "../../gateway/call.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
@@ -9,21 +7,37 @@ import {
   PUBLIC_CHATS_PARAM_DESCRIPTION,
   UNTRUSTED_CHAT_NOTICE,
 } from "../../sessions/public-chat.js";
+import type { SessionSubtree } from "../../sessions/session-subtree.js";
+import { optionalStringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
-import { jsonResult, readStringArrayParam } from "./common.js";
+import { jsonResult, textResult } from "./common.js";
 import {
   createSessionVisibilityGuard,
   createAgentToAgentPolicy,
   classifySessionKind,
-  deriveChannel,
   resolveDisplaySessionKey,
   resolveEffectiveSessionToolsVisibility,
   resolveInternalSessionKey,
   resolveSandboxedSessionToolContext,
   type SessionListRow,
-  stripToolMessages,
 } from "./sessions-helpers.js";
-import { fencePublicChatListField, projectPublicChatMessage } from "./sessions-public-chat.js";
+import {
+  compactSessionRow,
+  countRunning,
+  renderCompactListing,
+  type CompactListing,
+  type CompactSessionRow,
+} from "./sessions-list-compact.js";
+import { readSessionsListParams } from "./sessions-list-params.js";
+import { attachRecentMessages, buildFullSessionRow } from "./sessions-list-row.js";
+import {
+  hasInstanceReach,
+  instanceScopeRefusal,
+  readOwnSessionTree,
+  SESSIONS_LIST_SCOPES,
+  type SessionTreeReader,
+} from "./sessions-list-scope.js";
+import { fencePublicChatListField } from "./sessions-public-chat.js";
 
 /**
  * The most sessions one call returns to the model. A larger `limit` is
@@ -48,51 +62,53 @@ const SessionsListToolSchema = Type.Object({
   regex: Type.Optional(Type.Boolean()),
   includeDerivedTitles: Type.Optional(Type.Boolean()),
   messageLimit: Type.Optional(Type.Number({ minimum: 0 })),
+  scope: optionalStringEnum(SESSIONS_LIST_SCOPES, {
+    description:
+      'Omit (or "tree") for the sessions below you, at every depth; "instance" for every session you may see.',
+  }),
+  full: Type.Optional(Type.Boolean({ description: "Every field of each row, as JSON. Omit for one line each." })),
   [PUBLIC_CHATS_PARAM]: Type.Optional(Type.Boolean({ description: PUBLIC_CHATS_PARAM_DESCRIPTION })),
 });
 
-/** Coerce an epoch-ms number or an ISO date string to epoch ms; undefined if unusable. */
-function toEpochMs(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Date.parse(value.trim());
-    return Number.isNaN(parsed) ? undefined : parsed;
-  }
-  return undefined;
-}
-
 type GatewayCaller = typeof callGateway;
+
+const SESSIONS_LIST_DESCRIPTION =
+  "Lists sessions. By default your own tree: the sessions below you (the ones you started, and theirs) at " +
+  "every depth, one line each with its state, and how many are running. `scope: \"instance\"` lists every " +
+  "session you may see instead, for finding a chat elsewhere by its title or time; it is refused where your " +
+  "visibility is your own tree. `full: true` returns every field of each row as JSON (model, token counts, " +
+  "cost, `transcriptPath`, child sessions); `messageLimit` implies it. " +
+  "Filters (all AND-combined, in either scope): `agentId` (restrict to one agent), `kinds`, `activeMinutes` " +
+  "(updated within the last N minutes), `updatedAfter`/`updatedBefore` (absolute time range -- epoch ms or an " +
+  "ISO date string), and `search`. `search` matches these STORED fields: the session key, the saved title, " +
+  "label, subject, sessionId, displayName, groupChannel, space, the origin label, and the opening lines of the " +
+  "chat's first message as the chat list stored them. It reads no transcript, so later messages are not " +
+  "searched. `includeDerivedTitles` reads each row's transcript for the gateway `derivedTitle` (a file read per " +
+  "row) and, with `full`, returns the saved `title` too; it does not widen what `search` matches. " +
+  "`regex: true` to treat `search` as a case-insensitive regular expression. " +
+  `Paginate with \`limit\` (default ${SESSIONS_LIST_TOOL_DEFAULT_LIMIT}, at most ${SESSIONS_LIST_TOOL_MAX_LIMIT}; ` +
+  "a larger value is clamped) and `cursor`: when the result has `nextCursor`, more sessions match, and passing " +
+  "it back as `cursor` returns the next page. `skip` is an offset that applies after the cursor. " +
+  "`messageLimit` attaches the last N messages per session. A coding-harness chat (Claude Code, Codex) is " +
+  'listed under the harness\'s own agent id, `agentId: "claude"` or `"codex"`, with a key like ' +
+  "`agent:claude:acp:<uuid>`; `sessions_history` reads its transcript, steps included.";
+
+const INSTANCE_HINT = 'Only your own tree. scope: "instance" lists every session you may see.';
+
+type ListedPage = { sessions: Array<SessionListRow>; path?: string; total?: number; nextCursor?: string };
 
 export function createSessionsListTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
   config?: PlayerOneConfig;
   callGateway?: GatewayCaller;
+  /** The sessions below a session: the store-backed subtree read unless a test stands in. */
+  readTree?: SessionTreeReader;
 }): AnyAgentTool {
   return {
     label: "Sessions",
     name: "sessions_list",
-    description:
-      "List sessions with optional filters (all AND-combined): `agentId` (restrict to one " +
-      "agent), `kinds`, `activeMinutes` (updated within the last N minutes), " +
-      "`updatedAfter`/`updatedBefore` (absolute time range -- epoch ms or an ISO date " +
-      "string), and `search`. `search` matches these STORED fields: the session key, the " +
-      "saved title, label, subject, sessionId, displayName, groupChannel, space, the " +
-      "origin label, and the opening lines of the chat's first message as the chat list " +
-      "stored them. It reads no transcript, so later messages are not searched. Set " +
-      "`includeDerivedTitles` to RETURN the saved `title` and the gateway `derivedTitle` " +
-      "on each row (a file read per row); it does not widen what `search` matches. " +
-      "`regex: true` to treat `search` as a case-insensitive regular expression. " +
-      `Paginate with \`limit\` (default ${SESSIONS_LIST_TOOL_DEFAULT_LIMIT}, at most ${SESSIONS_LIST_TOOL_MAX_LIMIT}; ` +
-      "a larger value is clamped) and `cursor`: when the result has `nextCursor`, more " +
-      "sessions match, and passing it back as `cursor` returns the next page. `skip` is " +
-      "an offset that applies after the cursor. The result also includes `total` " +
-      "(matching sessions) and `count` (sessions in this page). " +
-      "`messageLimit` attaches the last N messages per session. A coding-harness chat (Claude Code, " +
-      'Codex) is listed under the harness\'s own agent id, `agentId: "claude"` or `"codex"`, with ' +
-      "a key like `agent:claude:acp:<uuid>`; `sessions_history` reads its transcript, steps included.",
+    description: SESSIONS_LIST_DESCRIPTION,
     parameters: SessionsListToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -107,63 +123,72 @@ export function createSessionsListTool(opts?: {
         cfg,
         sandboxed: opts?.sandboxed === true,
       });
-
-      const kindsRaw = readStringArrayParam(params, "kinds")?.map((value) => value.trim().toLowerCase());
-      const allowedKindsList = (kindsRaw ?? []).filter((value) =>
-        ["main", "group", "cron", "hook", "node", "other"].includes(value),
-      );
-      const allowedKinds = allowedKindsList.length ? new Set(allowedKindsList) : undefined;
-
-      const limit =
-        typeof params.limit === "number" && Number.isFinite(params.limit)
-          ? Math.min(SESSIONS_LIST_TOOL_MAX_LIMIT, Math.max(1, Math.floor(params.limit)))
-          : SESSIONS_LIST_TOOL_DEFAULT_LIMIT;
-      const cursor = typeof params.cursor === "string" && params.cursor.trim() ? params.cursor.trim() : undefined;
-      const skip =
-        typeof params.skip === "number" && Number.isFinite(params.skip)
-          ? Math.max(0, Math.floor(params.skip))
-          : undefined;
-      const activeMinutes =
-        typeof params.activeMinutes === "number" && Number.isFinite(params.activeMinutes)
-          ? Math.max(1, Math.floor(params.activeMinutes))
-          : undefined;
-      const messageLimitRaw =
-        typeof params.messageLimit === "number" && Number.isFinite(params.messageLimit)
-          ? Math.max(0, Math.floor(params.messageLimit))
-          : 0;
-      const messageLimit = Math.min(messageLimitRaw, 20);
-      const filterAgentId =
-        typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : undefined;
-      const search = typeof params.search === "string" && params.search.trim() ? params.search.trim() : undefined;
-      const regex = params.regex === true ? true : undefined;
-      const updatedAfter = toEpochMs(params.updatedAfter);
-      const updatedBefore = toEpochMs(params.updatedBefore);
-      const includeDerivedTitles = params.includeDerivedTitles === true ? true : undefined;
-      const gatewayCall = opts?.callGateway ?? callGateway;
-
-      const list = await gatewayCall<{
-        sessions: Array<SessionListRow>;
-        path: string;
-        total?: number;
-        nextCursor?: string;
-      }>({
-        method: "sessions.list",
-        params: {
-          limit,
-          cursor,
-          skip,
-          activeMinutes,
-          includeGlobal: !restrictToSpawned,
-          includeUnknown: !restrictToSpawned,
-          spawnedBy: restrictToSpawned ? effectiveRequesterKey : undefined,
-          agentId: filterAgentId,
-          search,
-          regex,
-          updatedAfter,
-          updatedBefore,
-          includeDerivedTitles,
-        },
+      const {
+        scope,
+        allowedKinds,
+        limit,
+        cursor,
+        skip,
+        activeMinutes,
+        messageLimit,
+        full,
+        filterAgentId,
+        search,
+        regex,
+        updatedAfter,
+        updatedBefore,
+        includeDerivedTitles,
+      } = readSessionsListParams(params, {
+        defaultLimit: SESSIONS_LIST_TOOL_DEFAULT_LIMIT,
+        maxLimit: SESSIONS_LIST_TOOL_MAX_LIMIT,
       });
+      const instanceReach = hasInstanceReach(visibility);
+      if (scope === "instance" && !instanceReach) {
+        return jsonResult({ status: "forbidden", error: instanceScopeRefusal(visibility) });
+      }
+      const gatewayCall = opts?.callGateway ?? callGateway;
+      const displayKeyOf = (key: string) =>
+        resolveDisplaySessionKey({ key, alias, mainKey, mainTargetKey: mainSessionKey });
+
+      // The tree scope lists only what the subtree read proves below the
+      // caller; the gateway then filters, counts and pages that set as it
+      // pages the instance, so both scopes take the same filters.
+      let tree: SessionSubtree | undefined;
+      if (scope === "tree") {
+        try {
+          tree = (opts?.readTree ?? readOwnSessionTree)(effectiveRequesterKey);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          return jsonResult({
+            status: "error",
+            error: `Session list: could not read the sessions below this one (${reason}). Retry.`,
+          });
+        }
+      }
+      const treeNodes = tree ? new Map(tree.nodes.map((node) => [node.key, node])) : undefined;
+
+      const list: ListedPage | undefined =
+        treeNodes && treeNodes.size === 0
+          ? { sessions: [], total: 0 }
+          : await gatewayCall<ListedPage>({
+              method: "sessions.list",
+              params: {
+                limit,
+                cursor,
+                skip,
+                activeMinutes,
+                includeGlobal: !restrictToSpawned,
+                includeUnknown: !restrictToSpawned,
+                spawnedBy: restrictToSpawned ? effectiveRequesterKey : undefined,
+                ...(treeNodes ? { keys: [...treeNodes.keys()] } : {}),
+                agentId: filterAgentId,
+                search,
+                regex,
+                updatedAfter,
+                updatedBefore,
+                includeDerivedTitles,
+              },
+            });
 
       const sessions = Array.isArray(list?.sessions) ? list.sessions : [];
       const storePath = typeof list?.path === "string" ? list.path : undefined;
@@ -178,6 +203,7 @@ export function createSessionsListTool(opts?: {
         publicChats: params[PUBLIC_CHATS_PARAM] === true,
       });
       const rows: SessionListRow[] = [];
+      const compactRows: CompactSessionRow[] = [];
       const historyTargets: Array<{ row: SessionListRow; resolvedKey: string; publicChat: boolean }> = [];
       // Public sandboxed agents' chats left out because the reader did not opt
       // in: counted, so an empty page does not read as "no such chats".
@@ -221,108 +247,41 @@ export function createSessionsListTool(opts?: {
         if (allowedKinds && !allowedKinds.has(kind)) {
           continue;
         }
+        const displayKey = displayKeyOf(key);
 
-        const displayKey = resolveDisplaySessionKey({
-          key,
-          alias,
-          mainKey,
-          mainTargetKey: mainSessionKey,
-        });
-
-        const entryChannel = typeof entry.channel === "string" ? entry.channel : undefined;
-        const deliveryContext =
-          entry.deliveryContext && typeof entry.deliveryContext === "object"
-            ? (entry.deliveryContext as Record<string, unknown>)
-            : undefined;
-        const deliveryChannel = typeof deliveryContext?.channel === "string" ? deliveryContext.channel : undefined;
-        const deliveryTo = typeof deliveryContext?.to === "string" ? deliveryContext.to : undefined;
-        const deliveryAccountId =
-          typeof deliveryContext?.accountId === "string" ? deliveryContext.accountId : undefined;
-        const lastChannel = deliveryChannel ?? (typeof entry.lastChannel === "string" ? entry.lastChannel : undefined);
-        const lastAccountId =
-          deliveryAccountId ?? (typeof entry.lastAccountId === "string" ? entry.lastAccountId : undefined);
-        const derivedChannel = deriveChannel({
-          key,
-          kind,
-          channel: entryChannel,
-          lastChannel,
-        });
-
-        const sessionId = typeof entry.sessionId === "string" ? entry.sessionId : undefined;
-        const sessionFileRaw = (entry as { sessionFile?: unknown }).sessionFile;
-        const sessionFile = typeof sessionFileRaw === "string" ? sessionFileRaw : undefined;
-        let transcriptPath: string | undefined;
-        if (sessionId) {
-          try {
-            const agentId = resolveAgentIdFromSessionKey(key);
-            const trimmedStorePath = storePath?.trim();
-            let effectiveStorePath: string | undefined;
-            if (trimmedStorePath && trimmedStorePath !== "(multiple)") {
-              if (trimmedStorePath.includes("{agentId}") || trimmedStorePath.startsWith("~")) {
-                effectiveStorePath = resolveStorePath(trimmedStorePath, { agentId });
-              } else if (path.isAbsolute(trimmedStorePath)) {
-                effectiveStorePath = trimmedStorePath;
-              }
-            }
-            const filePathOpts = resolveSessionFilePathOptions({
-              agentId,
-              storePath: effectiveStorePath,
-            });
-            transcriptPath = resolveSessionFilePath(sessionId, sessionFile ? { sessionFile } : undefined, filePathOpts);
-          } catch {
-            transcriptPath = undefined;
-          }
+        if (!full) {
+          const node = treeNodes?.get(key);
+          compactRows.push(
+            compactSessionRow({
+              key: displayKey,
+              parentKey: node?.parentKey ? displayKeyOf(node.parentKey) : null,
+              internalKey: key,
+              label: visitorText(entry.label, "label"),
+              title:
+                visitorText(entry.title, "title") ??
+                (includeDerivedTitles ? visitorText(entry.derivedTitle, "derived title") : undefined) ??
+                visitorText(entry.displayName, "display name"),
+              status: entry.status,
+              sessionId: entry.sessionId,
+              updatedAt: entry.updatedAt,
+              ...(publicChat ? { publicChat: { agentId: resolveAgentIdFromSessionKey(key) } } : {}),
+              node,
+            }),
+          );
+          continue;
         }
 
-        const row: SessionListRow = {
-          key: displayKey,
+        const row = buildFullSessionRow({
+          entry,
+          key,
+          displayKey,
           kind,
-          channel: derivedChannel,
-          ...(publicChat ? { publicChat: { agentId: resolveAgentIdFromSessionKey(key) } } : {}),
-          label: visitorText(entry.label, "label"),
-          displayName: visitorText(entry.displayName, "display name"),
-          title: includeDerivedTitles ? visitorText(entry.title, "title") : undefined,
-          derivedTitle: includeDerivedTitles ? visitorText(entry.derivedTitle, "derived title") : undefined,
-          deliveryContext:
-            deliveryChannel || deliveryTo || deliveryAccountId
-              ? {
-                  channel: deliveryChannel,
-                  to: deliveryTo,
-                  accountId: deliveryAccountId,
-                }
-              : undefined,
-          updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : undefined,
-          sessionId,
-          model: typeof entry.model === "string" ? entry.model : undefined,
-          contextTokens: typeof entry.contextTokens === "number" ? entry.contextTokens : undefined,
-          totalTokens: typeof entry.totalTokens === "number" ? entry.totalTokens : undefined,
-          estimatedCostUsd: typeof entry.estimatedCostUsd === "number" ? entry.estimatedCostUsd : undefined,
-          status: typeof entry.status === "string" ? entry.status : undefined,
-          startedAt: typeof entry.startedAt === "number" ? entry.startedAt : undefined,
-          endedAt: typeof entry.endedAt === "number" ? entry.endedAt : undefined,
-          runtimeMs: typeof entry.runtimeMs === "number" ? entry.runtimeMs : undefined,
-          childSessions: Array.isArray(entry.childSessions)
-            ? entry.childSessions
-                .filter((value): value is string => typeof value === "string")
-                .map((value) =>
-                  resolveDisplaySessionKey({
-                    key: value,
-                    alias,
-                    mainKey,
-                    mainTargetKey: mainSessionKey,
-                  }),
-                )
-            : undefined,
-          thinkingLevel: typeof entry.thinkingLevel === "string" ? entry.thinkingLevel : undefined,
-          verboseLevel: typeof entry.verboseLevel === "string" ? entry.verboseLevel : undefined,
-          systemSent: typeof entry.systemSent === "boolean" ? entry.systemSent : undefined,
-          abortedLastRun: typeof entry.abortedLastRun === "boolean" ? entry.abortedLastRun : undefined,
-          sendPolicy: typeof entry.sendPolicy === "string" ? entry.sendPolicy : undefined,
-          lastChannel,
-          lastTo: deliveryTo ?? (typeof entry.lastTo === "string" ? entry.lastTo : undefined),
-          lastAccountId,
-          transcriptPath,
-        };
+          storePath,
+          main: { alias, mainKey, mainSessionKey },
+          publicChat,
+          includeDerivedTitles: includeDerivedTitles === true,
+          visitorText,
+        });
         if (messageLimit > 0) {
           const resolvedKey = resolveInternalSessionKey({
             key,
@@ -334,44 +293,44 @@ export function createSessionsListTool(opts?: {
         rows.push(row);
       }
 
-      if (messageLimit > 0 && historyTargets.length > 0) {
-        const maxConcurrent = Math.min(4, historyTargets.length);
-        let index = 0;
-        const worker = async () => {
-          while (true) {
-            const next = index;
-            index += 1;
-            if (next >= historyTargets.length) {
-              return;
-            }
-            const target = historyTargets[next];
-            const history = await gatewayCall<{ messages: Array<unknown> }>({
-              method: "chat.history",
-              params: { sessionKey: target.resolvedKey, limit: messageLimit },
-            });
-            const rawMessages = Array.isArray(history?.messages) ? history.messages : [];
-            const filtered = stripToolMessages(rawMessages);
-            const last = filtered.length > messageLimit ? filtered.slice(-messageLimit) : filtered;
-            target.row.messages = target.publicChat
-              ? last.map((message) => projectPublicChatMessage(message, target.resolvedKey))
-              : last;
-          }
-        };
-        await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));
-      }
+      await attachRecentMessages({ targets: historyTargets, messageLimit, callGateway: gatewayCall });
 
       const serverTotal = typeof list?.total === "number" ? list.total : undefined;
       const nextCursor = typeof list?.nextCursor === "string" && list.nextCursor ? list.nextCursor : undefined;
-      return jsonResult({
-        total: serverTotal,
-        count: rows.length,
-        sessions: rows,
+      const notes = {
         ...(nextCursor ? { nextCursor } : {}),
         ...(publicChatsHidden > 0
           ? { publicChatsHidden, publicChatsHint: `Pass ${PUBLIC_CHATS_PARAM}: true to list them, fenced.` }
           : {}),
-        ...(rows.some((row) => row.publicChat) ? { publicChatNotice: UNTRUSTED_CHAT_NOTICE } : {}),
-      });
+        ...([...rows, ...compactRows].some((row) => row.publicChat) ? { publicChatNotice: UNTRUSTED_CHAT_NOTICE } : {}),
+        ...(scope === "tree" && instanceReach ? { instanceHint: INSTANCE_HINT } : {}),
+      };
+      if (full) {
+        return jsonResult({
+          scope,
+          total: serverTotal,
+          count: rows.length,
+          sessions: rows,
+          ...(tree?.truncated ? { treeTruncated: true } : {}),
+          ...notes,
+        });
+      }
+      const listing: CompactListing = {
+        scope,
+        total: serverTotal,
+        count: compactRows.length,
+        sessions: compactRows,
+        ...(tree
+          ? {
+              tree: {
+                ...countRunning(tree, (key) => visibilityGuard.check(key).allowed),
+                truncated: tree.truncated,
+              },
+            }
+          : {}),
+        ...notes,
+      };
+      return textResult(renderCompactListing(listing, displayKeyOf(effectiveRequesterKey)), listing);
     },
   };
 }
