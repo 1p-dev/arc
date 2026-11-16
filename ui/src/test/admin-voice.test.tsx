@@ -51,6 +51,7 @@ vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }
 import AdminVoice from "@/pages/admin/AdminVoice";
 import { VoiceAgentsSection } from "@/components/settings/VoiceAgentsSection";
 import { VOICE_SUB_TABS, voiceSubTabFromPath } from "@/components/settings/voice-tabs";
+import { voiceUseLabels } from "@/components/settings/model-lists/voice-uses";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
@@ -417,6 +418,38 @@ describe("Admin > Voice Models > Live calls", () => {
     await waitFor(() =>
       expect(calls("routing.model.setSwitch")).toEqual([{ kind: "live-voice", modelKey: "player-one-fixture-l6", switch: "never" }]),
     );
+  });
+});
+
+describe("Admin > Voice Models: each row says what it is used for", () => {
+  const usedFor = (key: string) => rowOf(key).querySelector("[data-used-for]")?.textContent;
+
+  it("on Speech: spoken replies, and a call's speaking where calls run on the provider; Microsoft replies only", async () => {
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    expect(usedFor("fixture-voice")).toBe("Used for: Spoken replies, Calls (speaking)");
+    expect(usedFor("microsoft")).toBe("Used for: Spoken replies");
+  });
+
+  it("on Transcription: voice notes, and no row for a live-call model a voice note cannot use", async () => {
+    renderAt("/admin/voice/transcription");
+    await waitFor(() => upperList());
+    expect(usedFor("player-one-fixture-l6/transcribe-file")).toBe("Used for: Voice notes");
+    // The runtime's answer (the fixture is its own) has no row for the live-call model: nothing can place it here.
+    expect(hasRow("player-one-fixture-l6/transcribe-live")).toBe(false);
+    expect(screen.queryByText("Fixture Transcribe Live")).toBeNull();
+  });
+
+  it("on Live calls: both directions of a call and Fast voice, and the live-call model offered where it works", async () => {
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    expect(usedFor("player-one-fixture-l6")).toBe("Used for: Calls (listening), Calls (speaking), Fast voice");
+    expect(answer("realtime-transcription").providers[0].rows.map((row) => row.id)).toEqual(["transcribe-live"]);
+  });
+
+  it("drops a use this build does not know, and draws no line for a row with none", () => {
+    expect(voiceUseLabels(["voice-notes", "a-later-use"])).toEqual(["Voice notes"]);
+    expect(voiceUseLabels(undefined)).toEqual([]);
   });
 });
 

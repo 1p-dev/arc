@@ -1,7 +1,8 @@
-import type { ModelPurposes } from "@/gateway/modelPurposesApi";
+import type { ModelPurposes, PurposeListRow } from "@/gateway/modelPurposesApi";
 import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
+import { VoiceUsedFor } from "@/components/settings/model-lists/VoiceUses";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
 import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
 import { VoiceListScope } from "@/components/settings/VoiceListScope";
@@ -47,7 +48,9 @@ const VOICE_ASSIST_DEF = defineAssist({
     "they are tried, the model each speaks with on its row, and narration's model under the list. Transcription: the " +
     "models that turn voice notes and recordings into text, in order. Live calls: the providers a call starts on, in " +
     "order, the models each listens and speaks with on its row, and Fast voice under the list. Each tab says what " +
-    "answers right now. A provider that was never connected has no row; one whose account cannot serve is greyed " +
+    "answers right now, and each row what it is used for (spoken replies, voice notes, calls listening or speaking, " +
+    "Fast voice); a model nothing can use from a tab is not on it. A provider that was never connected has no row; " +
+    "one whose account cannot serve is greyed " +
     "with the fix. Fast voice stays each agent's own switch, off by default.",
   skills: ["ui-voice"],
   panel: {
@@ -101,12 +104,21 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
   if (error && !purposes) {
     return <p className="text-sm text-destructive">{error}</p>;
   }
-  // A row that runs on an account has Test: the Accounts page's own, on the account that would serve (never a real voice).
+  // Each row says what it is used for, then, for a row that runs on an account, its Test's answer: the Accounts
+  // page's own, on the account that would serve (never a real voice).
   const common = {
     lists: lists(purposes, tab),
     loading: loading && !purposes,
     refresh,
-    renderStatus: accountTests.status,
+    renderStatus: (row: PurposeListRow) => {
+      const test = accountTests.status(row);
+      return row.uses?.length || test ? (
+        <>
+          <VoiceUsedFor uses={row.uses} />
+          {test}
+        </>
+      ) : null;
+    },
   } as const;
 
   if (tab === "transcription") {

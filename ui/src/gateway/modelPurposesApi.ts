@@ -129,6 +129,11 @@ export type PurposeListRow = {
   switch?: Exclude<ModelSwitch, null>;
   /** A row turned off: the switch it had before, which Turn back on puts back. Absent: none, it follows its account again. */
   offFrom?: Exclude<ModelSwitch, null | "off">;
+  /**
+   * A voice list's row (Speech, Transcription, Live calls): what it can be used for, the runtime's ids
+   * (`voice/voice-list-uses.ts`), read through `voiceUseLabels`, which drops one this build does not know.
+   */
+  uses?: string[];
 };
 
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */
