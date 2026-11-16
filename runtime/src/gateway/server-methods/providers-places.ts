@@ -87,6 +87,35 @@ async function usedForRows(profileId: string): Promise<UsedForRowWithList[]> {
   return await withPositions(profileId, accountUsedFor({ store: store(), profileId }) ?? []);
 }
 
+/**
+ * The operator said Allow on an `account-place` card (the `providers` tool's use_for): the account is used
+ * automatically for those kinds, written exactly as the last step of adding it writes them while that step is open
+ * (the step then closes, and a held use the card did not name stays off), or as its Used for switches do once it is
+ * closed. Returns false when the account is gone.
+ */
+export async function switchOnAccountUses(profileId: string, kinds: readonly RoutableKind[]): Promise<boolean> {
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  if (store().accountKindPlaces?.[profileId]?.stepOpenAt !== undefined) {
+    const places = Object.fromEntries(kinds.map((kind) => [kind, "routable" as const]));
+    const result = await confirmAccountPlaces({ profileId, places, agentDir });
+    if (!result.found) {
+      return false;
+    }
+  } else {
+    for (const kind of kinds) {
+      if (!(await placeAccountForKind({ profileId, kind, place: "routable", agentDir })).found) {
+        return false;
+      }
+    }
+  }
+  forgetProviderOrders();
+  emitCatalogChanged("permission.account-place");
+  placeLog.info(
+    `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} kind=${kinds.join(",")} place=routable via=card`,
+  );
+  return true;
+}
+
 export const providerPlacesHandlers: GatewayRequestHandlers = {
   "providers.setAccountPlace": async ({ params, respond, client }) => {
     if (!validateProvidersSetAccountPlaceParams(params)) {
@@ -104,7 +133,11 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     }
     const { profileId, place } = params as { profileId: string; place: AccountPlace | null };
     const kind: RoutableKind = params.kind ?? "chat";
-    if (place !== "not_routable" && !isOperatorCaller(client)) {
+    // A use that cannot add to a bill (in a plan, included, free) is anyone's to switch on (`providers` use_for).
+    const cannotBill =
+      place === "routable" &&
+      accountUsedFor({ store: store(), profileId })?.find((row) => row.kind === kind)?.canBill === false;
+    if (place !== "not_routable" && !cannotBill && !isOperatorCaller(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
       return;
     }

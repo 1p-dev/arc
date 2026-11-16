@@ -47,9 +47,14 @@
  *   as the kind's page does. Raised only by the `models` tool's `allow`, while
  *   the operator lets agents ask (canon/agent-model-choice.ts).
  * - `account-place`: an agent asking for an account to be used automatically
- *   for a kind (its place up): approving writes the place as the account's Used
- *   for panel does. Raised only by the `providers` tool's `set_place`, while
- *   the operator lets agents ask.
+ *   for one or more kinds that can bill (its place up): approving writes the
+ *   places as the last step of adding the account does, or its Used for panel
+ *   once that step is closed. The card shows the terms, as the last step does:
+ *   what the account is used for, how it bills, a typical cost from the
+ *   catalogue, what it receives and the provider's own pages on its terms and
+ *   its use of data. Raised only by the `providers` tool (`use_for`, and
+ *   `set_place` up), whenever the operator asked for it: the card is the
+ *   operator's yes, so it is not behind the switch for models outside routing.
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -76,6 +81,7 @@ import {
   normalizeShareRequestChange,
   type ShareRequestChange,
 } from "./permission-requests-share.js";
+import { BILLING_PHRASE_LABELS, isBillingPhrase } from "./billing-phrase.js";
 import { ROUTING_KIND_LABELS } from "./routing-kinds.js";
 
 export const PERMISSION_REQUEST_KINDS = [
@@ -266,9 +272,9 @@ export type PermissionRequestChange =
       label: string;
       accountKind?: AccountKind;
     }
-  | {
+  | ({
       kind: "account-place";
-      /** The routing kind the account is put up for. */
+      /** The first routing kind the account is put up for (all a card raised before 4.0.34 carries). */
       routingKind: string;
       /** The account, and its provider. */
       profileId: string;
@@ -276,8 +282,29 @@ export type PermissionRequestChange =
       /** The account's name, as the Accounts page names it. */
       label: string;
       accountKind?: AccountKind;
-    }
+    } & AccountPlaceTerms)
   | ShareRequestChange;
+
+/**
+ * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
+ * it switches on, how the uses bill, a typical cost, what the account receives, the provider's own pages, and the
+ * kinds that stay only when picked. All optional, so a card raised before 4.0.34 still reads.
+ */
+export type AccountPlaceTerms = {
+  /** Every routing kind approving switches on, `routingKind` first. */
+  routingKinds?: string[];
+  /** How the uses bill: a billing phrase id (canon/billing-phrase.ts). */
+  phrase?: string;
+  /** The catalogue's price for the provider's model of a kind, one short line each ("Jev 1.13: $0.042 in per 1M tokens"). */
+  costs?: string[];
+  /** What the account receives for these kinds, one sentence. */
+  sends?: string;
+  /** The provider's terms page and its page on how it uses data, from the catalogue. Absent: the card says to check its terms. */
+  terms?: string;
+  dataUse?: string;
+  /** The account's other kinds, which stay only when picked. */
+  stayOff?: string[];
+};
 
 /** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
 export const MODEL_PIN_GRANT_MINUTES = 30;
@@ -456,9 +483,79 @@ function normalizeOutsideRoutingChange(
       : { ok: false, reason: "rowKey is the row's key as the kind's list keys it" };
   }
   const profileId = typeof raw.profileId === "string" ? raw.profileId.trim() : "";
-  return NAME.test(profileId)
-    ? { ok: true, change: { kind: "account-place", routingKind, profileId, provider, label, ...extra } }
-    : { ok: false, reason: "profileId is an account id" };
+  if (!NAME.test(profileId)) {
+    return { ok: false, reason: "profileId is an account id" };
+  }
+  const terms = normalizeAccountPlaceTerms(raw, routingKind);
+  return "reason" in terms
+    ? { ok: false, reason: terms.reason }
+    : { ok: true, change: { kind: "account-place", routingKind, profileId, provider, label, ...extra, ...terms.terms } };
+}
+
+const SHORT_LINE = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\r\n]/u.test(value);
+const HTTPS = (value: unknown): value is string => {
+  if (typeof value !== "string" || value.length > 300) {
+    return false;
+  }
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+/** The terms an `account-place` card carries, checked once here; a field that is not one is refused, never dropped. */
+function normalizeAccountPlaceTerms(
+  raw: Record<string, unknown>,
+  routingKind: string,
+): { terms: AccountPlaceTerms } | { reason: string } {
+  const terms: AccountPlaceTerms = {};
+  const kindList = (value: unknown): string[] | undefined =>
+    Array.isArray(value) && value.length <= 12 && value.every((kind) => typeof kind === "string" && ROUTING_KIND_ID.test(kind))
+      ? [...new Set(value as string[])]
+      : undefined;
+  if (raw.routingKinds !== undefined) {
+    const kinds = kindList(raw.routingKinds);
+    if (!kinds || kinds[0] !== routingKind) {
+      return { reason: "routingKinds are routing kinds, routingKind first" };
+    }
+    terms.routingKinds = kinds;
+  }
+  if (raw.stayOff !== undefined) {
+    const kinds = kindList(raw.stayOff);
+    if (!kinds) {
+      return { reason: "stayOff are routing kinds" };
+    }
+    terms.stayOff = kinds;
+  }
+  if (raw.phrase !== undefined) {
+    if (!isBillingPhrase(raw.phrase)) {
+      return { reason: "phrase is a billing phrase id" };
+    }
+    terms.phrase = raw.phrase;
+  }
+  if (raw.costs !== undefined) {
+    if (!Array.isArray(raw.costs) || raw.costs.length > 12 || !raw.costs.every((line) => SHORT_LINE(line, 160))) {
+      return { reason: "costs are short lines" };
+    }
+    terms.costs = raw.costs as string[];
+  }
+  if (raw.sends !== undefined) {
+    if (!SHORT_LINE(raw.sends, 400)) {
+      return { reason: "sends is one sentence" };
+    }
+    terms.sends = raw.sends;
+  }
+  for (const field of ["terms", "dataUse"] as const) {
+    if (raw[field] !== undefined) {
+      if (!HTTPS(raw[field])) {
+        return { reason: `${field} is an https link` };
+      }
+      terms[field] = raw[field];
+    }
+  }
+  return { terms };
 }
 
 /**
@@ -642,10 +739,24 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "model-allow":
       return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
     case "account-place":
-      return `let Player One use the account ${change.label} by itself for ${routingKindWords(change.routingKind)}, which may bill per use`;
+      return `let Player One use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
     case "share":
       return describeShareChangeAsked(change);
   }
+}
+
+/** Every kind an `account-place` card switches on, in a card's words: "decisions and making images". */
+function accountPlaceKindWords(change: Extract<PermissionRequestChange, { kind: "account-place" }>): string {
+  return list((change.routingKinds ?? [change.routingKind]).map(routingKindWords));
+}
+
+/** How an `account-place` card's uses bill, as the end of "..., which <this>". */
+function accountPlaceBillingWords(change: Extract<PermissionRequestChange, { kind: "account-place" }>): string {
+  return isBillingPhrase(change.phrase) && change.phrase !== "pay_per_use"
+    ? `is ${BILLING_PHRASE_LABELS[change.phrase].toLowerCase()}`
+    : change.phrase === "pay_per_use"
+      ? "bills per use"
+      : "may bill per use";
 }
 
 /** A routing kind in a card's words: its label, lower case ("chat", "making images"). */
@@ -774,7 +885,7 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "model-allow" || change.kind === "account-place") {
     const subject = change.kind === "model-allow" ? change.label : `the account ${change.label}`;
-    const kindWords = routingKindWords(change.routingKind);
+    const kindWords = change.kind === "model-allow" ? routingKindWords(change.routingKind) : accountPlaceKindWords(change);
     switch (status) {
       case "approved":
         return `The operator approved your request: Player One now uses ${subject} by itself for ${kindWords}. Continue the task.`;

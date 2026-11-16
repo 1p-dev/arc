@@ -23,6 +23,7 @@
 
 import { type AccountPlace, resolveAccountRoutability, type RoutableKind } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
@@ -116,6 +117,47 @@ export async function placeAccountForKind(params: {
   const clearedAllowed =
     lastOff && provider ? clearAllowedModelsOfProvider(kind, normalizeProviderIdForAuth(provider)) : [];
   return { found, clearedAllowed };
+}
+
+/**
+ * When the operator allows a model for a kind (its "always" switch), the account it bills is placed for the kind too,
+ * so a kind's page and the account's Used for panel can never disagree (Frank, 2026-11-16: Jev listed as used
+ * automatically for Decisions while TypeSafe's account was not placed for Decisions). The operator answered the
+ * page's billing question before the allow is written. When an account of the provider is already on for the kind,
+ * nothing is written; otherwise the provider's first account, in the account order, is placed. A provider with no
+ * account, and a fixture provider (never used by itself), are left. Returns the account placed, if any.
+ */
+export async function placeAccountForAllowedModel(params: {
+  provider: string;
+  kind: RoutableKind;
+  agentDir?: string;
+  now?: number;
+}): Promise<string | undefined> {
+  const provider = normalizeProviderIdForAuth(params.provider);
+  if (!provider || isFixtureProvider(provider)) {
+    return undefined;
+  }
+  let placed: string | undefined;
+  await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (store) => {
+      const ids = profileIdsOfProvider(store, provider).filter(
+        (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], params.now ?? Date.now()),
+      );
+      if (ids.length === 0 || providerHasAccountOn(store, provider, params.kind, params.now ?? Date.now())) {
+        return false;
+      }
+      const order = store.order?.[provider] ?? [];
+      placed = [...order.filter((id) => ids.includes(id)), ...ids.filter((id) => !order.includes(id))][0];
+      if (!placed) {
+        return false;
+      }
+      writePlaceInStore(store, placed, params.kind, "routable");
+      return true;
+    },
+  });
+  resetKeptOutProviderCache();
+  return placed;
 }
 
 /** Place one account for one kind. Returns false when the profile does not exist. */

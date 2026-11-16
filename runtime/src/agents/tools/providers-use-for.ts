@@ -1,0 +1,185 @@
+/**
+ * `providers` action=use_for: finish setting an account up from the chat (Frank, 2026-11-16: "routing tools for the
+ * agents should be able to do all of this when asked"). The agent names an account and the kinds the operator wants
+ * it used for automatically.
+ *
+ * - A use that cannot bill (in a plan, included, free) is switched on at once, as the account's Used for switch does.
+ * - A use that can bill is the operator's yes, once, on a screen that shows what it will be used for and how it
+ *   bills: the agent raises the `account-place` card in the chat, which shows the account, the kinds, the billing
+ *   phrase, a typical cost from the catalogue, what the account receives and the provider's pages on its terms and
+ *   data, with Allow and Not now. Nothing is written before Allow. Allow writes the places exactly as the last step of
+ *   adding the account does (or its Used for panel, once that step is closed); Not now changes nothing. The agent is
+ *   told the outcome in its chat.
+ *
+ * The card is not behind "Agents can ask to use models outside routing": that switch is about an agent choosing a
+ * model the operator kept out, and this card is the operator choosing, on the terms, as the last step would.
+ */
+
+import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
+import { isRoutingKind, ROUTING_KIND_LABELS, ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
+import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { accountUseTerms } from "./account-use-terms.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+
+type Row = { kind: string; place: string; routable: boolean; phrase: string; canBill: boolean; proposed?: string };
+type UsedFor = { stepOpen?: boolean; rows?: Row[] };
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+const label = (kind: string) => (isRoutingKind(kind) ? ROUTING_KIND_LABELS[kind] : kind);
+const words = (kinds: readonly string[]) => {
+  const names = kinds.map(label);
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
+
+/** The one account the call names: `profileId`, or the only stored account of `provider`. */
+async function resolveAccount(
+  client: LoopbackGatewayClient,
+  params: Record<string, unknown>,
+): Promise<{ profileId: string; provider: string } | { error: ReturnType<typeof err> }> {
+  const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+  const wanted = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+  if (profileId) {
+    return { profileId, provider: profileId.split(":")[0] ?? profileId };
+  }
+  if (!wanted) {
+    return { error: err("invalid_params", "use_for needs `profileId` (an account from action=list) or `provider`.") };
+  }
+  const status = await client.request<{ providers?: Array<Record<string, unknown>> }>("onboard.status", {});
+  const ids = (status?.providers ?? [])
+    .filter((row) => row.source === "profile" && String(row.provider).toLowerCase() === wanted)
+    .map((row) => String(row.id));
+  if (ids.length === 1) {
+    return { profileId: ids[0] as string, provider: wanted };
+  }
+  return {
+    error:
+      ids.length === 0
+        ? err("not_found", `No stored account of provider "${wanted}". Connect one first, or use action=list.`)
+        : err("invalid_params", `${wanted} has several accounts (${ids.join(", ")}): pass the one as profileId.`),
+  };
+}
+
+/** The account's name as the Accounts page names an API key: its provider, and the label when it is not the default. */
+function accountName(profileId: string, provider: string): string {
+  const name = resolveProviderDisplay(provider).name;
+  const tag = profileId.slice(profileId.indexOf(":") + 1);
+  return tag && tag !== "default" && tag !== profileId ? `${name} (${tag})` : name;
+}
+
+export async function executeUseFor(
+  params: Record<string, unknown>,
+  ctx: { agentId: string; sessionKey: string; operatorDeviceTurn?: OperatorDeviceTurn },
+) {
+  return await withLoopbackGateway(async (client) => {
+    const account = await resolveAccount(client, params);
+    if ("error" in account) {
+      return account.error;
+    }
+    const { profileId, provider } = account;
+    let usedFor: UsedFor | undefined;
+    try {
+      usedFor = await client.request<UsedFor>("providers.usedFor", { profileId });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return message.includes("unknown provider account")
+        ? err("not_found", `No account "${profileId}". Use action=list to see the account ids.`)
+        : err("providers_failed", `The runtime could not say what it is used for: ${message}`);
+    }
+    const rows = usedFor?.rows ?? [];
+    const served = rows.map((row) => row.kind);
+    const asked = Array.isArray(params.kinds)
+      ? params.kinds.filter((kind): kind is string => typeof kind === "string").map((kind) => kind.trim())
+      : typeof params.kind === "string" && params.kind.trim()
+        ? [params.kind.trim()]
+        : // Left out: what the last step of adding it would switch on.
+          rows.filter((row) => !row.routable && (row.proposed ?? row.place) === "routable").map((row) => row.kind);
+    if (asked.length === 0) {
+      return err(
+        "invalid_params",
+        `Pass kinds: the uses to switch on, from what ${profileId} serves (${served.map((kind) => `${kind} (${label(kind)})`).join(", ") || "nothing"}).`,
+      );
+    }
+    const unknown = asked.filter((kind) => !isRoutingKind(kind) || !served.includes(kind));
+    if (unknown.length > 0) {
+      return err(
+        "invalid_params",
+        `${profileId} does not serve ${unknown.join(", ")}. It serves ${served.map((kind) => `${kind} (${label(kind)})`).join(", ") || "nothing"}; kinds are ${ROUTING_KINDS.join(", ")}.`,
+      );
+    }
+    const kinds = [...new Set(asked)] as RoutingKind[];
+    const toSwitch = rows.filter((row) => kinds.includes(row.kind as RoutingKind) && !row.routable);
+    const alreadyOn = kinds.filter((kind) => rows.find((row) => row.kind === kind)?.routable);
+    if (toSwitch.length === 0) {
+      return ok({
+        profileId,
+        alreadyOn,
+        note: `${profileId} is already used automatically for ${words(alreadyOn)}. Nothing to do.`,
+      });
+    }
+    if (!toSwitch.some((row) => row.canBill)) {
+      // Nothing here can add to a bill: switched on at once, as the Used for switch does.
+      for (const row of toSwitch) {
+        await client.request("providers.setAccountPlace", { profileId, kind: row.kind, place: "routable" });
+      }
+      const after = await client.request<UsedFor>("providers.usedFor", { profileId });
+      return ok({
+        profileId,
+        switchedOn: toSwitch.map((row) => row.kind),
+        usedFor: after?.rows ?? [],
+        note: `Player One now uses ${profileId} by itself for ${words(toSwitch.map((row) => row.kind))}. None of it can add to a bill. It applies from the next call.`,
+      });
+    }
+    const switching = toSwitch.map((row) => row.kind as RoutingKind);
+    const phrase = toSwitch.find((row) => row.canBill)?.phrase;
+    const terms = accountUseTerms(provider, switching);
+    const stayOff = rows.filter((row) => !row.routable && !switching.includes(row.kind as RoutingKind)).map((row) => row.kind);
+    const name = accountName(profileId, provider);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : `Finishing the setup of ${name}, as you asked.`;
+    const asking = await askForAccess({
+      requesterId: ctx.agentId,
+      change: {
+        kind: "account-place",
+        routingKind: switching[0],
+        routingKinds: switching,
+        profileId,
+        provider,
+        label: name,
+        ...(isBillingPhrase(phrase) ? { phrase } : {}),
+        ...(terms.costs.length > 0 ? { costs: terms.costs } : {}),
+        sends: terms.sends,
+        ...(terms.terms ? { terms: terms.terms } : {}),
+        ...(terms.dataUse ? { dataUse: terms.dataUse } : {}),
+        ...(stayOff.length > 0 ? { stayOff } : {}),
+      },
+      reason,
+      sessionKey: ctx.sessionKey,
+      operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey: ctx.sessionKey, agentId: ctx.agentId },
+    });
+    if (!asking.ok) {
+      return err("operator_only", asking.message);
+    }
+    return ok({
+      profileId,
+      kinds: switching,
+      asked: true,
+      pending: true,
+      requestId: asking.requestId,
+      question: asking.question,
+      ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+      billing: isBillingPhrase(phrase) ? BILLING_PHRASE_LABELS[phrase] : phrase,
+      terms,
+      note: `${asking.message} The card in this chat shows the operator what ${name} will be used for, how it bills, a typical cost and its terms, with Allow and Not now. Nothing changes until they answer, and you are told the answer here. Do not send them to the Accounts page for this.`,
+    });
+  });
+}

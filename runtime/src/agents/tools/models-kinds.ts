@@ -182,7 +182,8 @@ export function kindPriceText(price: KindPrice | undefined): string | undefined 
 
 type ChatCost = { input: number; output: number };
 
-function chatPriceText(cost: ChatCost | undefined): string | undefined {
+/** A chat row's price in one line, per 1M tokens. */
+export function chatPriceText(cost: ChatCost | undefined): string | undefined {
   if (!cost) {
     return undefined;
   }

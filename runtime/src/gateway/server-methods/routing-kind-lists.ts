@@ -1,4 +1,6 @@
+import { placeAccountForAllowedModel } from "../../agents/auth-profiles/account-place.js";
 import { canonicalModelKey } from "../../agents/model-key.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isListedKind } from "../../agents/routing/kind-resolver.js";
 import {
@@ -17,8 +19,12 @@ import {
   validateRoutingKindSetParams,
   validateRoutingModelSetSwitchParams,
 } from "../protocol/index.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { forgetProviderOrders } from "./kind-positions.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+const placeLog = createSubsystemLogger("gateway/providers");
 
 /**
  * A kind's order and its models' switches, kept in the routing store beside the
@@ -157,10 +163,18 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
         return;
       }
       const changed = setModelSwitch(kind, key, modelSwitch);
-      if (changed) {
+      // Allowed, its account is placed for the kind as well, so the kind's page and Accounts never disagree.
+      const placedAccount =
+        modelSwitch === "always" ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind }) : undefined;
+      if (placedAccount) {
+        forgetProviderOrders();
+        emitCatalogChanged("routing.model.setSwitch");
+        placeLog.info(`evt=account_place provider=${key.split("/")[0]} kind=${kind} place=routable via=model_allowed`);
+      }
+      if (changed || placedAccount) {
         emitRouteEvent({ type: "route.table_updated" });
       }
-      respond(true, { ok: true, kind, changed }, undefined);
+      respond(true, { ok: true, kind, changed, ...(placedAccount ? { placedAccount } : {}) }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

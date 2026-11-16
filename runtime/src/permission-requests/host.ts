@@ -18,7 +18,7 @@
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
-import { placeAccountForKind } from "../agents/auth-profiles/account-place.js";
+import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
@@ -96,15 +96,19 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     const resolved = await resolveModelDefaultChange(change);
     return resolved.ok ? null : resolved.reason;
   }
-  if (change.kind === "model-allow" || change.kind === "account-place") {
+  if (change.kind === "account-place") {
+    // The card is the operator's own yes on the terms, as the last step of adding the account is: it is not behind
+    // the switch for models outside routing.
+    const unknown = (change.routingKinds ?? [change.routingKind]).find((kind) => !isRoutingKind(kind));
+    return unknown ? `there is no routing kind "${unknown}"` : null;
+  }
+  if (change.kind === "model-allow") {
     if (!isRoutingKind(change.routingKind)) {
       return `there is no routing kind "${change.routingKind}"`;
     }
-    if (change.kind === "model-allow") {
-      const off = turnedOffRow(change.routingKind, change.rowKey);
-      if (off) {
-        return off;
-      }
+    const off = turnedOffRow(change.routingKind, change.rowKey);
+    if (off) {
+      return off;
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
@@ -196,15 +200,20 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // The model's "always" switch for the kind, as the kind's page writes it (canon/model-routability.ts).
           if (isRoutingKind(change.routingKind)) {
             setModelSwitch(change.routingKind, change.rowKey, "always");
+            // Its account is placed for the kind too, as the kind's page does, so the page and Accounts agree.
+            await placeAccountForAllowedModel({ provider: change.provider, kind: change.routingKind });
           }
           return;
         }
-        case "account-place":
-          // The account's place for the kind, as its Used for panel writes it (agents/auth-profiles/account-place.ts).
-          if (isRoutingKind(change.routingKind)) {
-            await placeAccountForKind({ profileId: change.profileId, kind: change.routingKind, place: "routable" });
+        case "account-place": {
+          // As the last step of adding the account writes it, or its Used for switches once that step is closed.
+          const kinds = (change.routingKinds ?? [change.routingKind]).filter(isRoutingKind);
+          const { switchOnAccountUses } = await import("../gateway/server-methods/providers-places.js");
+          if (!(await switchOnAccountUses(change.profileId, kinds))) {
+            throw new Error(`Nothing was changed: the account ${change.label} is no longer connected.`);
           }
           return;
+        }
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).
           return await applyShareRequest(record, change);
