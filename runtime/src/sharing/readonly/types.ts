@@ -34,6 +34,21 @@ export const READONLY_LIVE_PAGE_REFRESH_SECONDS = 20;
 /** The most files a copy offers: the chat's file tabs and the files its agent links, in that order. */
 export const READONLY_SHARED_FILES_MAX = 50;
 
+/**
+ * The read page's files panel beside the chat, on a wide screen: its share of
+ * the window, in percent. It opens at the share the app's own tabs open at
+ * beside a chat, between the same bounds (`ui/src/components/panels/panels-split.ts`,
+ * pinned by `viewer-split.ui-parity.test.ts`), and a reader's drag is kept in
+ * their browser under a key of its own (Frank, 2026-11-16: "make the preview
+ * window on share draggable ... the same as we have on the real site").
+ */
+export const READONLY_VIEWER_SPLIT = {
+  key: "player-one:readonly-files-split",
+  fallback: 73,
+  min: 35,
+  max: 85,
+} as const;
+
 /** A workspace file a copy may offer, by its workspace and path (never shown to a reader). */
 export type ReadonlyFilePick = { workspaceId: string; path: string };
 

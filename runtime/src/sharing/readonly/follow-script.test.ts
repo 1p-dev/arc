@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { READONLY_FOLLOW_NEAR_PX } from "./follow-script.js";
 import { renderReadonlyPage, renderReadonlyPreview } from "./render.js";
-import { READONLY_LIVE_POLL_MS, type ReadonlySnapshot } from "./types.js";
+import { READONLY_LIVE_POLL_MS, READONLY_VIEWER_SPLIT, type ReadonlySnapshot } from "./types.js";
 
 type PageWindow = Window & typeof globalThis;
 // jsdom ships no types here; the two members this test uses, declared.
@@ -98,8 +98,11 @@ function previewPage(index: number, text: string): string {
 
 type Answer = { status: number; body?: string; type?: string };
 
+/** What the reader's browser keeps: a width kept from an earlier visit, or storage that refuses. */
+type Storage = { kept?: string; refuses?: boolean };
+
 /** The page in a window with a layout of its own: each message 300 px tall, a viewport of 800. */
-function open(html: string) {
+function open(html: string, storage: Storage = {}) {
   const timers = new Map<number, { run: () => void; ms: number }>();
   let nextTimer = 1;
   const asks: Array<{ path: string; version: string | null }> = [];
@@ -109,6 +112,17 @@ function open(html: string) {
     url: `https://p1.example${URL_PATH}`,
     runScripts: "dangerously",
     beforeParse(window) {
+      if (storage.kept !== undefined) {
+        window.localStorage.setItem(READONLY_VIEWER_SPLIT.key, storage.kept);
+      }
+      if (storage.refuses) {
+        // As a private window or blocked site data does: every read and write throws.
+        const refuse = () => {
+          throw new Error("storage refused");
+        };
+        window.Storage.prototype.getItem = refuse;
+        window.Storage.prototype.setItem = refuse;
+      }
       const isRoot = (el: Element) => el === el.ownerDocument.documentElement;
       const height = () => 400 + 300 * (window.document.querySelector(".thread")?.children.length ?? 0);
       const max = () => Math.max(0, height() - VIEWPORT);
@@ -170,6 +184,8 @@ function open(html: string) {
   });
   const { window } = dom;
   const doc = window.document;
+  // jsdom may have no PointerEvent; a MouseEvent carries the same type and position, without a pointer id.
+  const Pointer = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? window.MouseEvent;
   const max = () => Math.max(0, doc.documentElement.scrollHeight - VIEWPORT);
   return {
     doc,
@@ -201,6 +217,31 @@ function open(html: string) {
       link?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
       await settle();
     },
+    /** The files panel's width, as the page's script set it. */
+    panelWidth: () => doc.documentElement.style.getPropertyValue("--viewer-w"),
+    /** What the reader's browser kept of it. */
+    kept: () => (storage.refuses ? null : window.localStorage.getItem(READONLY_VIEWER_SPLIT.key)),
+    /** A pointer (a mouse or a finger) on the divider: down, along these x positions, then up. */
+    drag(xs: number[], lift = true) {
+      const split = doc.querySelector(".viewer-split");
+      const send = (type: string, clientX: number) =>
+        split?.dispatchEvent(
+          new Pointer(type, { bubbles: true, cancelable: true, button: 0, clientX, pointerId: 7 } as MouseEventInit),
+        );
+      send("pointerdown", xs[0] ?? 0);
+      for (const x of xs.slice(1)) {
+        send("pointermove", x);
+      }
+      if (lift) {
+        send("pointerup", xs.at(-1) ?? 0);
+      }
+    },
+    key(key: string, shiftKey = false) {
+      doc
+        .querySelector(".viewer-split")
+        ?.dispatchEvent(new window.KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+    },
+    innerWidth: window.innerWidth,
     async setHidden(hidden: boolean) {
       view.hidden = hidden;
       doc.dispatchEvent(new window.Event("visibilitychange"));
@@ -441,6 +482,87 @@ describe("the file panel", () => {
     await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), { status: 200 }, { ctrlKey: true });
     expect(page.asks).toHaveLength(0);
     expect(page.doc.querySelector<HTMLElement>(".viewer")?.hidden).toBe(true);
+  });
+});
+
+describe('the files panel\'s divider (Frank, 2026-11-16: "make the preview window on share draggable")', () => {
+  const { fallback, min, max } = READONLY_VIEWER_SPLIT;
+  const atShare = (page: ReturnType<typeof open>, share: number) => Math.round(page.innerWidth * (1 - share / 100));
+
+  it(`opens the panel at the app's own ${fallback}% of the window, with a divider a keyboard and a screen reader can find`, async () => {
+    const page = open(copyPage());
+    await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), {
+      status: 200,
+      body: previewPage(0, "# Plan"),
+    });
+    expect(page.panelWidth()).toBe(`${fallback}vw`);
+    const split = page.doc.querySelector<HTMLElement>(".viewer > .viewer-split");
+    expect(split?.getAttribute("role")).toBe("separator");
+    expect(split?.getAttribute("aria-orientation")).toBe("vertical");
+    expect(split?.getAttribute("aria-label")).toBe("Resize files");
+    expect(split?.tabIndex).toBe(0);
+    expect([
+      split?.getAttribute("aria-valuenow"),
+      split?.getAttribute("aria-valuemin"),
+      split?.getAttribute("aria-valuemax"),
+    ]).toEqual([String(fallback), String(min), String(max)]);
+    expect(page.kept()).toBeNull();
+  });
+
+  it(`follows a pointer or a finger, between ${min}% and ${max}%, and keeps the width once the drag ends`, () => {
+    const page = open(copyPage());
+    page.drag([atShare(page, fallback), atShare(page, 50)], false);
+    expect(page.panelWidth()).toBe("50vw");
+    expect(page.doc.body.classList.contains("resizing")).toBe(true);
+    // Nothing is kept until the drag ends.
+    expect(page.kept()).toBeNull();
+    page.drag([atShare(page, 50), 0, page.innerWidth, atShare(page, 60)]);
+    expect(page.panelWidth()).toBe("60vw");
+    expect(page.kept()).toBe("60");
+    expect(page.doc.body.classList.contains("resizing")).toBe(false);
+    page.drag([atShare(page, 60), 0], false);
+    expect(page.panelWidth()).toBe(`${max}vw`);
+    page.drag([0, page.innerWidth]);
+    expect(page.panelWidth()).toBe(`${min}vw`);
+    expect(page.kept()).toBe(String(min));
+  });
+
+  it("moves by the arrow keys when focused, further with Shift, and Home and End go to the bounds, each kept", () => {
+    const page = open(copyPage());
+    const split = page.doc.querySelector(".viewer-split");
+    page.key("ArrowLeft");
+    expect(page.panelWidth()).toBe(`${fallback + 2}vw`);
+    page.key("ArrowRight", true);
+    expect(page.panelWidth()).toBe(`${fallback - 8}vw`);
+    expect(split?.getAttribute("aria-valuenow")).toBe(String(fallback - 8));
+    expect(page.kept()).toBe(String(fallback - 8));
+    page.key("Home");
+    expect(page.panelWidth()).toBe(`${min}vw`);
+    page.key("End");
+    expect(page.panelWidth()).toBe(`${max}vw`);
+    page.key("ArrowLeft", true);
+    expect(page.panelWidth()).toBe(`${max}vw`);
+    page.key("Enter");
+    expect(page.kept()).toBe(String(max));
+  });
+
+  it("opens at the width the reader kept, and at the app's share when what is kept is no width it allows", () => {
+    expect(open(copyPage(), { kept: "60" }).panelWidth()).toBe("60vw");
+    for (const kept of ["999", "10", "wide", ""]) {
+      expect(open(copyPage(), { kept }).panelWidth(), kept).toBe(`${fallback}vw`);
+    }
+  });
+
+  it("works where the browser refuses storage: it opens at the app's share and still resizes, unremembered", async () => {
+    const page = open(copyPage(), { refuses: true });
+    expect(page.panelWidth()).toBe(`${fallback}vw`);
+    page.drag([atShare(page, fallback), atShare(page, 40)]);
+    expect(page.panelWidth()).toBe("40vw");
+    await page.press(page.doc.querySelector('.shared a[data-file="plan"]'), {
+      status: 200,
+      body: previewPage(0, "# Plan"),
+    });
+    expect(page.doc.querySelector(".viewer-body h1")?.textContent).toBe("Plan");
   });
 });
 

@@ -23,7 +23,7 @@ import type { ShareAuthority } from "../types.js";
 import { createReadonlyShare, endReadonlyShare, refreshLiveReadonlyCopy } from "./arm.js";
 import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
 import type { TakeReadonlyDeps } from "./take.js";
-import { READONLY_LIVE_POLL_MS } from "./types.js";
+import { READONLY_LIVE_POLL_MS, READONLY_VIEWER_SPLIT } from "./types.js";
 
 // The test setup gives each run a home of its own, where Playwright's registry is empty; a development box keeps
 // its browsers under the real user's home, and the image has its own under /opt.
@@ -252,6 +252,8 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       // The panel is the whole screen on a phone, and the viewer most of it.
       const panel = await page.locator(".viewer").boundingBox();
       expect(panel).toMatchObject({ x: 0, y: 0, width: 390, height: 740 });
+      // A phone has no divider: the panel is the screen.
+      expect(await page.locator(".viewer-split").isVisible()).toBe(false);
       const frameBox = await page.locator(".viewer-body .pdf iframe").boundingBox();
       expect(frameBox?.height ?? 0).toBeGreaterThan(500);
 
@@ -288,6 +290,52 @@ withChromium(`a Live page in Chromium (${executablePath ? "found" : "skipped: no
       const download = page.waitForEvent("download");
       await page.locator(".viewer-body a[download]").click();
       expect((await download).suggestedFilename()).toBe("brief.pdf");
+      expect(refused).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("opens the panel beside the chat at the app's own share on a wide screen, and the divider drags it, under the page's CSP", async () => {
+    const made = await createReadonlyShare(PERSON, { sessionKey: CHAT }, tick(), deps);
+    if (!made.ok || !made.link) {
+      throw new Error(`no copy: ${JSON.stringify(made)}`);
+    }
+    const browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: false });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (/Content Security Policy|Refused to/i.test(message.text())) {
+          refused.push(message.text());
+        }
+      });
+      await page.goto(`${base}${new URL(made.link).pathname}`);
+      await page.locator(".shared a[data-file]").click();
+      await expect.poll(() => page.locator(".viewer-body h1").textContent()).toBe("Shoot plan");
+      const panelWidth = async () => (await page.locator(".viewer").boundingBox())?.width ?? 0;
+      // The app's share of the window, and the chat moves over for it rather than under it.
+      expect(Math.abs((await panelWidth()) - 1400 * (READONLY_VIEWER_SPLIT.fallback / 100))).toBeLessThan(2);
+      const padding = await page.evaluate(() => parseFloat(getComputedStyle(document.body).paddingRight));
+      expect(Math.abs(padding - (await panelWidth()))).toBeLessThan(2);
+
+      const split = await page.locator(".viewer-split").boundingBox();
+      expect(split).not.toBeNull();
+      await page.mouse.move((split?.x ?? 0) + (split?.width ?? 0) / 2, 450);
+      await page.mouse.down();
+      await page.mouse.move(700, 450, { steps: 6 });
+      await page.mouse.up();
+      expect(Math.abs((await panelWidth()) - 700)).toBeLessThan(3);
+      expect(await page.evaluate((key) => localStorage.getItem(key), READONLY_VIEWER_SPLIT.key)).toBe("50");
+
+      await page.locator(".viewer-split").focus();
+      await page.keyboard.press("ArrowRight");
+      expect(Math.abs((await panelWidth()) - 1400 * 0.48)).toBeLessThan(3);
+      // The reader's width holds on their next visit.
+      await page.reload();
+      await page.locator(".shared a[data-file]").click();
+      await expect.poll(panelWidth).toBeGreaterThan(600);
+      expect(Math.abs((await panelWidth()) - 1400 * 0.48)).toBeLessThan(3);
       expect(refused).toEqual([]);
     } finally {
       await browser.close();

@@ -18,10 +18,22 @@
  * full screen in the panel, with the same two links above it. A Live update
  * whose PDF bytes did not change keeps the viewer, and the reader's place.
  *
+ * On a wide screen a divider between the chat and the panel resizes it, by
+ * pointer or touch, or by the arrow keys when it has focus (Home and End go to
+ * the bounds). The panel opens at the app's own share (`READONLY_VIEWER_SPLIT`)
+ * and a reader's width is kept in their browser; storage that refuses is no
+ * error, only not remembered. The width is a CSS variable set through the
+ * CSSOM, which the page's style-src hash does not govern. On a phone the panel
+ * is full screen and the divider is not shown.
+ *
  * A part of the page's one script (`page-script.ts`), run before the follow
  * part, in the same scope: it reads `doc` and `page`, and gives the follow
  * part `viewerChanged` to call after the page took in an update.
  */
+
+import { READONLY_VIEWER_SPLIT } from "./types.js";
+
+const { key: SPLIT_KEY, fallback: SPLIT_START, min: SPLIT_MIN, max: SPLIT_MAX } = READONLY_VIEWER_SPLIT;
 
 export const READONLY_VIEWER_PART = `
 const viewer = doc.createElement("aside");
@@ -42,8 +54,62 @@ const vbody = doc.createElement("div");
 vbody.className = "viewer-body";
 vbody.setAttribute("role", "tabpanel");
 vbar.append(vtabs, vclose);
-viewer.append(vbar, vbody);
+const vsplit = doc.createElement("div");
+vsplit.className = "viewer-split";
+vsplit.tabIndex = 0;
+vsplit.setAttribute("role", "separator");
+vsplit.setAttribute("aria-orientation", "vertical");
+vsplit.setAttribute("aria-label", "Resize files");
+vsplit.setAttribute("aria-valuemin", "${SPLIT_MIN}");
+vsplit.setAttribute("aria-valuemax", "${SPLIT_MAX}");
+viewer.append(vsplit, vbar, vbody);
 doc.body.append(viewer);
+let share = ${SPLIT_START};
+const setShare = (value, keep) => {
+  share = Math.min(${SPLIT_MAX}, Math.max(${SPLIT_MIN}, Math.round(value)));
+  doc.documentElement.style.setProperty("--viewer-w", share + "vw");
+  vsplit.setAttribute("aria-valuenow", String(share));
+  if (!keep) return;
+  try {
+    localStorage.setItem("${SPLIT_KEY}", String(share));
+  } catch (e) {}
+};
+try {
+  const kept = Number(localStorage.getItem("${SPLIT_KEY}") || NaN);
+  if (kept >= ${SPLIT_MIN} && kept <= ${SPLIT_MAX}) share = kept;
+} catch (e) {}
+setShare(share, false);
+let dragging = null;
+const dragTo = (event) => setShare(((innerWidth - event.clientX) / innerWidth) * 100, false);
+vsplit.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  dragging = event.pointerId;
+  try {
+    vsplit.setPointerCapture(event.pointerId);
+  } catch (e) {}
+  doc.body.classList.add("resizing");
+});
+vsplit.addEventListener("pointermove", (event) => {
+  if (dragging === null || event.pointerId !== dragging) return;
+  dragTo(event);
+});
+const dragEnd = (event) => {
+  if (dragging === null || event.pointerId !== dragging) return;
+  dragging = null;
+  doc.body.classList.remove("resizing");
+  setShare(share, true);
+};
+vsplit.addEventListener("pointerup", dragEnd);
+vsplit.addEventListener("pointercancel", dragEnd);
+vsplit.addEventListener("keydown", (event) => {
+  const step = event.shiftKey ? 10 : 2;
+  const key = event.key;
+  const to = key === "ArrowLeft" ? share + step : key === "ArrowRight" ? share - step : key === "Home" ? ${SPLIT_MIN} : key === "End" ? ${SPLIT_MAX} : null;
+  if (to === null) return;
+  event.preventDefault();
+  setShare(to, true);
+});
 const base = location.pathname.replace(/\\/$/, "");
 const tabs = new Map();
 let current = null, opener = null;

@@ -7,6 +7,10 @@
  */
 
 import { createHash } from "node:crypto";
+import { READONLY_VIEWER_SPLIT } from "./types.js";
+
+/** The files panel's share of the window before the page's script sets the reader's own (`viewer-script.ts`). */
+const PANEL_START = `${READONLY_VIEWER_SPLIT.fallback}vw`;
 
 export const READONLY_PAGE_CSS = `
 :root{--bg:#fcfcfa;--fg:#111110;--card:#fff;--muted:#eae9e4;--muted-fg:#646360;--border:#edece7;--primary:#262523;--code:#f5f4f0;--shadow:0 2px 8px rgb(0 0 0/.06),0 0 32px rgb(0 0 0/.08);color-scheme:light dark}
@@ -73,7 +77,8 @@ a.back{display:inline-block;font-size:12px;color:var(--muted-fg);text-decoration
 .viewer-body .preview>.files{margin:0 0 16px}
 .viewer-body .images img{max-width:100%}
 .pdf iframe{display:block;width:100%;height:calc(100vh - 9rem);height:calc(100dvh - 9rem);min-height:20rem;border:1px solid var(--border);border-radius:12px;background:var(--card)}
-@media (min-width:1100px){.viewer{top:0;right:0;bottom:0;width:min(46vw,720px);border-left:1px solid var(--border);transform:translateX(32px)}body.viewing{padding-right:min(46vw,720px)}body.viewing .follow{right:min(46vw,720px)}}
+.viewer-split{display:none}
+@media (min-width:1100px){.viewer{top:0;right:0;bottom:0;width:min(var(--viewer-w,${PANEL_START}),calc(100vw - 20rem));border-left:1px solid var(--border);transform:translateX(32px)}body.viewing{padding-right:min(var(--viewer-w,${PANEL_START}),calc(100vw - 20rem))}body.viewing .follow{right:min(var(--viewer-w,${PANEL_START}),calc(100vw - 20rem))}.viewer-split{display:block;position:absolute;z-index:1;top:0;bottom:0;left:-6px;width:12px;cursor:col-resize;touch-action:none}.viewer-split::after{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;background:transparent;transition:background .15s}.viewer-split:hover::after,.viewer-split:focus-visible::after,body.resizing .viewer-split::after{background:var(--primary)}.viewer-split:focus-visible{outline:none}body.resizing{cursor:col-resize;user-select:none;-webkit-user-select:none}body.resizing .viewer iframe{pointer-events:none}}
 @media (max-width:1099.98px){.viewer{inset:0;transform:translateY(32px)}body.viewing{overflow:hidden}}
 @media (prefers-reduced-motion:reduce){.follow .pill,.follow .pill.on,.viewer,.viewer.on{transition:none;transform:none}}
 `.trim();
