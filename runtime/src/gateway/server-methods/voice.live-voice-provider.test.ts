@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeKindLists } from "../../agents/routing/store.js";
+import { HOUSE_SPEECH_VOICES } from "../../canon/voice-speech-models.js";
 import { curatedDefaultFor, curatedProviderIds } from "../../catalog/curated-models.js";
 import { placeKindRows } from "../../test-utils/kind-lists.js";
 
@@ -185,6 +186,13 @@ describe("a call for an agent with no voice of its own", () => {
     await placeKindRows(callRows(["openai"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
+  });
+
+  // mai roll 95: Speech's first call row was ElevenLabs, a call took it with no voice, and the voice service refused it.
+  it("speaks on ElevenLabs first in Speech with its house voice when nothing names one, so the call can start", async () => {
+    await placeKindRows({ "spoken-replies": ["elevenlabs", "openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs", ttsVoiceId: HOUSE_SPEECH_VOICES.elevenlabs });
   });
 
   it("listens from Listening on calls and speaks from Speech, each in its own order", async () => {
@@ -423,7 +431,7 @@ describe("the call-start line", () => {
     expect((await start()).ok).toBe(true);
     expect(routeLine()?.meta).toMatchObject({
       stt: { provider: "openai", decidedBy: "list" },
-      tts: { provider: "openai", voice: null, decidedBy: "list" },
+      tts: { provider: "openai", voice: "alloy", decidedBy: "list" },
     });
 
     voiceLines.length = 0;

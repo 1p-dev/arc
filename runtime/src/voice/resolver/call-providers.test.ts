@@ -7,7 +7,12 @@
  * log line and the `voice` read say these levels, so they are pinned here.
  */
 import { describe, expect, it } from "vitest";
-import { chooseCallProviders, inferVoiceProvider, type InferredVoiceProvider } from "./call-providers.js";
+import {
+  chooseCallProviders,
+  inferVoiceProvider,
+  inferVoiceProviderBy,
+  type InferredVoiceProvider,
+} from "./call-providers.js";
 
 const fromList: InferredVoiceProvider = { provider: "openai", automatic: true, decidedBy: "list" };
 const listensFromList = { provider: "elevenlabs", decidedBy: "list" } as const;
@@ -82,6 +87,29 @@ describe("a call's providers and the level that chose them", () => {
     });
     expect(none.tts.provider).toBe("");
     expect(none.stt.provider).toBe("");
+  });
+
+  // mai roll 95: a list row the call cannot speak on with no voice named is passed by for the next that can.
+  it("passes by a row it cannot speak on with no voice named, and keeps the first when none can", () => {
+    const order = {
+      candidates: [
+        { key: "elevenlabs", provider: "elevenlabs", tier: 0 },
+        { key: "openai", provider: "openai", tier: 0 },
+      ],
+      routable: [],
+      notRoutable: [],
+      passedOver: [],
+    } as never;
+    const read = { ownVoice: () => false, order: () => order };
+    expect(
+      inferVoiceProviderBy(null, ["elevenlabs", "openai"], {
+        ...read,
+        canSpeak: (provider) => provider !== "elevenlabs",
+      }).provider,
+    ).toBe("openai");
+    expect(inferVoiceProviderBy(null, ["elevenlabs", "openai"], { ...read, canSpeak: () => false }).provider).toBe(
+      "elevenlabs",
+    );
   });
 
   it("infers the agent's own voice from a stored provider before any list is read", () => {

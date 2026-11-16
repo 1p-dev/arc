@@ -92,6 +92,10 @@ const PICKS: Allowed = new Map([
   ["src/voice/voice-models.ts", "rule: the installation's pick for a provider, else the catalogue's default"],
   ["src/tts/speech-kind.ts", "list: a Speech row's model, for the operator's ignore switch"],
   ["src/canon/voice-speech-models.ts", "rule: the house voices, the canon's"],
+  [
+    "src/voice/call-speech-voice.ts",
+    "rule: the voice a call speaks with when nothing names one, which the resolver asks",
+  ],
   ["src/voice/realtime-kind.ts", "list: the Realtime list's own builder, whose rows are each provider's pick"],
   ["src/voice/call-listening-kind.ts", "list: Listening on calls' own builder, whose rows are each provider's pick"],
   [

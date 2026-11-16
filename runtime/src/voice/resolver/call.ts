@@ -2,6 +2,7 @@ import type { ProviderAccessUse } from "../../agents/providers/provider-access.j
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import type { SpeechSocket } from "../../catalog/catalogue-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { callDefaultVoice, speaksWithoutANamedVoice } from "../call-speech-voice.js";
 import type { AgentVoiceConfig } from "../config.js";
 import { liveCallUse } from "../connection.js";
 import { liveVoiceTurnedOff } from "../live-voice-kind.js";
@@ -94,7 +95,9 @@ const INCOMPLETE = "Voice provider setup is incomplete. Choose OpenAI or ElevenL
 
 export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDeps): CallRoute {
   const { request, agentVoice, call, realtime } = question;
-  const inferred = inferVoiceProvider(agentVoice, question.connected);
+  const inferred = inferVoiceProvider(agentVoice, question.connected, (provider) =>
+    speaksWithoutANamedVoice(deps.cfg, provider),
+  );
   // Listening on calls is read only when nothing ahead of it names the listening: a realtime call, a request or a
   // reconnect does.
   const listensWith: InferredListening =
@@ -219,10 +222,15 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
     : stt === tts
       ? defaultVoiceModelFor(deps.cfg, "realtimeVoice", stt)
       : undefined;
-  // A fast-voice call's own cues speak in the Realtime voice, so the call sounds like one voice throughout.
+  // A fast-voice call's own cues speak in the Realtime voice, so the call sounds like one voice throughout. With no voice
+  // named, the speech settings' voice for the provider, else its house voice (call-speech-voice.ts): a list row always
+  // comes with a voice it can speak, and the answer says which.
   const ttsVoiceId = realtime
     ? realtime.voice
-    : request.ttsVoiceId || (matchesStored.tts ? agentVoice?.ttsVoiceId : undefined) || undefined;
+    : request.ttsVoiceId ||
+      (matchesStored.tts ? agentVoice?.ttsVoiceId : undefined) ||
+      callDefaultVoice(deps.cfg, tts) ||
+      undefined;
 
   const listening: VoiceStep = {
     ...bare("listening", chosen.stt, sttAutomatic, sttAllowed),

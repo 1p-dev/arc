@@ -107,10 +107,11 @@ export function VoiceRightNowAgents({ tab }: { tab: "speech" | "calls" }) {
 
   const bypass = bypassing(tab, agents, routes);
   if (bypass.length === 0) return null;
-  const use = tab === "speech" ? "spoken replies" : "calls";
+  // On Calls, the lists a call reads are Speech and Listening on calls: the Live calls order there decides no call.
+  const lists = tab === "speech" ? "this list for spoken replies" : "the voice lists for calls";
   return (
-    <p className="text-muted-foreground" data-voice-list-bypass>
-      {bypass.length === 1 ? "This agent does" : "These agents do"} not follow this list for {use}:{" "}
+    <p className={tab === "calls" ? "text-sm text-muted-foreground" : "text-muted-foreground"} data-voice-list-bypass>
+      {bypass.length === 1 ? "This agent does" : "These agents do"} not follow {lists}:{" "}
       {bypass.map((entry, index) => (
         <span key={entry.id}>
           {index > 0 ? ", " : ""}

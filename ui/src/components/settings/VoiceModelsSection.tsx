@@ -255,13 +255,15 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           </Notice>
           <SavedPickNotes answers={[answers?.["realtime-transcription"], answers?.["realtime-voice"]]} />
           <LiveCallSpeechNotes answer={answers?.speech} tab="calls" />
+          {/* Its order decides no call, so it has no Right now of its own (mai roll 95); who decides instead stays. */}
+          <VoiceRightNowAgents tab="calls" />
           <KindLists
             {...common}
             kind="live-voice"
             what="the live call providers"
             use="Live calls"
             label="Live call providers"
-            rightNowExtra={<VoiceRightNowAgents tab="calls" />}
+            rightNow={false}
             automaticHint="Its order decides no call now; its switches still hold for calls."
             pickedHint="Never used by itself. An agent whose own voice is on it still calls on it."
             renderControls={(row) => (

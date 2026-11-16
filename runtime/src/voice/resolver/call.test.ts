@@ -36,6 +36,7 @@ vi.mock("../live-voice-kind.js", () => ({
 }));
 
 const { inferredOwnSpeechProvider, resolveCallRoute } = await import("./call.js");
+const { HOUSE_SPEECH_VOICES } = await import("../../canon/voice-speech-models.js");
 const { realCatalogue } = await import("../../../test/helpers/models.js");
 
 const deps = { cfg: {}, supports: () => false };
@@ -91,6 +92,16 @@ describe("a call's choices", () => {
     // A listening choice alone is no speaking voice: speaking still follows the list.
     expect(own.answer.steps[1]).toMatchObject({ provider: "openai", decidedBy: "list" });
     expect(reconnect.answer.steps[0]).toMatchObject({ provider: "elevenlabs", decidedBy: "call" });
+  });
+
+  // mai roll 95: Speech's first call row was ElevenLabs, and a call for an agent with no voice took it with none.
+  it("speaks a list's ElevenLabs row with its house voice, and says so in the answer", () => {
+    list.provider = "elevenlabs";
+    const route = ask({ connected: ["elevenlabs"] });
+    list.provider = "openai";
+    expect(route.refusal).toBeUndefined();
+    expect(route.ttsVoiceId).toBe(HOUSE_SPEECH_VOICES.elevenlabs);
+    expect(route.answer.steps[1]).toMatchObject({ provider: "elevenlabs", voice: HOUSE_SPEECH_VOICES.elevenlabs });
   });
 
   it("runs an agent's stored voice on its account as named: the operator's own choice", () => {

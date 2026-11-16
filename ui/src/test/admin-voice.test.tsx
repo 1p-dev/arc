@@ -379,7 +379,8 @@ describe("Admin > Voice Models > Live calls", () => {
     const row = rowOf("player-one-fixture-l6");
     expect(within(row).getByRole("button", { name: new RegExp(`^Listens with for .*: ${rowName(live, live.default!)}$`) })).toBeTruthy();
     expect(within(row).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${rowName(speech, speech.current!.row!)}$`) })).toBeTruthy();
-    expect(rightNow().getAttribute("data-right-now")).toBe("player-one-fixture-l6");
+    // Its order decides no call, so it has no Right now of its own (mai roll 95).
+    expect(screen.queryByRole("group", { name: "Right now" })).toBeNull();
   });
 
   it("speaks with the model a call can stream, offers only those, and a choice there is the one voice model Speech shows", async () => {

@@ -84,10 +84,13 @@ export type InferredVoiceProvider = {
 export function inferVoiceProvider(
   config: AgentVoiceConfig | null | undefined,
   connected: readonly string[],
+  /** Whether a call can speak on a provider with no voice named (call-speech-voice.ts); the list skips one that cannot. */
+  canSpeak?: (provider: string) => boolean,
 ): InferredVoiceProvider {
   return inferVoiceProviderBy(config, connected, {
     ownVoice: hasOwnSpeakingVoice,
     order: () => callSpeakingKindOrder({ connected }),
+    ...(canSpeak ? { canSpeak } : {}),
   });
 }
 
@@ -98,7 +101,11 @@ export function inferVoiceProvider(
 export function inferVoiceProviderBy(
   config: AgentVoiceConfig | null | undefined,
   connected: readonly string[],
-  read: { ownVoice: (config: AgentVoiceConfig | null | undefined) => boolean; order: () => KindOrder },
+  read: {
+    ownVoice: (config: AgentVoiceConfig | null | undefined) => boolean;
+    order: () => KindOrder;
+    canSpeak?: (provider: string) => boolean;
+  },
 ): InferredVoiceProvider {
   const own = (provider: string | undefined): InferredVoiceProvider => ({
     provider,
@@ -133,7 +140,10 @@ export function inferVoiceProviderBy(
   // before the call starts, so a call's providers are fixed when it starts).
   const order = read.order();
   logKindRouteDecision("live-voice", order);
-  const provider = chooseLiveVoiceProvider(order);
+  // A row the call cannot speak on with no voice named is passed by for the next that can (mai roll 95); with none
+  // that can, the first, so the start fails with its own reason.
+  const speakable = read.canSpeak ? order.candidates.find((row) => read.canSpeak?.(row.provider)) : undefined;
+  const provider = speakable?.provider ?? chooseLiveVoiceProvider(order);
   return {
     provider,
     automatic: provider !== undefined,

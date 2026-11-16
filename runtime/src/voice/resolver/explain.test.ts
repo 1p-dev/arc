@@ -21,6 +21,7 @@ vi.mock("../live-voice-kind.js", () => ({
 }));
 
 const { explainAgentVoice } = await import("./explain.js");
+const { HOUSE_SPEECH_VOICES } = await import("../../canon/voice-speech-models.js");
 
 const emptyOrder: KindOrder = {
   routable: [],
@@ -118,7 +119,8 @@ describe("an agent's voice explained", () => {
       speaksWith: { provider: "openai", decidedBy: "list" },
       listensWith: { provider: "openai", decidedBy: "list" },
     });
-    expect(route.call.speaksWith.voice).toBeUndefined();
+    // With no voice named, a call speaks with its provider's default voice, and the answer names it (mai roll 95).
+    expect(route.call.speaksWith.voice).toBe(HOUSE_SPEECH_VOICES.openai);
     expect(route.speech).toMatchObject({ decidedBy: "list", provider: "microsoft" });
     // The list's own answer fails over; a call's is fixed when it starts.
     expect(route.answers["spoken-reply"].steps[0]).toMatchObject({ fixed: false });
