@@ -399,7 +399,11 @@ export async function resolveCronModelSelection(
         };
       }
     }
-    return selected(resolved.ref.provider, resolved.ref.model, cronTierDecidedBy(candidate.source, params.runsInChat === true));
+    return selected(
+      resolved.ref.provider,
+      resolved.ref.model,
+      cronTierDecidedBy(candidate.source, params.runsInChat === true),
+    );
   }
 
   if (!resolvedDefault) {
