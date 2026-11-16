@@ -289,8 +289,16 @@ describe("voice.models", () => {
       }
     }
     // `voiceDetails` joins a row only where the catalogue states facts about a
-    // voice (pinned in the next case); the shipped voice providers state none.
-    expect([...rowKeys].toSorted()).toEqual(["id", "instructions", "name", "realtime", "tagline", "voices"]);
+    // voice (pinned in the next case): of the shipped voice providers, xAI does.
+    expect([...rowKeys].toSorted()).toEqual([
+      "id",
+      "instructions",
+      "name",
+      "realtime",
+      "tagline",
+      "voiceDetails",
+      "voices",
+    ]);
   });
 
   it("passes on what the provider states about a voice, as the catalogue row holds it", async () => {

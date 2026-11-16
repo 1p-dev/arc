@@ -29,6 +29,19 @@ import { curatedProviderIds } from "../catalog/curated-models.js";
  * on it, the agent's own voice included ({@link liveVoiceTurnedOff}).
  */
 
+/**
+ * The call providers the list offers below the line until the operator moves
+ * one up or allows it: xAI, a call voice since 4.0.34 (Frank, 2026-11-16), so
+ * no installation's calls move to it by themselves, whatever the provider
+ * order says. An agent whose own voice is on it calls on it from either list.
+ */
+const OFFERED_ONLY_CALL_PROVIDERS: ReadonlySet<string> = new Set(["xai"]);
+
+/** True for a call provider no call starts on by itself until the operator moves its row up. */
+export function liveVoiceOfferedOnly(provider: string): boolean {
+  return OFFERED_ONLY_CALL_PROVIDERS.has(provider);
+}
+
 export type LiveVoiceDeps = {
   sources?: KindSources;
   /** The voice providers whose connection can serve a live call now. */
@@ -49,6 +62,7 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
     key: provider,
     provider,
     tier: 0,
+    ...(liveVoiceOfferedOnly(provider) ? { offeredOnly: true } : {}),
   }));
   const connected = new Set(deps.connected);
   return resolveKindOrder({

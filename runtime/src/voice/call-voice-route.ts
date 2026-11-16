@@ -8,7 +8,7 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentVoiceConfig } from "./config.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "./live-voice-kind.js";
+import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceOfferedOnly, liveVoiceRowAllowed } from "./live-voice-kind.js";
 import { hasOwnVoice } from "./own-voice.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
@@ -96,7 +96,9 @@ export function inferVoiceProvider(
   // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
   // can tell) is never moved: it keeps the one-connected-provider answer it always had, and is otherwise unresolved.
   if (hasOwnVoice(config)) {
-    return own(connected.length === 1 ? connected[0] : undefined);
+    // A provider no call starts on by itself (xAI) is no guess either.
+    const guessable = connected.filter((provider) => !liveVoiceOfferedOnly(provider));
+    return own(guessable.length === 1 ? guessable[0] : undefined);
   }
   // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
   // is read here, before the call starts, so a call's providers are fixed when it starts).

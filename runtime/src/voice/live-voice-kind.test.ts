@@ -5,7 +5,12 @@ import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceRowAllowed } from "./live-voice-kind.js";
+import {
+  chooseLiveVoiceProvider,
+  liveVoiceKindOrder,
+  liveVoiceOfferedOnly,
+  liveVoiceRowAllowed,
+} from "./live-voice-kind.js";
 
 const none: KindStoredLists = { routable: [], notRoutable: [] };
 const sources = (stored: KindStoredLists = none, providerOrder: string[] = []): KindSources => ({
@@ -18,16 +23,30 @@ describe("the live voice list", () => {
   it("has each voice provider as a row, the catalogue's order by default", () => {
     const order = liveVoiceKindOrder({ sources: sources(), connected: ["openai", "elevenlabs"] });
     const ids = curatedProviderIds();
-    const expected = VOICE_CALL_PROVIDERS.toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b));
+    const expected = VOICE_CALL_PROVIDERS.filter((provider) => provider !== "xai").toSorted(
+      (a, b) => ids.indexOf(a) - ids.indexOf(b),
+    );
     expect(order.routable.map((state) => state.row.key)).toEqual(expected);
+    expect(order.notRoutable.map((state) => state.row.key)).toEqual(["xai"]);
     expect(order.customised).toBe(false);
   });
 
-  it("has xAI as a row, which a call starts on once it is connected and first", () => {
+  // Frank, 2026-11-16: xAI is a call voice. No installation's calls move to it by themselves.
+  it("offers xAI below the line, never chosen by itself even first in the provider order, until the operator moves it up", () => {
     const xaiFirst = sources(none, ["xai", "elevenlabs", "openai"]);
-    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: xaiFirst, connected: ["xai", "openai"] }))).toBe("xai");
-    // Not connected, it is passed over for the next row that can serve.
-    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: xaiFirst, connected: ["openai"] }))).toBe("openai");
+    expect(liveVoiceOfferedOnly("xai")).toBe(true);
+    expect(liveVoiceOfferedOnly("openai")).toBe(false);
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: xaiFirst, connected: ["xai", "elevenlabs"] }))).toBe(
+      "elevenlabs",
+    );
+    // Only xAI connected: no call starts on it by itself.
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: sources(), connected: ["xai"] }))).not.toBe("xai");
+    // Moved up, or allowed, it is used by itself; not connected, it is passed over for the next row that can serve.
+    const placed = sources({ routable: ["xai", "openai"], notRoutable: [] });
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: placed, connected: ["xai", "openai"] }))).toBe("xai");
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: placed, connected: ["openai"] }))).toBe("openai");
+    const allowed = sources({ routable: [], notRoutable: [], allowed: ["xai"] }, ["xai"]);
+    expect(chooseLiveVoiceProvider(liveVoiceKindOrder({ sources: allowed, connected: ["xai", "openai"] }))).toBe("xai");
   });
 
   it("follows the operator's provider order, then what the operator placed", () => {
@@ -40,8 +59,8 @@ describe("the live voice list", () => {
       connected: ["openai", "elevenlabs"],
     });
     expect(placed.candidates.map((row) => row.key)).toEqual(["openai"]);
-    // The lower list is not picked by itself.
-    expect(placed.notRoutable.map((state) => state.row.key)).toEqual(["elevenlabs"]);
+    // The lower list is not picked by itself: the row the operator blocked, then xAI's, offered until it is moved up.
+    expect(placed.notRoutable.map((state) => state.row.key)).toEqual(["elevenlabs", "xai"]);
   });
 
   it("chooses the first row that can serve, else the first row, so a start that cannot be served fails with that provider's reason", () => {

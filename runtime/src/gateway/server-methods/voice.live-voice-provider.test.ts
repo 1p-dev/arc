@@ -213,6 +213,19 @@ describe("a call on xAI", () => {
     );
   });
 
+  it("never starts a call by itself: with nothing placed, a call starts where it did before xAI was a call voice", async () => {
+    connectedVoiceProviders.mockReturnValue(["xai", "elevenlabs"]);
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs", sttProvider: "elevenlabs" });
+  });
+
+  it("is no guess for an agent whose voice names no provider: the one other connected provider still is", async () => {
+    connectedVoiceProviders.mockReturnValue(["openai", "xai"]);
+    getAgentVoiceConfig.mockReturnValue({ sttModel: "a-transcription-model-no-one-lists" });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai" });
+  });
+
   it("is passed over for the next row while it is not connected", async () => {
     await placeKindRows({ "live-voice": ["xai", "openai"] });
     expect((await start()).ok).toBe(true);
