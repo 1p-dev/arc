@@ -43,7 +43,14 @@ describe("sessions_list called with its numbers and a switch as text", () => {
   it("runs, and asks the gateway for the numbers and the switch", async () => {
     const { tool, requests } = sessionsList();
 
-    const result = await runOneToolCall(tool, { search: "deploy", limit: "5", skip: "2", regex: "true" });
+    // The instance scope, so the listing asks the gateway whatever this caller has below it.
+    const result = await runOneToolCall(tool, {
+      scope: "instance",
+      search: "deploy",
+      limit: "5",
+      skip: "2",
+      regex: "true",
+    });
 
     expect(result.isError).toBe(false);
     expect(requests).toHaveLength(1);

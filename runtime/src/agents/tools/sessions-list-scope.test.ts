@@ -278,7 +278,9 @@ describe("sessions_list lists the caller's own tree by default", () => {
 describe("sessions_list scope instance", () => {
   it("lists every session the caller may see, as today", async () => {
     const result = await listFor(DIV_A).tool.execute("i1", { scope: "instance" });
-    expect(listedKeys(result)).toEqual([...entries.keys()].toSorted());
+    // The main chat is listed by its alias, as it always was.
+    const expected = [...entries.keys()].map((key) => (key === "agent:main:main" ? "main" : key));
+    expect(listedKeys(result)).toEqual(expected.toSorted());
   });
 
   it("is refused for a caller without instance reach, and asks the gateway nothing", async () => {
