@@ -187,6 +187,13 @@ describe("sanitizeSessionHistory", () => {
     const harness = await loadSanitizeSessionHistoryWithCleanMocks();
     sanitizeSessionHistory = harness.sanitizeSessionHistory;
     mockedHelpers = harness.mockedHelpers;
+    // The plugin hooks are not what this file pins. A provider id outside the
+    // static capability table ("vllm") would load the whole plugin registry
+    // inside the test, which took 35 to 70 s on a loaded runner and timed out
+    // at 360 s on a saturated one (v4.0.34 battery). Import after the harness
+    // reset so this is the module instance the sanitizer uses.
+    const providerCapabilities = await import("./provider-capabilities.js");
+    providerCapabilities.__testing.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
   });
 
   it("passes simple user-only history through for Google model APIs", async () => {
