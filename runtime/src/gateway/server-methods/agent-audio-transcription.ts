@@ -22,12 +22,12 @@ import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
-  resolveRecordingTranscribers,
   transcribeWithRecordingChain,
 } from "../../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
+import { transcriptionChain } from "../../voice/resolver/transcription.js";
 
 // Accept ChatAttachment-shaped input (content: unknown) and runtime-check
 // each attachment for a string content before attempting transcription.
@@ -167,7 +167,7 @@ export async function transcribeAudioAttachments(params: {
   // paperclip audio out with `webchatTranscribableAttachments`), so it is in
   // the operator's language whenever the operator is the one speaking.
   const language = operatorLanguageForTurn({ agentId: params.agentId, sessionKey: params.sessionKey });
-  const chain = resolveRecordingTranscribers(params.cfg);
+  const chain = transcriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
   if (chain.length === 0) {
     params.log?.warn?.(`audio: ${RECORDING_TRANSCRIBER_REFUSAL}`);
     return { message: params.message, nonAudioAttachments, voiceTranscriptionFailed: true };

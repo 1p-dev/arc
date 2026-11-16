@@ -13,18 +13,25 @@ import { FailoverError } from "../agents/failover-error.js";
 import { curatedProviderIds } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { placeKindRows, placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
+import { resolveTranscribing } from "../voice/resolver/transcription.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
 import {
   accountFailureReason,
   RECORDING_TRANSCRIBER_REFUSAL,
   type RecordingTranscriber,
   type RecordingTranscriberDeps,
-  resolveRecordingTranscriber,
-  resolveRecordingTranscribers,
   transcribeWithRecordingChain,
   transcriptionKindOrder,
 } from "./recording-transcriber.js";
 import type { MediaUnderstandingProvider } from "./types.js";
+
+// The chain as every transcription path takes it, through the voice resolver.
+const resolveRecordingTranscribers = (
+  cfg: PlayerOneConfig,
+  readers?: RecordingTranscriberDeps,
+): RecordingTranscriber[] => resolveTranscribing(cfg, {}, readers).chain;
+const resolveRecordingTranscriber = (cfg: PlayerOneConfig, readers?: RecordingTranscriberDeps) =>
+  resolveRecordingTranscribers(cfg, readers)[0];
 
 // Two fixture providers with a file transcription default.
 const FIRST = "player-one-fixture-am";

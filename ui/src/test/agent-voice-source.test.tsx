@@ -156,3 +156,61 @@ describe("while Fast voice is on", () => {
     expect(screen.getByRole("radio", { name: /Use this agent's own voice/ })).toBeVisible();
   });
 });
+
+// The voice-routing plan, section 02: the agent's voice page shows, for each use, what it will use and which level
+// decided, from the voice resolver (`voice.config.get` with `route`).
+describe("what this agent uses now", () => {
+  it("names each use's provider and the level that decided it, in the Voice Models page's words", async () => {
+    // The provider's voices are not listed here (only OpenAI is connected in this file): the saved name is used.
+    state.config = { ttsProvider: "elevenlabs", ttsVoiceId: "isla", ttsVoiceName: "Isla" };
+    state.ownVoice = true;
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: { route?: boolean }) => {
+      if (method === "voice.config.get" && params.route) {
+        const step = (step: string, provider: string, decidedBy: string, voice?: string) => ({
+          step,
+          provider,
+          decidedBy,
+          ...(voice ? { voice } : {}),
+        });
+        return {
+          ok: true,
+          payload: {
+            config: state.config,
+            route: {
+              answers: {
+                call: {
+                  mode: "chained",
+                  steps: [step("listening", "elevenlabs", "agent"), step("speaking", "elevenlabs", "agent", "isla")],
+                },
+                "spoken-reply": { steps: [step("speaking", "elevenlabs", "agent")] },
+                "audio-say": { steps: [step("speaking", "elevenlabs", "agent", "isla")] },
+                transcription: { steps: [step("listening", "openai", "list")] },
+              },
+            },
+          },
+        };
+      }
+      return base?.(method, params);
+    });
+    render(
+      <MemoryRouter>
+        <AgentVoiceEditor agentId="ada" />
+      </MemoryRouter>,
+    );
+    const answers = await waitFor(() => {
+      const found = document.querySelector("[data-agent-voice-answers]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(answers).toHaveTextContent("What this agent uses now");
+    const use = (name: string) => answers.querySelector(`[data-voice-use="${name}"]`)?.textContent ?? "";
+    expect(use("Calls (listening)")).toContain("ElevenLabs (its own voice)");
+    expect(use("Calls (speaking)")).toContain("ElevenLabs, Isla (its own voice)");
+    expect(use("Spoken replies")).toContain("ElevenLabs (its own voice)");
+    expect(use("Voice notes")).toContain("OpenAI (the Transcription list)");
+    // Audio clips go where spoken replies go, so they take no row of their own.
+    expect(answers.querySelector('[data-voice-use="Audio and narration"]')).toBeNull();
+    expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "ada", route: true });
+  });
+});

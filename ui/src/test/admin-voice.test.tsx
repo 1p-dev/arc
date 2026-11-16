@@ -696,6 +696,8 @@ describe("Admin > Voice Models: what a list is for, and who it does not decide f
       settingsSubTabPath("fixture-own", "voice"),
     );
     expect(bypass.textContent).toContain("its own voice, on ElevenLabs");
+    // It is part of "Right now": the voice resolver's answer for each agent, not for the installation alone.
+    expect(bypass.closest("[data-right-now]")).toBeTruthy();
     expect(within(bypass).queryByRole("link", { name: "Fixture Fast" })).toBeNull();
     expect(within(bypass).queryByRole("link", { name: "Fixture Lists" })).toBeNull();
     expect(calls("voice.config.get").filter((params) => params.route === true).map((params) => params.agentId)).toEqual([

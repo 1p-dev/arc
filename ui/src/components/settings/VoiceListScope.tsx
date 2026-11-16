@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
-import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
 
 /**
- * What an agent's voice takes, and the level that decides it, as `voice.config.get` with `route` answers it
- * (runtime/src/voice/agent-voice-route.ts). Only the parts the Voice Models tabs read.
+ * What an agent's voice takes, and the level that decides it, as `voice.config.get` with `route` answers it (the
+ * voice resolver's explain, runtime/src/voice/resolver/explain.ts). Only the parts the Voice Models tabs read.
  */
 type AgentVoiceRoute = {
   call: { decidedBy: string; speaksWith: { provider?: string } };
@@ -74,47 +73,50 @@ function bypassing(
 }
 
 /**
- * Above a Voice Models list, what it is for and who it does not decide for (Frank, 2026-11-16: he put Microsoft first
- * on Speech and calls still spoke with ElevenLabs). Speech says it is for spoken replies and audio, not for calls, and
- * links to Live calls. Both tabs name the agents whose own voice, or Fast voice on a call, bypasses the list, each
- * linking to that agent's voice settings, where "Follow the voice lists" hands it back to the list.
+ * Above a Voice Models list, what it is for (Frank, 2026-11-16: he put Microsoft first on Speech and calls still spoke
+ * with ElevenLabs). Speech says it is for spoken replies and audio, not for calls, and links to Live calls.
  */
-export function VoiceListScope({ tab }: { tab: "speech" | "calls" }) {
+export function VoiceListScope({ tab }: { tab: "speech" }) {
+  return (
+    <div data-voice-list-scope={tab}>
+      <ListScopeNote scope="speech">
+        This list speaks spoken replies, narration and audio. Calls do not use it: they start on the{" "}
+        <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
+          Live calls
+        </Link>{" "}
+        list.
+      </ListScopeNote>
+    </div>
+  );
+}
+
+/**
+ * Under "Right now" on a Voice Models tab, the voice resolver's answer for the agents the list does not decide for:
+ * each agent whose own voice, or Fast voice on a call, decides instead, linking to its
+ * voice settings, where "Follow the voice lists" hands it back.
+ */
+export function VoiceRightNowAgents({ tab }: { tab: "speech" | "calls" }) {
   const agents = useAgentList();
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents]);
   const routes = useAgentVoiceRoutes(agentIds);
-  const bypass = bypassing(tab, agents, routes);
-  const use = tab === "speech" ? "spoken replies" : "calls";
 
+  const bypass = bypassing(tab, agents, routes);
+  if (bypass.length === 0) return null;
+  const use = tab === "speech" ? "spoken replies" : "calls";
   return (
-    <div className="space-y-3" data-voice-list-scope={tab}>
-      {tab === "speech" ? (
-        <ListScopeNote scope="speech">
-          This list speaks spoken replies, narration and audio. Calls do not use it: they start on the{" "}
-          <Link to="/admin/voice/calls" className="font-medium text-primary hover:underline">
-            Live calls
+    <p className="text-muted-foreground" data-voice-list-bypass>
+      {bypass.length === 1 ? "This agent does" : "These agents do"} not follow this list for {use}:{" "}
+      {bypass.map((entry, index) => (
+        <span key={entry.id}>
+          {index > 0 ? ", " : ""}
+          <Link to={settingsSubTabPath(entry.id, "voice")} className="font-medium text-primary hover:underline">
+            {entry.name}
           </Link>{" "}
-          list.
-        </ListScopeNote>
-      ) : null}
-      {bypass.length > 0 ? (
-        <Notice role="status" data-voice-list-bypass>
-          <NoticeText>
-            {bypass.length === 1 ? "This agent does" : "These agents do"} not follow this list for {use}:{" "}
-            {bypass.map((entry, index) => (
-              <span key={entry.id}>
-                {index > 0 ? ", " : ""}
-                <Link to={settingsSubTabPath(entry.id, "voice")} className="font-medium text-primary hover:underline">
-                  {entry.name}
-                </Link>{" "}
-                ({entry.why})
-              </span>
-            ))}
-            . To hand one back to the list, choose Follow the voice lists in its voice settings
-            {bypass.some((entry) => entry.fastVoice) ? ", or switch Fast voice off there" : ""}.
-          </NoticeText>
-        </Notice>
-      ) : null}
-    </div>
+          ({entry.why})
+        </span>
+      ))}
+      . To hand one back to the list, choose Follow the voice lists in its voice settings
+      {bypass.some((entry) => entry.fastVoice) ? ", or switch Fast voice off there" : ""}.
+    </p>
   );
 }

@@ -18,10 +18,10 @@ import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   type RecordingTranscriber,
-  resolveRecordingTranscribers,
   transcribeWithRecordingChain,
 } from "../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.js";
+import { transcriptionChain } from "../voice/resolver/transcription.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "./appended-without-run.js";
@@ -99,7 +99,7 @@ export async function transcribeAudioAttachmentRefs(
       continue;
     }
     if (chain === null) {
-      chain = resolveRecordingTranscribers(options.config);
+      chain = transcriptionChain(options.config);
       if (chain.length === 0) {
         options.logger?.warn?.(`chat.appendMessage: ${RECORDING_TRANSCRIBER_REFUSAL}`);
       }

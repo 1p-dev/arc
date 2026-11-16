@@ -4,7 +4,6 @@ import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
-import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import type { KindOrder, KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { productionKindSources, splitKindKey } from "../agents/routing/kind-sources.js";
 import { readRoutingTable } from "../agents/routing/store.js";
@@ -147,13 +146,12 @@ export function transcriptionKindOrder(
   });
 }
 
-/** The providers that may transcribe a recording, in the order they are tried (see above). */
-export function resolveRecordingTranscribers(
-  cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
-): RecordingTranscriber[] {
-  const order = transcriptionKindOrder(cfg, deps);
-  logKindRouteDecision("transcription", order);
+/**
+ * The chain a Transcription order gives, in the order it is tried (see above): its candidates, each with the model a
+ * placed row names. Every transcription path asks the voice resolver (`voice/resolver/transcription.ts`), which reads
+ * the order with `transcriptionKindOrder` and the chain through this.
+ */
+export function recordingTranscribersOf(order: KindOrder): RecordingTranscriber[] {
   const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
   const allowed = new Set(
     order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
@@ -168,14 +166,6 @@ export function resolveRecordingTranscribers(
       ? { provider: parts.provider, model: parts.model, ...onPurpose }
       : { provider: row.provider, ...onPurpose };
   });
-}
-
-/** The first provider a recording goes to, or undefined when nobody can transcribe. */
-export function resolveRecordingTranscriber(
-  cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
-): RecordingTranscriber | undefined {
-  return resolveRecordingTranscribers(cfg, deps)[0];
 }
 
 /**

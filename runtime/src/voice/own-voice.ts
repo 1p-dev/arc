@@ -5,7 +5,7 @@ import { type AgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
  * its voice off the Voice Models lists. A stored speech provider binds its
  * spoken replies and calls to that provider; a stored voice, speech model,
  * speech-to-text provider or model binds its calls, because each names a
- * provider (call-voice-route.ts `inferVoiceProvider`, tts.ts `planSpeech`).
+ * provider (the voice resolver: resolver/call-providers.ts `inferVoiceProvider`, resolver/speech.ts).
  * An agent with none of them follows the lists: Speech for spoken replies and
  * `audio_say`, Live calls for calls.
  *

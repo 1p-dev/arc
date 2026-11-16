@@ -15,3 +15,8 @@ const VOICE_USE_LABELS: Readonly<Record<string, string>> = {
 export function voiceUseLabels(uses: readonly string[] | undefined): string[] {
   return (uses ?? []).flatMap((use) => (VOICE_USE_LABELS[use] ? [VOICE_USE_LABELS[use]] : []));
 }
+
+/** One use's words, for a read-out that names one use at a time (the agent's "What this agent uses now"). */
+export function voiceUseLabel(use: string): string {
+  return VOICE_USE_LABELS[use] ?? use;
+}

@@ -170,8 +170,9 @@ describe("what audio_say refuses before it spends anything", () => {
     // `no_supported_provider` is unreachable while the connected list holds only
     // voice providers (connectedVoiceProviders filters to the canon's); recorded
     // rather than deleted, as before.
+    // The refusal is the voice resolver's, which the tool returns as it answers.
     const source = await import("node:fs").then((fs) =>
-      fs.readFileSync(new URL("./audio-say-tool.ts", import.meta.url), "utf8"),
+      fs.readFileSync(new URL("./resolver/audio-say.ts", import.meta.url), "utf8"),
     );
     expect(source).toContain("no_supported_provider");
     credentials.connectedVoiceProviders.mockReturnValue(["deepgram", "openai"]);

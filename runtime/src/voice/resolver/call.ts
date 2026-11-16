@@ -1,0 +1,269 @@
+import type { ProviderAccessUse } from "../../agents/providers/provider-access.js";
+import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
+import type { SpeechSocket } from "../../catalog/catalogue-format.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { AgentVoiceConfig } from "../config.js";
+import { liveCallUse } from "../connection.js";
+import { liveVoiceTurnedOff } from "../live-voice-kind.js";
+import { defaultVoiceModelFor, liveCallSpeechModel } from "../voice-models.js";
+import { accessFor, type VoiceAnswer, type VoiceRefusal, type VoiceStep } from "./answer.js";
+import {
+  chooseCallProviders,
+  inferVoiceProvider,
+  liveTranscriptionModel,
+  type CallProviderChoice,
+} from "./call-providers.js";
+import { passedByOf } from "./passed-by.js";
+
+/**
+ * A live call's choices (voice-routing plan, section 03): its mode, its two
+ * providers, the models and the voice each direction takes, and the account
+ * use each is resolved with. Asked once by `voice.session.start` before the
+ * call is registered, and by `explainAgentVoice` for a call started from a
+ * chat; nothing switches during a call, and a reconnect stays on the call's
+ * choices (`call`).
+ *
+ * The precedence, for each direction: Fast voice (the agent's switch takes both
+ * to OpenAI Realtime), the request, the agent's own voice, the call already
+ * running, then the Live calls list; listening then follows speaking. The
+ * model: the request's, else the agent's own on the same provider, else the
+ * installation's pick, else the catalogue's, and only one the voice service
+ * can stream. The voice: the request's, else the agent's own on the provider
+ * chosen, else the provider's house voice.
+ */
+
+/** What the call itself names: the Voice Harness's profile; a call from a chat names nothing. */
+export type CallRequest = {
+  sttProvider?: string;
+  ttsProvider?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoiceId?: string;
+  /** An account the request names for a direction, which makes that direction's account a choice on purpose. */
+  sttCredentialId?: string;
+  ttsCredentialId?: string;
+};
+
+export type CallRouteQuestion = {
+  agentId: string;
+  request: CallRequest;
+  /** The call already running under the same chat: a reconnect. */
+  call?: { sttProvider?: string; ttsProvider?: string; sttCredentialId?: string; ttsCredentialId?: string };
+  /** The realtime session realtime-mode.ts built from `realtimeCallChoice`, when the call runs realtime. */
+  realtime?: { model: string; voice: string };
+  agentVoice: AgentVoiceConfig | null | undefined;
+  /** The voice providers whose connection can serve voice now. */
+  connected: readonly string[];
+};
+
+export type CallRouteDeps = {
+  cfg: PlayerOneConfig;
+  /** What the connected voice service announced it can run. */
+  supports: (capability: string) => boolean;
+};
+
+export type CallRoute = {
+  answer: VoiceAnswer;
+  chosen: { tts: CallProviderChoice; stt: CallProviderChoice };
+  /** The agent's stored provider for the direction is the one chosen, so its other stored settings apply. */
+  matchesStored: { stt: boolean; tts: boolean };
+  /** The listening model; `unfit` names a model that cannot stream, which it replaced. */
+  listen?: { model: string | undefined; unfit?: string };
+  /** The speaking model and the socket it streams on; `unfit` names a model no socket the voice service speaks serves. */
+  speech?: { model?: string; unfit?: string; socket?: SpeechSocket };
+  ttsVoiceId?: string;
+  /** The speech-to-speech model a realtime call runs on, and the one an all-one-provider call could. */
+  realtimeModel?: string;
+  /** The account use each direction is resolved with, and the account the request or the call names. */
+  sttUse: ProviderAccessUse;
+  ttsUse: ProviderAccessUse;
+  sttCredentialId?: string;
+  ttsCredentialId?: string;
+  /** Present when the call cannot start: the start fails with its message. */
+  refusal?: VoiceRefusal;
+};
+
+const INCOMPLETE = "Voice provider setup is incomplete. Choose OpenAI or ElevenLabs for this agent, then try again.";
+
+export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDeps): CallRoute {
+  const { request, agentVoice, call, realtime } = question;
+  const inferred = inferVoiceProvider(agentVoice, question.connected);
+  // A reconnect stays on the providers its call started on: the list is read for a new call only.
+  const chosen = chooseCallProviders({
+    fastVoice: Boolean(realtime),
+    request: { sttProvider: request.sttProvider, ttsProvider: request.ttsProvider },
+    agentVoice,
+    call,
+    inferred,
+  });
+  const tts = chosen.tts.provider;
+  const stt = chosen.stt.provider;
+  const stored = (value: string | undefined) => (value || "").toLowerCase();
+  const matchesStored = {
+    stt: !stored(agentVoice?.sttProvider) || stored(agentVoice?.sttProvider) === stt,
+    tts: !stored(agentVoice?.ttsProvider) || stored(agentVoice?.ttsProvider) === tts,
+  };
+
+  // A reconnect stays on the account its call started on (as the tunnel's control.start does), unless the request
+  // names one.
+  const sttCredentialId = request.sttCredentialId ?? (call?.sttProvider === stt ? call?.sttCredentialId : undefined);
+  const ttsCredentialId = request.ttsCredentialId ?? (call?.ttsProvider === tts ? call?.ttsCredentialId : undefined);
+  // Each direction's account is chosen for live calls. A provider the list chose by itself (no request, stored
+  // voice, fast voice, started call or named account named it) never runs on a key kept out of them; one named on
+  // purpose may: the agent's stored voice and its Fast voice switch are the operator's own choice (Frank, 2026-11-16).
+  const ttsAutomatic =
+    !realtime && inferred.automatic && !request.ttsProvider && !call?.ttsProvider && !ttsCredentialId;
+  const sttAutomatic = ttsAutomatic && !request.sttProvider && !call?.sttProvider && !sttCredentialId;
+  const allowed = inferred.allowed === true;
+  const base = {
+    chosen,
+    matchesStored,
+    sttUse: liveCallUse(sttAutomatic, allowed),
+    ttsUse: liveCallUse(ttsAutomatic, allowed),
+    // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
+    ...(!realtime && sttCredentialId ? { sttCredentialId } : {}),
+    ...(!realtime && ttsCredentialId ? { ttsCredentialId } : {}),
+  };
+  const passedBy = inferred.decidedBy === "list" ? passedByOf(inferred.passedOver ?? [], "live calls") : [];
+  const answerOf = (steps: VoiceStep[], refusal?: VoiceRefusal): VoiceAnswer => ({
+    fn: "call",
+    agentId: question.agentId,
+    mode: realtime ? "realtime" : "chained",
+    steps,
+    ...(refusal ? { refusal } : {}),
+  });
+  const accessOf = (automatic: boolean) => (automatic ? accessFor("list", allowed) : "named");
+  // The two directions as chosen, before their models: what a refused start still says it chose.
+  const bare = (step: "listening" | "speaking", choice: CallProviderChoice, automatic: boolean): VoiceStep => ({
+    step,
+    ...(choice.provider ? { provider: choice.provider } : {}),
+    decidedBy: choice.decidedBy,
+    fixed: true,
+    candidates: choice.provider ? [{ provider: choice.provider, access: accessOf(automatic) }] : [],
+    passedBy: choice.decidedBy === "list" ? passedBy : [],
+  });
+  const refuse = (refusal: VoiceRefusal): CallRoute => ({
+    ...base,
+    answer: answerOf(
+      [bare("listening", chosen.stt, sttAutomatic), bare("speaking", chosen.tts, ttsAutomatic)],
+      refusal,
+    ),
+    refusal,
+  });
+
+  if (!stt || !tts) {
+    return refuse({ code: "voice_provider_incomplete", message: INCOMPLETE });
+  }
+  // A provider the operator turned off for live calls starts no new call: the request's, the agent's own voice or
+  // fast voice's alike. A reconnect stays on the providers its call started on.
+  const turnedOff = call ? undefined : [tts, stt].find((provider) => liveVoiceTurnedOff(provider));
+  if (turnedOff) {
+    return refuse({
+      code: "voice_provider_turned_off",
+      message: turnedOffRefusal("live-voice", turnedOff),
+      provider: turnedOff,
+    });
+  }
+
+  // The models: the request's, else the agent's stored one on the same provider, else the installation's pick or the
+  // catalogue's default, each as the catalogue's current id, and the transcription model only if it streams. A
+  // fast-voice call takes OpenAI's defaults: the request's and the agent's models may name the agent's usual provider.
+  const sttDefault = defaultVoiceModelFor(deps.cfg, "realtimeTranscription", stt);
+  const listen = liveTranscriptionModel(
+    deps.cfg,
+    stt,
+    realtime
+      ? sttDefault
+      : request.sttModel || (matchesStored.stt ? agentVoice?.sttModel : undefined) || sttDefault || undefined,
+  );
+  // A live call streams its replies, so it speaks with a row one of the provider's live-call sockets serves, of
+  // those the connected voice service announced it speaks.
+  const speech = liveCallSpeechModel(
+    deps.cfg,
+    tts,
+    realtime ? undefined : request.ttsModel || (matchesStored.tts ? agentVoice?.ttsModel : undefined) || undefined,
+    deps.supports,
+  );
+  // The speech-to-speech model: the one a fast-voice call runs on, and on any other call whose two directions are one
+  // provider's, the one it could. Only the agent's switch runs a call on it (#821).
+  const realtimeModel = realtime
+    ? realtime.model
+    : stt === tts
+      ? defaultVoiceModelFor(deps.cfg, "realtimeVoice", stt)
+      : undefined;
+  // A fast-voice call's own cues speak in the Realtime voice, so the call sounds like one voice throughout.
+  const ttsVoiceId = realtime
+    ? realtime.voice
+    : request.ttsVoiceId || (matchesStored.tts ? agentVoice?.ttsVoiceId : undefined) || undefined;
+
+  const listening: VoiceStep = {
+    ...bare("listening", chosen.stt, sttAutomatic),
+    ...(listen.model ? { model: listen.model } : {}),
+    candidates: [{ provider: stt, ...(listen.model ? { model: listen.model } : {}), access: accessOf(sttAutomatic) }],
+    ...(listen.unfit ? { replaced: { model: listen.unfit, by: listen.model, why: "it cannot stream" } } : {}),
+  };
+  const speaking: VoiceStep = {
+    ...bare("speaking", chosen.tts, ttsAutomatic),
+    ...(speech.model ? { model: speech.model } : {}),
+    ...(ttsVoiceId ? { voice: ttsVoiceId } : {}),
+    candidates: [{ provider: tts, ...(speech.model ? { model: speech.model } : {}), access: accessOf(ttsAutomatic) }],
+    ...(speech.unfit
+      ? { replaced: { model: speech.unfit, by: speech.model, why: "no socket the voice service speaks serves it" } }
+      : {}),
+  };
+  const steps: VoiceStep[] = realtime
+    ? [
+        {
+          step: "conversing",
+          provider: stt,
+          model: realtime.model,
+          voice: realtime.voice,
+          decidedBy: "fast-voice",
+          fixed: true,
+          candidates: [{ provider: stt, model: realtime.model, access: "named" }],
+          passedBy: [],
+        },
+        listening,
+        speaking,
+      ]
+    : [listening, speaking];
+
+  const route: CallRoute = {
+    ...base,
+    answer: answerOf(steps),
+    listen,
+    speech,
+    ...(ttsVoiceId ? { ttsVoiceId } : {}),
+    ...(realtimeModel ? { realtimeModel } : {}),
+  };
+  if (!listen.model) {
+    const refusal = {
+      code: "voice_no_listening_model",
+      message: `The model catalogue has no ${stt} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
+      provider: stt,
+    };
+    return { ...route, answer: answerOf(steps, refusal), refusal };
+  }
+  if (!speech.model) {
+    const refusal = {
+      code: "voice_no_speaking_model",
+      message: speech.unfit
+        ? `No ${tts} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with voice_setup, then try again.`
+        : `The model catalogue has no ${tts} speech model. Set one for this agent with voice_setup, then try again.`,
+      provider: tts,
+    };
+    return { ...route, answer: answerOf(steps, refusal), refusal };
+  }
+  return route;
+}
+
+/**
+ * The provider a chained call from a chat speaks on for this agent, with nothing named and Fast voice aside: its own
+ * voice's, else the Live calls list's. The Voice pages' plan check asks it.
+ */
+export function chainedCallProvider(
+  agentVoice: AgentVoiceConfig | null | undefined,
+  connected: readonly string[],
+): string | undefined {
+  return inferVoiceProvider(agentVoice, connected).provider;
+}

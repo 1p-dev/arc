@@ -1,6 +1,7 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
+import { AgentVoiceAnswers } from "@/components/agent-voice/AgentVoiceAnswers";
 import { AgentVoiceNotices } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
 import { FastVoiceSetting } from "@/components/agent-voice/FastVoiceSetting";
@@ -21,7 +22,8 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * While Fast voice is on, the source and the voices decide only spoken replies outside calls, so they fold under one
  * closed row that says the current choice (`SpokenRepliesFold`, which keeps them mounted); nothing in them changes. One component in both
  * homes, rather than tabs, because the source and the voice are one setting serving calls and replies alike while
- * Fast voice is off.
+ * Fast voice is off. Last, what the agent uses now for each voice use and which level decided it (`AgentVoiceAnswers`,
+ * the voice resolver's answer).
  */
 export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: { agentId: string; title?: string; nested?: boolean }) {
   const headingId = useId();
@@ -73,6 +75,12 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
         <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
         <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />
       </SpokenRepliesFold>
+      <AgentVoiceAnswers
+        agentId={agentId}
+        revision={`${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${fastVoiceOn}`}
+        voices={voices}
+        saved={{ id: serverConfig.ttsVoiceId, name: serverConfig.ttsVoiceName }}
+      />
     </section>
   );
 }

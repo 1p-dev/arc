@@ -25,7 +25,6 @@ import {
 } from "../agents/prompt-config/instruction-files.js";
 import { withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { DEFAULT_ROLE_FILENAME } from "../agents/workspace.js";
-import { FAST_VOICE_PROVIDER, OPENAI_REALTIME_DEFAULT_VOICE, realtimeVoicesFor } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { readOperatorCardFacts } from "../infra/operator-card-facts.js";
 import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
@@ -35,7 +34,7 @@ import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
 import { FAST_VOICE_END_CALL_TOOL, FAST_VOICE_TOOLS, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { buildRealtimeVoiceContext, type RealtimeVoiceContext } from "./realtime-context.js";
-import { defaultVoiceModelFor } from "./voice-models.js";
+import { realtimeCallChoice } from "./resolver/realtime.js";
 
 /** What a fast-voice call's Realtime session is given. */
 export type RealtimeVoiceSession = {
@@ -59,31 +58,6 @@ const ROLE_MAX_CHARS = 4_000;
 const CARD_NOTES_MAX_CHARS = 3_000;
 // Below this, a part is left out rather than sent as a stub.
 const MIN_PART_CHARS = 200;
-
-/** Whether this agent's calls run on OpenAI Realtime: its switch is on and OpenAI's connection can serve voice. */
-export function realtimeVoiceEnabled(
-  agentVoice: AgentVoiceConfig | null | undefined,
-  connectedProviders: readonly string[],
-): boolean {
-  return agentVoice?.realtimeMode === true && connectedProviders.includes(FAST_VOICE_PROVIDER);
-}
-
-/**
- * The agent's own OpenAI voice when the catalogue's Realtime model speaks it,
- * else the default voice, else (should the model's row not list the default)
- * the row's first voice.
- */
-export function realtimeVoiceFor(agentVoice: AgentVoiceConfig | null | undefined): string {
-  const voices = realtimeVoicesFor(FAST_VOICE_PROVIDER) ?? [];
-  const voice =
-    agentVoice?.ttsProvider === FAST_VOICE_PROVIDER ? agentVoice.ttsVoiceId?.trim().toLowerCase() : undefined;
-  if (voice && voices.includes(voice)) {
-    return voice;
-  }
-  return voices.length === 0 || voices.includes(OPENAI_REALTIME_DEFAULT_VOICE)
-    ? OPENAI_REALTIME_DEFAULT_VOICE
-    : voices[0];
-}
 
 /** Secrets masked in full whatever the logging setting: the instructions go to OpenAI with every turn. */
 function masked(text: string): string {
@@ -466,11 +440,9 @@ export async function resolveRealtimeVoiceSession(params: {
   /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
 }): Promise<RealtimeVoiceSession | undefined> {
-  if (!realtimeVoiceEnabled(params.agentVoice, params.connectedProviders)) {
-    return undefined;
-  }
-  const model = defaultVoiceModelFor(loadConfig(), "realtimeVoice", FAST_VOICE_PROVIDER);
-  if (!model) {
+  // Whether the call runs realtime, and on which model and voice, is the voice resolver's (resolver/realtime.ts).
+  const choice = realtimeCallChoice(loadConfig(), params.agentVoice, params.connectedProviders);
+  if (!choice) {
     return undefined;
   }
   const withTools = params.toolsSupported === true;
@@ -480,8 +452,8 @@ export async function resolveRealtimeVoiceSession(params: {
     contextSupported && params.readRecentChat ? await params.readRecentChat().catch(() => undefined) : undefined;
   const context = recentChat ? buildRealtimeVoiceContext(recentChat) : undefined;
   return {
-    model,
-    voice: realtimeVoiceFor(params.agentVoice),
+    model: choice.model,
+    voice: choice.voice,
     instructions: await buildRealtimeVoiceInstructions({
       agentId: params.agentId,
       sessionKey: params.sessionKey,

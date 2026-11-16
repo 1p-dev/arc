@@ -13,6 +13,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
+import { transcriptionChain } from "../voice/resolver/transcription.js";
 import {
   getAudioTranscriptCheckpointStore,
   type AudioTranscriptCheckpointStore,
@@ -28,7 +29,7 @@ import {
   type AudioSourceProbe,
   type LongAudioSegment,
 } from "./long-audio.js";
-import { resolveRecordingTranscribers, transcribeWithRecordingChain } from "./recording-transcriber.js";
+import { transcribeWithRecordingChain } from "./recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "./runtime.js";
 
 export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 4_000_000_000;
@@ -310,7 +311,7 @@ async function defaultTranscribeAudio(params: {
 }): Promise<{ text?: string }> {
   // Every provider in the chain gets the same hint; the next is tried only
   // when one cannot serve on its account (recording-transcriber.ts).
-  return await transcribeWithRecordingChain(resolveRecordingTranscribers(params.cfg), (transcriber) =>
+  return await transcribeWithRecordingChain(transcriptionChain(params.cfg), (transcriber) =>
     transcribeAudioFileWithProvider({
       filePath: params.filePath,
       cfg: params.cfg,

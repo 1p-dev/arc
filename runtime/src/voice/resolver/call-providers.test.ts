@@ -6,7 +6,7 @@
  * say these levels, so they are pinned here.
  */
 import { describe, expect, it } from "vitest";
-import { chooseCallProviders, inferVoiceProvider, type InferredVoiceProvider } from "./call-voice-route.js";
+import { chooseCallProviders, inferVoiceProvider, type InferredVoiceProvider } from "./call-providers.js";
 
 const fromList: InferredVoiceProvider = { provider: "openai", automatic: true, decidedBy: "list" };
 

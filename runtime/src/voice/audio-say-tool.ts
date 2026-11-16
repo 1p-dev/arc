@@ -7,6 +7,8 @@
  * in a voice quote under the player (#78); the agent's reply text is only what
  * it adds, and it never predicts a media tag before the tool has finished.
  *
+ * Who renders, with which voice and model, is the voice resolver's answer
+ * (resolver/audio-say.ts); this tool renders what it answers.
  * Provider selection: an explicit provider arg (it must be connected) > the
  * provider of the agent's own voice (voice-config ttsProvider, which must be
  * able to speak, or the clip is not made: a voice is never moved to another
@@ -38,18 +40,12 @@ import * as path from "node:path";
 import { rowUse } from "../agents/providers/provider-access.js";
 import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
-import {
-  ELEVENLABS_STABILITY_PRESETS,
-  HOUSE_SPEECH_VOICES,
-  isNarrationModelAlias,
-  speechVoiceSettingsToSend,
-} from "../canon/voice-speech-models.js";
-import { curatedKindDispatchId } from "../catalog/curated-models.js";
+import { ELEVENLABS_STABILITY_PRESETS, speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
-import { speechFallbackNotice, type SpeechAttemptFailure } from "../tts/speech-kind.js";
+import { speechFallbackNotice } from "../tts/speech-kind.js";
 import { readSpeechOrder } from "../tts/tts.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
@@ -65,12 +61,13 @@ import {
   voiceConnectionStatus,
 } from "./connection.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
-import { defaultVoiceModelFor } from "./voice-models.js";
+import { type AudioSayProvider, audioSayVoiceModel, resolveAudioSay } from "./resolver/audio-say.js";
+import { logVoiceRoute } from "./resolver/log.js";
+import { speechRowAllowed } from "./resolver/speech.js";
 
 const log = createSubsystemLogger("voice");
 
-type SupportedProvider = "elevenlabs" | "openai";
-const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
+type SupportedProvider = AudioSayProvider;
 
 /**
  * One call's ceiling. It sits under every model this tool reaches: the
@@ -425,102 +422,42 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         return fail("workspace_access_denied", (error as Error).message);
       }
 
-      // The voice providers whose connection can serve now.
-      const availableProviders = connectedVoiceProviders().filter((p): p is SupportedProvider =>
-        (SUPPORTED as string[]).includes(p),
-      );
-      // A provider the call names must be connected: never a silent switch to another.
-      const explicit = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
-      const explicitStatus =
-        explicit && (SUPPORTED as string[]).includes(explicit) ? voiceConnectionStatus(explicit) : undefined;
-      if (explicitStatus && !explicitStatus.connected) {
-        return fail("provider_not_connected", explicitStatus.message, {
-          provider: explicit,
-          reason: explicitStatus.reason,
-        });
-      }
-      if (availableProviders.length === 0) {
-        return fail(
-          "provider_not_connected",
-          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Accounts page (Admin → Accounts), or connect one with the providers tool, then retry.",
-          { supportedProviders: SUPPORTED, recommended: "elevenlabs" },
-        );
-      }
-
-      // Provider selection. A provider the call names, and the provider of the agent's own voice, are chosen on purpose:
-      // each speaks the clip or nothing does, and neither is ever moved to another provider's voice. Anything else
-      // follows the one Spoken replies list, the next row serving when one cannot.
+      // Who renders the clip: the voice resolver's answer (resolver/audio-say.ts). A provider the call names, and the
+      // provider of the agent's own voice, are chosen on purpose: each speaks the clip or nothing does, and neither is
+      // ever moved to another provider's voice. Anything else follows the one Spoken replies list.
       const agentVoice = getAgentVoiceConfig(agentId);
       const cfg = loadConfig();
-      const own = agentVoice?.ttsProvider?.trim().toLowerCase() || undefined;
-      let candidates: SupportedProvider[];
-      let list: ReturnType<typeof readSpeechOrder> | undefined;
-      const failed: SpeechAttemptFailure[] = [];
-      if (explicit && !(SUPPORTED as string[]).includes(explicit)) {
-        // A provider the call names is a choice on purpose: one this tool cannot render on is refused, never swapped
-        // for the list's choice.
-        return fail(
-          "unsupported_provider",
-          `audio_say renders on OpenAI or ElevenLabs only, not on ${explicit}. Name one of those, or leave the provider out to use the Spoken replies list.`,
-          { provider: explicit, supportedProviders: SUPPORTED },
-        );
+      const request = {
+        ...(typeof params.provider === "string" ? { provider: params.provider } : {}),
+        ...(typeof params.voiceId === "string" ? { voiceId: params.voiceId } : {}),
+        ...(typeof params.model === "string" ? { model: params.model } : {}),
+      };
+      const route = resolveAudioSay(
+        { agentId, request },
+        {
+          agentVoice,
+          connected: connectedVoiceProviders(),
+          status: (provider) => voiceConnectionStatus(provider),
+          speechOrder: () =>
+            readSpeechOrder(cfg, {
+              // The voice connection's answer, the one every other check in this tool reads.
+              blockOf: (provider) => {
+                if (!provider.connection) {
+                  return undefined;
+                }
+                const status = voiceConnectionStatus(provider.connection);
+                return status.connected ? undefined : status.reason;
+              },
+            }),
+          turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
+          turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
+        },
+      );
+      if ("refusal" in route) {
+        logVoiceRoute(route.answer);
+        return fail(route.refusal.code, route.refusal.message, route.refusal.details);
       }
-      // A provider the operator turned off for spoken replies renders nothing, named or the agent's own.
-      const offFor = explicit || own;
-      if (offFor && isTurnedOffForKind("spoken-replies", offFor)) {
-        return fail("provider_turned_off", turnedOffRefusal("spoken-replies", offFor), { provider: offFor });
-      }
-      if (explicit) {
-        candidates = [explicit as SupportedProvider];
-      } else if (own) {
-        const status = (SUPPORTED as string[]).includes(own) ? voiceConnectionStatus(own) : undefined;
-        if (!status || !status.connected) {
-          return fail(
-            "agent_voice_unavailable",
-            `This agent's own voice is on ${own}, which ${
-              status && !status.connected ? `cannot speak now: ${status.message}` : "audio_say cannot render."
-            } The clip was not made on another provider, because a voice is never moved to another provider's. Fix the provider, or change the agent's voice with voice_setup.`,
-            { provider: own, ...(status && !status.connected ? { reason: status.reason } : {}) },
-          );
-        }
-        candidates = [own as SupportedProvider];
-      } else {
-        list = readSpeechOrder(cfg, {
-          // The voice connection's answer, the one every other check in this tool reads.
-          blockOf: (provider) => {
-            if (!provider.connection) {
-              return undefined;
-            }
-            const status = voiceConnectionStatus(provider.connection);
-            return status.connected ? undefined : status.reason;
-          },
-        });
-        candidates = [];
-        for (const key of list.candidates) {
-          if ((SUPPORTED as string[]).includes(key) && availableProviders.includes(key as SupportedProvider)) {
-            candidates.push(key as SupportedProvider);
-          } else if (!(SUPPORTED as string[]).includes(key)) {
-            // A row of the list that is a speech provider, but not one this tool renders on.
-            failed.push({ provider: key, why: "audio_say renders on OpenAI or ElevenLabs only" });
-          }
-        }
-      }
-      if (candidates.length === 0) {
-        return fail(
-          "no_supported_provider",
-          list
-            ? "No provider in the Spoken replies list (Voice Models > Speech) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and used automatically, above the list's line."
-            : "No connected voice provider can render speech.",
-          { supportedProviders: SUPPORTED },
-        );
-      }
-      // A voice id or a model id the call names belongs to one provider: sent to the next row it would only fail again.
-      const namedVoiceOrModel =
-        (typeof params.voiceId === "string" && params.voiceId.trim() !== "") ||
-        (typeof params.model === "string" && params.model.trim() !== "" && !isNarrationModelAlias(params.model.trim()));
-      if (list && namedVoiceOrModel) {
-        candidates = candidates.slice(0, 1);
-      }
+      const { candidates, list, failed } = route;
 
       /** One provider's render, start to finish: its connection, voice, model and settings, then the request. */
       const renderOn = async (provider: SupportedProvider): Promise<Rendered> => {
@@ -542,8 +479,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           // The account is chosen for spoken replies: one kept out of them never renders a row the list chose by
           // itself. A provider the call or the agent's own voice names, or one the operator allowed, is on purpose.
           const named = list === undefined;
-          const allowed =
-            list?.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed") === true;
+          const allowed = speechRowAllowed(list, provider);
           const use = rowUse("spoken-replies", { named, allowed });
           const connection = await resolveVoiceConnection(provider, use);
           apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal
@@ -560,30 +496,14 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           return refuse("connection_failed", (error as Error).message, undefined, "its connection failed");
         }
 
-        // Voice + model selection. A stored value is provider-specific, so it
-        // counts only when the agent's ttsProvider is the provider chosen.
-        const storedVoice = agentVoice?.ttsProvider === provider ? agentVoice : undefined;
-        const voiceId =
-          (typeof params.voiceId === "string" && params.voiceId.trim()) ||
-          storedVoice?.ttsVoiceId ||
-          // A premade voice every plan renders (the canon says why it is not Rachel).
-          HOUSE_SPEECH_VOICES[provider];
-        const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
-        const narrationRoute = isNarrationModelAlias(requestedModel);
-        const replyDefault = defaultVoiceModelFor(cfg, "speech", provider);
-        const narrationDefault = defaultVoiceModelFor(cfg, "narration", provider);
-        const chosen = narrationRoute
-          ? storedVoice?.narrationModel || narrationDefault
-          : requestedModel || storedVoice?.ttsModel || replyDefault;
-        if (!chosen) {
-          return refuse(
-            "no_model",
-            `The model catalogue names no ${provider} ${narrationRoute ? "narration" : "speech"} model. Pass a model id, or store one with voice_setup set_voice.`,
-            { provider },
-            "it has no speech model",
-          );
+        // Voice + model: the voice resolver's, for the provider chosen (resolver/audio-say.ts).
+        const picked = audioSayVoiceModel(provider, request, agentVoice, cfg);
+        if ("refusal" in picked) {
+          return refuse(picked.refusal.code, picked.refusal.message, picked.refusal.details, "it has no speech model");
         }
-        const model = curatedKindDispatchId("speech", provider, chosen);
+        const { voiceId, model, replyDefault, narrationDefault } = picked;
+        const narrationRoute = picked.narration;
+        const storedVoice = picked.stored;
 
         // Voice settings are ElevenLabs'. Only what the call (or, on the
         // narration route, the agent's narrationStability) sets is sent; the
@@ -691,10 +611,16 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         failed.push({ provider, why: attempt.why });
       }
       if (!rendered) {
+        logVoiceRoute(route.answer);
         // Every provider failed: the first one's own failure is the answer, as it was when it was the only one.
         return (first as Extract<Rendered, { ok: false }>).result;
       }
       const { provider, voiceId, model, voiceSettings, notSent, mp3 } = rendered;
+      const step = route.answer.steps[0];
+      if (step && step.provider === provider) {
+        Object.assign(step, { model, voice: voiceId });
+      }
+      logVoiceRoute(route.answer, { provider });
       // Spoken on a later row than the list's first: say so, with why each row ahead did not.
       const notice = list
         ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })

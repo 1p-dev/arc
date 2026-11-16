@@ -338,7 +338,7 @@ function turnedOffEntries(
  *
  * Audio tries a local transcriber first and alone, as before: audio that can be
  * transcribed on this machine does not leave it. The recording chain is the
- * list's (`resolveRecordingTranscribers`).
+ * list's, as the voice resolver answers it (`transcriptionChain`).
  */
 /**
  * The list's entries, and those of them chosen on purpose: a row the operator allowed for the kind ("always"), which
@@ -355,16 +355,21 @@ async function resolveAutoEntries(params: {
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
+  /** The config's own entry that runs before these, for the voice resolver's answer: its provider or command. */
+  configured?: string;
 }): Promise<AutoEntries> {
   const { cfg, agentDir, providerRegistry, capability } = params;
   const onPurpose = new Set<MediaUnderstandingModelConfig>();
   if (capability === "audio") {
+    // Who transcribes is the voice resolver's answer (voice/resolver/transcription.ts), logged once.
+    const { transcriptionChain } = await import("../voice/resolver/transcription.js");
     const localAudio = await resolveLocalAudioEntry();
     if (localAudio) {
+      transcriptionChain(cfg, { local: localAudio.command ?? "local" });
       return { entries: [localAudio], onPurpose };
     }
-    const { resolveRecordingTranscribers } = await import("./recording-transcriber.js");
-    const entries = resolveRecordingTranscribers(cfg).map((transcriber) => {
+    const chain = transcriptionChain(cfg, params.configured ? { configured: params.configured } : {});
+    const entries = chain.map((transcriber) => {
       const entry: MediaUnderstandingModelConfig = {
         type: "provider" as const,
         provider: transcriber.provider,
@@ -631,11 +636,13 @@ export async function runCapability(params: {
       .filter((entry) => !entry.model?.trim() && !entry.command && entry.type !== "cli")
       .map((entry) => normalizeMediaProviderId(entry.provider ?? "")),
   );
+  const firstConfigured = running[0];
   const auto = await resolveAutoEntries({
     cfg,
     agentDir: params.agentDir,
     providerRegistry: params.providerRegistry,
     capability,
+    ...(firstConfigured ? { configured: firstConfigured.command ?? firstConfigured.provider ?? "config" } : {}),
   });
   const resolvedEntries = [
     ...configured,

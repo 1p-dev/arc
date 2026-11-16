@@ -7,7 +7,7 @@
  *   Used automatically only: a row below the line is used only when picked,
  *   and moving one up can bill, so that stays the operator's on the page.
  * - `voice`: what an agent's voice takes for each use and the level that
- *   decided it (`voice.config.get` with `route`, voice/agent-voice-route.ts),
+ *   decided it (`voice.config.get` with `route`, the voice resolver's explain),
  *   with the Transcription list's first row for voice notes.
  */
 
@@ -15,7 +15,7 @@ import { isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { ROUTING_KIND_LABELS } from "../../canon/routing-kinds.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
-import type { AgentVoiceRoute } from "../../voice/agent-voice-route.js";
+import type { AgentVoiceExplanation } from "../../voice/resolver/explain.js";
 import { turnedOffRefusal } from "../routing/kind-resolver.js";
 import { kindListsOf } from "./models-kinds.js";
 
@@ -103,13 +103,13 @@ export async function executeReorder(params: Record<string, unknown>) {
 
 /** What the `voice` read says of each level. */
 const LEVEL_WORDS =
-  "decidedBy: agent = the agent's own voice (voice_setup set_voice; follow_lists clears it), list = the Voice Models list for that use, fast-voice = the agent's Fast voice switch (OpenAI Realtime), config = command-line transcribers in the config, which run before the list.";
+  "decidedBy, highest first: request = named by the call itself; agent = the agent's own voice (voice_setup set_voice; follow_lists clears it); fast-voice = the agent's Fast voice switch (OpenAI Realtime); call = a reconnect stays on its call's choice; list = the Voice Models list for that use; config = a transcriber the config names or one on this machine, which runs before the list.";
 
 /** `voice`: what the agent's voice takes for voice notes, spoken replies and calls, and why. */
 export async function executeVoiceRoute(agentId: string) {
   return withLoopbackGateway(async (client) => {
     const [voice, purposes] = await Promise.all([
-      client.request<{ route?: AgentVoiceRoute }>("voice.config.get", { agentId, route: true }),
+      client.request<{ route?: AgentVoiceExplanation }>("voice.config.get", { agentId, route: true }),
       client.request<ModelPurposesPayload>("models.purposes", {}),
     ]);
     const route = voice?.route;
@@ -118,15 +118,22 @@ export async function executeVoiceRoute(agentId: string) {
     }
     const transcription = purposes?.purposes?.transcription;
     const firstTranscriber = transcription?.lists?.routable.find((row) => row.usable)?.key;
+    const local = route.answers?.transcription?.steps[0];
     return ok({
       agentId: route.agentId,
       ownVoice: route.ownVoice,
-      transcription: transcription?.custom
-        ? { decidedBy: "config", note: "Command-line transcribers in tools.media.audio run before the list." }
-        : { decidedBy: "list", ...(firstTranscriber ? { model: firstTranscriber } : {}) },
+      transcription:
+        local?.decidedBy === "config" && local.fixed
+          ? { decidedBy: "config", note: `A transcriber on this machine (${local.provider}) takes every voice note.` }
+          : transcription?.custom
+            ? { decidedBy: "config", note: "Command-line transcribers in tools.media.audio run before the list." }
+            : { decidedBy: "list", ...(firstTranscriber ? { model: firstTranscriber } : {}) },
       speech: route.speech,
       call: route.call,
-      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies and audio_say; call = a live call started from a chat (listensWith, speaksWith, and fastVoice when it runs the call). ${LEVEL_WORDS}`,
+      // Every function's full answer from the voice resolver: each step's provider, model, voice, the level that
+      // decided it, whether it is fixed or fails over, and the rows it passed by.
+      ...(route.answers ? { answers: route.answers } : {}),
+      note: `transcription = voice notes, recordings and audio attachments; speech = spoken replies (they speak with the provider's spoken-reply voice from the speech settings, not the agent's voice id); call = a live call started from a chat (listensWith, speaksWith, and fastVoice when it runs the call); answers = every function (spoken-reply, audio-say, narration, phone-speech, transcription, call). ${LEVEL_WORDS}`,
     });
   });
 }

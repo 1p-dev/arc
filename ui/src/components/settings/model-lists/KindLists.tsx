@@ -54,6 +54,8 @@ type Props = {
   rightNow?: boolean;
   /** What "Right now" says when no row used automatically can serve. */
   rightNowEmpty?: ReactNode;
+  /** What a page adds under "Right now"'s answer (the Voice Models tabs: the agents the list does not decide for). */
+  rightNowExtra?: ReactNode;
   /** What a page adds in a row, before its billing chip (a voice model, a Test button). */
   renderControls?: (row: PurposeListRow) => ReactNode;
   /** What a page adds on a row's status line, under its name (a test's result). */
@@ -182,7 +184,11 @@ export function KindLists(props: Props) {
   const askedPhrase = asked ? rowBilling(asked) : undefined;
   return (
     <div className="space-y-6" data-kind-lists={kind}>
-      {props.rightNow === false || props.loading ? null : <RightNow serving={servingRows(lists)} empty={props.rightNowEmpty} />}
+      {props.rightNow === false || props.loading ? null : (
+        <RightNow serving={servingRows(lists)} empty={props.rightNowEmpty}>
+          {props.rightNowExtra}
+        </RightNow>
+      )}
       <RoutingList
         rows={rows}
         onChange={(next, move) => void onChange(next, move)}

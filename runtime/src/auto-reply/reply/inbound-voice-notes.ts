@@ -18,7 +18,7 @@ type TranscribeAudioAttachments =
  * web chat. So there is one owner, `transcribeAudioAttachments`
  * (`gateway/server-methods/agent-audio-transcription.ts`), the step the web
  * chat's voice notes take: the same transcriber chain and fallbacks
- * (`resolveRecordingTranscribers`), the same language hint, read from the
+ * (the voice resolver's `transcriptionChain`), the same language hint, read from the
  * chat. The media understanding pass no longer transcribes audio on this path.
  *
  * The result has the web voice note's shape: the message is the transcript,

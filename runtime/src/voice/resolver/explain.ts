@@ -1,0 +1,192 @@
+import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
+import { isTurnedOffForKind } from "../../agents/routing/kind-sources.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import type { RecordingTranscriberDeps } from "../../media-understanding/recording-transcriber.js";
+import { normalizeSpeechProviderId } from "../../tts/provider-registry.js";
+import { speechRowKey, type SpeechKindDeps } from "../../tts/speech-kind.js";
+import { readSpeechOrder, resolveTtsConfig } from "../../tts/tts.js";
+import { type AgentVoiceConfig, getAgentVoiceConfig } from "../config.js";
+import { connectedVoiceProviders, voiceConnectionStatus, type VoiceConnectionStatus } from "../connection.js";
+import { hasOwnVoice } from "../own-voice.js";
+import { voiceBotSupports } from "../tunnel-slot.js";
+import { stepOf, type VoiceAnswer, type VoiceFunction, type VoiceLevel } from "./answer.js";
+import { audioSayVoiceModel, resolveAudioSay } from "./audio-say.js";
+import { resolveCallRoute } from "./call.js";
+import { realtimeCallChoice } from "./realtime.js";
+import { resolveSpeaking, spokenReplySettings, type SpeechOrder } from "./speech.js";
+import { resolveTranscribing } from "./transcription.js";
+
+/**
+ * What an agent will use for every voice function, and which level decided
+ * each (voice-routing plan, section 03): the resolver asked once per function
+ * with nothing named, as a new call from a chat, a spoken reply, an `audio_say`
+ * clip, narration, the phone plugin's speech and a voice note would ask it.
+ * `voice.config.get` with `route` returns it, for the Voice Models tabs, the
+ * agent's voice page and the `models` tool's `voice` read. It starts nothing,
+ * changes nothing and logs no answer of its own.
+ *
+ * `call` and `speech` are the shapes the pages read since 4.0.34, taken from
+ * the answers; `answers` holds every function's full answer.
+ */
+export type AgentVoiceExplanation = {
+  agentId: string;
+  ownVoice: boolean;
+  answers: Record<VoiceFunction, VoiceAnswer>;
+  call: {
+    /** The level that chose the provider the call speaks on. */
+    decidedBy: VoiceLevel;
+    listensWith: { provider?: string; model?: string; decidedBy: VoiceLevel };
+    /** `voice` absent: the provider's default voice. */
+    speaksWith: { provider?: string; model?: string; voice?: string; decidedBy: VoiceLevel };
+    /** Present when Fast voice runs the call on OpenAI Realtime. */
+    fastVoice?: { provider: "openai"; model?: string; voice: string };
+  };
+  /** Spoken replies: the provider, and the voice it speaks them with. */
+  speech: { decidedBy: VoiceLevel; provider?: string; voice?: string };
+};
+
+export type ExplainDeps = {
+  cfg?: PlayerOneConfig;
+  /** The agent's stored voice; absent, read from its workspace. */
+  agentVoice?: AgentVoiceConfig | null;
+  /** The voice providers whose connection can serve voice now; absent, the connections' own answer. */
+  connected?: readonly string[];
+  /** Each voice provider's connection status; absent, the connections' own answer. */
+  status?: (provider: string) => VoiceConnectionStatus;
+  /** The Spoken replies list; absent, read as a reply reads it (`audio_say` hands in the voice connection's answer). */
+  speechOrder?: (blockOf?: SpeechKindDeps["blockOf"]) => SpeechOrder;
+  supports?: (capability: string) => boolean;
+  /** The Transcription list's readers; absent, the production ones. */
+  transcriberDeps?: RecordingTranscriberDeps;
+};
+
+export function explainAgentVoice(agentId: string, deps: ExplainDeps = {}): AgentVoiceExplanation {
+  const cfg = deps.cfg ?? loadConfig();
+  const agentVoice = deps.agentVoice !== undefined ? deps.agentVoice : getAgentVoiceConfig(agentId);
+  const connected = deps.connected ?? connectedVoiceProviders();
+  const status = deps.status ?? ((provider: string) => voiceConnectionStatus(provider));
+  const speechOrder = deps.speechOrder ?? ((blockOf) => readSpeechOrder(cfg, blockOf ? { blockOf } : {}));
+  const turnedOff = (provider: string) => isTurnedOffForKind("spoken-replies", provider);
+  const turnedOffMessage = (provider: string) => turnedOffRefusal("spoken-replies", provider);
+  const ownProvider = () => normalizeSpeechProviderId(agentVoice?.ttsProvider);
+
+  // A call started from a chat names nothing: the agent's Fast voice switch, its own voice, then the Live calls list.
+  const realtime = realtimeCallChoice(cfg, agentVoice, connected);
+  const call = resolveCallRoute(
+    {
+      agentId,
+      request: {},
+      ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}),
+      agentVoice,
+      connected,
+    },
+    { cfg, supports: deps.supports ?? voiceBotSupports },
+  ).answer;
+
+  const spoken = resolveSpeaking(
+    { fn: "spoken-reply", agentId },
+    { ownProvider, speechOrder: () => speechOrder(), turnedOff, turnedOffMessage },
+  ).answer;
+  const ttsConfig = resolveTtsConfig(cfg);
+  const spokenStep = stepOf(spoken, "speaking");
+  if (spokenStep?.provider) {
+    Object.assign(spokenStep, spokenReplySettings(spokenStep.provider, ttsConfig));
+  }
+
+  const phoneRoute = resolveSpeaking(
+    { fn: "phone-speech" },
+    { ownProvider, speechOrder: () => speechOrder(), turnedOff, turnedOffMessage },
+  );
+  const phone = phoneRoute.answer;
+  const phoneStep = stepOf(phone, "speaking");
+  if (phoneStep && "list" in phoneRoute && phoneRoute.list) {
+    // The phone plugin passes by a provider that cannot speak in a telephone format when it tries it.
+    const telephony = new Set(
+      phoneRoute.list.providers.filter((provider) => provider.synthesizeTelephony).map(speechRowKey),
+    );
+    phoneStep.passedBy.push(
+      ...phoneStep.candidates
+        .filter((candidate) => !telephony.has(candidate.provider))
+        .map((candidate) => ({ key: candidate.provider, why: "it cannot speak in a telephone format" })),
+    );
+    phoneStep.candidates = phoneStep.candidates.filter((candidate) => telephony.has(candidate.provider));
+    if (phoneStep.candidates[0]) {
+      phoneStep.provider = phoneStep.candidates[0].provider;
+    } else {
+      delete phoneStep.provider;
+    }
+  }
+
+  const clip = (model?: string) => {
+    const blockOf: SpeechKindDeps["blockOf"] = (provider) => {
+      if (!provider.connection) {
+        return undefined;
+      }
+      const state = status(provider.connection);
+      return state.connected ? undefined : state.reason;
+    };
+    const route = resolveAudioSay(
+      { agentId, request: model ? { model } : {} },
+      { agentVoice, connected, status, speechOrder: () => speechOrder(blockOf), turnedOff, turnedOffMessage },
+    );
+    const step = stepOf(route.answer, "speaking");
+    if (!("refusal" in route) && step?.provider) {
+      const picked = audioSayVoiceModel(route.candidates[0], model ? { model } : {}, agentVoice, cfg);
+      if (!("refusal" in picked)) {
+        step.model = picked.model;
+        step.voice = picked.voiceId;
+      }
+    }
+    return route.answer;
+  };
+
+  // Voice notes, recordings and attachments: the Transcription list.
+  const transcription = resolveTranscribing(
+    cfg,
+    { agentId },
+    ...(deps.transcriberDeps ? [deps.transcriberDeps] : []),
+  ).answer;
+
+  const listening = stepOf(call, "listening");
+  const speaking = stepOf(call, "speaking");
+  const conversing = stepOf(call, "conversing");
+  return {
+    agentId,
+    ownVoice: hasOwnVoice(agentVoice),
+    answers: {
+      "spoken-reply": spoken,
+      "audio-say": clip(),
+      narration: clip("narration"),
+      "phone-speech": phone,
+      transcription,
+      call,
+    },
+    call: {
+      decidedBy: speaking?.decidedBy ?? "list",
+      listensWith: {
+        ...optional("provider", listening?.provider),
+        ...optional("model", listening?.model),
+        decidedBy: listening?.decidedBy ?? "list",
+      },
+      speaksWith: {
+        ...optional("provider", speaking?.provider),
+        // A realtime call speaks with its speech-to-speech model, not a speech model.
+        ...optional("model", conversing ? undefined : speaking?.model),
+        ...optional("voice", speaking?.voice),
+        decidedBy: speaking?.decidedBy ?? "list",
+      },
+      ...(conversing && realtime
+        ? { fastVoice: { provider: realtime.provider, model: realtime.model, voice: realtime.voice } }
+        : {}),
+    },
+    speech: {
+      decidedBy: spokenStep?.decidedBy ?? "list",
+      ...optional("provider", spokenStep?.provider),
+      ...optional("voice", spokenStep?.voice),
+    },
+  };
+}
+
+function optional<K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> {
+  return value ? ({ [key]: value } as Record<K, string>) : {};
+}

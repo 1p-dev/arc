@@ -1,4 +1,3 @@
-import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   VOICE_CALL_PROVIDERS,
@@ -42,7 +41,6 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
-import { chooseCallProviders, inferVoiceProvider, liveTranscriptionModel } from "../../voice/call-voice-route.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -52,17 +50,17 @@ import {
 } from "../../voice/config.js";
 import {
   connectedVoiceProviders,
-  liveCallUse,
   resolveVoiceCallConnections,
   resolveVoiceConnection,
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import { voiceLanguageTag } from "../../voice/language-tag.js";
-import { liveVoiceTurnedOff } from "../../voice/live-voice-kind.js";
 import { followVoiceLists, hasOwnVoice } from "../../voice/own-voice.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
+import { chainedCallProvider, resolveCallRoute } from "../../voice/resolver/call.js";
+import { logCallRoute, VOICE_ROUTE_EVENT } from "../../voice/resolver/log.js";
 import {
   armVoiceSessionPreparationLease,
   browserVoiceSession,
@@ -75,15 +73,15 @@ import {
 } from "../../voice/sessions.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
-import { defaultVoiceModelFor, liveCallSpeechForVoiceBot, liveCallSpeechModel } from "../../voice/voice-models.js";
+import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
 
-/** The call-start line's event name: the providers, models and voice a call took, and the level that chose each. */
-export const VOICE_CALL_ROUTE_EVENT = "voice-call-route";
+/** The call-start line's event name, the voice resolver's for every answer: voice/resolver/log.ts. */
+export const VOICE_CALL_ROUTE_EVENT = VOICE_ROUTE_EVENT;
 
 /** Whether the connected voice-bot announced `capability` on the tunnel. */
 function connectedVoiceBotSupports(capability: string): boolean {
@@ -168,11 +166,19 @@ export function voiceModelCatalogue(): {
   };
 }
 
-function inferConfiguredVoiceProvider(
-  config: AgentVoiceConfig | null,
-  connected: readonly string[],
-): string | undefined {
-  return inferVoiceProvider(config, connected).provider;
+/**
+ * The voice resolver's answer for every voice function of an agent, for `voice.config.get` with `route`; undefined
+ * when it cannot be read, so the agent's voice settings still answer (the pages draw no route then).
+ */
+async function readVoiceRoute(agentId: string, config: AgentVoiceConfig) {
+  try {
+    return (await import("../../voice/resolver/explain.js")).explainAgentVoice(agentId, { agentVoice: config });
+  } catch (error) {
+    logVoice.warn(
+      `voice.config.get: no route for agent=${agentId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return undefined;
+  }
 }
 
 /**
@@ -186,7 +192,7 @@ async function readAgentVoicePlan(
 ): Promise<{ refused: false } | { refused: true; voiceId: string; message: string } | undefined> {
   try {
     const voiceId = config.ttsVoiceId?.trim();
-    const provider = inferConfiguredVoiceProvider(config, connectedVoiceProviders());
+    const provider = chainedCallProvider(config, connectedVoiceProviders());
     if (provider !== "elevenlabs" || !voiceId || config.realtimeMode === true) {
       return undefined;
     }
@@ -201,15 +207,6 @@ async function readAgentVoicePlan(
   } catch {
     return undefined;
   }
-}
-
-/**
- * The model a live call uses when the request and the agent name none: the
- * installation's live transcription or speech model for the provider
- * (`agents.defaults.voiceModels`), else the catalogue's.
- */
-function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | undefined {
-  return defaultVoiceModelFor(loadConfig(), kind === "stt" ? "realtimeTranscription" : "speech", provider);
 }
 
 /**
@@ -393,127 +390,51 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
         requestVal || configVal || undefined;
 
-      // Resolve providers up-front so we can drop incompatible per-agent
-      // stored values (e.g. an ElevenLabs voice ID when the active session
-      // is using OpenAI TTS).
-      const requestSttProvider = readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined;
-      const requestTtsProvider = readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined;
-      const inferred = inferVoiceProvider(agentVoice, connected);
-      // A reconnect stays on the providers its call started on: the list is read for a new call only.
-      const chosen = chooseCallProviders({
-        fastVoice: Boolean(realtime),
-        request: { sttProvider: requestSttProvider, ttsProvider: requestTtsProvider },
-        agentVoice,
-        call: preexistingCall,
-        inferred,
-      });
-      const resolvedTtsProvider = chosen.tts.provider;
-      const resolvedSttProvider = chosen.stt.provider;
-      const storedSttProvider = (agentVoice?.sttProvider || "").toLowerCase();
-      const storedTtsProvider = (agentVoice?.ttsProvider || "").toLowerCase();
-      const sttProviderMatchesStored = !storedSttProvider || storedSttProvider === resolvedSttProvider;
-      const ttsProviderMatchesStored = !storedTtsProvider || storedTtsProvider === resolvedTtsProvider;
-
-      if (!resolvedSttProvider || !resolvedTtsProvider) {
-        throw new Error(
-          "Voice provider setup is incomplete. Choose OpenAI or ElevenLabs for this agent, then try again.",
-        );
-      }
-      // A provider the operator turned off for live calls starts no new call: the request's, the agent's own voice or
-      // fast voice's alike. A reconnect stays on the providers its call started on.
-      const turnedOff = preexistingCall
-        ? undefined
-        : [resolvedTtsProvider, resolvedSttProvider].find((provider) => liveVoiceTurnedOff(provider));
-      if (turnedOff) {
-        throw new Error(turnedOffRefusal("live-voice", turnedOff));
-      }
-
-      // The models: the request's, else the agent's stored one on the same
-      // provider, else the catalogue's default, each sent as the catalogue's
-      // current id, and the transcription model only if it streams. A
-      // fast-voice call takes OpenAI's defaults: the request's and the
-      // agent's models may name the agent's usual provider. A call never
-      // starts without both, so the voice-bot never has to pick one.
-      const listen = liveTranscriptionModel(
-        loadConfig(),
-        resolvedSttProvider,
-        realtime
-          ? defaultVoiceModel(resolvedSttProvider, "stt")
-          : withDefault(
-              readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
-              (sttProviderMatchesStored ? agentVoice?.sttModel : undefined) ??
-                defaultVoiceModel(resolvedSttProvider, "stt"),
-            ),
+      // What the call listens, speaks and converses with, the models and the voice, and the account use of each
+      // direction: the voice resolver's answer (voice/resolver/call.ts). A reconnect stays on the providers its call
+      // started on: the list is read for a new call only.
+      const route = resolveCallRoute(
+        {
+          agentId: requestAgentId,
+          request: {
+            sttProvider: readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined,
+            ttsProvider: readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined,
+            sttModel: readVoiceParam(params, "sttModel", "stt_model") as string | undefined,
+            ttsModel: readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
+            ttsVoiceId: readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as
+              | string
+              | undefined,
+            sttCredentialId: readVoiceParam(params, "sttCredentialId", "stt_credential_id") as string | undefined,
+            ttsCredentialId: readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined,
+          },
+          call: preexistingCall,
+          ...(realtime ? { realtime: { model: realtime.model, voice: realtime.voice } } : {}),
+          agentVoice,
+          connected,
+        },
+        { cfg: loadConfig(), supports: connectedVoiceBotSupports },
       );
-      if (listen.unfit) {
+      const resolvedTtsProvider = route.chosen.tts.provider;
+      const resolvedSttProvider = route.chosen.stt.provider;
+      const ttsProviderMatchesStored = route.matchesStored.tts;
+      if (route.listen?.unfit) {
         logVoice.warn(
-          `voice.session.start: ${resolvedSttProvider} model ${listen.unfit} cannot stream; listening with ${listen.model}`,
+          `voice.session.start: ${resolvedSttProvider} model ${route.listen.unfit} cannot stream; listening with ${route.listen.model}`,
         );
       }
-      const sttModel = listen.model;
-      // A live call streams its replies, so it speaks with a row one of the
-      // provider's live-call sockets serves, of those the connected voice-bot
-      // announced it speaks (liveCallSpeechModel), the same way it listens
-      // only with a model that streams. A voice-bot without Text to Dialogue
-      // gets Eleven v4 replaced, as it always did.
-      const liveSpeech = liveCallSpeechModel(
-        loadConfig(),
-        resolvedTtsProvider,
-        realtime
-          ? undefined
-          : withDefault(
-              readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-              ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined,
-            ),
-        connectedVoiceBotSupports,
-      );
-      const ttsModel = liveSpeech.model;
-      if (liveSpeech.unfit) {
+      if (route.speech?.unfit) {
         logVoice.warn(
-          `voice.session.start: ${resolvedTtsProvider} model ${liveSpeech.unfit} is not served on a socket the voice-bot speaks; ` +
-            (ttsModel ? `speaking with ${ttsModel}` : "no speech model of the provider is"),
+          `voice.session.start: ${resolvedTtsProvider} model ${route.speech.unfit} is not served on a socket the voice-bot speaks; ` +
+            (route.speech.model ? `speaking with ${route.speech.model}` : "no speech model of the provider is"),
         );
       }
-      if (!sttModel) {
-        throw new Error(
-          `The model catalogue has no ${resolvedSttProvider} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
-        );
+      if (route.refusal) {
+        throw new Error(route.refusal.message);
       }
-      if (!ttsModel) {
-        throw new Error(
-          liveSpeech.unfit
-            ? `No ${resolvedTtsProvider} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with voice_setup, then try again.`
-            : `The model catalogue has no ${resolvedTtsProvider} speech model. Set one for this agent with voice_setup, then try again.`,
-        );
-      }
-      // The speech-to-speech model: the one a fast-voice call runs on, and on
-      // any other call whose two directions are one provider's, the one it
-      // could. Only `realtimeMode`, the agent's switch, runs a call on it (#821).
-      const realtimeModel = realtime
-        ? realtime.model
-        : resolvedSttProvider === resolvedTtsProvider
-          ? defaultVoiceModelFor(loadConfig(), "realtimeVoice", resolvedSttProvider)
-          : undefined;
+      const sttModel = route.listen?.model;
+      const ttsModel = route.speech?.model;
+      const realtimeModel = route.realtimeModel;
 
-      // A reconnect stays on the account its call started on (as the tunnel's
-      // control.start does), unless the request names one.
-      const requestedSttCredentialId =
-        (readVoiceParam(params, "sttCredentialId", "stt_credential_id") as string | undefined) ??
-        (preexistingCall?.sttProvider === resolvedSttProvider ? preexistingCall?.sttCredentialId : undefined);
-      const requestedTtsCredentialId =
-        (readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined) ??
-        (preexistingCall?.ttsProvider === resolvedTtsProvider ? preexistingCall?.ttsCredentialId : undefined);
-      // Each direction's account is chosen for live calls. A provider the list chose by itself (no request, stored
-      // voice, fast voice, started call or named account named it) never runs on a key kept out of them; one named
-      // on purpose may.
-      const ttsAutomatic =
-        !realtime &&
-        inferred.automatic &&
-        !requestTtsProvider &&
-        !preexistingCall?.ttsProvider &&
-        !requestedTtsCredentialId;
-      const sttAutomatic =
-        ttsAutomatic && !requestSttProvider && !preexistingCall?.sttProvider && !requestedSttCredentialId;
       // Resolve before registering the live call. A provider whose connection
       // cannot serve must fail as an ordinary start error, with the seam's
       // sentence naming the Accounts page, not leave voice mode active and
@@ -521,21 +442,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const { stt, tts } = await resolveVoiceCallConnections({
         sttProvider: resolvedSttProvider,
         ttsProvider: resolvedTtsProvider,
-        sttUse: liveCallUse(sttAutomatic, inferred.allowed === true),
-        ttsUse: liveCallUse(ttsAutomatic, inferred.allowed === true),
-        // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
-        sttCredentialId: realtime ? undefined : requestedSttCredentialId,
-        ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,
+        sttUse: route.sttUse,
+        ttsUse: route.ttsUse,
+        sttCredentialId: route.sttCredentialId,
+        ttsCredentialId: route.ttsCredentialId,
       });
 
-      // A fast-voice call's own cues ("connecting", "go ahead") speak in
-      // the Realtime voice, so the call sounds like one voice throughout.
-      let ttsVoiceId = realtime
-        ? realtime.voice
-        : withDefault(
-            readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
-            ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
-          );
+      // The resolver's voice; a fast-voice call's own cues speak in the Realtime voice.
+      let ttsVoiceId = route.ttsVoiceId;
       // An ElevenLabs plan that refuses the voice through the API gives the
       // call's streaming socket no audio and no error, so the call would be
       // silent. Speak with the house voice instead and say why in the log; the
@@ -592,7 +506,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           }
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
-        ...(liveSpeech.socket ? { ttsSocket: liveSpeech.socket } : {}),
+        ...(route.speech?.socket ? { ttsSocket: route.speech.socket } : {}),
         ttsCredentialId: tts?.profileId,
         realtimeModel,
         ...(realtime
@@ -612,34 +526,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
             ? (params.metadata as Record<string, unknown>)
             : undefined,
       });
-      // What the call listens and speaks with, the level that chose each (call-voice-route.ts) and the account each
-      // runs on, once per start: the gateway's own record of why a call spoke with the voice it did, and which key a
-      // provider that refuses the call refused. The account is its profile id, never the key; "none" when no
-      // connection was resolved for that direction.
-      logVoice.info(
-        `voice.session.start ${session.sessionKey} agent=${session.agentId}${session.realtimeMode ? ` realtime=${session.realtimeModel}` : ""}` +
-          ` stt=${resolvedSttProvider}/${sttModel} stt_by=${chosen.stt.decidedBy} stt_account=${stt?.profileId ?? "none"}` +
-          ` tts=${resolvedTtsProvider}/${ttsModel} voice=${session.ttsVoiceId ?? "default"} tts_by=${chosen.tts.decidedBy}` +
-          ` tts_account=${tts?.profileId ?? "none"}`,
-        {
-          evt: VOICE_CALL_ROUTE_EVENT,
-          sessionKey: session.sessionKey,
-          agentId: session.agentId,
-          stt: {
-            provider: resolvedSttProvider,
-            model: sttModel,
-            decidedBy: chosen.stt.decidedBy,
-            account: stt?.profileId ?? null,
-          },
-          tts: {
-            provider: resolvedTtsProvider,
-            model: ttsModel,
-            voice: session.ttsVoiceId ?? null,
-            decidedBy: chosen.tts.decidedBy,
-            account: tts?.profileId ?? null,
-          },
-        },
-      );
+      // The call's line, once per start (voice/resolver/log.ts).
+      logCallRoute({
+        sessionKey: session.sessionKey,
+        agentId: session.agentId,
+        answer: route.answer,
+        voice: session.ttsVoiceId,
+        accounts: { stt: stt?.profileId, tts: tts?.profileId },
+      });
 
       // A new call's chat belongs to the project it was started from (Frank,
       // 2026-11-16): the browser sends the sidebar's project, and the chat is
@@ -1031,12 +925,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
     // The Voice pages ask (`checkPlan`) whether the account's plan lets this
     // voice speak; nothing else pays for the two provider reads.
     const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config) : undefined;
-    // `route` asks what each voice use takes for this agent and the level that decides it (the Voice Models tabs
-    // name the agents that bypass a list; the `models` tool's `voice` read).
-    const route =
-      params?.route === true
-        ? (await import("../../voice/agent-voice-route.js")).readAgentVoiceRoute(agentId, { agentVoice: config })
-        : undefined;
+    // `route` asks the voice resolver what each voice function takes for this agent and the level that decides it
+    // (the Voice Models tabs name the agents that bypass a list; the agent's voice page; the `models` tool's `voice`
+    // read).
+    const route = params?.route === true ? await readVoiceRoute(agentId, config) : undefined;
     respond(true, {
       agentId,
       config,

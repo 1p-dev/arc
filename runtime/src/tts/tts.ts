@@ -26,6 +26,9 @@ import type { SpeechProviderPlugin } from "../plugins/types.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import { getAgentVoiceConfig } from "../voice/config.js";
+import type { VoiceAnswer } from "../voice/resolver/answer.js";
+import { logVoiceRoute } from "../voice/resolver/log.js";
+import { resolveSpeaking, speechRowAllowed, spokenReplySettings } from "../voice/resolver/speech.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
 import type { SpeechConnection, SpeechVoiceOption } from "./provider-types.js";
 import {
@@ -709,17 +712,19 @@ type SpeechPlan =
       bound?: { why: "named" | "agent-voice"; provider: TtsProvider };
       /** The list the providers came from, when the plan is not bound. */
       list?: ReturnType<typeof readSpeechOrder>;
+      /** The voice resolver's answer, which the reply's log line carries. */
+      answer: VoiceAnswer;
     }
-  | { error: string };
+  | { error: string; answer?: VoiceAnswer };
 
 /**
- * Who speaks a request, by the one Spoken replies list (speech-kind.ts). A
- * provider the call names speaks it or nothing does; so does the provider of
- * the agent's own voice (voice config `ttsProvider`: a voice belongs to its
- * provider, so another provider would be another voice). Anything else takes
- * the list's candidates in order, and the next row serves when one cannot. A
- * provider the operator turned off for spoken replies speaks nothing, named,
- * the agent's own or the list's.
+ * Who speaks a request: the voice resolver's answer (voice/resolver/speech.ts),
+ * by the one Spoken replies list (speech-kind.ts). A provider the call names
+ * speaks it or nothing does; so does the provider of the agent's own voice (a
+ * voice belongs to its provider, so another provider would be another voice).
+ * Anything else takes the list's candidates in order, and the next row serves
+ * when one cannot. A provider the operator turned off for spoken replies speaks
+ * nothing, named, the agent's own or the list's.
  */
 function planSpeech(params: {
   text: string;
@@ -729,36 +734,44 @@ function planSpeech(params: {
   overrideByAgent?: boolean;
   agentId?: string;
   disableFallback?: boolean;
+  fn?: "spoken-reply" | "phone-speech";
 }): SpeechPlan {
   const config = resolveTtsConfig(params.cfg);
   if (params.text.length > config.maxTextLength) {
     return { error: `Text too long (${params.text.length} chars, max ${config.maxTextLength})` };
   }
-  const turnedOff = (provider: TtsProvider) => isTurnedOffForKind("spoken-replies", provider);
   const named = normalizeSpeechProviderId(params.providerOverride);
-  if (named) {
-    if (turnedOff(named)) {
-      return { error: turnedOffRefusal("spoken-replies", named) };
-    }
-    // A provider the agent names in its reply is not the operator's yes for an account that bills (Frank, 2026-11-16).
-    const held = params.overrideByAgent ? heldRowOf(readSpeechOrder(params.cfg).order, named) : undefined;
-    return held
-      ? { error: needsOkRefusal("spoken-replies", held.row.key, held.needsOkAccount) }
-      : { config, providers: [named], bound: { why: "named", provider: named } };
+  const route = resolveSpeaking(
+    {
+      fn: params.fn ?? "spoken-reply",
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(named ? { named } : {}),
+      ...(named && params.overrideByAgent ? { namedByAgent: true } : {}),
+      ...(params.disableFallback ? { firstOnly: true } : {}),
+    },
+    {
+      ownProvider: () =>
+        params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined,
+      speechOrder: () => readSpeechOrder(params.cfg),
+      turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
+      turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
+      // A provider the agent names in its reply is not the operator's yes for an account that bills (Frank, 2026-11-16).
+      heldRefusal: (provider) => {
+        const held = heldRowOf(readSpeechOrder(params.cfg).order, provider);
+        return held ? needsOkRefusal("spoken-replies", held.row.key, held.needsOkAccount) : undefined;
+      },
+    },
+  );
+  if ("refusal" in route) {
+    return { error: route.refusal.message, answer: route.answer };
   }
-  const own = params.agentId ? normalizeSpeechProviderId(getAgentVoiceConfig(params.agentId)?.ttsProvider) : undefined;
-  if (own) {
-    return turnedOff(own)
-      ? { error: turnedOffRefusal("spoken-replies", own) }
-      : { config, providers: [own], bound: { why: "agent-voice", provider: own } };
-  }
-  const list = readSpeechOrder(params.cfg);
-  return { config, providers: params.disableFallback ? list.candidates.slice(0, 1) : list.candidates, list };
-}
-
-/** The operator allowed this row of the Spoken replies list: it speaks by itself whatever its account's place. */
-function speechRowAllowed(list: ReturnType<typeof readSpeechOrder> | undefined, provider: TtsProvider): boolean {
-  return list?.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed") ?? false;
+  return {
+    config,
+    providers: route.providers,
+    ...(route.bound ? { bound: route.bound } : {}),
+    ...(route.list ? { list: route.list } : {}),
+    answer: route.answer,
+  };
 }
 
 /** Why the list has no provider that can serve, one entry for each row. */
@@ -841,10 +854,21 @@ export async function synthesizeSpeech(params: {
     disableFallback: params.disableFallback,
   });
   if ("error" in plan) {
+    if (plan.answer) {
+      logVoiceRoute(plan.answer);
+    }
     return { success: false, error: plan.error };
   }
 
   const { config, providers, bound, list } = plan;
+  // The one line for this reply's answer, naming the provider that spoke, or none.
+  const logAnswer = (used?: string) => {
+    const step = plan.answer.steps[0];
+    if (step && used && used === step.provider) {
+      Object.assign(step, spokenReplySettings(used, config, params.overrides));
+    }
+    logVoiceRoute(plan.answer, used ? { provider: used } : undefined);
+  };
   const channelId = resolveChannelId(params.channel);
   const target = channelId && VOICE_BUBBLE_CHANNELS.has(channelId) ? "voice-note" : "audio-file";
 
@@ -884,6 +908,7 @@ export async function synthesizeSpeech(params: {
       if (notice) {
         logVerbose(`TTS: ${notice}`);
       }
+      logAnswer(provider);
       return {
         success: true,
         audioBuffer: synthesis.audioBuffer,
@@ -900,6 +925,7 @@ export async function synthesizeSpeech(params: {
     }
   }
 
+  logAnswer();
   return {
     ...buildTtsFailureResult(errors),
     ...(bound?.why === "agent-voice"
@@ -913,8 +939,11 @@ export async function textToSpeechTelephony(params: {
   cfg: PlayerOneConfig;
   prefsPath?: string;
 }): Promise<TtsTelephonyResult> {
-  const plan = planSpeech({ text: params.text, cfg: params.cfg });
+  const plan = planSpeech({ text: params.text, cfg: params.cfg, fn: "phone-speech" });
   if ("error" in plan) {
+    if (plan.answer) {
+      logVoiceRoute(plan.answer);
+    }
     return { success: false, error: plan.error };
   }
 
@@ -955,6 +984,7 @@ export async function textToSpeechTelephony(params: {
         // A call has no text to carry it: the log says so.
         logVerbose(`TTS (telephony): ${notice}`);
       }
+      logVoiceRoute(plan.answer, { provider });
 
       return {
         success: true,
@@ -970,6 +1000,7 @@ export async function textToSpeechTelephony(params: {
     }
   }
 
+  logVoiceRoute(plan.answer);
   return buildTtsFailureResult(errors);
 }
 

@@ -1,0 +1,104 @@
+/**
+ * A live call's choices (voice-routing plan, section 03): the level that chose
+ * each direction, and the account use it runs on. Frank, 2026-11-16: an
+ * agent's stored voice and its Fast voice switch are the operator's own choice
+ * under the billing consent guard, so they run on their account as named; a
+ * provider the Live calls list chose by itself runs only on an account allowed
+ * for live calls. A refused start still says what it chose.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+const list = vi.hoisted(() => ({ provider: "openai" as string | undefined, allowed: false, off: [] as string[] }));
+
+vi.mock("../live-voice-kind.js", () => ({
+  liveVoiceKindOrder: () => ({
+    candidates: [],
+    passedOver: [
+      { row: { key: "elevenlabs", provider: "elevenlabs" }, drop: "provider_unavailable", detail: "not-connected" },
+    ],
+  }),
+  chooseLiveVoiceProvider: () => list.provider,
+  liveVoiceRowAllowed: () => list.allowed,
+  liveVoiceOfferedOnly: () => false,
+  liveVoiceTurnedOff: (provider: string) => list.off.includes(provider),
+}));
+
+const { resolveCallRoute } = await import("./call.js");
+
+const deps = { cfg: {}, supports: () => false };
+const ask = (question: Partial<Parameters<typeof resolveCallRoute>[0]> = {}) =>
+  resolveCallRoute(
+    { agentId: "main", request: {}, agentVoice: null, connected: ["openai", "elevenlabs"], ...question },
+    deps,
+  );
+
+describe("a call's choices", () => {
+  it("runs the list's choice on an account chosen for live calls, and names what the list passed by", () => {
+    list.provider = "openai";
+    list.allowed = false;
+    const route = ask();
+    expect(route.ttsUse).toMatchObject({ kind: "live-voice", automatic: true, onPurpose: false });
+    expect(route.sttUse).toMatchObject({ kind: "live-voice", automatic: true, onPurpose: false });
+    expect(route.answer).toMatchObject({ fn: "call", mode: "chained" });
+    const [listening, speaking] = route.answer.steps;
+    expect(listening).toMatchObject({ step: "listening", provider: "openai", decidedBy: "list", fixed: true });
+    expect(speaking).toMatchObject({ step: "speaking", provider: "openai", decidedBy: "list", fixed: true });
+    expect(speaking?.candidates[0]?.access).toBe("automatic");
+    expect(speaking?.passedBy).toEqual([{ key: "elevenlabs", why: "not connected" }]);
+    expect(speaking?.model).toBeTruthy();
+    expect(listening?.model).toBeTruthy();
+
+    list.allowed = true;
+    const allowed = ask();
+    expect(allowed.ttsUse).toMatchObject({ automatic: true, allowed: true });
+    expect(allowed.answer.steps[1]?.candidates[0]?.access).toBe("allowed");
+  });
+
+  it("runs an agent's stored voice on its account as named: the operator's own choice", () => {
+    const route = ask({
+      agentVoice: { ttsProvider: "elevenlabs", ttsVoiceId: "voice-isla", sttProvider: "elevenlabs" },
+    });
+    expect(route.ttsUse).toMatchObject({ automatic: false, onPurpose: true });
+    expect(route.sttUse).toMatchObject({ automatic: false, onPurpose: true });
+    expect(route.answer.steps[1]).toMatchObject({ provider: "elevenlabs", voice: "voice-isla", decidedBy: "agent" });
+    expect(route.answer.steps[1]?.candidates[0]?.access).toBe("named");
+    expect(route.answer.steps[1]?.passedBy).toEqual([]);
+  });
+
+  it("runs Fast voice on OpenAI as named, conversing on the realtime model in the realtime voice", () => {
+    const route = ask({
+      agentVoice: { realtimeMode: true, ttsProvider: "elevenlabs" },
+      realtime: { model: "gpt-realtime", voice: "marin" },
+      request: { ttsCredentialId: "elevenlabs:default" },
+    });
+    expect(route.answer.mode).toBe("realtime");
+    expect(route.answer.steps.map((step) => step.step)).toEqual(["conversing", "listening", "speaking"]);
+    expect(route.answer.steps[0]).toMatchObject({ provider: "openai", model: "gpt-realtime", decidedBy: "fast-voice" });
+    expect(route.ttsVoiceId).toBe("marin");
+    expect(route.realtimeModel).toBe("gpt-realtime");
+    expect(route.ttsUse).toMatchObject({ onPurpose: true });
+    // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
+    expect(route.ttsCredentialId).toBeUndefined();
+  });
+
+  it("refuses a provider turned off for live calls, saying what it chose", () => {
+    list.provider = "openai";
+    list.off = ["openai"];
+    const route = ask();
+    list.off = [];
+    expect(route.refusal?.code).toBe("voice_provider_turned_off");
+    expect(route.answer.refusal?.provider).toBe("openai");
+    expect(route.answer.steps.map((step) => [step.step, step.provider, step.decidedBy])).toEqual([
+      ["listening", "openai", "list"],
+      ["speaking", "openai", "list"],
+    ]);
+  });
+
+  it("refuses a call nothing can serve, as an incomplete setup", () => {
+    list.provider = undefined;
+    const route = ask({ connected: [] });
+    list.provider = "openai";
+    expect(route.refusal?.code).toBe("voice_provider_incomplete");
+    expect(route.answer.steps.every((step) => step.provider === undefined)).toBe(true);
+  });
+});

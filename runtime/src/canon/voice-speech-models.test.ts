@@ -318,7 +318,9 @@ describe("one owner", () => {
     ["runtime/src/voice/audio-say-tool.ts"],
     ["runtime/src/voice/setup-tool.ts"],
     ["runtime/src/gateway/server-methods/voice.ts"],
-    ["runtime/src/voice/realtime-mode.ts"],
+    ["runtime/src/voice/resolver/realtime.ts"],
+    ["runtime/src/voice/resolver/call.ts"],
+    ["runtime/src/voice/resolver/audio-say.ts"],
     ["runtime/src/voice/voice-models.ts"],
   ])("%s reads the defaults instead of spelling them", (file) => {
     const source = read(...file.split("/"));

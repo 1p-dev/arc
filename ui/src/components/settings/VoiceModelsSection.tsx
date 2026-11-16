@@ -6,7 +6,7 @@ import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelBu
 import { VoiceUsedFor } from "@/components/settings/model-lists/VoiceUses";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
 import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
-import { VoiceListScope } from "@/components/settings/VoiceListScope";
+import { VoiceListScope, VoiceRightNowAgents } from "@/components/settings/VoiceListScope";
 import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -33,7 +33,8 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // one pick per provider, `agents.defaults.voiceModels.{speech, narration,
 // realtimeTranscription, realtimeVoice}[provider]`; picking the catalogue's
 // default clears it. An agent's own voice setting wins over all of these, and
-// Speech and Live calls name the agents it does (VoiceListScope).
+// "Right now" on Speech and Live calls names the agents it does: the voice
+// resolver's answer for each agent (VoiceRightNowAgents).
 
 const VOICE_ASSIST_DEF = defineAssist({
   id: "settings-voice",
@@ -126,14 +127,15 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
     return (
       <section className="space-y-6" aria-label="Transcription models">
         <ListScopeNote scope="transcription">
-          A transcriber installed on this machine, such as Whisper, transcribes voice notes instead of this list, and
-          phone lines always listen with OpenAI.
+          Voice notes, recordings and attachments in chats follow this list. A transcriber installed on this machine,
+          such as Whisper, takes Discord voice channels and the mention check on group voice notes first, and phone
+          lines always listen with OpenAI.
         </ListScopeNote>
         {answers?.transcription?.custom ? (
           <Notice>
             <NoticeText>
               This installation lists command-line transcribers in its config (tools.media.audio). They run before the
-              models below.
+              models below for Discord voice channels and the mention check on group voice notes.
             </NoticeText>
           </Notice>
         ) : null}
@@ -154,7 +156,6 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
     return (
       <div className="space-y-10">
         <section className="space-y-6" aria-label="Live call providers">
-          <VoiceListScope tab="calls" />
           <SavedPickNotes answers={[answers?.["realtime-transcription"], answers?.["realtime-voice"]]} />
           <LiveCallSpeechNotes answer={answers?.speech} tab="calls" />
           <KindLists
@@ -163,6 +164,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
             what="the live call providers"
             use="Live calls"
             label="Live call providers"
+            rightNowExtra={<VoiceRightNowAgents tab="calls" />}
             automaticHint="A call starts on the first that can serve, and stays on it until it ends."
             pickedHint="Never used by itself. An agent whose own voice is on it still calls on it."
             renderControls={(row) => (
@@ -200,6 +202,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
           what="the speech providers"
           use="Spoken replies"
           label="Speech providers"
+          rightNowExtra={<VoiceRightNowAgents tab="speech" />}
           automaticHint="Tried in this order. The first that can serve speaks, and the next one takes over when it fails, saying so."
           renderControls={(row) => (
             <>

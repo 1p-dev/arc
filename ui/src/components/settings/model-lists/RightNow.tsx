@@ -21,7 +21,16 @@ function billingWords(row: PurposeListRow): string | undefined {
  * It is the runtime's order read as it is, the first rows of the upper list
  * that can serve, so the page never works it out another way.
  */
-export function RightNow({ serving, empty }: { serving: PurposeListRow[]; empty?: ReactNode }) {
+export function RightNow({
+  serving,
+  empty,
+  children,
+}: {
+  serving: PurposeListRow[];
+  empty?: ReactNode;
+  /** What a page adds under the answer: the Voice Models tabs name the agents the list does not decide for. */
+  children?: ReactNode;
+}) {
   const [first, next] = serving;
   const id = useId();
   return (
@@ -50,6 +59,7 @@ export function RightNow({ serving, empty }: { serving: PurposeListRow[]; empty?
             {empty ?? "Nothing answers: no row used automatically can serve. Move one up, or add an account."}
           </p>
         )}
+        {children}
       </div>
     </div>
   );

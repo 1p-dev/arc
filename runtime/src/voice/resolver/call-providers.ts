@@ -1,22 +1,23 @@
-import { logKindRouteDecision } from "../agents/routing/decision-log.js";
-import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
+import { logKindRouteDecision } from "../../agents/routing/decision-log.js";
+import type { KindOrder } from "../../agents/routing/kind-resolver.js";
+import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import {
   curatedKindDispatchId,
   curatedKindModel,
   curatedKindModels,
   curatedKindProviders,
   curatedKindSuccessor,
-} from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import type { AgentVoiceConfig } from "./config.js";
+} from "../../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { AgentVoiceConfig } from "../config.js";
 import {
   chooseLiveVoiceProvider,
   liveVoiceKindOrder,
   liveVoiceOfferedOnly,
   liveVoiceRowAllowed,
-} from "./live-voice-kind.js";
-import { hasOwnVoice } from "./own-voice.js";
-import { defaultVoiceModelFor } from "./voice-models.js";
+} from "../live-voice-kind.js";
+import { hasOwnVoice } from "../own-voice.js";
+import { defaultVoiceModelFor } from "../voice-models.js";
 
 /**
  * Which provider a live call listens and speaks on, and the level that decided
@@ -29,8 +30,10 @@ import { defaultVoiceModelFor } from "./voice-models.js";
  * - `call`: a reconnect stays on the providers its call started on;
  * - `list`: the Live calls list, for an agent with no voice of its own.
  *
- * The call's log line, `voice.config.get` with `route` and the `models` tool's
- * `voice` read all take the level from here, so they say what the call did.
+ * The voice resolver (call.ts) asks these for a call's two providers; the
+ * call's log line, `voice.config.get` with `route` and the `models` tool's
+ * `voice` read all take the level from its answer, so they say what the call
+ * did.
  */
 export type VoiceDecidingLevel = "fast-voice" | "request" | "agent" | "call" | "list";
 
@@ -71,6 +74,8 @@ export type InferredVoiceProvider = {
   allowed?: true;
   /** The agent's own voice named it, or the Live calls list chose it. */
   decidedBy: "agent" | "list";
+  /** The list's rows passed by on the way to it, with the level that kept each out; absent when the list was not read. */
+  passedOver?: KindOrder["passedOver"];
 };
 
 /**
@@ -121,6 +126,7 @@ export function inferVoiceProvider(
     automatic: provider !== undefined,
     ...(provider !== undefined && liveVoiceRowAllowed(order, provider) ? { allowed: true as const } : {}),
     decidedBy: "list",
+    passedOver: order.passedOver,
   };
 }
 

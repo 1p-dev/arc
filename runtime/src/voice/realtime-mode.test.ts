@@ -54,10 +54,10 @@ const {
   openingSection,
   recentChatSection,
   REALTIME_INSTRUCTIONS_MAX_CHARS,
-  realtimeVoiceEnabled,
-  realtimeVoiceFor,
   resolveRealtimeVoiceSession,
 } = await import("./realtime-mode.js");
+// The rule itself is the voice resolver's: resolveRealtimeVoiceSession asks it.
+const { realtimeVoiceEnabled, realtimeVoiceFor } = await import("./resolver/realtime.js");
 const { setOperatorExtensionsForTest } = await import("../plugins/operator-extensions/state.js");
 const { renderHostRuleBlocks, resetHostRulesForTest } = await import("../plugins/operator-extensions/host-rules.js");
 const { FIXTURE_HOST_RULES, writeHostRulesPackage } =
