@@ -10,6 +10,7 @@
  */
 import { MAIN_CONTENT_ID } from "@/components/shell/SkipToContent";
 import { readStatusBarStyle } from "@/lib/status-bar-style";
+import { unitHeight, withProbe } from "@/lib/viewport-probe";
 
 export type BoxFact = { top: number; bottom: number; height: number } | null;
 
@@ -49,29 +50,6 @@ function boxOf(element: Element | null): BoxFact {
   if (!element) return null;
   const rect = element.getBoundingClientRect();
   return { top: rect.top, bottom: rect.bottom, height: rect.height };
-}
-
-/** A hidden fixed box, styled one property at a time (the CSP allows the CSSOM, not markup). */
-function withProbe<T>(doc: Document, styles: Record<string, string>, read: (probe: HTMLElement) => T): T {
-  const probe = doc.createElement("div");
-  probe.setAttribute("aria-hidden", "true");
-  const base: Record<string, string> = { position: "fixed", visibility: "hidden", "pointer-events": "none", top: "0", left: "0", width: "0" };
-  for (const [name, value] of Object.entries({ ...base, ...styles })) probe.style.setProperty(name, value);
-  doc.body.appendChild(probe);
-  try {
-    return read(probe);
-  } finally {
-    probe.remove();
-  }
-}
-
-/** `100<unit>` in pixels, or null where the browser does not know the unit. */
-function unitHeight(doc: Document, unit: string): number | null {
-  return withProbe(doc, {}, (probe) => {
-    probe.style.setProperty("height", `100${unit}`);
-    if (!probe.style.getPropertyValue("height")) return null;
-    return probe.getBoundingClientRect().height;
-  });
 }
 
 function readInsets(doc: Document, win: Window): ViewportFacts["insets"] {

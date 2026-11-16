@@ -1903,19 +1903,19 @@ const Thread = ({
       </div>
       {!readOnly && centered && centerFooter}
 
-      {/* Voice orb -- absolute overlay, animates up from below. On phones
-          the phone's frame already keeps the home indicator's room under the
-          page (the bar is hidden during a call), so only a small local gap
-          is needed here. Adding the tab height a
-          second time leaves the whole speech surface floating too high. */}
+      {/* Voice orb -- absolute overlay, animates up from below. On a phone
+          the panel's ground runs under the home indicator and its controls
+          stand clear of it: the frame gives the page the home indicator's
+          room while the panel is up, and places the panel over the room
+          (`[data-voice-call-panel]`, mobile/phone-shell.css), whose rule
+          outranks the `bottom-1` kept for a phone-sized page outside it. */}
       {!readOnly && voiceMode && (
         <div
-          className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
-          style={{
-            bottom: isMobile
-              ? "calc(0.5rem - 20px)"
-              : "0.75rem",
-          }}
+          data-voice-call-panel
+          className={cn(
+            "absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]",
+            isMobile ? "bottom-1" : "bottom-3",
+          )}
         >
           <div className="pointer-events-auto">
             <Suspense fallback={null}>

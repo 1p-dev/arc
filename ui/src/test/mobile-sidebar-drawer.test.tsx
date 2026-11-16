@@ -149,9 +149,12 @@ describe("mobile sidebar drawer", () => {
     expect(menuButton).toHaveAttribute("aria-expanded", "true");
     expect(drawer).toHaveAttribute("data-mobile-navigation-drawer");
     expect(drawer).toHaveAttribute("id", "mobile-navigation-drawer");
+    // As tall as the frame's box it opens in, never 100dvh, which an iPhone app added under the old status-bar style
+    // reads short of the screen (mobile/frame-height.ts).
+    expect(drawer).not.toHaveClass("h-dvh");
     expect(drawer).toHaveClass(
       "border-r-0",
-      "h-dvh",
+      "h-full",
       "left-0",
       "overscroll-contain",
       "shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)]",

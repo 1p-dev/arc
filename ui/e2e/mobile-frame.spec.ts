@@ -242,3 +242,148 @@ test("the page's edges are published for what floats over it: the toasts stand u
   expect(edges.foot).toBeCloseTo(edges.pageBottom, 0);
   expect(edges.head).toBeCloseTo(FRANK.top + 44, 0);
 });
+
+/*
+ * An iPhone's Home Screen app under either status-bar style its icon was added with (Frank, 2026-11-16: an icon added
+ * under the old `black-translucent` showed a band under the bar until it was removed and added again). iOS reads the
+ * style once, at Add to Home Screen, so both kinds of copy are about, and the frame sizes itself from the screen for
+ * both (src/mobile/frame-height.ts). Chromium stands in for iOS: the page is given Frank's screen, `navigator.standalone`
+ * (`ios=1`), the web view's size (the viewport) and the insets (CDP). WebKit, which the brief asked for, cannot start on
+ * the runners: the browser image lacks its system libraries (gstreamer, GTK 4 and about forty more; 2026-11-16).
+ */
+const CLOCK = FRANK.top;
+const SCREEN = { width: FRANK.width, height: FRANK.height };
+const HINT = "Re-add Player One to your Home Screen to get the latest look";
+
+async function openIphoneApp(page: Page, { webView, top, query = "page=accounts" }: { webView: number; top: number; query?: string }) {
+  await page.addInitScript((screen) => {
+    Object.defineProperty(window.screen, "width", { get: () => screen.width, configurable: true });
+    Object.defineProperty(window.screen, "height", { get: () => screen.height, configurable: true });
+  }, SCREEN);
+  await page.setViewportSize({ width: SCREEN.width, height: webView });
+  await setSafeAreaInsets(page, { top, bottom: FRANK.bottom });
+  await page.goto(`${GALLERY}?${query}&app=installed&ios=1`, { timeout: 120_000 });
+  await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
+}
+
+/** The frame's rows in the page's own coordinates, and what the frame's height came from. */
+async function frameRows(page: Page) {
+  const m = await measure(page);
+  const extra = await page.evaluate(() => ({
+    from: document.documentElement.getAttribute("data-phone-frame-height"),
+    rowTop: document.querySelector("[data-phone-top-row]")!.getBoundingClientRect().top,
+  }));
+  return { ...m, ...extra };
+}
+
+test("an icon added under default: the page starts below the clock's band and the bar ends at its foot", async ({ page }) => {
+  // iOS draws the clock's band itself and the web view starts under it: the screen less the band, no top inset.
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: 0 });
+  const m = await frameRows(page);
+  expect(m.from).toBe("viewport");
+  expect(m.frame!.top).toBeCloseTo(0, 0);
+  expect(m.frame!.bottom, "the frame ends at the web view's foot, the screen's").toBeCloseTo(SCREEN.height - CLOCK, 0);
+  expect(m.bar!.bottom).toBeCloseTo(SCREEN.height - CLOCK, 0);
+  expect(m.strip!.height, "no room of its own: the band above is iOS's").toBeCloseTo(0, 0);
+});
+
+test("an icon added under black-translucent: the page is drawn under the clock and the bar ends at the screen's foot", async ({ page }) => {
+  await openIphoneApp(page, { webView: SCREEN.height, top: CLOCK });
+  const m = await frameRows(page);
+  expect(m.from).toBe("screen");
+  expect(m.frame!.bottom).toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.height).toBeCloseTo(52 + FRANK.bottom, 0);
+  expect(m.strip!.height, "the clock's room").toBeCloseTo(CLOCK, 0);
+  expect(m.rowTop, "nothing of the top row under the clock").toBeGreaterThanOrEqual(CLOCK - 0.5);
+});
+
+test("an icon added under black-translucent whose viewport reads short by the clock's room: no band under the bar", async ({ page }) => {
+  // The band of Frank's screenshot: the page drawn from the screen's top, every viewport measure 59px short of the
+  // screen (innerHeight, 100dvh), so a frame of 100dvh stopped 59px above the screen's foot.
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: CLOCK });
+  const m = await frameRows(page);
+  expect(m.from).toBe("screen");
+  expect(m.frame!.bottom, "the frame reaches the screen's foot, past the short viewport").toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.bottom - m.labelBottom! - FRANK.bottom).toBeLessThanOrEqual(8.5);
+  expect(m.strip!.height).toBeCloseTo(CLOCK, 0);
+  expect(m.rowTop).toBeGreaterThanOrEqual(CLOCK - 0.5);
+});
+
+test("an icon added under black-translucent whose 100dvh alone reads short: the measure outranks the stylesheet", async ({ page }) => {
+  // 100dvh short of an innerHeight that reaches the foot (seen on iOS 26: "100dvh no longer covers the full screen").
+  await page.addInitScript((clock) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = `html:root { --phone-frame-height: calc(100dvh - ${clock}px); }`;
+      document.head.appendChild(style);
+    });
+  }, CLOCK);
+  await openIphoneApp(page, { webView: SCREEN.height, top: CLOCK });
+  const m = await frameRows(page);
+  expect(m.frame!.bottom).toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
+});
+
+test("the frame is measured again when the keyboard goes", async ({ page }) => {
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: CLOCK, query: "page=chat" });
+  await page.getByPlaceholder("Write to Mai...").focus();
+  await page.getByPlaceholder("Write to Mai...").blur();
+  await page.waitForTimeout(800);
+  const m = await frameRows(page);
+  expect(m.frame!.bottom).toBeCloseTo(SCREEN.height, 0);
+  expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
+});
+
+test("an icon added under the old style asks once to be added again, and a dismissal is kept on the device", async ({ page }) => {
+  await openIphoneApp(page, { webView: SCREEN.height, top: CLOCK });
+  const hint = page.getByText(HINT);
+  await expect(hint).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(hint).toBeHidden();
+  await page.reload();
+  await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
+  await page.waitForTimeout(2500);
+  await expect(page.getByText(HINT)).toHaveCount(0);
+});
+
+test("an icon added under default never asks", async ({ page }) => {
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: 0 });
+  await page.waitForTimeout(2500);
+  await expect(page.getByText(HINT)).toHaveCount(0);
+});
+
+/*
+ * A voice call's panel (Frank, 2026-11-16, from a call: "put the background into them, but leave the space free"): the
+ * page and the panel's ground run to the screen's foot under the home indicator, and the orb and its buttons stand
+ * clear of the home indicator's room.
+ */
+for (const phone of [FRANK, PHONES.find((entry) => entry.name === "iphone-se")!]) {
+  test(`${phone.label}: a voice call's ground reaches the screen's foot and its controls stand clear of the home indicator`, async ({ page }) => {
+    await open(page, phone, "page=chat&voice=1&app=installed");
+    const orb = page.locator("[data-voice-call-panel] [role='button']").first();
+    await expect(orb).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-phone-bar-row]")).toHaveAttribute("data-collapsed", "");
+    await page.waitForTimeout(500);
+    const m = await page.evaluate(() => {
+      const box = (el: Element | null) => (el ? el.getBoundingClientRect() : null);
+      const controls = [...document.querySelectorAll("[data-voice-call-panel] [role='button'], [data-voice-call-panel] button")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
+      return {
+        innerHeight: window.innerHeight,
+        innerWidth: window.innerWidth,
+        row: box(document.querySelector("[data-phone-bar-row]"))!.height,
+        page: box(document.querySelector("[data-phone-page]"))!.bottom,
+        panel: box(document.querySelector("[data-voice-call-panel]"))!,
+        controlsBottom: Math.max(...controls.map((r) => r.bottom)),
+      };
+    });
+    expect(m.row, "the bar's row gives up the home indicator's room").toBeCloseTo(0, 0);
+    expect(m.page, "the page, and the panel's ground in it, reach the screen's foot").toBeCloseTo(m.innerHeight, 0);
+    expect(m.panel.left).toBeCloseTo(0, 0);
+    expect(m.panel.right).toBeCloseTo(m.innerWidth, 0);
+    expect(m.controlsBottom, "the controls stand above the home indicator's room").toBeLessThanOrEqual(m.innerHeight - phone.bottom);
+  });
+}

@@ -17,6 +17,11 @@
  * - `ios=1`: the page reports `navigator.standalone`, as an app added to an iPhone's Home Screen does, so the rules
  *   for its status bar apply: the floor under the clock (lib/installed-app.ts).
  * - `scrolled=1`: the Accounts page starts scrolled, so its sticky header stands over the list.
+ * - `voice=1`: the open chat is in a voice call, its panel (the orb, over the stand-in gateway's call that never
+ *   connects) up and the bottom bar closed for it.
+ *
+ * The frame sizes itself from the screen as main.tsx has it (mobile/frame-height.ts): a spec gives the page an iPhone's
+ * screen and insets before it loads, for either status-bar style an icon was added under.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, useRef, type ReactNode } from "react";
@@ -39,6 +44,8 @@ import { agentsMonitor } from "../src/monitors/instances";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { INSTALLED_APP_CLASS, markStatusBar } from "../src/lib/installed-app";
+import { markPhoneFrameHeight } from "../src/mobile/frame-height";
+import { useGlobalVoiceSession } from "../src/contexts/VoiceSessionContext";
 import { AdminSidebarProvider } from "../src/contexts/AdminSidebarContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
@@ -66,8 +73,11 @@ const page: GalleryPage = PAGES.find((name) => name === params.get("page")) ?? "
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app") === "installed");
 if (params.get("ios") === "1") Object.defineProperty(window.navigator, "standalone", { value: true, configurable: true });
-// What the status bar asks of the page, as main.tsx marks it before the first render.
+// What the status bar asks of the page, and the frame's height from the screen, as main.tsx marks them before the
+// first render.
 markStatusBar();
+markPhoneFrameHeight();
+const voiceCall = params.get("voice") === "1";
 
 const ROUTES: Record<GalleryPage, string> = {
   new: "/",
@@ -84,6 +94,10 @@ const noop = () => {};
 /** The chat pages as ChatArtifactWorkspace mounts them: `compact` on a phone, the plain thread on a desktop. */
 function ChatStandIn({ fresh }: { fresh: boolean }) {
   const isMobile = useIsMobile();
+  const { voiceMode, onVoiceCall, onVoiceEnd } = useGlobalVoiceSession("gallery-chat");
+  useEffect(() => {
+    if (voiceCall) onVoiceCall();
+  }, [onVoiceCall]);
   const controls = useMemo(
     () => (fresh
       ? <NewChatControls agentId="main" />
@@ -100,6 +114,9 @@ function ChatStandIn({ fresh }: { fresh: boolean }) {
             centerOnEmpty={fresh && !isMobile}
             placeholder="Write to Mai..."
             agentName="main"
+            voiceMode={voiceMode}
+            onVoiceCall={onVoiceCall}
+            onVoiceEnd={onVoiceEnd}
             welcomeMessage={fresh ? (
               <div className="w-full px-3 pb-10 text-center" style={{ paddingTop: isMobile ? "15vh" : undefined }}>
                 <p

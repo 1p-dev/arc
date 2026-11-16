@@ -13,13 +13,13 @@
 
 /*
  * The frame's one height source (section 01, "one place reads the screen's size"): 100dvh, anchored at the top. In a
- * browser tab that is the visible area as the browser's bars come and go; in the installed app, the screen. Nothing
- * else on a phone reads the viewport's height for the shell, and the frame never reads html's: a page that stops
- * short of the screen's foot is one of the viewport measures being short, never the frame's own arithmetic.
+ * browser tab that is the visible area as the browser's bars come and go, and in an Android app the screen. Nothing
+ * else on a phone reads the viewport's height for the shell, and the frame never reads html's.
  *
- * If an installed app shows its page stopping short of the screen's foot (the Viewport card on Development Testing
- * reads the measures on the phone, phase 1), this is the one line that changes, to the measure that phone shows to
- * reach the foot, for example `100lvh` or `calc(100dvh + var(--safe-top))`, under `html.installed-app` alone.
+ * In an iPhone's Home Screen app it is the fallback until the screen is measured: mobile/frame-height.ts sets this
+ * property on <html> before the first render, from the screen itself when the page is drawn under the clock (an icon
+ * added under the old black-translucent style, where 100dvh read short by the clock's room and left a band under the
+ * bar: Frank, 2026-11-16) and from the larger viewport measure when the page starts below the clock's band (default).
  */
 :root {
   --phone-frame-height: 100dvh;
@@ -172,4 +172,19 @@ html[data-phone-shell]:has(.phone-frame [data-page-shell-sticky-header]) {
   .phone-frame__bar {
     transition: none;
   }
+}
+
+/*
+ * A voice call's panel on a phone (the orb, its mute and end buttons and the swarm behind them, Thread.tsx): its
+ * ground runs to the screen's foot under the home indicator, and its controls stand clear of it (Frank, 2026-11-16:
+ * "put the background into them, but leave the space free"). While it is up the bar's row, closed for the call, gives
+ * up the home indicator's room too, so the page reaches the frame's foot and nothing cuts the orb's glow at the room's
+ * edge; the panel keeps the room under its controls itself, with 4px more for the orb swelling with the voice.
+ */
+.phone-frame:has([data-voice-call-panel]) .phone-frame__bar[data-collapsed] {
+  height: 0;
+}
+
+.phone-frame [data-voice-call-panel] {
+  bottom: calc(var(--safe-bottom) + 4px);
 }

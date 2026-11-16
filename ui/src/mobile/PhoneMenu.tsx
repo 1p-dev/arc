@@ -95,7 +95,7 @@ export default function PhoneMenu({
           // The phone's room: the clock's above the title row and a sideways
           // phone's at the left; the sheet keeps the home indicator's under
           // the foot itself (ui/sheet.tsx).
-          className="top-0 flex h-dvh w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
+          className="top-0 flex h-full w-[90vw] max-w-none flex-col gap-0 overflow-hidden overscroll-contain border-r-0 bg-sidebar p-0 pl-safe-left pt-safe-top text-sidebar-foreground shadow-[6px_0_18px_-10px_hsl(var(--gray-900)/0.18)] sm:max-w-none [&>button]:hidden"
           style={closeSwipe.style}
           onEscapeKeyDown={keepEscapeForTheSearch}
           onCloseAutoFocus={(event) => {

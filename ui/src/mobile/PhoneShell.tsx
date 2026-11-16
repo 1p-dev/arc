@@ -14,6 +14,7 @@ import BottomBar from "./BottomBar";
 import { PhoneFrame } from "./PhoneFrame";
 import PhoneMenu from "./PhoneMenu";
 import { TopRow } from "./TopRow";
+import { useReAddHint } from "./useReAddHint";
 
 export interface PhoneShellProps {
   /** The status corner (ShellCorner), or null where there is none (Admin, offline reading). */
@@ -46,6 +47,8 @@ export default function PhoneShell({ corner, banner = null, children }: PhoneShe
   // (usePhoneShellRow).
   const topRow = usePhoneShellRow();
   const assistAvailable = usePhoneAssistAvailable();
+  // An iPhone app added under the old status-bar style asks once to be added again (useReAddHint).
+  useReAddHint();
   const [laneSlot, setLaneSlot] = useState<HTMLDivElement | null>(null);
 
   // The Menu is tied to the route it was opened on. Navigation closes it in the same render, including browser
