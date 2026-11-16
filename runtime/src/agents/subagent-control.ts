@@ -258,6 +258,14 @@ export function listControlledSpawnedSessions(params: {
     if (!entry?.sessionId) {
       continue;
     }
+    // The forward index is a list the spawn appended to, not proof: a child a
+    // move gave another manager may still be in it, and the view this builds
+    // is owned by the controller outright. A child that reports to another
+    // session (`leadKeyOf`) is not this one's.
+    const lead = leadKeyOf(entry);
+    if (lead && lead.toLowerCase() !== params.controllerSessionKey.trim().toLowerCase()) {
+      continue;
+    }
     views.push(
       buildSpawnedSessionRunView({
         childSessionKey,

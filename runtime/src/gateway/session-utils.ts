@@ -1298,7 +1298,13 @@ function* traverseSessionGroup(
     if (entry && Array.isArray(entry.childSessionKeys)) {
       for (const childKey of entry.childSessionKeys) {
         if (typeof childKey === "string" && childKey.trim()) {
-          childKeys.add(resolveSessionStoreKey({ cfg, sessionKey: childKey }));
+          const resolved = resolveSessionStoreKey({ cfg, sessionKey: childKey });
+          // A child a move gave another manager may still be in this list: it
+          // is in that manager's tree now, and goes with it, not with this one.
+          const lead = leadKeyOf(getEntry(resolved));
+          if (!lead || resolveSessionStoreKey({ cfg, sessionKey: lead }) === key) {
+            childKeys.add(resolved);
+          }
         }
       }
     }

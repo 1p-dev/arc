@@ -142,6 +142,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // The runtime's own notice, like `worker-cancelled`, and written the same
   // way: it never starts a turn. Hidden from the chat; runtime-written only.
   "worker-resumed",
+  // A manager moved this session to another manager (arc, `sessions/arc-move.ts`):
+  // who it reports to now, its division and role, and that its task, pins and
+  // todos stay. Queued behind a running turn, so it is read at the session's
+  // next model call, as `manager-stop` is. The runtime's own notice, keeping
+  // the "[System message]" label. Never starts a turn. Runtime-written only.
+  "arc-moved",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -339,6 +345,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "worker-cancelled",
   // Says that stop is over and the task tools work again; only the job resume writes it.
   "worker-resumed",
+  // Names the session's new manager; a forged one would send its work to a stranger.
+  "arc-moved",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -599,6 +607,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "manager-stop": "omit", // about this session's work, not the world; the stop's record is the session row
   "worker-cancelled": "omit", // the stop order; the record is the worker ledger's row
   "worker-resumed": "omit", // the end of that stop; the record is the same row
+  "arc-moved": "omit", // about this session's place; the record is its row
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

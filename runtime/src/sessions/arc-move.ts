@@ -1,0 +1,175 @@
+import type { SessionEntry } from "../config/sessions/types.js";
+import { decideArcStartTeam, type ArcTeamFields } from "./arc-team.js";
+import { leadKeyOf, MAX_LINEAGE_DEPTH } from "./session-lineage.js";
+import { isManagerRole } from "./session-role.js";
+
+/**
+ * Moving a running session to another manager (arc: re-organising,
+ * private-repo/1p/plans/arc/sections/02-the-tree.md). The pure rule: who may
+ * move whom, and where the session lands. The store module
+ * (`arc-move-store.ts`) reads the facts, asks this, and writes the answer.
+ *
+ * A session's place is one stored field, `reportsTo`, read by `leadKeyOf`, so
+ * a move is one write on one row; the depth and root below it follow, and
+ * nothing else about the session changes: its task, pins, todos, timers and
+ * locks stay. `spawnedBy` keeps who started it.
+ *
+ * Authority is position, proven by the stored links and nothing else: the
+ * caller must be strictly above the session, and the new manager must be the
+ * caller or below it, so the move stays inside the caller's own branch. The
+ * caller must be a manager, or the top chat that has nothing above it, on a
+ * turn from inside this installation with the reach that sees below
+ * (`agents/tools/inside-turn.ts`). The operator's own adopting of a chat that
+ * has no manager is the gateway's `arc.move`, not this.
+ */
+
+/** Why a move was refused, as the tool reports it. */
+export type ArcMoveRefusalStatus =
+  | "forbidden"
+  | "not_manager"
+  | "not_below"
+  | "target_not_below"
+  | "cycle"
+  | "too_deep"
+  | "other_project"
+  | "unknown_session"
+  | "division_refused"
+  | "conflict";
+
+export type ArcMoveRefusal = { ok: false; status: ArcMoveRefusalStatus; error: string };
+
+export type ArcMoveRow = Pick<
+  ArcTeamFields,
+  "reportsTo" | "spawnedBy" | "parentSessionKey" | "label" | "arcTeam" | "role" | "arcTeamsLed"
+>;
+
+/** The facts a move is decided on, read by the caller under the move queue. */
+export type ArcMoveFacts = {
+  callerKey: string;
+  caller: ArcMoveRow | undefined;
+  /** Why the caller's turn may not move anything, when it may not (`readInsideTurnRefusal`). */
+  turnRefusal?: string;
+  sessionKey: string;
+  session: ArcMoveRow | undefined;
+  underKey: string;
+  under: ArcMoveRow | undefined;
+  /** Is `ancestorKey` strictly above `sessionKey` by the stored links? */
+  isAbove: (ancestorKey: string, sessionKey: string) => boolean;
+  /** Levels from the top of the tree to the new manager, by the stored links. */
+  underDepth: number;
+  /** The most levels below the session, so the whole branch fits after the move. */
+  branchHeight: number;
+  /** The project each sits in, when the catalogue knows it. */
+  sessionProject?: string;
+  underProject?: string;
+  /** A sandboxed session or a chat another instance opened, which manages nothing of the operator's. */
+  underClosed?: string;
+  /** The division and role the move names. */
+  arcDivision?: string;
+  role?: string;
+};
+
+/** Where the session goes, as the store module writes it. */
+export type ArcMovePlan = {
+  sessionKey: string;
+  from: { manager: string | null; division: string | null };
+  to: { manager: string; division: string | null };
+  role?: string;
+  /** The session's depth after the move; the branch below it follows. */
+  depth: number;
+  /** A division the new manager comes to lead by this move. */
+  founds?: string;
+};
+
+function refuse(status: ArcMoveRefusalStatus, error: string): ArcMoveRefusal {
+  return { ok: false, status, error };
+}
+
+function nameOf(key: string, row: ArcMoveRow | undefined): string {
+  const label = row?.label?.trim();
+  return label ? `"${label}"` : key;
+}
+
+export function decideArcMove(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | ArcMoveRefusal {
+  const { callerKey, caller, sessionKey, session, underKey, under } = facts;
+  if (facts.turnRefusal) {
+    return refuse("forbidden", facts.turnRefusal);
+  }
+  if (!session) {
+    return refuse("unknown_session", `No session ${sessionKey} is here to move.`);
+  }
+  if (!under) {
+    return refuse("unknown_session", `No session ${underKey} is here to move it under.`);
+  }
+  if (!isManagerRole(caller?.role) && leadKeyOf(caller) !== null) {
+    return refuse("not_manager", "Only a manager, or the top chat of the arc, moves a session. Ask your manager.");
+  }
+  if (!facts.isAbove(callerKey, sessionKey)) {
+    // By key only: a label is the row's own, and the caller may not be shown it.
+    return refuse("not_below", `${sessionKey} is not below you, so you cannot move it.`);
+  }
+  if (underKey !== callerKey && !facts.isAbove(callerKey, underKey)) {
+    return refuse(
+      "target_not_below",
+      `${underKey} is neither you nor below you: a session moves only within your own branch.`,
+    );
+  }
+  if (underKey === sessionKey || facts.isAbove(sessionKey, underKey)) {
+    return refuse(
+      "cycle",
+      `${nameOf(underKey, under)} is ${underKey === sessionKey ? "the session itself" : "below the session"}, so the move would make a loop.`,
+    );
+  }
+  if (facts.underClosed) {
+    return refuse("forbidden", facts.underClosed);
+  }
+  if (facts.sessionProject && facts.underProject && facts.sessionProject !== facts.underProject) {
+    return refuse("other_project", "A session moves only within its own project.");
+  }
+  const depth = facts.underDepth + 1;
+  if (depth + facts.branchHeight > MAX_LINEAGE_DEPTH) {
+    return refuse(
+      "too_deep",
+      `The branch would reach ${depth + facts.branchHeight} levels below the top, past the ${MAX_LINEAGE_DEPTH} an arc holds. Move it higher up, or flatten the branch first.`,
+    );
+  }
+  if (facts.arcDivision && session.arcTeamsLed?.includes(facts.arcDivision)) {
+    return refuse(
+      "division_refused",
+      `${nameOf(sessionKey, session)} leads ${facts.arcDivision}, so it cannot also be a member of it. Leave arcDivision out to join the division of the session it goes under.`,
+    );
+  }
+  // The division and role follow the start rules, as if the session were
+  // started under its new manager now: a named division, else the one that
+  // manager leads, else its own; founding only by a manager or the top chat.
+  const placed = decideArcStartTeam({
+    ...(facts.arcDivision ? { team: facts.arcDivision } : {}),
+    ...((facts.role ?? session.role) ? { role: facts.role ?? session.role } : {}),
+    manager: under,
+  });
+  if (!placed.ok) {
+    return refuse("division_refused", placed.message.replace(/ No session was created\.$/, " Nothing was moved."));
+  }
+  return {
+    ok: true,
+    plan: {
+      sessionKey,
+      from: { manager: leadKeyOf(session), division: session.arcTeam ?? null },
+      to: { manager: underKey, division: placed.value.team ?? null },
+      ...(placed.value.role ? { role: placed.value.role } : {}),
+      depth,
+      ...(placed.value.founds && placed.value.team ? { founds: placed.value.team } : {}),
+    },
+  };
+}
+
+/** The fields the move writes on the moved row, for its partial update. */
+export function movedRowPatch(plan: ArcMovePlan, rootKey: string): Partial<SessionEntry> {
+  return {
+    reportsTo: plan.to.manager,
+    arcTeam: plan.to.division ?? undefined,
+    role: plan.role,
+    spawnDepth: plan.depth,
+    rootSessionKey: rootKey,
+  };
+}

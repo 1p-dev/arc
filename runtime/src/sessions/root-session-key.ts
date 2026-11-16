@@ -14,7 +14,7 @@ import { leadKeyOf } from "./session-lineage.js";
  *
  * Ordinary chats cost nothing: they are their own root and never touch the
  * store. Sub-agents pay one point query per hop, once, and the answer is cached
- * because parentage never changes. Anything unresolvable is its own root, so a
+ * until a move changes a place (`forgetRootSessionKeys`). Anything unresolvable is its own root, so a
  * missing or unwritten store entry narrows sharing rather than widening it.
  */
 
@@ -42,6 +42,11 @@ function readLineage(sessionKey: string): RowLineage {
     // An unavailable store means unknown parentage, never a wrong one.
     return {};
   }
+}
+
+/** A move changed who a session reports to: every cached root may be stale. */
+export function forgetRootSessionKeys(): void {
+  rootBySessionKey.clear();
 }
 
 export function resolveRootSessionKey(sessionKey: string | undefined | null): string | undefined {

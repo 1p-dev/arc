@@ -1,0 +1,179 @@
+import { loadConfig } from "../../config/config.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { rebindHarnessSessionCredential } from "../../mcp-server/harness-session/credential.js";
+import { moveArcSession, runArcMoveSerially } from "../../sessions/arc-move-store.js";
+import type { ArcMovePlan } from "../../sessions/arc-move.js";
+import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
+import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
+import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
+import { isSubagentSessionRunActive, repointSubagentRunsToManager } from "../subagent-registry.js";
+import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "../tools/inside-turn.js";
+import type { AgentChatRuntimeOptions } from "./target.js";
+
+/**
+ * `teammate action=move`: a manager moves a running session below it to
+ * another manager in its branch (arc: re-organising). The rule is
+ * `sessions/arc-move.ts` and the writes `sessions/arc-move-store.ts`; this is
+ * the tool's side: who is asking, which sessions the arguments name, and what
+ * follows the write outside the session store. The registry's runs go to the
+ * new manager, a coding harness's credential is minted again for it, and the
+ * session is told in one `arc-moved` entry, read at its next model call.
+ * Nothing else changes: a running turn runs on, and its task, pins, todos,
+ * timers, locks and any halt stay. The new manager's message lifts a halt.
+ */
+
+export type TeammateMoveResult =
+  | {
+      status: "moved";
+      sessionKey: string;
+      from: { manager: string | null; division: string | null };
+      to: { manager: string; division: string | null };
+      below: number;
+      running: boolean;
+    }
+  | { status: string; error: string };
+
+function argument(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+type Named = { ok: true; key: string } | { ok: false; status: string; error: string };
+
+/**
+ * A session the arguments name: a key (it has a colon), as stored, or a label
+ * in the caller's own branch, which only one session there may hold. A key no
+ * row has is kept as given, so the rule can say why it refuses.
+ */
+function resolveNamed(callerKey: string, named: string): Named {
+  if (named.includes(":")) {
+    const row = loadSessionEntry(named);
+    return { ok: true, key: row.entry ? row.canonicalKey : named };
+  }
+  const matches: string[] = [];
+  for (const page of listEverySessionBelow({ sessionKey: callerKey, maxDepth: MAX_SUBTREE_DEPTH })) {
+    matches.push(...page.filter((node) => node.label === named).map((node) => node.key));
+  }
+  if (matches.length === 1) {
+    return { ok: true, key: matches[0] };
+  }
+  return matches.length === 0
+    ? { ok: false, status: "unknown_session", error: `No session labelled "${named}" is below you.` }
+    : {
+        ok: false,
+        status: "ambiguous_label",
+        error: `More than one session below you is labelled "${named}" (${matches.join(", ")}); name it by sessionKey.`,
+      };
+}
+
+/** A session that may not manage one of the operator's: a sandboxed one, or a chat another instance opened. */
+function closedManager(underKey: string, options: AgentChatRuntimeOptions): string | undefined {
+  if (isA2aSessionKeyShape(underKey)) {
+    return "A chat another instance opened cannot manage a session of yours.";
+  }
+  const cfg = options.config ?? options.loadConfig?.() ?? loadConfig();
+  if (resolveSandboxRuntimeStatus({ cfg, sessionKey: underKey }).sandboxed) {
+    return "A sandboxed session cannot manage a session that runs outside its sandbox.";
+  }
+  return undefined;
+}
+
+function turnRefusalOf(callerKey: string, options: AgentChatRuntimeOptions): string | undefined {
+  const refusal = readInsideTurnRefusal({
+    sessionKey: callerKey,
+    sandboxed: options.sandboxed,
+    runId: options.runId,
+    senderIsOwner: options.senderIsOwner,
+    ownerAuthoritySource: options.ownerAuthoritySource,
+  });
+  if (refusal === "reach") {
+    return "This turn cannot move a session: it runs sandboxed, for another instance, or without its run's facts.";
+  }
+  if (refusal === "outside") {
+    return `${OUTSIDE_TURN_WHO}, so it cannot move a session. ${INSIDE_TURN_WHO}`;
+  }
+  return undefined;
+}
+
+/** What the moved session is told, in one entry. */
+function movedNoticeText(plan: ArcMovePlan, managerLabel: string | undefined): string {
+  const manager = managerLabel ? `"${managerLabel}" (${plan.to.manager})` : plan.to.manager;
+  const division = plan.to.division ? `, in the division ${plan.to.division}` : "";
+  const role = plan.role ? `, as ${plan.role}` : "";
+  return (
+    `You were moved: you now report to ${manager}${division}${role}. ` +
+    "Send your results, blurbs and questions there from now on, and take your direction from it. " +
+    "Your task, pins and todos are as they were."
+  );
+}
+
+export async function runTeammateMove(
+  input: Record<string, unknown>,
+  options: AgentChatRuntimeOptions,
+  /** The tool call's own key, so a retried call writes its notice once. */
+  idempotencyKey: string,
+): Promise<TeammateMoveResult> {
+  const callerKey = argument(options.agentSessionKey);
+  if (!callerKey) {
+    return { status: "forbidden", error: "move is called from a session, and this call has none." };
+  }
+  const turnRefusal = turnRefusalOf(callerKey, options);
+  if (turnRefusal) {
+    return { status: "forbidden", error: turnRefusal };
+  }
+  const named = argument(input.sessionKey) ?? argument(input.label);
+  if (!named) {
+    return { status: "error", error: "move needs the session to move, by sessionKey or label." };
+  }
+  const session = resolveNamed(callerKey, named);
+  const underNamed = argument(input.under);
+  const under: Named = underNamed ? resolveNamed(callerKey, underNamed) : { ok: true, key: callerKey };
+  if (!session.ok) {
+    return { status: session.status, error: session.error };
+  }
+  if (!under.ok) {
+    return { status: under.status, error: under.error };
+  }
+  const sessionKey = session.key;
+  const underKey = under.key;
+  const arcDivision = argument(input.arcDivision);
+  const role = argument(input.role);
+  return await runArcMoveSerially(async () => {
+    const underClosed = closedManager(underKey, options);
+    const moved = await moveArcSession({
+      callerKey,
+      sessionKey,
+      underKey,
+      ...(underClosed ? { underClosed } : {}),
+      ...(arcDivision ? { arcDivision } : {}),
+      ...(role ? { role } : {}),
+    });
+    if (!moved.ok) {
+      return { status: moved.status, error: moved.error };
+    }
+    const { plan, below } = moved.done;
+    const placeChanged = plan.from.manager !== plan.to.manager || plan.from.division !== plan.to.division;
+    repointSubagentRunsToManager(sessionKey, underKey);
+    rebindHarnessSessionCredential(sessionKey, underKey);
+    const entry = loadSessionEntry(sessionKey).entry;
+    if (placeChanged) {
+      await appendSystemEntryInSessionLane({
+        sessionKey,
+        type: "arc-moved",
+        text: movedNoticeText(plan, loadSessionEntry(underKey).entry?.label?.trim() || undefined),
+        idempotencyKey: `arc-moved:${idempotencyKey}`,
+      });
+    }
+    return {
+      status: "moved",
+      sessionKey,
+      from: plan.from,
+      to: plan.to,
+      below: below.length,
+      running: Boolean(
+        (entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)) || isSubagentSessionRunActive(sessionKey),
+      ),
+    };
+  });
+}

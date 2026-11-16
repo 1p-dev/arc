@@ -1691,6 +1691,41 @@ export function getSubagentRunRelationshipIndex(): {
   };
 }
 
+/**
+ * Give a moved session's runs to its new manager (arc: `sessions/arc-move.ts`).
+ * The controller may steer and stop the run, and the requester is whom its
+ * result goes to, so both follow the move: the old manager's kill, steer and
+ * cascade no longer reach it, and its result goes up to the new one. The
+ * delivery context captured at the spawn was the old manager's, so it is
+ * dropped and the result is delivered as the new manager's own session reads.
+ * Answers how many runs changed.
+ */
+export function repointSubagentRunsToManager(childSessionKey: string, managerSessionKey: string): number {
+  const child = childSessionKey.trim();
+  const manager = managerSessionKey.trim();
+  if (!child || !manager) {
+    return 0;
+  }
+  let changed = 0;
+  for (const entry of subagentRuns.values()) {
+    if (entry.childSessionKey !== child) {
+      continue;
+    }
+    if (entry.controllerSessionKey === manager && entry.requesterSessionKey === manager) {
+      continue;
+    }
+    entry.controllerSessionKey = manager;
+    entry.requesterSessionKey = manager;
+    entry.requesterDisplayKey = manager;
+    entry.requesterOrigin = undefined;
+    changed += 1;
+  }
+  if (changed > 0) {
+    persistSubagentRuns();
+  }
+  return changed;
+}
+
 /** Permanently remove historical/runtime registry rows for a deleted child chat. */
 export function purgeSubagentRunsForSession(childSessionKeyValue: string): number {
   const childSessionKey = childSessionKeyValue.trim();

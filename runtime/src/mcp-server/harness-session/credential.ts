@@ -140,6 +140,31 @@ export function ensureHarnessSessionCredential(input: {
   return { credentialId: entry.credentialId, minted: true };
 }
 
+/**
+ * A moved harness session answers to its new manager, and its credential
+ * speaks for the session it was minted with, so the move mints one bound to
+ * the new manager in the same step (the old one is revoked). A session that
+ * holds no credential is left with none: its next turn connects it as usual
+ * (`acp/control-plane/harness-mcp.ts`). Answers the new credential's id.
+ */
+export function rebindHarnessSessionCredential(
+  sessionKey: string,
+  starterSessionKey: string,
+  now: number = Date.now(),
+): string | undefined {
+  const current = registry.bySession.get(sessionSlot(sessionKey));
+  if (!current) {
+    return undefined;
+  }
+  return ensureHarnessSessionCredential({
+    sessionKey: current.sessionKey,
+    starterSessionKey,
+    agent: current.agent,
+    url: current.url,
+    now,
+  }).credentialId;
+}
+
 /** Revokes the session's credential, if it has one. Answers the revoked credential's id. */
 export function revokeHarnessSessionCredential(sessionKey: string, now: number = Date.now()): string | undefined {
   const entry = registry.bySession.get(sessionSlot(sessionKey));

@@ -1,0 +1,319 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
+import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import { clearConfigCache, loadConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { liftsHalt } from "../../gateway/session-lifecycle-state.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  resolveHarnessSessionToken,
+} from "../../mcp-server/harness-session/credential.js";
+import { isSessionAncestor, listSessionsBelow } from "../../sessions/session-subtree.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
+import {
+  killAllControlledSubagentRuns,
+  killControlledSubagentRun,
+  listControlledSubagentRunsAndSessions,
+  resolveSubagentController,
+  steerControlledSubagentRun,
+} from "../subagent-control.js";
+import {
+  addSubagentRunForTests,
+  getSubagentRunByChildSessionKey,
+  resetSubagentRegistryForTests,
+} from "../subagent-registry.js";
+import type { SubagentRunRecord } from "../subagent-registry.types.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+
+/**
+ * `teammate action=move` on the real path: the session store's rows, the
+ * catalogue's projection, the run registry and the authority checks that read
+ * them, with only the transcript notice stood in for. After a move the session
+ * is under its new manager for everything that asks, and the old manager
+ * reaches it by no road: kill, steer, halt and halt-lift all miss.
+ *
+ *   TOP > A (div-a) > WORKER > HELPER
+ *   TOP > B (div-b)
+ */
+
+const notices: Array<{ sessionKey: string; type: string; text: string }> = [];
+vi.mock("../../gateway/system-entry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/system-entry.js")>()),
+  appendSystemEntryInSessionLane: async (params: { sessionKey: string; type: string; text: string }) => {
+    notices.push({ sessionKey: params.sessionKey, type: params.type, text: params.text });
+    return { ok: true };
+  },
+}));
+
+const { runTeammateMove } = await import("./teammate-move.js");
+
+const TOP = "agent:main:main";
+const A = "agent:main:subagent:manager-a";
+const B = "agent:main:subagent:manager-b";
+const WORKER = "agent:main:subagent:worker";
+const HELPER = "agent:main:subagent:helper";
+
+const ROWS: Record<string, Partial<SessionEntry>> = {
+  [TOP]: { arcTeamsLed: ["div-top"] },
+  [A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-a"], label: "a", spawnDepth: 1 },
+  [B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-b"], label: "b", spawnDepth: 1 },
+  [WORKER]: { spawnedBy: A, role: "worker", arcTeam: "div-a", label: "w", spawnDepth: 2 },
+  [HELPER]: { spawnedBy: WORKER, spawnDepth: 3 },
+};
+
+let tempRoot = "";
+let previousStateDir: string | undefined;
+const runIds: string[] = [];
+
+function storePath(): string {
+  return path.join(tempRoot, "state", "agents", "main", "sessions", "sessions.json");
+}
+
+function row(key: string): SessionEntry | undefined {
+  return loadSessionEntry(key).entry;
+}
+
+function activeHandle() {
+  return {
+    queueMessage: async () => {},
+    steerCustom: (message: unknown) => message as object,
+    steerMessage: (message: unknown) => message as object,
+    isStreaming: () => true,
+    isCompacting: () => false,
+    abort: () => {},
+  } as Parameters<typeof setActiveEmbeddedRun>[1];
+}
+
+beforeEach(async () => {
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-teammate-move-"));
+  const stateDir = path.join(tempRoot, "state");
+  fs.mkdirSync(path.dirname(storePath()), { recursive: true });
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+  clearConfigCache();
+  resetSubagentRegistryForTests({ persist: false });
+  runsTesting.resetActiveEmbeddedRuns();
+  resetHarnessSessionCredentialsForTests();
+  notices.length = 0;
+  for (const [key, fields] of Object.entries(ROWS)) {
+    const reportsTo = fields.spawnedBy;
+    await SessionStore.upsert(storePath(), key, {
+      sessionId: `sid-${key}`,
+      updatedAt: 1,
+      ...fields,
+      ...(reportsTo ? { reportsTo, rootSessionKey: TOP } : {}),
+    } as SessionEntry);
+    sessionIndexSetLineage(key, { leadKey: reportsTo ?? null, rootKey: TOP, depth: fields.spawnDepth ?? 0 });
+  }
+  // The worker is mid-run, started by A through the registry.
+  addSubagentRunForTests({
+    runId: "run-worker",
+    childSessionKey: WORKER,
+    controllerSessionKey: A,
+    requesterSessionKey: A,
+    requesterDisplayKey: A,
+    task: "the worker's task",
+    cleanup: "keep",
+    createdAt: 1,
+    startedAt: 1,
+  } as SubagentRunRecord);
+  setActiveEmbeddedRun(`sid-${WORKER}`, activeHandle(), WORKER, "main");
+});
+
+afterEach(() => {
+  for (const runId of runIds.splice(0)) {
+    clearAgentRunContext(runId);
+  }
+  resetRunTurnOriginsForTest();
+  runsTesting.resetActiveEmbeddedRuns();
+  resetSubagentRegistryForTests({ persist: false });
+  resetHarnessSessionCredentialsForTests();
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
+  clearConfigCache();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+type Turn = { sandboxed?: boolean; withRun?: boolean; peer?: boolean };
+
+/** `teammate action=move` as `as` would call it, on an operator's turn unless a case says otherwise. */
+async function move(as: string, args: Record<string, unknown>, turn: Turn = {}) {
+  const runId = `run-${runIds.length}-${Math.random().toString(16).slice(2)}`;
+  runIds.push(runId);
+  const provenance = turn.peer ? ({ kind: "remote_peer" } as const) : undefined;
+  registerAgentRunContext(runId, { sessionKey: as, ...(provenance ? { inputProvenance: provenance } : {}) });
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({ sessionKey: as, senderIsOwner: !turn.peer, ownerAuthoritySource: "connection" }),
+  );
+  return (await runTeammateMove(
+    { action: "move", ...args },
+    {
+      agentSessionKey: as,
+      sandboxed: turn.sandboxed ?? false,
+      ...(turn.withRun === false ? {} : { runId }),
+      senderIsOwner: !turn.peer,
+      ownerAuthoritySource: "connection",
+    },
+    `call-${runId}`,
+  )) as Record<string, unknown>;
+}
+
+describe("teammate action=move", () => {
+  it("moves a running worker under another manager, with its branch, and tells it once", async () => {
+    const result = await move(TOP, { label: "w", under: "b" });
+    expect(result).toEqual({
+      status: "moved",
+      sessionKey: WORKER,
+      from: { manager: A, division: "div-a" },
+      to: { manager: B, division: "div-b" },
+      below: 1,
+      running: true,
+    });
+    // The place, in one row; who started it stays as history.
+    expect(row(WORKER)).toMatchObject({ reportsTo: B, spawnedBy: A, arcTeam: "div-b", role: "worker", spawnDepth: 2 });
+    expect(row(HELPER)).toMatchObject({ spawnedBy: WORKER, spawnDepth: 3, rootSessionKey: TOP });
+    // Everything that asks who is above follows it.
+    expect(isSessionAncestor({ ancestorKey: B, sessionKey: WORKER })).toBe(true);
+    expect(isSessionAncestor({ ancestorKey: B, sessionKey: HELPER })).toBe(true);
+    expect(isSessionAncestor({ ancestorKey: A, sessionKey: WORKER })).toBe(false);
+    expect(listSessionsBelow({ sessionKey: B }).nodes.map((node) => node.key)).toEqual([WORKER]);
+    expect(listSessionsBelow({ sessionKey: A }).nodes.map((node) => node.key)).toEqual([]);
+    expect(getSubagentRunByChildSessionKey(WORKER)).toMatchObject({ controllerSessionKey: B, requesterSessionKey: B });
+    expect(row(A)?.childSessionKeys ?? []).not.toContain(WORKER);
+    expect(row(B)?.childSessionKeys).toContain(WORKER);
+    expect(notices).toEqual([
+      { sessionKey: WORKER, type: "arc-moved", text: expect.stringContaining(`"b" (${B}), in the division div-b`) },
+    ]);
+  });
+
+  it("keeps the new place when the run that was going during the move ends with its old snapshot", async () => {
+    const stale = row(WORKER)!;
+    await move(TOP, { sessionKey: WORKER, under: B });
+    await upsertSessionStoreEntry({
+      storePath: storePath(),
+      sessionKey: WORKER,
+      entry: { ...stale, updatedAt: 99, status: "done" },
+      preserveLoadState: true,
+    });
+    expect(row(WORKER)).toMatchObject({ reportsTo: B, arcTeam: "div-b", spawnDepth: 2, status: "done" });
+  });
+
+  it("leaves the old manager no road: kill, steer, halt and halt-lift all miss, and the new one has each", async () => {
+    await SessionStore.update(storePath(), WORKER, async () => ({ haltedAt: 5, haltedBy: TOP }));
+    await move(TOP, { sessionKey: WORKER, under: B });
+    const cfg = loadConfig();
+    const controllerOf = (key: string) =>
+      resolveSubagentController({ cfg, agentSessionKey: key, reach: "descendants" });
+    const run = getSubagentRunByChildSessionKey(WORKER)!;
+
+    expect((await killControlledSubagentRun({ cfg, controller: controllerOf(A), entry: run })).status).toBe(
+      "forbidden",
+    );
+    const steered = await steerControlledSubagentRun({ cfg, controller: controllerOf(A), entry: run, message: "stop" });
+    expect(steered.status).toBe("forbidden");
+    const halt = await killAllControlledSubagentRuns({
+      cfg,
+      controller: controllerOf(A),
+      runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: A }),
+    });
+    expect(halt.killed).toBe(0);
+    expect(row(WORKER)?.haltedBy).toBe(TOP);
+    expect(liftsHalt({ entry: row(WORKER), from: { sessionKey: A }, senderHalted: false })).toBe(false);
+    expect(liftsHalt({ entry: row(WORKER), from: { sessionKey: B }, senderHalted: false })).toBe(true);
+    expect((await killControlledSubagentRun({ cfg, controller: controllerOf(B), entry: run })).status).toBe("ok");
+  });
+
+  // A teammate has no registry run: its manager reaches it through its own
+  // forward list (childSessionKeys), which a stale snapshot can put back.
+  it("gives the old manager no road through its forward list either", async () => {
+    const TEAMMATE = "agent:main:subagent:teammate";
+    await SessionStore.upsert(storePath(), TEAMMATE, {
+      sessionId: "sid-teammate",
+      updatedAt: 1,
+      spawnedBy: A,
+      reportsTo: A,
+      spawnDepth: 2,
+      rootSessionKey: TOP,
+    } as SessionEntry);
+    sessionIndexSetLineage(TEAMMATE, { leadKey: A, rootKey: TOP, depth: 2 });
+    await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [TEAMMATE] }));
+    setActiveEmbeddedRun("sid-teammate", activeHandle(), TEAMMATE, "main");
+    await move(TOP, { sessionKey: TEAMMATE, under: B });
+    await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [TEAMMATE] }));
+    const cfg = loadConfig();
+    const keysOf = (key: string) =>
+      listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: key }).map((run) => run.childSessionKey);
+    expect(keysOf(A)).not.toContain(TEAMMATE);
+    expect(keysOf(B)).toContain(TEAMMATE);
+  });
+
+  it("mints a moved harness's credential again, for its new manager", async () => {
+    ensureHarnessSessionCredential({ sessionKey: WORKER, starterSessionKey: A, agent: "claude", url: "http://mcp" });
+    const before = readHarnessSessionMcpAccess(WORKER)!.token;
+    await move(TOP, { sessionKey: WORKER, under: B });
+    expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
+    const after = resolveHarnessSessionToken(readHarnessSessionMcpAccess(WORKER)!.token);
+    expect(after).toMatchObject({ kind: "live", principal: { starterSessionKey: B, agent: "claude" } });
+  });
+
+  it("runs two moves that would make a loop one after the other: the second is refused", async () => {
+    const [first, second] = await Promise.all([
+      move(TOP, { sessionKey: A, under: B }),
+      move(TOP, { sessionKey: B, under: A }),
+    ]);
+    expect(first.status).toBe("moved");
+    expect(second.status).toBe("cycle");
+    expect(row(B)?.reportsTo).toBe(TOP);
+  });
+
+  describe("hostile callers", () => {
+    it.each([
+      ["a sandboxed turn", { sandboxed: true }],
+      ["a turn a remote peer started", { peer: true }],
+      ["a tool call with no run, as /tools/invoke makes", { withRun: false }],
+    ] as const)("refuses %s, and moves nothing", async (_name, turn) => {
+      const result = await move(TOP, { sessionKey: WORKER, under: B }, turn);
+      expect(result.status).toBe("forbidden");
+      expect(row(WORKER)?.reportsTo).toBe(A);
+    });
+
+    it("refuses a worker, a sibling manager and a move of the top chat", async () => {
+      expect((await move(WORKER, { sessionKey: HELPER, under: WORKER })).status).toBe("not_manager");
+      expect((await move(B, { sessionKey: WORKER, under: B })).status).toBe("not_below");
+      expect((await move(A, { sessionKey: TOP, under: A })).status).toBe("not_below");
+      expect(row(WORKER)?.reportsTo).toBe(A);
+    });
+
+    it("refuses a session whose stamped root claims the caller's tree, since only the links count", async () => {
+      const forged = "agent:main:subagent:forged";
+      await SessionStore.upsert(storePath(), forged, {
+        sessionId: "sid-forged",
+        updatedAt: 1,
+        rootSessionKey: TOP,
+        spawnDepth: 1,
+      } as SessionEntry);
+      expect((await move(TOP, { sessionKey: forged, under: B })).status).toBe("not_below");
+      expect(row(forged)?.reportsTo).toBeUndefined();
+    });
+  });
+});
