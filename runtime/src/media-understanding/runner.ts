@@ -369,7 +369,7 @@ async function resolveAutoEntries(params: {
         provider: transcriber.provider,
         ...(transcriber.model ? { model: transcriber.model } : {}),
       };
-      if (transcriber.onPurpose) {
+      if (transcriber.allowed) {
         onPurpose.add(entry);
       }
       return entry;

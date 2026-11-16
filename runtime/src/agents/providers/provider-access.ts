@@ -210,7 +210,8 @@ function accountFromStore(
   let selection = select(keptOut ? new Set([...(params.exclude ?? []), ...keptOut]) : params.exclude);
   if (keptOut && keptOut.size > 0 && (!selection.profileId || selection.allInCooldown)) {
     // An allowed row may take only the kept-out accounts that cannot bill; one that can needs its own yes for the kind.
-    const billing = !params.onPurpose && params.allowed ? [...keptOut].filter((id) => storedProfileCanBill(store, id)) : [];
+    const billing =
+      !params.onPurpose && params.allowed ? [...keptOut].filter((id) => storedProfileCanBill(store, id)) : [];
     const liftable = params.onPurpose ? keptOut.size : params.allowed ? keptOut.size - billing.length : 0;
     if (params.automatic && liftable === 0) {
       return { usable: false, reason: "accounts-kept-out" };

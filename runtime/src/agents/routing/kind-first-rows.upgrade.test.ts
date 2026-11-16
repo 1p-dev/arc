@@ -268,7 +268,9 @@ describe("a placed first row, on mai's xAI: a sign-in that cannot make images be
       ...store,
       accountKindPlaces: {
         ...store.accountKindPlaces,
-        "xai:api-key": { places: { ...store.accountKindPlaces?.["xai:api-key"]?.places, "image-generation": "routable" } },
+        "xai:api-key": {
+          places: { ...store.accountKindPlaces?.["xai:api-key"]?.places, "image-generation": "routable" },
+        },
       },
     } as AuthProfileStore);
     expect(allowed.candidates[0]?.key).toBe(PLACED);

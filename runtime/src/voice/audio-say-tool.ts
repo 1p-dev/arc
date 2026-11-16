@@ -35,6 +35,7 @@
  */
 
 import * as path from "node:path";
+import { rowUse } from "../agents/providers/provider-access.js";
 import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import {
@@ -64,7 +65,6 @@ import {
   voiceConnectionStatus,
 } from "./connection.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
-import { rowUse } from "../agents/providers/provider-access.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
 const log = createSubsystemLogger("voice");
@@ -543,7 +543,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           // itself. A provider the call or the agent's own voice names, or one the operator allowed, is on purpose.
           const named = list === undefined;
           const allowed =
-            !named && list.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed");
+            list?.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed") === true;
           const use = rowUse("spoken-replies", { named, allowed });
           const connection = await resolveVoiceConnection(provider, use);
           apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal

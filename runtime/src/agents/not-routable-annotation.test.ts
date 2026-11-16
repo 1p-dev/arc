@@ -101,7 +101,10 @@ describe("a model allowed one by one, and every row's phrase and deciding level 
           needsOk: true,
           needsOkAccount: "openai:key",
         });
-        expect(collectChatRowDecisions()("openai", "gpt-6-mini")).toEqual({ decidedBy: "account", billing: "pay_per_use" });
+        expect(collectChatRowDecisions()("openai", "gpt-6-mini")).toEqual({
+          decidedBy: "account",
+          billing: "pay_per_use",
+        });
       } finally {
         closeRoutingStore();
         setRoutingDbPathForTests(null);

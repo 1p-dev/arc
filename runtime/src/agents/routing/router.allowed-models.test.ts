@@ -144,7 +144,11 @@ describe("the router reads which accounts may be picked by themselves", () => {
     // blocked and allowed cannot exist (one switch), so allowed alone wins here.
     const signIn = store().profiles["anthropic:max"];
     arrange(
-      { version: 1, profiles: { "anthropic:max": signIn, "google:key": store().profiles["google:key"] }, accountPlace: { "anthropic:max": "not_routable" } },
+      {
+        version: 1,
+        profiles: { "anthropic:max": signIn, "google:key": store().profiles["google:key"] },
+        accountPlace: { "anthropic:max": "not_routable" },
+      },
       { default: { models: ["anthropic/flag-a", "google/flag-g"] } },
     );
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);

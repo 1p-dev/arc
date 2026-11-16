@@ -48,7 +48,9 @@ export async function resolveMediaConnection(params: {
     kind: params.kind,
     // An account the entry pins is the operator's on purpose, whatever its place for the kind; a row the list chose
     // by itself is automatic.
-    ...(pinned || params.onPurpose ? { onPurpose: true } : { automatic: true, ...(params.allowed ? { allowed: true } : {}) }),
+    ...(pinned || params.onPurpose
+      ? { onPurpose: true }
+      : { automatic: true, ...(params.allowed ? { allowed: true } : {}) }),
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.

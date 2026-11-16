@@ -301,7 +301,10 @@ describe("an agent's own chain (a rule on the agent) asks the same rule as the d
     flushRouterCaches();
     prime();
     expect(chainOf(forHelper())).toEqual([STRONG]);
-    arrange(accounts({ accountPlace: { [`${API}:work`]: "routable", [`${API}:home`]: "not_routable" } }), agentRule([FLAGSHIP, STRONG]));
+    arrange(
+      accounts({ accountPlace: { [`${API}:work`]: "routable", [`${API}:home`]: "not_routable" } }),
+      agentRule([FLAGSHIP, STRONG]),
+    );
     expect(chainOf(forHelper())).toEqual([FLAGSHIP, STRONG]);
   });
 

@@ -125,7 +125,11 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
         outputDimensionality: offeredDimensions(target.provider, target.model, options.outputDimensionality),
       };
       // The operator allowed the row: it is used by itself whatever its account's place, so chosen on purpose.
-      const result = await attempt(target.provider, using, rowUse("embedding", { named: false, allowed: state.decidedBy === "allowed" }));
+      const result = await attempt(
+        target.provider,
+        using,
+        rowUse("embedding", { named: false, allowed: state.decidedBy === "allowed" }),
+      );
       if (result.ok) {
         return { ...result.created, requestedProvider };
       }

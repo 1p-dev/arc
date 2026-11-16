@@ -90,11 +90,29 @@ describe("a key placed not routable: the account order", () => {
   // Frank, 2026-11-16: nothing that can bill is used automatically until the operator said yes for that use.
   it("gives a row the operator allowed only the kept-out accounts that cannot bill, and a named pick any", () => {
     const store = claudeStore({ accountPlace: { [SUB]: "not_routable", [KEY]: "not_routable" } });
-    const allowed = partitionRoutableProfiles({ store, provider: "anthropic", kind: "chat", order: [SUB, KEY], use: "allowed" });
+    const allowed = partitionRoutableProfiles({
+      store,
+      provider: "anthropic",
+      kind: "chat",
+      order: [SUB, KEY],
+      use: "allowed",
+    });
     expect(allowed.routable).toEqual([SUB]);
-    const keyOnly = partitionRoutableProfiles({ store, provider: "anthropic", kind: "chat", order: [KEY], use: "allowed" });
+    const keyOnly = partitionRoutableProfiles({
+      store,
+      provider: "anthropic",
+      kind: "chat",
+      order: [KEY],
+      use: "allowed",
+    });
     expect(keyOnly).toMatchObject({ routable: [], refused: true });
-    const named = partitionRoutableProfiles({ store, provider: "anthropic", kind: "chat", order: [KEY], use: "on-purpose" });
+    const named = partitionRoutableProfiles({
+      store,
+      provider: "anthropic",
+      kind: "chat",
+      order: [KEY],
+      use: "on-purpose",
+    });
     expect(named.routable).toEqual([KEY]);
   });
 
