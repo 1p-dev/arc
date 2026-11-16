@@ -77,8 +77,10 @@ function harness(
         ? {
             labelTakeover: {
               plan: vi.fn(async () => params.plan) as never,
-              claim: vi.fn(async () => ({ ok: true as const })) as never,
+              claim: vi.fn(async () => ({ ok: true as const, todos: 0 })) as never,
               positionAgent: vi.fn(() => undefined),
+              inheritPins: vi.fn(async () => ({ carried: 0, notCarried: [] })) as never,
+              settle: vi.fn(async () => ({ tookOver: { todos: 0, pins: 0 } })) as never,
             },
           }
         : {}),
@@ -122,6 +124,7 @@ const planned = (position: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed
   claimLabel: "ui-w1~new-1234abcd",
   parentKey: HOLDER_MANAGER,
   position,
+  endedAs: "stopped",
 });
 
 describe("teammate action=start puts the new session in a team", () => {

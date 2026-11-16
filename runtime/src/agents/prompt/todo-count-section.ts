@@ -1,4 +1,9 @@
-import { type ConversationTodoItem, type ConversationTodoState, todoService } from "../../sessions/todos.js";
+import {
+  type ConversationTodoItem,
+  type ConversationTodoState,
+  isOpenTodo,
+  todoService,
+} from "../../sessions/todos.js";
 
 /**
  * How many of the chat's todo items are still open, as one line on the
@@ -26,7 +31,7 @@ import { type ConversationTodoItem, type ConversationTodoState, todoService } fr
  * always carries the component versions, so only a custom base prompt meets it.
  */
 export function renderOpenTodosLine(items: readonly ConversationTodoItem[]): string {
-  const open = items.filter((item) => item.status === "pending" || item.status === "in_progress");
+  const open = items.filter(isOpenTodo);
   if (open.length === 0) {
     return "";
   }

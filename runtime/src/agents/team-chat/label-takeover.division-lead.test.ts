@@ -165,7 +165,9 @@ describe("a replacement by label takes the division the position led", () => {
   it("leaves one lead after the claim: the new holder, found in the tree, and not the old row", async () => {
     const takeover = await startedReplacement();
 
-    expect(await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: NEW_LEAD, deps })).toEqual({ ok: true });
+    expect(await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: NEW_LEAD, deps })).toMatchObject({
+      ok: true,
+    });
 
     expect(leadsOf(DIVISION)).toEqual([NEW_LEAD]);
     expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: DIVISION })).toBe(NEW_LEAD);

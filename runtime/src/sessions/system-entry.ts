@@ -158,6 +158,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // runtime's own callers can send, like `acp-progress` and `job-completion`;
   // it does not speak for a manager, so it is not runtime-written.
   "session-end",
+  // This session took a position over (arc): the label an ended session held,
+  // and what came with it from that session, its open todo items and its pins
+  // among them, with what did not (`agents/team-chat/position-takeover.ts`).
+  // Written once, before the start's first message, so it is read with that
+  // message. The runtime's own notice: it never starts a turn, so it needs no
+  // tool classification. Runtime-written only.
+  "position-taken-over",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -357,6 +364,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "worker-resumed",
   // Names the session's new manager; a forged one would send its work to a stranger.
   "arc-moved",
+  // Says what a position's last holder passed on; forged, it would tell a session it holds what it does not.
+  "position-taken-over",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -619,6 +628,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "worker-resumed": "omit", // the end of that stop; the record is the same row
   "arc-moved": "omit", // about this session's place; the record is its row
   "session-end": "omit", // a session below ended; the record is the journal's lifecycle event
+  "position-taken-over": "omit", // about this session's place; the record is the session rows
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

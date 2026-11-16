@@ -27,6 +27,7 @@ import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../t
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import { inheritPositionPins, settlePositionTakeOver } from "./position-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -186,6 +187,8 @@ export function createAgentChatRuntime(
       plan: planLabelTakeover,
       claim: claimLabelFromHolder,
       positionAgent: positionAgentBelow,
+      inheritPins: inheritPositionPins,
+      settle: settlePositionTakeOver,
     },
     arcTeams: overrides?.arcTeams ?? {
       read: readArcTeamEntryFromStore,
@@ -600,8 +603,10 @@ export function createAgentChatRuntime(
         hopsRemaining: hopsRemaining(chain),
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
-        // The ended session whose position the new one took, under its new label.
+        // The ended session whose position the new one took, under its new label,
+        // and what came with the position from it and what did not, counted.
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
+        ...(exchange.takenOver ? exchange.takenOver : {}),
         // The start's pins: the 64 KB warning, and a toolset's tools left out.
         ...(exchange.pins ? { pins: exchange.pins } : {}),
         ...(exchange.team ? { arcDivision: exchange.team } : {}),

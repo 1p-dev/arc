@@ -4,6 +4,7 @@ import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
@@ -27,6 +28,12 @@ import type {
   planLabelTakeover,
   positionAgentBelow,
 } from "./label-takeover.js";
+import type {
+  inheritPositionPins,
+  PinsInherited,
+  PositionTakeOverReport,
+  settlePositionTakeOver,
+} from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
@@ -48,11 +55,17 @@ export type TeamChatRuntimeDeps = {
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
-  /** A label `start` names, taken from an ended session below the starter (`label-takeover.ts`). */
+  /**
+   * A label `start` names, taken from an ended session below the starter
+   * (`label-takeover.ts`), and what comes with it (`position-takeover.ts`):
+   * the holder's pins before the claim, and the rest after it.
+   */
   labelTakeover: {
     plan: typeof planLabelTakeover;
     claim: typeof claimLabelFromHolder;
     positionAgent: typeof positionAgentBelow;
+    inheritPins: typeof inheritPositionPins;
+    settle: typeof settlePositionTakeOver;
   };
   /** The new session's division, role and the division it leads (`sessions/arc-team-store.ts`). */
   arcTeams: {
@@ -116,6 +129,8 @@ export type StartedTeamChatExchange = {
   incoming: TeamChatRecord;
   /** The ended session whose label (position) the new one took, and the label it keeps now. */
   replaced?: { sessionKey: string; label: string };
+  /** What came with the position from that session, and what did not, counted. */
+  takenOver?: PositionTakeOverReport;
   /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
   pins?: HandOverNotes;
   /** The new session's team, when it has one (arc), and its role. */
@@ -377,6 +392,7 @@ async function createTeamChatSession(params: {
   reach: SubagentReach;
 }): Promise<{
   replaced?: { sessionKey: string; label: string };
+  takenOver?: PositionTakeOverReport;
   pins?: HandOverNotes;
   team?: string;
   role?: string;
@@ -444,6 +460,8 @@ async function createTeamChatSession(params: {
   }
   let created = false;
   let pins: HandOverNotes | undefined;
+  let inherited: PinsInherited | undefined;
+  let todosMoved = 0;
   try {
     await params.deps.callGateway({
       method: "sessions.create",
@@ -540,6 +558,15 @@ async function createTeamChatSession(params: {
       const { ok: _ok, ...notes } = applied;
       pins = Object.keys(notes).length > 0 ? notes : undefined;
     }
+    // A replacement's pins from its position's last holder, after its own so
+    // its own win. A copy, never refused: one that cannot be added is named.
+    if (takeover.kind === "planned") {
+      inherited = await params.deps.labelTakeover.inheritPins({
+        cfg: params.cfg,
+        plan: takeover,
+        newSessionKey: params.oriented.recipientSessionKey,
+      });
+    }
     // The chat's name, once the row exists and best effort: a title that did
     // not land is a worse name, not a start to unwind (mirrors the spawns).
     await writeSpawnChatTitle({
@@ -560,6 +587,7 @@ async function createTeamChatSession(params: {
       if (!claimed.ok) {
         throw new Error(claimed.message);
       }
+      todosMoved = claimed.todos;
     }
   } catch (error) {
     if (created) {
@@ -582,6 +610,28 @@ async function createTeamChatSession(params: {
     // refused anywhere leaves it where it was: nothing to give back.
     throw error;
   }
+  // The position has passed: what else comes with it, and the entry telling
+  // the new session, before its first message. Best effort from here, since
+  // undoing the start now would leave the position empty.
+  let takenOver: PositionTakeOverReport | undefined;
+  if (takeover.kind === "planned") {
+    try {
+      takenOver = await params.deps.labelTakeover.settle({
+        plan: takeover,
+        newSessionKey: params.oriented.recipientSessionKey,
+        todos: todosMoved,
+        pins: inherited ?? { carried: 0, notCarried: [] },
+      });
+    } catch (error) {
+      // What moved still moved: the result says so, from what this start knows.
+      takenOver = { tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0 } };
+      log.warn("team chat: a take-over was not settled", {
+        evt: "position-takeover-not-settled",
+        newSession: params.oriented.recipientSessionKey,
+        error: formatErrorMessage(error),
+      });
+    }
+  }
   try {
     await params.deps.callGateway({
       method: "sessions.patch",
@@ -596,6 +646,7 @@ async function createTeamChatSession(params: {
   }
   return {
     ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
+    ...(takenOver ? { takenOver } : {}),
     ...(pins ? { pins } : {}),
     ...(placed.team ? { team: placed.team } : {}),
     ...(placed.role ? { role: placed.role } : {}),
@@ -769,6 +820,7 @@ export async function startTeamChatExchange(params: {
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
           ...(created?.replaced ? { replaced: created.replaced } : {}),
+          ...(created?.takenOver ? { takenOver: created.takenOver } : {}),
           ...(created?.pins ? { pins: created.pins } : {}),
           ...(created?.team ? { team: created.team } : {}),
           ...(created?.role ? { role: created.role } : {}),

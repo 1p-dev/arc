@@ -36,6 +36,7 @@ vi.mock("./session-utils.lookup.js", async (importOriginal) => {
 
 let appendSystemEntryInSessionLane: (typeof import("./system-entry.js"))["appendSystemEntryInSessionLane"];
 let appendModelFitRefusalSystemEntry: (typeof import("./system-entry.js"))["appendModelFitRefusalSystemEntry"];
+let appendSystemEntryMakingTranscript: (typeof import("./system-entry.js"))["appendSystemEntryMakingTranscript"];
 let appendInlineUserTurnRejectionSystemEntry: (typeof import("./inline-user-turn-limit.js"))["appendInlineUserTurnRejectionSystemEntry"];
 
 type TranscriptMessageEntry = {
@@ -94,7 +95,8 @@ describe("appendSystemEntryInSessionLane", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane } = await import("./system-entry.js"));
+    ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane, appendSystemEntryMakingTranscript } =
+      await import("./system-entry.js"));
     ({ appendInlineUserTurnRejectionSystemEntry } = await import("./inline-user-turn-limit.js"));
   });
 
@@ -253,6 +255,48 @@ describe("appendSystemEntryInSessionLane", () => {
         },
       },
     });
+  });
+
+  // A session a start has just created has a row and no transcript: its
+  // first turn makes one. An entry it must read with its first message (what
+  // it took over from its position's last holder) makes the transcript, header
+  // first, and the turn then appends below it.
+  it("makes the transcript of a session that has not taken a turn, header first, and appends to it once", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-system-entry-new-"));
+    tempDirs.push(dir);
+    const sessionKey = `agent:main:subagent:fresh-${Date.now()}`;
+    const transcriptPath = path.join(dir, "s-fresh.jsonl");
+    sessionState.entries.set(sessionKey, { sessionId: "s-fresh", transcriptPath });
+
+    const entry = {
+      sessionKey,
+      type: "position-taken-over" as const,
+      text: "You have taken over.",
+      idempotencyKey: "k-1",
+    };
+    expect(await appendSystemEntryMakingTranscript(entry)).toMatchObject({ ok: true });
+    expect(await appendSystemEntryMakingTranscript(entry)).toMatchObject({ ok: true });
+
+    const lines = fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/).filter(Boolean);
+    expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({ type: "session", id: "s-fresh" });
+    expect(readMessageEntries(transcriptPath)).toHaveLength(1);
+    expect(readMessageEntries(transcriptPath)[0]).toMatchObject({
+      message: {
+        role: "user",
+        content: "[system] You have taken over.",
+        playerOneSystem: { type: "position-taken-over" },
+      },
+    });
+  });
+
+  it("writes nothing for a session with no row", async () => {
+    const result = await appendSystemEntryMakingTranscript({
+      sessionKey: `agent:main:subagent:none-${Date.now()}`,
+      type: "position-taken-over",
+      text: "You have taken over.",
+    });
+
+    expect(result).toEqual({ ok: false, error: "session id not resolved" });
   });
 
   it("does not recreate an old generation when model-fit persistence loses a reset race", async () => {

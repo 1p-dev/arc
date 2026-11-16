@@ -334,6 +334,76 @@ export async function pinHandOver(
   };
 }
 
+/** A pin a session taking over a position did not get from its last holder, and why. */
+export type PinNotCarried = { kind: PinKind; value: string; reason: string };
+
+/** Add one of a holder's pins to the session `ctx` names: whether it is new there, or why it could not be added. */
+async function addInherited(ctx: PinContext, pin: Listed): Promise<{ fresh: boolean; warning?: string } | PinsRefusal> {
+  if (pin.kind === "tool") {
+    const tools = await addToolPins(ctx, [pin.value]);
+    if (tools.attached.length === 0) {
+      return { ok: false, message: [...tools.refused, ...tools.dropped][0]?.reason ?? "it could not be loaded" };
+    }
+    return { fresh: tools.added.length > 0 };
+  }
+  const entry = readPinTargetEntry(ctx.sessionKey);
+  if (!entry) {
+    return NO_RECORD;
+  }
+  const added =
+    pin.kind === "skill"
+      ? await addCounted(ctx, entry, [], [pin.value])
+      : await addCounted(ctx, entry, [{ kind: pin.kind, value: pin.value }], []);
+  return added.ok ? { fresh: added.fresh > 0, ...(added.warning ? { warning: added.warning } : {}) } : added;
+}
+
+/**
+ * Give a session that takes a position over the pins its last holder had
+ * (Frank, 2026-11-17), after the start's own hand-over, so the start's own
+ * win: one it pinned already keeps its record and is not counted, and the
+ * size and count limits meet the start's first. Each is added on its own, as
+ * its pinner's and from when it was pinned, through the add every pin takes,
+ * so one that cannot be added now (a file not in the new session's workspace,
+ * a skill or tool its agent cannot have, a limit, a read that fails) is named
+ * and the rest still come. A skill or tool the holder loaded itself is
+ * recorded as pinned by the holder. Never refuses the start.
+ */
+export async function pinInherited(
+  ctx: PinContext,
+  holder: { entry: SessionEntry; pinner: PinnedBy },
+): Promise<{ carried: number; notCarried: PinNotCarried[]; warning?: string }> {
+  let carried = 0;
+  let warning: string | undefined;
+  const notCarried: PinNotCarried[] = [];
+  for (const pin of listed(holder.entry)) {
+    let added: Awaited<ReturnType<typeof addInherited>>;
+    try {
+      added = await addInherited({ ...ctx, pinnedBy: pin.by ?? holder.pinner, now: pin.at ?? ctx.now }, pin);
+    } catch (error) {
+      log.warn("an inherited pin could not be added", {
+        evt: "pin-inherit-failed",
+        session: ctx.sessionKey,
+        kind: pin.kind,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      added = { ok: false, message: "it could not be added" };
+    }
+    if ("ok" in added) {
+      notCarried.push({ kind: pin.kind, value: pin.value, reason: added.message });
+      continue;
+    }
+    carried += added.fresh ? 1 : 0;
+    warning = added.warning ?? warning;
+  }
+  log.info("pins inherited", {
+    evt: "pins-inherited",
+    session: ctx.sessionKey,
+    carried,
+    notCarried: notCarried.length,
+  });
+  return { carried, notCarried, ...(warning ? { warning } : {}) };
+}
+
 /** What removing a pin did, said plainly (operator, 2026-11-10: pins are reference material). */
 function removedNote(ctx: PinContext, kind: string, by: PinnedBy | undefined): string {
   const said =

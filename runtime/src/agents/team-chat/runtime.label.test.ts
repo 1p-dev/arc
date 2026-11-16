@@ -113,6 +113,7 @@ describe("teammate action=start replacing a session in its position", () => {
     claimLabel: "release-notes-writer~new-1234abcd",
     parentKey: "agent:main:subagent:manager",
     position: {},
+    endedAs: "stopped",
   } as const;
 
   function takeoverHarness(params: {
@@ -120,6 +121,7 @@ describe("teammate action=start replacing a session in its position", () => {
     createFails?: boolean;
     handOverFails?: boolean;
     claimFails?: boolean;
+    settleFails?: boolean;
     options?: Record<string, unknown>;
     /** The sessions every store holds the label in, whether each is below the starter, or a store that fails. */
     holders?: Array<{ sessionKey: string }>;
@@ -150,7 +152,21 @@ describe("teammate action=start replacing a session in its position", () => {
       operations.push("claim");
       return params.claimFails
         ? { ok: false as const, message: "label already in use: release-notes-writer. Another session took it" }
-        : { ok: true as const };
+        : { ok: true as const, todos: 2 };
+    });
+    const inheritPins = vi.fn(async (_params: Record<string, unknown>) => {
+      operations.push("inheritPins");
+      return { carried: 3, notCarried: [{ kind: "file" as const, value: "arc/GONE.md", reason: "missing" }] };
+    });
+    const settle = vi.fn(async (args: { todos: number; pins: { carried: number; notCarried: unknown[] } }) => {
+      operations.push("settle");
+      if (params.settleFails) {
+        throw new Error("lock store is locked");
+      }
+      return {
+        tookOver: { todos: args.todos, pins: args.pins.carried },
+        notMoved: { pins: args.pins.notCarried.length },
+      };
     });
     const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
       deliveryId: "delivery-1",
@@ -178,14 +194,37 @@ describe("teammate action=start replacing a session in its position", () => {
       {
         deliverSessionInput,
         inheritSessionProjectId: vi.fn(() => "default"),
-        labelTakeover: { plan: plan as never, claim: claim as never, positionAgent },
+        labelTakeover: {
+          plan: plan as never,
+          claim: claim as never,
+          positionAgent,
+          inheritPins: inheritPins as never,
+          settle: settle as never,
+        },
         teams: { list: () => [], writeSessionTeam: vi.fn(async () => true), place },
-        applySessionHandOver: vi.fn(async () =>
-          params.handOverFails ? { ok: false as const, message: "pinnedFiles: nope" } : { ok: true as const },
-        ) as never,
+        applySessionHandOver: vi.fn(async () => {
+          operations.push("handOver");
+          return params.handOverFails ? { ok: false as const, message: "pinnedFiles: nope" } : { ok: true as const };
+        }) as never,
       },
     );
-    return { execute, plan, claim, positionAgent, place, operations, created, patches, deliverSessionInput };
+    deliverSessionInput.mockImplementation(async () => {
+      operations.push("deliver");
+      return { deliveryId: "delivery-1", status: "queued" as const };
+    });
+    return {
+      execute,
+      plan,
+      claim,
+      inheritPins,
+      settle,
+      positionAgent,
+      place,
+      operations,
+      created,
+      patches,
+      deliverSessionInput,
+    };
   }
 
   it("creates the new session under a claiming label, takes the position as the last step, and says which session it replaced", async () => {
@@ -208,6 +247,69 @@ describe("teammate action=start replacing a session in its position", () => {
     expect(operations.at(-1)).not.toBe("plan");
     expect(operations.indexOf("claim")).toBeGreaterThan(operations.lastIndexOf("sessions.create"));
     expect(operations.slice(operations.indexOf("claim") + 1)).not.toContain("sessions.create");
+  });
+
+  // Frank, 2026-11-17: a replacement takes over what its position's last
+  // holder held, and says so: the result counts it.
+  it("copies the holder's pins after the start's own, settles after the claim, before the first message, and counts it all", async () => {
+    const { execute, operations, settle } = takeoverHarness({ plan: planned });
+    const result = await execute(start({ label: "release-notes-writer", pinnedFiles: ["arc/DIRECTIVE.md"] }));
+
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      replaced: { sessionKey: "agent:worker:subagent:a2a-old", label: "release-notes-writer~s-old" },
+      tookOver: { todos: 2, pins: 3 },
+      notMoved: { pins: 1 },
+    });
+    const order = ["handOver", "inheritPins", "claim", "settle", "deliver"].map((step) => operations.indexOf(step));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(settle.mock.calls[0]?.[0]).toMatchObject({
+      plan: planned,
+      todos: 2,
+      pins: { carried: 3 },
+      newSessionKey: expect.stringMatching(/^agent:worker:subagent:a2a-/),
+    });
+  });
+
+  // The label has passed by then: undoing the start would leave the position empty.
+  it("a settle that throws leaves the start accepted, its session kept, and still counts what moved", async () => {
+    const { execute, operations } = takeoverHarness({ plan: planned, settleFails: true });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({ status: "accepted", tookOver: { todos: 2, pins: 3 } });
+    expect(operations).not.toContain("sessions.delete");
+    expect(operations).toContain("deliver");
+  });
+
+  it("a start that took over nothing counts nothing and settles nothing", async () => {
+    const { execute, inheritPins, settle } = takeoverHarness({ plan: { kind: "none" } });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).not.toHaveProperty("tookOver");
+    expect(inheritPins).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  // Hostile: an old holder still running or idle is refused, never stopped or emptied by the start.
+  it("a refused plan copies nothing and settles nothing", async () => {
+    const { execute, inheritPins, settle, claim } = takeoverHarness({
+      plan: { kind: "refused", message: "label already in use: release-notes-writer. is idle, not stopped" },
+    });
+    await execute(start({ label: "release-notes-writer" }));
+
+    expect(inheritPins).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("a refused claim settles nothing: its copied pins went with the removed session", async () => {
+    const { execute, settle, operations } = takeoverHarness({ plan: planned, claimFails: true });
+    await execute(start({ label: "release-notes-writer" }));
+
+    expect(operations).toContain("inheritPins");
+    expect(operations).toContain("sessions.delete");
+    expect(settle).not.toHaveBeenCalled();
   });
 
   // Review of lane D, finding 3: put under the starter, the replacement moved

@@ -115,6 +115,38 @@ function isTodoStatus(value: unknown): value is TodoStatus {
   return typeof value === "string" && TODO_STATUSES.includes(value as TodoStatus);
 }
 
+/** An item still to do: pending or in progress. A completed or failed one is the list's history. */
+export function isOpenTodo(item: Pick<ConversationTodoItem, "status">): boolean {
+  return item.status === "pending" || item.status === "in_progress";
+}
+
+/** A list as a write leaves it, stamped with when. */
+export type WrittenTodoState = ConversationTodoState & { updatedAt: number };
+
+/**
+ * A list split for a session that takes another's position over (arc,
+ * `agents/team-chat/label-takeover.ts`): the open items, as they stand, for
+ * the new session's list, and the list the old session keeps, with only its
+ * history left and its revision moved on, so an edit it makes from a stale
+ * read is refused rather than putting the items back. Undefined lists for a
+ * list with nothing open, so nothing is written.
+ */
+export function takeOpenTodos(
+  stored: unknown,
+  now: number,
+): { moved: ConversationTodoItem[]; taken?: WrittenTodoState; kept?: WrittenTodoState } {
+  const current = parseConversationTodoState(stored);
+  const moved = current.items.filter(isOpenTodo);
+  if (moved.length === 0) {
+    return { moved };
+  }
+  return {
+    moved,
+    taken: { revision: 1, updatedAt: now, items: moved },
+    kept: { revision: current.revision + 1, updatedAt: now, items: current.items.filter((item) => !isOpenTodo(item)) },
+  };
+}
+
 /** Line breaks survive, since instructions are often steps; runs of spaces within a line do not. */
 function normaliseDetail(value: unknown): string {
   if (typeof value !== "string") {

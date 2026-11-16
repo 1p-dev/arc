@@ -223,7 +223,12 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
     seedWorkerStore({ [OLD_WORKER]: ENDED });
     const result = await plan(MANAGER);
 
-    expect(result).toMatchObject({ kind: "planned", holderKey: OLD_WORKER, movedTo: "release-writer~s-old" });
+    expect(result).toMatchObject({
+      kind: "planned",
+      holderKey: OLD_WORKER,
+      movedTo: "release-writer~s-old",
+      endedAs: "stopped",
+    });
     expect((result as PlannedLabelTakeover).claimLabel).toMatch(/^release-writer~new-[0-9a-f]{8}$/);
     expect(labelOf(OLD_WORKER)).toBe(LABEL);
   });
@@ -241,6 +246,15 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
     expect(await plan(MANAGER)).toMatchObject({ kind: "planned", parentKey: MANAGER });
   });
 
+  it.each([
+    ["halted by its manager, idle", { status: "done" as const, haltedAt: 5, haltedBy: MANAGER }, "halted"],
+    ["failed", { status: "failed" as const }, "failed"],
+    ["timed out", { status: "timeout" as const }, "timed out"],
+  ])("says how the holder ended: %s", async (_case, entry, endedAs) => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, ...entry } });
+    expect(await plan(MANAGER)).toMatchObject({ kind: "planned", endedAs });
+  });
+
   it("a stop recorded on a run the gateway never saw end counts as ended", async () => {
     seedWorkerStore({ [OLD_WORKER]: { ...ENDED, status: "running", abortedLastRun: true } });
     expect(await plan(MANAGER)).toMatchObject({ kind: "planned" });
@@ -251,7 +265,7 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
       ["a sibling of the starter", SIBLING],
       ["in another tree", OTHER_ROOT],
       ["the starter itself", OLD_WORKER],
-      ["the starter's own creator", BELOW_OLD],
+      ["the starter's own manager, so a worker never replaces the session above it", BELOW_OLD],
     ])("the holder is %s", async (_case, caller) => {
       seedWorkerStore({ [OLD_WORKER]: ENDED });
       expect(await plan(caller)).toEqual({ kind: "none" });
@@ -332,7 +346,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     seedWorkerStore({ [OLD_WORKER]: ENDED });
     const takeover = await plannedAndCreated();
 
-    expect(await claim(takeover)).toEqual({ ok: true });
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0 });
     expect(labelOf(OLD_WORKER)).toBe("release-writer~s-old");
     expect(labelOf(NEW_WORKER)).toBe(LABEL);
   });
@@ -417,6 +431,80 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     });
     expect(labelOf(OLD_WORKER)).toBe(LABEL);
     expect(labelOf(NEW_WORKER)).toBe(takeover.claimLabel);
+  });
+
+  // Frank, 2026-11-17: what waits on a position is on its holder's todo list,
+  // so its open items move with the label, in the same write.
+  describe("the holder's open todo items move with the label", () => {
+    const TODOS = {
+      revision: 3,
+      updatedAt: 1,
+      items: [
+        { id: "t1", text: "Ask the operator about the logo", status: "pending" },
+        { id: "t2", text: "Draft the plan", status: "completed" },
+        { id: "t3", text: "Review the worker's result", status: "in_progress" },
+      ],
+    } as SessionEntry["todos"];
+    const todosOf = (key: string) => getSessionEntry(storePath(), key)?.todos;
+
+    it("pending and in-progress items go to the new session; the finished ones stay", async () => {
+      seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+      const takeover = await plannedAndCreated();
+
+      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 2 });
+      expect(todosOf(NEW_WORKER)).toEqual({
+        revision: 1,
+        updatedAt: 50,
+        items: [
+          { id: "t1", text: "Ask the operator about the logo", status: "pending" },
+          { id: "t3", text: "Review the worker's result", status: "in_progress" },
+        ],
+      });
+      expect(todosOf(OLD_WORKER)).toEqual({
+        revision: 4,
+        updatedAt: 50,
+        items: [{ id: "t2", text: "Draft the plan", status: "completed" }],
+      });
+    });
+
+    it("a refused claim moves none", async () => {
+      seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+      const takeover = await plannedAndCreated();
+      liveRuns.add("s-old");
+
+      expect(await claim(takeover)).toMatchObject({ ok: false });
+      expect(todosOf(OLD_WORKER)).toEqual(TODOS);
+      expect(todosOf(NEW_WORKER)).toBeUndefined();
+    });
+
+    // Hostile: two starts racing for one label move everything once.
+    it("two starts racing for one label: one takes the position and the items, the other takes nothing", async () => {
+      seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+      const first = await plannedAndCreated();
+      const SECOND = "agent:worker:subagent:a2a-second";
+      const second = (await planLabelTakeover({
+        cfg,
+        label: LABEL,
+        newSessionKey: SECOND,
+        callerSessionKey: MANAGER,
+        reach: "descendants",
+        deps: deps(),
+      })) as PlannedLabelTakeover;
+      await writeRow(SECOND, { sessionId: "s-second", label: second.claimLabel, spawnedBy: MANAGER });
+
+      const results = await Promise.all([
+        claim(first),
+        claimLabelFromHolder({ cfg, plan: second, newSessionKey: SECOND, deps: deps() }),
+      ]);
+
+      expect(results.filter((result) => result.ok)).toEqual([{ ok: true, todos: 2 }]);
+      const winner = results[0]?.ok ? NEW_WORKER : SECOND;
+      const loser = winner === NEW_WORKER ? SECOND : NEW_WORKER;
+      expect(labelOf(winner)).toBe(LABEL);
+      expect(todosOf(winner)?.items.map((item) => item.id)).toEqual(["t1", "t3"]);
+      expect(todosOf(loser)).toBeUndefined();
+      expect(todosOf(OLD_WORKER)?.items.map((item) => item.id)).toEqual(["t2"]);
+    });
   });
 
   it("only labels are written: the label lookup still finds exactly the new session", async () => {

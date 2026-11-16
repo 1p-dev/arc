@@ -43,6 +43,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { labelWithSuffix, movedLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { takeOpenTodos } from "../../sessions/todos.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import type { SubagentReach } from "../subagent-reach.js";
 
@@ -69,7 +70,12 @@ export type LabelTakeoverPlan =
       parentKey: string;
       /** The holder's team, role and the teams it leads (arc): the position keeps them. */
       position: Pick<SessionEntry, "arcTeam" | "role" | "arcTeamsLed">;
+      /** How the holder ended, for what the new session is told it took over. */
+      endedAs: HolderEnding;
     };
+
+/** How a holder's hold on its position ended. */
+export type HolderEnding = "halted" | "stopped" | "failed" | "timed out";
 
 export type PlannedLabelTakeover = Extract<LabelTakeoverPlan, { kind: "planned" }>;
 
@@ -85,6 +91,7 @@ export type LabelTakeoverDeps = {
   /** Whether any session below the holder is running, so its position is still at work. */
   branchHasLiveRun: (holderKey: string) => boolean;
   updateKeys: typeof updateSessionStoreKeys;
+  now: () => number;
 };
 
 // Every default is read when it is called, never at module load: tests that
@@ -104,6 +111,7 @@ const defaultDeps: LabelTakeoverDeps = {
     return false;
   },
   updateKeys: (params) => updateSessionStoreKeys(params),
+  now: () => Date.now(),
 };
 
 /** The stored outcomes that end a session's hold on its position. */
@@ -124,6 +132,14 @@ export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean
     return false;
   }
   return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status) || typeof entry.haltedAt === "number";
+}
+
+/** How an ended holder ended: a manager's halt first, since it is recorded beside the status. */
+function holderEnding(entry: SessionEntry): HolderEnding {
+  if (typeof entry.haltedAt === "number") {
+    return "halted";
+  }
+  return entry.status === "failed" ? "failed" : entry.status === "timeout" ? "timed out" : "stopped";
 }
 
 const stillRunning = (label: string) =>
@@ -230,6 +246,7 @@ export async function planLabelTakeover(params: {
       role: holder.entry.role,
       arcTeamsLed: holder.entry.arcTeamsLed,
     },
+    endedAs: holderEnding(holder.entry),
   };
 }
 
@@ -245,6 +262,9 @@ function holderAfterTakeover(holder: SessionEntry, movedTo: string): SessionEntr
   return { ...rest, label: movedTo };
 }
 
+/** What the claim passed on beside the label: how many open todo items moved. */
+export type LabelClaimed = { ok: true; todos: number };
+
 const CLAIM_REFUSALS: Record<Exclude<ClaimOutcome, "moved">, (plan: PlannedLabelTakeover) => string> = {
   raced: (plan) =>
     `label already in use: ${plan.label}. The session holding it started again, or changed, while it was being replaced; it keeps its position. Stop it first, or choose another label.`,
@@ -258,15 +278,17 @@ const CLAIM_REFUSALS: Record<Exclude<ClaimOutcome, "moved">, (plan: PlannedLabel
 /**
  * The start's last step: the new session takes the label and the holder keeps
  * `movedTo`, and stops leading the divisions the new session leads, in one
- * write under the store's lock, after checking it all again there. Refused, it
- * changes nothing.
+ * write under the store's lock, after checking it all again there. The
+ * holder's open todo items move with the label in the same write (Frank,
+ * 2026-11-17: what waits on a position is on its holder's todo list), so two
+ * starts racing for one label move them once. Refused, it changes nothing.
  */
 export async function claimLabelFromHolder(params: {
   cfg: PlayerOneConfig;
   plan: PlannedLabelTakeover;
   newSessionKey: string;
   deps?: Partial<LabelTakeoverDeps>;
-}): Promise<{ ok: true } | { ok: false; message: string }> {
+}): Promise<LabelClaimed | { ok: false; message: string }> {
   const deps: LabelTakeoverDeps = { ...defaultDeps, ...params.deps };
   const { plan } = params;
   const holderTarget = resolveGatewaySessionStoreTarget({ cfg: params.cfg, key: plan.holderKey });
@@ -286,6 +308,7 @@ export async function claimLabelFromHolder(params: {
   }
   const storePath = holderTarget.storePath;
   let outcome: ClaimOutcome;
+  let todos = 0;
   try {
     if (deps.branchHasLiveRun(plan.holderKey)) {
       return refuse("branch-live");
@@ -318,8 +341,19 @@ export async function claimLabelFromHolder(params: {
         if (held(plan.label) || held(plan.movedTo)) {
           return "taken";
         }
-        store[holderTarget.canonicalKey] = holderAfterTakeover(holder, plan.movedTo);
-        store[newTarget.canonicalKey] = { ...fresh, label: plan.label };
+        const open = takeOpenTodos(holder.todos, deps.now());
+        todos = open.moved.length;
+        // The rows are written one at a time, in the map's order, so the new
+        // one goes first: if the holder's write then fails, the start's
+        // rollback removes the new session and the holder still has its label
+        // and its items. The other way round, a failure in between would leave
+        // the position empty and the items gone with the removed session.
+        delete store[holderTarget.canonicalKey];
+        store[newTarget.canonicalKey] = { ...fresh, label: plan.label, ...(open.taken ? { todos: open.taken } : {}) };
+        store[holderTarget.canonicalKey] = {
+          ...holderAfterTakeover(holder, plan.movedTo),
+          ...(open.kept ? { todos: open.kept } : {}),
+        };
         return "moved";
       },
     });
@@ -333,6 +367,7 @@ export async function claimLabelFromHolder(params: {
     evt: "label-takeover",
     holder: plan.holderKey,
     newSession: params.newSessionKey,
+    todos,
   });
-  return { ok: true };
+  return { ok: true, todos };
 }

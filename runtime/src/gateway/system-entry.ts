@@ -482,20 +482,23 @@ export function appendSystemEntryInSessionLane(
   );
 }
 
-/** Persist a context-fit refusal in transcript order before the caller allows
- * the next turn to start. */
-export function appendModelFitRefusalSystemEntry(params: {
-  sessionKey: string;
-  /** A context-fit refusal, a pin refusal (provider arm #488, model arm
-   * ruling 25), or an agent naming a model the catalogue does not carry --
-   * one row shape. */
-  refusal: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
-  idempotencyKey?: string;
-  sessionEntry?: SessionEntry;
-  storePath?: string;
-  agentId?: string;
-  beforeTranscriptWrite?: () => void | Promise<void>;
-}): Promise<AppendSystemEntryResult> {
+/**
+ * Append a system entry to a session that may not have taken a turn yet, in
+ * its lane: its transcript is made, header only, when it has none, which
+ * `appendSystemEntry` will not do. The session's row must exist: no row, no
+ * entry, so a stray key never conjures a chat. For an entry that must be in
+ * transcript order before the session's next, or first, turn: a refused model
+ * pin, and what a session taking a position over took from its last holder
+ * (`agents/team-chat/position-takeover.ts`).
+ */
+export function appendSystemEntryMakingTranscript(
+  params: AppendSystemEntryParams & {
+    sessionEntry?: SessionEntry;
+    storePath?: string;
+    agentId?: string;
+    beforeTranscriptWrite?: () => void | Promise<void>;
+  },
+): Promise<AppendSystemEntryResult> {
   return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
     const loaded = params.sessionEntry ? undefined : loadSessionEntry(params.sessionKey);
     const storePath = params.storePath ?? loaded?.storePath;
@@ -535,52 +538,78 @@ export function appendModelFitRefusalSystemEntry(params: {
         playerOneSessionVersion: entry.playerOneSessionVersion,
       });
       await prepareTranscriptForSystemEntryAppend(transcriptPath);
-      const refusal = params.refusal;
-      // Every arm but the fit one carries its own finished sentence; the fit
-      // arm is formatted from its numbers.
-      const text = refusal.kind === "MODEL_TOO_SMALL" ? formatModelFitRefusal(refusal) : refusal.message;
-      // The explainer on a refused switch: the refusal sentence already says
-      // what and why with the remedy; canon adds what stays. No walk happened,
-      // so there is no trace.
-      const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
       return appendSystemEntryToTranscript({
         transcriptPath,
         // Only when this call did the point query itself. A caller that passed
         // its own `sessionEntry` gave no canonical key with it, and a raw key
         // is not one; that path keeps the resolver it has always used.
         ...(loaded?.canonicalKey ? { sessionKey: loaded.canonicalKey } : {}),
-        type: "model-refused",
-        text,
-        severity: "warn",
-        rollupKey: `model-refused:${refusal.candidate}`,
-        data:
-          refusal.kind === "PROVIDER_SWITCHED_OFF"
-            ? {
-                candidate: refusal.candidate,
-                provider: refusal.provider,
-                reason: "provider_disabled",
-                why,
-              }
-            : refusal.kind === "MODEL_IGNORED"
-              ? { candidate: refusal.candidate, reason: "model_ignored", why }
-              : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
-                ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
-                : refusal.kind === "PROVIDER_NOT_CONNECTED"
-                  ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
-                  : refusal.kind === "MODEL_NOT_ROUTABLE"
-                    ? { candidate: refusal.candidate, reason: "model_not_routable", why }
-                    : {
-                        candidate: refusal.candidate,
-                        required: refusal.required,
-                        candidateContextWindow: refusal.candidateContextWindow,
-                        why,
-                      },
+        type: params.type,
+        text: params.text,
+        ...(params.severity ? { severity: params.severity } : {}),
+        ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+        ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
+        ...(params.data ? { data: params.data } : {}),
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+        ...(params.now !== undefined ? { now: params.now } : {}),
       });
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     } finally {
       await sessionLock?.release();
     }
+  });
+}
+
+/** Persist a context-fit refusal in transcript order before the caller allows
+ * the next turn to start. */
+export async function appendModelFitRefusalSystemEntry(params: {
+  sessionKey: string;
+  /** A context-fit refusal, a pin refusal (provider arm #488, model arm
+   * ruling 25), or an agent naming a model the catalogue does not carry --
+   * one row shape. */
+  refusal: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+  idempotencyKey?: string;
+  sessionEntry?: SessionEntry;
+  storePath?: string;
+  agentId?: string;
+  beforeTranscriptWrite?: () => void | Promise<void>;
+}): Promise<AppendSystemEntryResult> {
+  const { refusal, ...where } = params;
+  // Every arm but the fit one carries its own finished sentence; the fit
+  // arm is formatted from its numbers.
+  const text = refusal.kind === "MODEL_TOO_SMALL" ? formatModelFitRefusal(refusal) : refusal.message;
+  // The explainer on a refused switch: the refusal sentence already says
+  // what and why with the remedy; canon adds what stays. No walk happened,
+  // so there is no trace.
+  const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
+  return await appendSystemEntryMakingTranscript({
+    ...where,
+    type: "model-refused",
+    text,
+    severity: "warn",
+    rollupKey: `model-refused:${refusal.candidate}`,
+    data:
+      refusal.kind === "PROVIDER_SWITCHED_OFF"
+        ? {
+            candidate: refusal.candidate,
+            provider: refusal.provider,
+            reason: "provider_disabled",
+            why,
+          }
+        : refusal.kind === "MODEL_IGNORED"
+          ? { candidate: refusal.candidate, reason: "model_ignored", why }
+          : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
+            ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
+            : refusal.kind === "PROVIDER_NOT_CONNECTED"
+              ? { candidate: refusal.candidate, reason: "provider_not_connected", why }
+              : refusal.kind === "MODEL_NOT_ROUTABLE"
+                ? { candidate: refusal.candidate, reason: "model_not_routable", why }
+                : {
+                    candidate: refusal.candidate,
+                    required: refusal.required,
+                    candidateContextWindow: refusal.candidateContextWindow,
+                    why,
+                  },
   });
 }

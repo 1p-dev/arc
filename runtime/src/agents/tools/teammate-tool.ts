@@ -331,8 +331,11 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // action=wait for a remote agent: when the wait ends, or null once closed.
         ...(details.repliesAllowedUntil !== undefined ? { repliesAllowedUntil: details.repliesAllowedUntil } : {}),
         // action=start that took its label from an ended session below: which,
-        // and the label that session keeps now.
+        // the label that session keeps now, and what came with the position
+        // from it and what did not, counted.
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
+        ...(details.tookOver !== undefined ? { tookOver: details.tookOver } : {}),
+        ...(details.notMoved !== undefined ? { notMoved: details.notMoved } : {}),
         // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
         // action=start on a model outside routing the manager's brief names: it may bill per use.
