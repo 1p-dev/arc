@@ -20,6 +20,7 @@ import {
   createPendingDescendantCounter,
   describeBranchStopGaps,
   describeHalt,
+  describeReplacement,
 } from "../subagent-control.js";
 import { resolveDescendantSubagentTarget } from "../subagent-descendant-target.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
@@ -252,7 +253,8 @@ export function createSubagentsTool(opts?: {
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
                 : "no running subagents to kill.") +
               describeBranchStopGaps({ failed }) +
-              describeHalt(result),
+              describeHalt(result) +
+              (result.killed > 0 ? describeReplacement(reach) : ""),
           });
         }
         const resolved = resolveTarget(target);

@@ -25,7 +25,10 @@
  *    still holds it and has ended, that the new session is the one created,
  *    and that no other session holds either label. Anything else refuses, the
  *    start's rollback removes the new session, and the holder never lost its
- *    label, so there is nothing to give back.
+ *    label, so there is nothing to give back. The same write takes the divisions
+ *    the position led off the holder, after checking that the new session was
+ *    created leading them, so a division has one lead: never the holder and its
+ *    replacement, and never neither.
  *
  * A store that cannot be read never reads as "label free": a lookup that
  * throws fails the start, and the claim's checks run inside the write.
@@ -232,6 +235,16 @@ export async function planLabelTakeover(params: {
 
 type ClaimOutcome = "moved" | "raced" | "branch-live" | "taken" | "store-error";
 
+/**
+ * The holder's row once the position has passed on: its label moved, and no
+ * division led, since the new session was created leading them (`position`).
+ * Its team and role stay, as a member of the division it once led.
+ */
+function holderAfterTakeover(holder: SessionEntry, movedTo: string): SessionEntry {
+  const { arcTeamsLed: _led, ...rest } = holder;
+  return { ...rest, label: movedTo };
+}
+
 const CLAIM_REFUSALS: Record<Exclude<ClaimOutcome, "moved">, (plan: PlannedLabelTakeover) => string> = {
   raced: (plan) =>
     `label already in use: ${plan.label}. The session holding it started again, or changed, while it was being replaced; it keeps its position. Stop it first, or choose another label.`,
@@ -244,8 +257,9 @@ const CLAIM_REFUSALS: Record<Exclude<ClaimOutcome, "moved">, (plan: PlannedLabel
 
 /**
  * The start's last step: the new session takes the label and the holder keeps
- * `movedTo`, in one write under the store's lock, after checking it all again
- * there. Refused, it changes nothing.
+ * `movedTo`, and stops leading the divisions the new session leads, in one
+ * write under the store's lock, after checking it all again there. Refused, it
+ * changes nothing.
  */
 export async function claimLabelFromHolder(params: {
   cfg: PlayerOneConfig;
@@ -290,6 +304,11 @@ export async function claimLabelFromHolder(params: {
         if (!fresh || fresh.label !== plan.claimLabel) {
           return "raced";
         }
+        // The divisions the holder stops leading are ones the new session leads:
+        // a division is never left with no lead by this write.
+        if (holder.arcTeamsLed?.some((team) => !fresh.arcTeamsLed?.includes(team))) {
+          return "raced";
+        }
         // Read inside the lock, so no write in this store lands between the
         // check and the claim; a read that throws refuses rather than passes.
         const held = (label: string) =>
@@ -299,7 +318,7 @@ export async function claimLabelFromHolder(params: {
         if (held(plan.label) || held(plan.movedTo)) {
           return "taken";
         }
-        store[holderTarget.canonicalKey] = { ...holder, label: plan.movedTo };
+        store[holderTarget.canonicalKey] = holderAfterTakeover(holder, plan.movedTo);
         store[newTarget.canonicalKey] = { ...fresh, label: plan.label };
         return "moved";
       },

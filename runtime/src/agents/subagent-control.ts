@@ -865,6 +865,20 @@ export function describeHalt(halted: ReturnType<typeof haltReport>): string {
   );
 }
 
+const REPLACE_BY_LABEL_NOTE =
+  " To replace a killed session, start a new one with the same label (teammate action=start): it takes over its position.";
+
+/**
+ * What a kill tells a manager about replacing what it stopped: the label is the
+ * position, and a session started under it takes the position over from the
+ * stopped one (`team-chat/label-takeover.ts`). Only a caller whose reach is
+ * `descendants` may take a position over, so a narrowed one is told nothing
+ * that its start would then refuse.
+ */
+export function describeReplacement(reach: SubagentReach | undefined): string {
+  return reach === "descendants" ? REPLACE_BY_LABEL_NOTE : "";
+}
+
 /** What a stop says about what it left running below; empty when nothing. */
 export function describeBranchStopGaps(gaps: { failed?: readonly string[] }): string {
   const failed = gaps.failed ?? [];
@@ -1061,9 +1075,11 @@ export async function killControlledSubagentRun(params: {
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
     cascadeFailed,
     ...report,
-    text: stopResult.killed
-      ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
-      : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`,
+    text:
+      (stopResult.killed
+        ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
+        : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`) +
+      describeReplacement(params.controller.reach),
   };
 }
 

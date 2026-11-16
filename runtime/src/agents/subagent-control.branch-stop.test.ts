@@ -968,6 +968,49 @@ describe("a manager's stop keeps its branch stopped", () => {
     );
   });
 
+  // Arc test 3: a manager that stopped a session learned that a new one under
+  // the same label takes its position over only by working it out. The kill's
+  // text says it to a caller that may take a position over, when it stopped
+  // something.
+  describe("what a kill tells its manager about replacing what it stopped", () => {
+    const replace = "To replace a killed session, start a new one with the same label (teammate action=start)";
+    const killWith = async (opts: Parameters<typeof createSubagentsTool>[0], target: string) => {
+      const { stopper } = recordingStopper();
+      const release = registerSessionStopper(stopper);
+      try {
+        const result = await createSubagentsTool(opts).execute("call-kill", { action: "kill", target });
+        return result.details as { text: string; killed?: number };
+      } finally {
+        release();
+      }
+    };
+    // The reach of a turn of a run that is not sandboxed: any session below.
+    const reaching = { agentSessionKey: MAIN, sandboxed: false, runId: "run-main-turn" };
+
+    it.each([
+      ["a targeted kill", MANAGER],
+      ["kill all", "all"],
+    ])("%s says how to replace it, to a caller that reaches below", async (_kind, target) => {
+      expect((await killWith(reaching, target)).text).toContain(replace);
+    });
+
+    it("says nothing of it to a caller whose reach is narrowed, whose start would be refused", async () => {
+      const result = await killWith({ agentSessionKey: MAIN }, MANAGER);
+
+      expect(result.text).toContain("killed");
+      expect(result.text).not.toContain(replace);
+    });
+
+    it("says nothing of it when the kill stopped nothing", async () => {
+      await killWith(reaching, "all");
+      runsTesting.resetActiveEmbeddedRuns();
+      const again = await killWith(reaching, "all");
+
+      expect(again).toMatchObject({ killed: 0 });
+      expect(again.text).not.toContain(replace);
+    });
+  });
+
   // Arc lane F review, finding 1: kill all does not mark or tell every helper
   // the session ever started. One that ended with nothing pending is walked
   // and left as it was.
