@@ -41,6 +41,8 @@ export const ROUTING_KINDS = [
   "transcription",
   "spoken-replies",
   "live-voice",
+  "call-listening",
+  "realtime",
   "embedding",
 ] as const;
 export type RoutingKind = (typeof ROUTING_KINDS)[number];
@@ -60,6 +62,8 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   transcription: "Transcription",
   "spoken-replies": "Spoken replies",
   "live-voice": "Live calls",
+  "call-listening": "Listening on calls",
+  realtime: "Realtime",
   embedding: "Embeddings",
 };
 
@@ -79,6 +83,9 @@ export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {
   transcription: "/admin/voice/transcription",
   "spoken-replies": "/admin/voice",
   "live-voice": "/admin/voice/calls",
+  // A call's lists are no account use (the runtime's `accountUseOf`), so no account row links them; their pages.
+  "call-listening": "/admin/voice/transcription",
+  realtime: "/admin/voice/calls",
   embedding: "/admin/embedding-models",
 };
 

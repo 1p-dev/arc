@@ -30,6 +30,9 @@ export const KIND_SENDS: Readonly<Record<RoutingKind, string>> = {
   transcription: "the recordings to transcribe",
   "spoken-replies": "the text to speak",
   "live-voice": "the audio of each call",
+  // A call's lists are the account's Live calls use (canon `accountUseOf`): the same audio.
+  "call-listening": "the audio of each call",
+  realtime: "the audio of each call",
   embedding: "the text of the files indexed for memory search",
 };
 

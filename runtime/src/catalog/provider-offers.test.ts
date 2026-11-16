@@ -62,6 +62,17 @@ describe("the kinds one account serves, on the real catalogue", () => {
     expect(kindsServedByAccount({ provider: "my-endpoint", signIn: false })).toEqual(["chat", "image-generation"]);
   });
 
+  // Voice routing, 2026-11-16: a call's lists are an account's Live calls use, never a use of their own.
+  it("never serves a call's own lists: every account answers for them as its Live calls use", () => {
+    for (const provider of ["openai", "elevenlabs", "xai", "deepgram", "my-endpoint"]) {
+      for (const signIn of [false, true]) {
+        const served = kindsServedByAccount({ provider, signIn });
+        expect(served, provider).not.toContain("call-listening");
+        expect(served, provider).not.toContain("realtime");
+      }
+    }
+  });
+
   it("gives a sign-in on a custom endpoint chat alone, and makes images only by ChatGPT's sign-in", () => {
     expect(kindsServedByAccount({ provider: "my-endpoint", signIn: true })).toEqual(["chat"]);
     expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).toContain("image-generation");

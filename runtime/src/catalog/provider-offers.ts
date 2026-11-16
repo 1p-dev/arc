@@ -1,4 +1,9 @@
-import { type RoutingKind, ROUTING_KINDS, SIGN_IN_KINDS, signInServesImageGeneration } from "../canon/routing-kinds.js";
+import {
+  ACCOUNT_USE_KINDS,
+  type RoutingKind,
+  SIGN_IN_KINDS,
+  signInServesImageGeneration,
+} from "../canon/routing-kinds.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import {
   curatedDefaultFor,
@@ -125,7 +130,8 @@ export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
   if (dispatchable.some((row) => row.input.includes("document") || row.input.includes("image"))) {
     served.add("pdf-reading");
   }
-  return ROUTING_KINDS.filter((kind) => served.has(kind));
+  // An account's uses only: a call's lists are its Live calls use (canon `accountUseOf`), never a use of their own.
+  return ACCOUNT_USE_KINDS.filter((kind) => served.has(kind));
 }
 
 /**
@@ -157,5 +163,5 @@ export function kindsServedByAccount(params: { provider: string; signIn: boolean
   if (signInServesImageGeneration(params.provider)) {
     kinds.add("image-generation");
   }
-  return ROUTING_KINDS.filter((kind) => kinds.has(kind));
+  return ACCOUNT_USE_KINDS.filter((kind) => kinds.has(kind));
 }

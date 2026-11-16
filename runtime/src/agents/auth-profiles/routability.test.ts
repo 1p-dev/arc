@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearAccountPlace, setAccountPlace } from "./account-place.js";
+import { clearAccountPlace, setAccountPlace, writePlaceInStore } from "./account-place.js";
+import { dropYesInStore, writeYesInStore } from "./account-yes.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import {
@@ -13,6 +14,8 @@ import {
   partitionRoutableProfiles,
   providerRoutability,
   readAccountPlace,
+  readAccountYes,
+  storedAccountPlace,
 } from "./routability.js";
 import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
@@ -348,6 +351,27 @@ describe("a kind an account gained after its places were stored", () => {
     refresh: "r",
     expires: Date.now() + HOUR,
   };
+
+  // Voice routing, 2026-11-16: a call's lists (Listening on calls, Realtime) are the account's Live calls use.
+  it("reads and writes a call list's place and yes under the account's Live calls use", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "openai:key": key },
+      accountKindPlaces: { "openai:key": { places: { "live-voice": "not_routable" } } },
+    };
+    expect(readAccountPlace(store, "openai:key", "call-listening")).toBe("not_routable");
+    expect(readAccountPlace(store, "openai:key", "realtime")).toBe("not_routable");
+    expect(storedAccountPlace(store, "openai:key", "realtime")).toBe("not_routable");
+    writePlaceInStore(store, "openai:key", "call-listening", "routable", { via: "page" });
+    expect(store.accountKindPlaces?.["openai:key"]?.places).toEqual({ "live-voice": "routable" });
+    expect(Object.keys(store.accountYes?.["openai:key"] ?? {})).toEqual(["live-voice"]);
+    expect(readAccountYes(store, "openai:key", "realtime")).toBeDefined();
+    // Whoever writes or drops a yes keys it by the use: no later caller can key it under a call's list.
+    writeYesInStore(store, "openai:key", "realtime", { by: "operator", at: 1, via: "page", phrase: "pay_per_use" });
+    expect(Object.keys(store.accountYes?.["openai:key"] ?? {})).toEqual(["live-voice"]);
+    dropYesInStore(store, "openai:key", "call-listening");
+    expect(store.accountYes?.["openai:key"]?.["live-voice"]).toBeUndefined();
+  });
 
   it("holds a key's gained use until the operator's yes, and counts it for the census", () => {
     const store: AuthProfileStore = {

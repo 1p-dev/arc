@@ -16,7 +16,7 @@
  */
 
 import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
-import { isRoutingKind, ROUTING_KIND_LABELS, ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
+import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { accountUseTerms } from "./account-use-terms.js";
@@ -112,7 +112,7 @@ export async function executeUseFor(
     if (unknown.length > 0) {
       return err(
         "invalid_params",
-        `${profileId} does not serve ${unknown.join(", ")}. It serves ${served.map((kind) => `${kind} (${label(kind)})`).join(", ") || "nothing"}; kinds are ${ROUTING_KINDS.join(", ")}.`,
+        `${profileId} does not serve ${unknown.join(", ")}. It serves ${served.map((kind) => `${kind} (${label(kind)})`).join(", ") || "nothing"}; kinds are ${ACCOUNT_USE_KINDS.join(", ")}.`,
       );
     }
     const kinds = [...new Set(asked)] as RoutingKind[];

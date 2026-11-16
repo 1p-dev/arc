@@ -29,6 +29,7 @@ import {
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { accountUseOf } from "../../canon/routing-kinds.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
@@ -61,11 +62,13 @@ export function writePlaceInStore(
   place: AccountPlace | undefined,
   yes?: YesSource,
 ): void {
-  writePlaceOnly(store, profileId, kind, place);
+  // A call's lists are written under the account's Live calls use (canon `accountUseOf`): nothing is kept under them.
+  const use = accountUseOf(kind);
+  writePlaceOnly(store, profileId, use, place);
   if (place !== "routable") {
-    dropYesInStore(store, profileId, kind);
+    dropYesInStore(store, profileId, use);
   } else if (yes) {
-    writeYesInStore(store, profileId, kind, yesRecord(yes, billingPhraseOfStoredProfile(store, profileId)));
+    writeYesInStore(store, profileId, use, yesRecord(yes, billingPhraseOfStoredProfile(store, profileId)));
   }
 }
 

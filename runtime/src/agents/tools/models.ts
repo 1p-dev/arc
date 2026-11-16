@@ -80,7 +80,7 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
-import { isListedKind, LISTED_KINDS, turnedOffRefusal } from "../routing/kind-resolver.js";
+import { isListedKind, LISTED_KINDS, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -123,6 +123,19 @@ import {
   ROW_DECISION_LEGEND,
 } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
+
+/**
+ * The kinds this tool takes for allow, block and its kind list: every routing kind but a call's own lists
+ * (call-listening, realtime), which it cannot list yet (voice routing phase 3 adds their rows and listing).
+ */
+const MODELS_TOOL_ROUTING_KINDS: readonly RoutingKind[] = ROUTING_KINDS.filter(
+  (kind) => kind !== "call-listening" && kind !== "realtime",
+);
+
+/** The kinds one call of an agent's names a model for (ask_pin): never a call's own lists, which no call names. */
+const ASK_ONCE_KINDS: readonly ListedKind[] = LISTED_KINDS.filter(
+  (kind) => kind !== "call-listening" && kind !== "realtime",
+);
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -583,7 +596,7 @@ export function createModelsTool(registrationCtx?: {
         },
         kind: {
           type: "string",
-          enum: [...new Set<string>([...MODEL_LIST_KINDS, ...ROUTING_KINDS])],
+          enum: [...new Set<string>([...MODEL_LIST_KINDS, ...MODELS_TOOL_ROUTING_KINDS])],
           description:
             "list: which models to list. chat (default) = chat models, as below. Any other kind lists the models for that job, as the admin model pages do: image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement; live-voice lists the Live calls order of providers. reorder: spoken-replies (Speech) or live-voice (Live calls). block: the kind the block is for (chat when left out): chat, judgement, web-search, image-generation, image-description, video-description, transcription, spoken-replies, live-voice or embedding. ask_pin: the kind one call of yours names the model for (any listed kind but chat): the card asks for that one call.",
         },
@@ -963,8 +976,8 @@ async function executeAskPin(
   // One call of another kind that names a model used only when picked (agents/one-call-model.ts): its own card.
   const kindRaw = typeof params.kind === "string" ? params.kind.trim() : "";
   if (kindRaw && kindRaw !== "chat") {
-    if (!isListedKind(kindRaw)) {
-      return err("invalid_kind", `ask_pin takes kind, one of chat, ${LISTED_KINDS.join(", ")} (chat when left out).`);
+    if (!isListedKind(kindRaw) || !ASK_ONCE_KINDS.includes(kindRaw)) {
+      return err("invalid_kind", `ask_pin takes kind, one of chat, ${ASK_ONCE_KINDS.join(", ")} (chat when left out).`);
     }
     return executeAskOnce({
       kind: kindRaw,
@@ -1037,8 +1050,11 @@ async function executeAllow(
     return err("model_required", "allow needs model: provider/model-id, as models(action=list) lists it for the kind.");
   }
   const kindRaw = typeof params.kind === "string" && params.kind.trim() ? params.kind.trim() : "chat";
-  if (!isRoutingKind(kindRaw)) {
-    return err("invalid_kind", `allow takes kind, one of ${ROUTING_KINDS.join(", ")} (chat when left out).`);
+  if (!isRoutingKind(kindRaw) || !MODELS_TOOL_ROUTING_KINDS.includes(kindRaw)) {
+    return err(
+      "invalid_kind",
+      `allow takes kind, one of ${MODELS_TOOL_ROUTING_KINDS.join(", ")} (chat when left out).`,
+    );
   }
   const kind: RoutingKind = kindRaw;
   const kindWords = ROUTING_KIND_LABELS[kind];
@@ -1162,8 +1178,11 @@ async function executeBlock(params: Record<string, unknown>) {
     return err("model_required", "block needs model: provider/model-id, as models(action=list) lists it for the kind.");
   }
   const kindRaw = typeof params.kind === "string" && params.kind.trim() ? params.kind.trim() : "chat";
-  if (!isRoutingKind(kindRaw)) {
-    return err("invalid_kind", `block takes kind, one of ${ROUTING_KINDS.join(", ")} (chat when left out).`);
+  if (!isRoutingKind(kindRaw) || !MODELS_TOOL_ROUTING_KINDS.includes(kindRaw)) {
+    return err(
+      "invalid_kind",
+      `block takes kind, one of ${MODELS_TOOL_ROUTING_KINDS.join(", ")} (chat when left out).`,
+    );
   }
   const kind: RoutingKind = kindRaw;
   const kindWords = ROUTING_KIND_LABELS[kind];

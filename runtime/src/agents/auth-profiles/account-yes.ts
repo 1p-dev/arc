@@ -7,6 +7,7 @@
 
 import type { AccountYes, AccountYesVia, RoutableKind } from "../../canon/account-routability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
+import { accountUseOf } from "../../canon/routing-kinds.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -32,16 +33,19 @@ export function writeYesInStore(
   kind: RoutableKind,
   record: AccountYes,
 ): void {
-  store.accountYes = { ...store.accountYes, [profileId]: { ...store.accountYes?.[profileId], [kind]: record } };
+  // Under the account's use: a call's lists are its Live calls use (canon `accountUseOf`), whoever writes.
+  const use = accountUseOf(kind);
+  store.accountYes = { ...store.accountYes, [profileId]: { ...store.accountYes?.[profileId], [use]: record } };
 }
 
 /** Withdraw the yes for one use: it was moved down or back to the default, so switching it on again asks again. */
 export function dropYesInStore(store: AuthProfileStore, profileId: string, kind: RoutableKind): void {
+  const use = accountUseOf(kind);
   const entry = store.accountYes?.[profileId];
-  if (!entry?.[kind]) {
+  if (!entry?.[use]) {
     return;
   }
-  const { [kind]: _dropped, ...rest } = entry;
+  const { [use]: _dropped, ...rest } = entry;
   const others = { ...store.accountYes };
   if (Object.keys(rest).length > 0) {
     others[profileId] = rest;

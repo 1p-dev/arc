@@ -56,6 +56,11 @@ export const LISTED_KINDS = [
   // with no voice of its own, fixed when the call starts.
   "embedding",
   "live-voice",
+  // A call's own lists (voice routing plan, section 02): the streaming transcribers a chained call listens with, on
+  // the Transcription tab, and the speech-to-speech models a realtime call runs on, on the Calls tab. Rows are
+  // `provider/model`; their accounts answer for the Live calls use (canon `accountUseOf`).
+  "call-listening",
+  "realtime",
 ] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
 
@@ -74,6 +79,9 @@ export const LISTED_KIND_PAGES: Readonly<Record<ListedKind, string>> = {
   transcription: "Voice Models > Transcription",
   "spoken-replies": "Voice Models > Speech",
   "live-voice": "Voice Models > Live calls",
+  // The Live calls tab becomes Calls with the Realtime list on it (voice routing phase 3).
+  "call-listening": "Voice Models > Transcription > Listening on calls",
+  realtime: "Voice Models > Live calls > Realtime",
   embedding: "Embedding Models",
 };
 

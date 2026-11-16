@@ -206,9 +206,11 @@ describe("what keeps a row from being picked", () => {
 });
 
 describe("the kinds that have two lists", () => {
-  it("are decision models, web search, and from phase 5 image generation, image and video description and transcription, from phase 6 spoken replies, from phase 7 the bound kinds, embeddings and live voice, and from 4.0.29 reading PDFs", () => {
+  it("are decision models, web search, and from phase 5 image generation, image and video description and transcription, from phase 6 spoken replies, from phase 7 the bound kinds, embeddings and live voice, from 4.0.29 reading PDFs, and from voice routing phase 3 a call's listening and realtime lists", () => {
     expect([...LISTED_KINDS].toSorted()).toEqual(
       [
+        "call-listening",
+        "realtime",
         "embedding",
         "image-description",
         "image-generation",

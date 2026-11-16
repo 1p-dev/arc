@@ -31,6 +31,7 @@ import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../can
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { accountUseOf } from "../../canon/routing-kinds.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
@@ -56,17 +57,19 @@ export function readAccountPlace(
   profileId: string,
   kind: RoutableKind,
 ): AccountPlace | undefined {
+  // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
+  const use = accountUseOf(kind);
   return placeWithOperatorYes({
-    place: placeBeforeYes(store, profileId, kind),
+    place: placeBeforeYes(store, profileId, use),
     yesKept: store.accountYesSince !== undefined,
-    yes: readAccountYes(store, profileId, kind),
+    yes: readAccountYes(store, profileId, use),
     canBill: () => storedProfileCanBill(store, profileId),
   });
 }
 
-/** The operator's yes recorded for an account's use, if any (canon `AccountYes`). */
+/** The operator's yes recorded for an account's use, if any (canon `AccountYes`); a call's lists read Live calls'. */
 export function readAccountYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountYes | undefined {
-  return store.accountYes?.[profileId]?.[kind];
+  return store.accountYes?.[profileId]?.[accountUseOf(kind)];
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
@@ -91,7 +94,8 @@ export function storedAccountPlace(
   profileId: string,
   kind: RoutableKind,
 ): AccountPlace | undefined {
-  return kind === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[kind];
+  const use = accountUseOf(kind);
+  return use === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[use];
 }
 
 /** Whether the last step of adding this account is still open: its uses that can bill are held off. */

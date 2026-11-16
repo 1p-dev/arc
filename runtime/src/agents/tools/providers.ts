@@ -10,7 +10,7 @@
 import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
 import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
-import { isRoutingKind, ROUTING_KIND_LABELS, ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
+import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
@@ -416,7 +416,7 @@ export function createProvidersTool(ctx?: {
         },
         kind: {
           type: "string",
-          enum: [...ROUTING_KINDS],
+          enum: [...ACCOUNT_USE_KINDS],
           description:
             "set_place: the kind the place is for (chat when left out): chat, judgement (Decisions), web-search, image-generation (Making images), image-description (Describing images), video-description, pdf-reading, transcription, spoken-replies, live-voice (Live calls) or embedding (Embeddings).",
         },
@@ -431,7 +431,7 @@ export function createProvidersTool(ctx?: {
         },
         kinds: {
           type: "array",
-          items: { type: "string", enum: [...ROUTING_KINDS] },
+          items: { type: "string", enum: [...ACCOUNT_USE_KINDS] },
           description:
             "use_for: the kinds to use the account for automatically (for example ['judgement'] for Decisions). Left out: what the last step of adding it proposes.",
         },
@@ -883,8 +883,9 @@ export function createProvidersTool(ctx?: {
               );
             }
             const kindRaw = typeof params.kind === "string" && params.kind.trim() ? params.kind.trim() : "chat";
-            if (!isRoutingKind(kindRaw)) {
-              return err("invalid_params", `kind is one of ${ROUTING_KINDS.join(", ")}.`);
+            // An account's own uses only: a call's lists are its Live calls use (canon `accountUseOf`).
+            if (!isRoutingKind(kindRaw) || !ACCOUNT_USE_KINDS.includes(kindRaw)) {
+              return err("invalid_params", `kind is one of ${ACCOUNT_USE_KINDS.join(", ")}.`);
             }
             const kind: RoutingKind = kindRaw;
             const kindWords = ROUTING_KIND_LABELS[kind];

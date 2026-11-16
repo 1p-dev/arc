@@ -7,7 +7,7 @@
  * nothing leaves the test.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
+import { ACCOUNT_USE_KINDS } from "../../canon/routing-kinds.js";
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let grantAccepted = true;
@@ -53,12 +53,20 @@ describe("providers tool: set_place", () => {
   });
 
   it("moves an account down for each kind, naming the kind, and has no way back to the default", async () => {
-    for (const kind of ROUTING_KINDS) {
+    for (const kind of ACCOUNT_USE_KINDS) {
       requests.length = 0;
       expect((await setPlace({ profileId: "openai:default", place: "not_routable", kind })).status, kind).toBe("ok");
       expect(writes(), kind).toEqual([
         { method: "providers.setAccountPlace", params: { profileId: "openai:default", kind, place: "not_routable" } },
       ]);
+    }
+    // A call's own lists are the account's Live calls use, never a use to place (canon `accountUseOf`).
+    for (const kind of ["call-listening", "realtime"]) {
+      requests.length = 0;
+      expect((await setPlace({ profileId: "openai:default", place: "not_routable", kind })).status, kind).not.toBe(
+        "ok",
+      );
+      expect(writes(), kind).toEqual([]);
     }
     requests.length = 0;
     expect((await setPlace({ profileId: "anthropic:work", place: "not_routable" })).kind).toBe("chat");

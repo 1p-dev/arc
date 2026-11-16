@@ -36,6 +36,11 @@ export const ROUTING_KINDS = [
   "transcription",
   "spoken-replies",
   "live-voice",
+  // A call's lists (voice routing plan, section 02; agreed with the sweep lane, 2026-11-16): the streaming
+  // transcribers a chained call listens with, and the speech-to-speech models a realtime call runs on. Every step of a
+  // call passes its account's Live calls use, so neither is an account use of its own (`accountUseOf`).
+  "call-listening",
+  "realtime",
   "embedding",
 ] as const;
 export type RoutingKind = (typeof ROUTING_KINDS)[number];
@@ -56,8 +61,29 @@ export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
   transcription: "Transcription",
   "spoken-replies": "Spoken replies",
   "live-voice": "Live calls",
+  "call-listening": "Listening on calls",
+  realtime: "Realtime",
   embedding: "Embeddings",
 };
+
+/**
+ * The kind whose use an account keeps for a kind's rows: its own, or, for a call's lists, Live calls. An account has
+ * three voice uses, Transcription, Spoken replies and Live calls (voice routing plan, section 02, "Permission stays on
+ * the account"), and every step of a call, listening, speaking or conversing, passes the account's Live calls use. So
+ * an account's place and the operator's yes are read and written under the use's kind, never under `call-listening`
+ * or `realtime`, and no surface offers those two as uses.
+ */
+const KIND_ACCOUNT_USE: Readonly<Partial<Record<RoutingKind, RoutingKind>>> = {
+  "call-listening": "live-voice",
+  realtime: "live-voice",
+};
+
+export function accountUseOf(kind: RoutingKind): RoutingKind {
+  return KIND_ACCOUNT_USE[kind] ?? kind;
+}
+
+/** The kinds an account has a use for: every kind whose use is its own, in the list's order. */
+export const ACCOUNT_USE_KINDS: readonly RoutingKind[] = ROUTING_KINDS.filter((kind) => accountUseOf(kind) === kind);
 
 /**
  * The kinds a subscription's sign-in serves: it runs what chat runs, so it
