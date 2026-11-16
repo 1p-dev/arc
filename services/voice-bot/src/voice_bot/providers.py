@@ -42,7 +42,7 @@ from pipecat.utils.types import assert_given
 
 from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
-from voice_bot.models import SessionDescriptor
+from voice_bot.models import RealtimeContext, SessionDescriptor
 from voice_bot.speech_models import (
     openai_realtime_input_transcription_model,
     openai_realtime_model,
@@ -620,17 +620,29 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
     piece on as an interim transcript, which the browser's orb shows in
     place of the last: so it showed fragments. Each interim transcript here
     carries the line so far for its item, until the item's completed one.
+
+    **The chat so far.** A call started in a chat that has turns is given
+    its recent part (`realtime_context`), and each connection replays it as
+    the conversation's first items once its session is set: the operator's
+    messages as user text, the agent's as assistant text, the compaction
+    summary as one system item. They are marked as added by hand, so Pipecat
+    does not take an assistant item for the start of a reply, and their ids
+    are kept (`context_item_ids`) so the call's transcript does not save them
+    again. Nothing asks for a response: the voice waits for the caller.
     """
 
     # Lines whose completed transcript never came (a failed transcription)
     # are dropped oldest first beyond this many.
     _CALLER_LINES_KEPT = 8
 
-    def __init__(self, **kwargs):
+    def __init__(self, *, chat_context: RealtimeContext | None = None, **kwargs):
         super().__init__(**kwargs)
         self._session_sent = False
         self.connection_ended = False
         self._caller_lines: dict[str, str] = {}
+        self._chat_context = chat_context
+        self._chat_context_sent = False
+        self.context_item_ids: set[str] = set()
         # Tool outputs sent and not yet in the conversation, then in it and not
         # yet taken in by a response.
         self._results_sent: set[str] = set()
@@ -641,9 +653,62 @@ class FastVoiceRealtimeLLMService(OpenAIRealtimeLLMService):
         self._session_sent = False
         self.connection_ended = False
         self._caller_lines.clear()
+        # A new connection is a new conversation: it is given the chat again.
+        self._chat_context_sent = False
         self._results_sent.clear()
         self._results_landed.clear()
         await super()._handle_evt_session_created(evt)
+
+    async def _handle_evt_session_updated(self, evt):
+        await super()._handle_evt_session_updated(evt)
+        await self._replay_chat_context()
+
+    def _chat_context_items(self) -> list[realtime_events.ConversationItem]:
+        context = self._chat_context
+        if context is None:
+            return []
+        items: list[realtime_events.ConversationItem] = []
+        if context.summary:
+            items.append(
+                realtime_events.ConversationItem(
+                    type="message",
+                    role="system",
+                    content=[
+                        realtime_events.ItemContent(
+                            type="input_text", text=f"A summary of the earlier part of this chat: {context.summary}"
+                        )
+                    ],
+                )
+            )
+        for message in context.messages:
+            items.append(
+                realtime_events.ConversationItem(
+                    type="message",
+                    role="user" if message.role == "user" else "assistant",
+                    content=[
+                        realtime_events.ItemContent(
+                            type="input_text" if message.role == "user" else "output_text", text=message.text
+                        )
+                    ],
+                )
+            )
+        return items
+
+    async def _replay_chat_context(self) -> None:
+        if self._chat_context_sent or self._chat_context is None:
+            return
+        self._chat_context_sent = True
+        items = self._chat_context_items()
+        for item in items:
+            self.context_item_ids.add(item.id)
+            self._messages_added_manually[item.id] = True
+            await self.send_client_event(realtime_events.ConversationItemCreateEvent(item=item))
+        # Counts only: the items are the chat's text.
+        logger.info(
+            "fast voice: gave the call %d of its chat's messages%s",
+            len(self._chat_context.messages),
+            " and its summary" if self._chat_context.summary else "",
+        )
 
     async def _handle_evt_input_audio_transcription_delta(self, evt):
         item_id = getattr(evt, "item_id", None) or ""
@@ -790,4 +855,5 @@ def build_realtime_service(
             model=model,
             session_properties=session_properties,
         ),
+        chat_context=session.realtime_context,
     )

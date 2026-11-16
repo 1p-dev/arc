@@ -22,12 +22,15 @@ from test_voice_failures import make_config, make_session
 
 
 class FakeWebSocket:
-    """The FastAPI socket a call's transport is given; nothing is sent on it here."""
+    """The FastAPI socket a call's transport is given; it keeps what the call sends the browser directly."""
 
     client_state = application_state = None
 
-    async def send_text(self, _message):
-        pass
+    def __init__(self):
+        self.texts = []
+
+    async def send_text(self, message):
+        self.texts.append(message)
 
     async def close(self, **_kwargs):
         pass
@@ -112,6 +115,11 @@ ASK_AGENT = {
     "name": "ask_agent",
     "description": "Hand a request to the full agent.",
     "parameters": {"type": "object", "properties": {"request": {"type": "string"}}, "required": ["request"]},
+}
+END_CALL = {
+    "name": "end_call",
+    "description": "End the call yourself.",
+    "parameters": {"type": "object", "properties": {}, "required": []},
 }
 
 
@@ -307,11 +315,12 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
             realtime_mode=True,
             stt_model="gpt-transcribe",
             tts_model="gpt-4o-mini-tts",
-            realtime_tools=[LOOK_UP, ASK_AGENT],
+            realtime_tools=[LOOK_UP, ASK_AGENT, END_CALL],
         )
+        self.websocket = FakeWebSocket()
         self.call = asyncio.create_task(
             bot_module._run_realtime_session(
-                websocket=FakeWebSocket(),
+                websocket=self.websocket,
                 session=session,
                 config=make_config(),
                 transport=FakeTransport(),
@@ -335,7 +344,7 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_tools_reach_the_model_in_its_provider_s_format(self):
         sent = self.socket.sent_of("session.update")[0]["session"]["tools"]
-        self.assertEqual([tool["name"] for tool in sent], ["look_up", "ask_agent"])
+        self.assertEqual([tool["name"] for tool in sent], ["look_up", "ask_agent", "end_call"])
         self.assertEqual(sent[0]["parameters"]["required"], ["query"])
 
     async def test_a_tool_only_response_then_its_answer_keep_the_transcript_in_order(self):
@@ -439,6 +448,37 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket.sent_of("response.create"), [])
         await self.bot(BotStoppedSpeakingFrame())
         await until(lambda: socket.sent_of("response.create"))
+
+    async def test_end_call_ends_the_call_once_the_goodbye_has_played_and_asks_for_no_reply(self):
+        socket = self.socket
+        socket.caller("u1", "Thanks, bye.")
+        await self.bot(BotStartedSpeakingFrame())
+        await until(lambda: self.trigger()._bot_speaking)
+        socket.tool_calls("r1", ("call_e", "end_call", {}))
+        await until(lambda: socket.outputs())
+        # Run here, never over the tunnel, and no reply is asked for after it.
+        self.assertNotIn("call_e", self.tools.calls)
+        await asyncio.sleep(0.3)
+        self.assertEqual(socket.sent_of("response.create"), [])
+        self.assertFalse(self.call.done())
+        # The goodbye ends: the call ends as the red button ends it.
+        await self.bot(BotStoppedSpeakingFrame())
+        await asyncio.wait_for(asyncio.shield(self.call), 5)
+        self.assertIn('{"label": "rtvi-ai", "type": "hangup"}', self.websocket.texts)
+
+    async def test_end_call_with_a_request_still_waiting_ends_the_call_and_leaves_the_answer_to_the_chat(self):
+        socket = self.socket
+        socket.caller("u1", "Book the room.")
+        socket.tool_calls("r1", ("call_a", "ask_agent", {"request": "Book the room."}))
+        await until(lambda: "call_a" in self.tools.calls)
+        socket.caller("u2", "Actually, bye for now.")
+        socket.tool_calls("r2", ("call_e", "end_call", {}))
+        # Nobody is speaking: the call ends after a short grace.
+        await asyncio.wait_for(asyncio.shield(self.call), 5)
+        self.assertIn('{"label": "rtvi-ai", "type": "hangup"}', self.websocket.texts)
+        # The voice-bot's wait for that answer ended with the call; the agent's
+        # turn goes on on the runtime, and its answer lands in the chat.
+        self.assertTrue(self.tools.calls["call_a"].done())
 
     async def test_two_tools_in_flight_both_come_back_and_are_both_answered(self):
         socket = self.socket

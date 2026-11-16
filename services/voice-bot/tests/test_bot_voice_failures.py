@@ -382,6 +382,30 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all(frame.append_to_context is False for frame in frames))
 
+    async def test_a_fast_voice_call_opens_in_frank_s_words_then_listens(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(realtime_mode=True, realtime_opening="Hi, I'm Fast Chat. I can check things with Mai."),
+        )
+
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Hi, I'm Fast Chat. I can check things with Mai.", "I'm listening."],
+        )
+        self.assertTrue(all(frame.append_to_context is False for frame in frames))
+
+        # A gateway that predates the opening sends none: the agent goes unnamed.
+        task.queue_frame.reset_mock()
+        await bot_module._queue_startup_greeting(task, make_session(realtime_mode=True))
+        self.assertEqual(
+            [call.args[0].text for call in task.queue_frame.await_args_list],
+            ["Hi, I'm Fast Chat. I can check things with your agent.", "I'm listening."],
+        )
+
     async def test_existing_chat_uses_the_same_connection_sequence(self):
         task = Mock()
         task.queue_frame = AsyncMock()
@@ -472,9 +496,10 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.queue_frame.await_count, 2)
         greetings = [call.args[0] for call in task.queue_frame.await_args_list]
         self.assertTrue(all(isinstance(frame, bot_module.TTSSpeakFrame) for frame in greetings))
+        # A Fast voice call opens as Fast Chat; this session names no agent in its opening.
         self.assertEqual(
             [frame.text for frame in greetings],
-            ["Just a moment, connecting.", "Listening, go ahead!"],
+            ["Hi, I'm Fast Chat. I can check things with your agent.", "I'm listening."],
         )
         # OpenAI Realtime only proposes the caller's turn boundaries (Pipecat
         # 1.8); right after it, a turn processor on external strategies

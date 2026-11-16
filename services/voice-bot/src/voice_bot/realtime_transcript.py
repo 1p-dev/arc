@@ -245,6 +245,9 @@ def follow_realtime_conversation(realtime_service: Any, recorder: RealtimeTransc
 
     @realtime_service.event_handler("on_conversation_item_created")
     def _on_conversation_item_created(_service: Any, item_id: str, item: Any) -> None:
+        # The chat's own earlier messages, replayed at the start of the call, are already in the chat.
+        if item_id in getattr(realtime_service, "context_item_ids", ()):
+            return
         recorder.conversation_item(item_id, item)
 
 

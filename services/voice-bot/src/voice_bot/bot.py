@@ -202,6 +202,21 @@ STARTUP_CUES = (
     "Listening, go ahead!",
 )
 
+# A Fast voice call's whole opening, in Frank's words (2026-11-16): "Hi, I'm
+# fast chat, I can check things with mai - i'm listening". The gateway sends the
+# first line with the agent's name (fastVoiceOpening in realtime-mode.ts) and
+# tells the model the caller heard it, so the model does not introduce itself
+# again. A gateway that predates it sends none, and the agent goes unnamed.
+FAST_VOICE_DEFAULT_OPENING = "Hi, I'm Fast Chat. I can check things with your agent."
+FAST_VOICE_LISTENING_CUE = "I'm listening."
+
+
+def startup_cues(session: SessionDescriptor) -> tuple[str, ...]:
+    """The connection cues a call speaks: a Fast voice call's are its opening, then "I'm listening"."""
+    if session.realtime_mode:
+        return (session.realtime_opening or FAST_VOICE_DEFAULT_OPENING, FAST_VOICE_LISTENING_CUE)
+    return STARTUP_CUES
+
 
 async def _queue_startup_greeting(
     task: PipelineWorker,
@@ -210,7 +225,7 @@ async def _queue_startup_greeting(
     # These are local connection-status cues spoken by the configured TTS
     # voice. They never enter the agent context or the chat transcript.
     logger.info("queuing startup cues (resumed=%s)", session.resumed)
-    for text in STARTUP_CUES:
+    for text in startup_cues(session):
         await task.queue_frame(
             TTSSpeakFrame(text=text, append_to_context=False),
         )
@@ -1797,24 +1812,31 @@ class HangupCommandProcessor(FrameProcessor):
         self.on_hangup: Callable[[], Any] | None = None
         self._armed = False
         self._fallback: asyncio.Task | None = None
+        self._quiet: asyncio.Task | None = None
+        self._bot_speaking = False
         # Rolling text window so a [hangup] tag streamed in pieces ("[hang" +
         # "up]") is still detected. A per-frame regex missed the split tag, so
         # the tag reached the transcript chip but never armed -> the call never
         # ended. The tag is 8 chars; a 64-char window spans any split.
         self._scan = ""
 
-    def arm(self) -> None:
+    def arm(self, *, fire_when_quiet: bool = False) -> None:
         """Arm a hang-up that fires once the bot finishes speaking.
 
         Used by the [hangup] tag branch below and by terminal failure paths
         (e.g. "the system is no longer responding") so the call ends cleanly
         after the phrase plays instead of leaving a dead connection open.
+        ``fire_when_quiet`` is Fast Chat's end_call: its goodbye is already
+        playing, or done, when the tool runs, so a bot that is not speaking
+        ends the call after a short grace rather than waiting for a stop.
         """
         if self._armed:
             return
         self._armed = True
         logger.info("hangup armed; will end call after current speech")
         self._fallback = asyncio.create_task(self._fallback_fire())
+        if fire_when_quiet and not self._bot_speaking:
+            self._quiet = asyncio.create_task(self._quiet_fire())
 
     async def _fire(self) -> None:
         if not self._armed:
@@ -1823,6 +1845,9 @@ class HangupCommandProcessor(FrameProcessor):
         if self._fallback and not self._fallback.done():
             self._fallback.cancel()
         self._fallback = None
+        if self._quiet and not self._quiet.done() and self._quiet is not asyncio.current_task():
+            self._quiet.cancel()
+        self._quiet = None
         logger.info("hangup: ending call")
         if self.on_hangup:
             await self.on_hangup()
@@ -1831,6 +1856,14 @@ class HangupCommandProcessor(FrameProcessor):
         try:
             await asyncio.sleep(12)
             await self._fire()
+        except asyncio.CancelledError:
+            pass
+
+    async def _quiet_fire(self) -> None:
+        try:
+            await asyncio.sleep(1.0)
+            if not self._bot_speaking:
+                await self._fire()
         except asyncio.CancelledError:
             pass
 
@@ -1861,6 +1894,11 @@ class HangupCommandProcessor(FrameProcessor):
                     direction,
                 )
             return
+
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self._bot_speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self._bot_speaking = False
 
         if isinstance(frame, BotStoppedSpeakingFrame) and self._armed:
             await self.push_frame(frame, direction)
@@ -2302,6 +2340,25 @@ async def _run_realtime_session(
     # The caller's turn, on the server's VAD (_realtime_user_turn_strategies).
     user_turns = UserTurnProcessor(user_turn_strategies=_realtime_user_turn_strategies())
 
+    # Fast Chat's end_call: the call ends once its goodbye has played, as the
+    # chained path's [hangup] does and as the red button does (the browser is
+    # told it is an intentional end, the pipeline ends, the transcript closes
+    # and the gateway's session is ended after).
+    hangup = HangupCommandProcessor() if voice_tools else None
+    if hangup is not None:
+
+        async def _end_call() -> None:
+            report("hangup", message="Fast Chat ended the call", status="disconnected")
+            try:
+                await websocket.send_text('{"label": "rtvi-ai", "type": "hangup"}')
+                await asyncio.sleep(0.2)
+            except Exception:
+                pass
+            await task.cancel()
+
+        hangup.on_hangup = _end_call
+        voice_tools.on_end_call = lambda: hangup.arm(fire_when_quiet=True)
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -2315,6 +2372,7 @@ async def _run_realtime_session(
             *transcript_taps[1],
             # After a tool's result, asks the model to speak once nobody is.
             *([ToolReplyTrigger(voice_tools.schema, replies=realtime_llm)] if voice_tools else []),
+            *([hangup] if hangup is not None else []),
             downstream_error_handler,
             transport.output(),
         ]

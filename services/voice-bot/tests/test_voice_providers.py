@@ -428,5 +428,43 @@ class FastVoiceCallerLineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(interims, ["What is", "What is my name?"])
 
 
+class RealtimeContextPayloadTests(unittest.TestCase):
+    """The chat context the gateway sends is held to the voice bot's own ceilings, newest kept."""
+
+    def test_only_well_formed_messages_within_the_ceilings(self):
+        from voice_bot import models
+
+        payload = {
+            "messages": [{"role": "system", "text": "no"}, {"role": "user", "text": "  "}, "junk", {"role": "user"}]
+            + [{"role": "user" if n % 2 == 0 else "assistant", "text": f"{n}:" + "x" * 9_000} for n in range(30)],
+            "summary": "s" * 10_000,
+        }
+        context = models.realtime_context_from_payload(payload)
+        texts = [message.text for message in context.messages]
+        self.assertTrue(all(len(text) <= models.CONTEXT_MESSAGE_MAX_CHARS for text in texts))
+        self.assertLessEqual(sum(len(text) for text in texts), models.CONTEXT_MAX_CHARS)
+        self.assertLessEqual(len(texts), models.CONTEXT_MAX_MESSAGES)
+        self.assertTrue(texts[-1].startswith("29:"))
+        self.assertEqual({message.role for message in context.messages}, {"user", "assistant"})
+        self.assertLessEqual(len(context.summary), models.CONTEXT_SUMMARY_MAX_CHARS)
+        self.assertIsNone(models.realtime_context_from_payload({"messages": []}))
+        self.assertIsNone(models.realtime_context_from_payload("nope"))
+
+    def test_the_session_reads_the_opening_and_the_context_and_keeps_the_context_off_its_public_view(self):
+        session = SessionDescriptor.from_payload(
+            {
+                "agentId": "main",
+                "sessionKey": "agent:main:chat:c1",
+                "realtimeMode": True,
+                "realtimeOpening": "Hi, I'm Fast Chat. I can check things with Mai.",
+                "realtimeContext": {"messages": [{"role": "user", "text": "What's on today?"}]},
+            },
+            app_config(),
+        )
+        self.assertEqual(session.realtime_opening, "Hi, I'm Fast Chat. I can check things with Mai.")
+        self.assertEqual(session.realtime_context.messages[0].text, "What's on today?")
+        self.assertNotIn("realtime_context", session.public_dict())
+
+
 if __name__ == "__main__":
     unittest.main()

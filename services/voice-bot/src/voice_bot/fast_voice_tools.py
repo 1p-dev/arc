@@ -36,6 +36,7 @@ from typing import Awaitable, Callable, Protocol
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import (
+    FunctionCallResultProperties,
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     FunctionCallResultFrame,
@@ -93,6 +94,12 @@ TOOLS_DOWN_OUTPUT = (
     "the agent to do may or may not have been done, so they should check there."
 )
 
+# Fast Chat's own hang-up (runtime/src/voice/fast-voice-tool-specs.ts): run
+# here, never over the tunnel. The call ends once the goodbye has played, the
+# same end as the red button; nothing is asked of the model after it.
+END_CALL = "end_call"
+END_CALL_OUTPUT = "The call is ending now. Say nothing more."
+
 RunTool = Callable[..., Awaitable[str]]
 
 
@@ -122,20 +129,40 @@ class FastVoiceTools:
         # When each failure in the current run of them ended; a success clears it.
         self._failures: deque[float] = deque()
         self.schema = tools_schema(session.realtime_tools)
+        # Set by the pipeline: ends the call once the voice stops speaking.
+        self.on_end_call: Callable[[], None] | None = None
+        # ask_agent requests still waiting for the agent's answer.
+        self.pending_requests = 0
 
     def register(self, service: LLMService) -> None:
         """Give the service a handler for each tool. An interruption never cancels one: the work goes on."""
         for tool in self._session.realtime_tools:
             service.register_function(
                 tool.name,
-                self._handle,
+                self._end_call if tool.name == END_CALL else self._handle,
                 cancel_on_interruption=False,
                 timeout_secs=PIPECAT_TOOL_TIMEOUT_SECONDS,
             )
 
+    async def _end_call(self, params: FunctionCallParams) -> None:
+        # A request still waiting is the agent's to finish: its answer lands in the chat.
+        logger.info(
+            "fast voice tool end_call call=%s pending_requests=%d", params.tool_call_id, self.pending_requests
+        )
+        await params.result_callback(END_CALL_OUTPUT, properties=FunctionCallResultProperties(run_llm=False))
+        if self.on_end_call is not None:
+            self.on_end_call()
+
     async def _handle(self, params: FunctionCallParams) -> None:
         started = time.monotonic()
-        outcome, output = await self._run(params)
+        waits_for_agent = params.function_name == "ask_agent"
+        if waits_for_agent:
+            self.pending_requests += 1
+        try:
+            outcome, output = await self._run(params)
+        finally:
+            if waits_for_agent:
+                self.pending_requests -= 1
         # Never the arguments or the output: they hold what the caller said and the agent's answer.
         logger.info(
             "fast voice tool %s call=%s outcome=%s ms=%.0f",
@@ -259,7 +286,9 @@ class ToolReplyTrigger(FrameProcessor):
             # That response should take the result in; the watchdog checks it did.
             self._arm_watchdog()
         elif isinstance(frame, FunctionCallResultFrame) and direction == FrameDirection.DOWNSTREAM:
-            if frame.properties is None or frame.properties.is_final:
+            # A result that asks for no reply (end_call's) is owed none.
+            asks_no_reply = frame.properties is not None and frame.properties.run_llm is False
+            if (frame.properties is None or frame.properties.is_final) and not asks_no_reply:
                 self._reply_owed = True
         if isinstance(
             frame,

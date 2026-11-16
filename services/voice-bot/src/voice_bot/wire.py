@@ -47,11 +47,24 @@ TEXT_TO_DIALOGUE_SOCKET = "text-to-dialogue"
 # the Text to Dialogue one, the runtime sends a call a model served only on
 # Text to Dialogue (Eleven v4, v4 Turbo) instead of replacing it; with the
 # Fast voice tools one, it gives a Fast voice call its tools, which this
-# voice-bot runs over the tunnel (voice_bot/fast_voice_tools.py).
+# voice-bot runs over the tunnel (voice_bot/fast_voice_tools.py); with the
+# Fast voice context one, it sends the call's opening, which this voice-bot
+# speaks (bot.py startup_cues), and the chat's recent part, which it replays
+# (providers.py FastVoiceRealtimeLLMService).
 CAPABILITY_PREPARATION_ACK = "preparation-ack-v1"
 CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dialogue-v1"
 CAPABILITY_FAST_VOICE_TOOLS = "fast-voice-tools-v1"
-TUNNEL_CAPABILITIES = (CAPABILITY_PREPARATION_ACK, CAPABILITY_TEXT_TO_DIALOGUE, CAPABILITY_FAST_VOICE_TOOLS)
+CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1"
+# With this one, the runtime offers a Fast voice call end_call, which this
+# voice-bot runs itself (voice_bot/fast_voice_tools.py END_CALL).
+CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1"
+TUNNEL_CAPABILITIES = (
+    CAPABILITY_PREPARATION_ACK,
+    CAPABILITY_TEXT_TO_DIALOGUE,
+    CAPABILITY_FAST_VOICE_TOOLS,
+    CAPABILITY_FAST_VOICE_CONTEXT,
+    CAPABILITY_FAST_VOICE_END_CALL,
+)
 
 
 def gateway_headers(
