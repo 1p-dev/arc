@@ -21,13 +21,13 @@ import { SiteSettingsProvider } from "../src/contexts/SiteSettingsContext";
 import { OperatorIdentityProvider } from "../src/contexts/OperatorIdentityContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
 import { TrashActionProvider } from "../src/contexts/TrashActionContext";
-import { ChatModelProvider } from "../src/contexts/ChatModelContext";
+import { ChatModelProvider, useChatModel } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { SidebarCollapseProvider, SIDEBAR_HIDDEN_STORAGE_KEY } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { createShellGateway } from "./gallery-shell-gateway";
-import { installModelsRuntime } from "./gallery-model-picker-runtime";
+import { PINNED_CHOSEN_BY, installModelsRuntime } from "./gallery-model-picker-runtime";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
@@ -49,10 +49,28 @@ const THREADS = createGalleryThreads();
 const noop = () => {};
 const entry = chatPathForSessionKey(SESSION_KEY);
 
+// `?chosen=you|agent|auto|plan` pins the chat as the server would and restores the chat's own record of what chose
+// the model, the way AgentRuntimeProvider does from chat.activity; `?chosen=rule|agent-models|default-order` comes
+// from routing.test (gallery-model-picker-runtime.ts).
+const CHOSEN = params.get("chosen") ?? "";
+const PIN = "openai-codex/gpt-6-sol";
+
+function GalleryChoice() {
+  const { restoreModel, restoreChatChoice } = useChatModel();
+  useEffect(() => {
+    const record = PINNED_CHOSEN_BY[CHOSEN];
+    if (!record) return;
+    restoreModel(PIN);
+    restoreChatChoice({ sessionKey: SESSION_KEY, pin: PIN, chosenBy: record as never });
+  }, [restoreModel, restoreChatChoice]);
+  return null;
+}
+
 function ChatPage() {
   return (
     <VoiceSettingsProvider>
       <ChatModelProvider agentId="main">
+        <GalleryChoice />
         <GalleryChat messages={THREADS.long}>
           <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">

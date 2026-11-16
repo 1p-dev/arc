@@ -37,7 +37,26 @@ export const MODELS = [
   row("ollama", "nemotron-3-super", "Nemotron 3 Super", { tagline: "Runs on your own server", contextWindow: 262_144, capabilities: { agentic: "limited" }, effort: EFFORT_SWITCH, releasedAt: "2026-06-01" }),
 ];
 
+/**
+ * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
+ * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
+ */
+export const ROUTED_CHOSEN_BY: Record<string, unknown> = {
+  rule: { by: "rule", ruleId: "coding", when: [{ provider: "scope", value: "coding" }] },
+  "agent-models": { by: "agent-models" },
+  "default-order": { by: "default-order" },
+};
+
+/** The pinned states: the chat's own record, as chat.activity carries it. */
+export const PINNED_CHOSEN_BY: Record<string, unknown> = {
+  you: { by: "you" },
+  agent: { by: "agent" },
+  auto: { by: "auto", model: "openai-codex/gpt-6-sol", route: "coding" },
+  plan: { by: "plan", from: "openai/gpt-6-sol" },
+};
+
 export function installModelsRuntime(gateway: GatewayClient, routed = "openai-codex/gpt-6-sol"): void {
+  const chosen = new URLSearchParams(window.location.search).get("chosen") ?? "";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
@@ -48,7 +67,11 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
       return reply(method, { model: found ?? null });
     }
     if (method === "routing.test") {
-      return reply(method, { route: { primary: { provider, model } }, effort: [{ model: routed, level: "high", source: "model-default" }] });
+      return reply(method, {
+        route: { primary: { provider, model } },
+        effort: [{ model: routed, level: "high", source: "model-default" }],
+        chosenBy: ROUTED_CHOSEN_BY[chosen] ?? null,
+      });
     }
     if (method === "models.purposes") {
       return reply(method, { purposes: { judgement: { providers: [{ usable: true, default: "anthropic/claude-haiku-5" }] } } });
