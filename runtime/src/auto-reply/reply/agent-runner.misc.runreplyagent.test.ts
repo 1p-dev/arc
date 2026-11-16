@@ -617,6 +617,7 @@ describe("runReplyAgent fallback promotion", () => {
       totalTokens: 1,
       compactionCount: 0,
     };
+    const sessionStore: Record<string, Record<string, unknown>> = { [sessionKey]: sessionEntry };
 
     await runReplyAgent({
       commandBody: "hello",
@@ -630,7 +631,7 @@ describe("runReplyAgent fallback promotion", () => {
       typing,
       sessionCtx,
       sessionEntry,
-      sessionStore: { [sessionKey]: sessionEntry },
+      sessionStore,
       sessionKey,
       storePath: undefined,
       defaultModel: "anthropic/claude-opus-4-5",
@@ -643,7 +644,8 @@ describe("runReplyAgent fallback promotion", () => {
       typingMode: "instant",
     });
 
-    expect(sessionEntry).toMatchObject({
+    // The run replaces the entry object as it goes; the store holds the promoted one.
+    expect(sessionStore[sessionKey]).toMatchObject({
       providerOverride: "openai-codex",
       modelOverride: "gpt-5.2",
       modelPromotedFrom: "anthropic/claude-opus",
