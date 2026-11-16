@@ -197,19 +197,22 @@ describe("the yes, kept in the credential store", () => {
     expect(readAccountYes(read(), placed ?? "", "embedding")).toMatchObject({ by: "operator", via: "model-allow" });
   });
 
-  it("asks again when how a use bills changed: a sign-in's yes does not cover a key under the same id", async () => {
-    await recordYesForAutomaticUses({ agentDir, now: NOW });
-    const store = read();
-    expect(readAccountYes(store, CODEX, "chat")).toMatchObject({ phrase: "in_your_plan" });
-    // A key re-added under the sign-in's id bills where the sign-in did not: its yes does not carry over.
-    store.profiles[CODEX] = { type: "api_key", provider: "openai-codex", key: "sk-c" }; // secret-scan-ok
-    expect(readAccountPlace(store, CODEX, "chat")).toBe("not_routable");
+  it("asks again when how a use bills changed: a sign-in's yes does not cover a key under the same id", () => {
+    // A Claude sign-in recorded at the upgrade, then a key added under the same id: the key bills where the sign-in
+    // did not, so the sign-in's yes does not carry over.
+    const CLAUDE = "anthropic:me";
+    const signInYes = { by: "upgrade" as const, at: NOW, via: "upgrade" as const, phrase: "in_your_plan" as const };
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { [CLAUDE]: { type: "api_key", provider: "anthropic", key: "sk-a" } }, // secret-scan-ok
+      accountYes: { [CLAUDE]: { chat: signInYes } },
+      accountYesSince: NOW,
+    };
+    expect(readAccountPlace(store, CLAUDE, "chat")).toBe("not_routable");
     // A key swapped for a key keeps the yes it had (Frank's answer 4).
-    store.profiles[CODEX] = codex;
-    store.profiles[KEY] = key;
-    store.accountYes = { ...store.accountYes, [KEY]: { chat: { by: "operator", at: NOW, via: "page", phrase: "pay_per_use" } } };
-    store.profiles[KEY] = { type: "api_key", provider: "openai", key: "sk-other" }; // secret-scan-ok
-    expect(readAccountPlace(store, KEY, "chat")).toBeUndefined();
+    store.accountYes = { [CLAUDE]: { chat: { ...signInYes, by: "operator", via: "page", phrase: "pay_per_use" } } };
+    store.profiles[CLAUDE] = { type: "api_key", provider: "anthropic", key: "sk-other" }; // secret-scan-ok
+    expect(readAccountPlace(store, CLAUDE, "chat")).toBeUndefined();
   });
 
   it("leaves the platform's included voice key on with no yes: it cannot bill", async () => {
