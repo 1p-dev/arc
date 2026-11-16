@@ -4,7 +4,7 @@ import { ConnectionFailure } from "../failures.js";
 import { connectionOperatorContext, optionalEmail, optionalText, parseVaultRef } from "../google-workspace-config.js";
 import { connectionVisibleToProject } from "../project-visibility.js";
 import type { ConnectionAdapter, ConnectionCallerContext, ConnectionUseSpec } from "../types.js";
-import { registerByoBroker } from "./broker.js";
+import { byoTokenEnvAlias, registerByoBroker } from "./broker.js";
 import { parseByoOAuthBundle, serializeByoClientMaterial } from "./bundle.js";
 import { handleOAuthCallback } from "./callback.js";
 import { createByoAdapterContext, stateToken, type ByoAdapterContext } from "./context.js";
@@ -81,7 +81,7 @@ function byoUseSpec(
       methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: [...target.pathPrefixes],
       injection: { type: "bearer" },
-      envAliases: transport === "proxy" ? [`${descriptor.id.replaceAll("-", "_").toUpperCase()}_ACCESS_TOKEN`] : [],
+      envAliases: transport === "proxy" ? [byoTokenEnvAlias(descriptor.id)] : [],
       allowPrivateNetwork: false,
       allowSameOriginRedirects: false,
       maxRequestBytes: API_MAX_REQUEST_BYTES,
@@ -261,9 +261,12 @@ export function createByoOAuthConnectionAdapter(
         },
       }),
   });
-  registerByoBroker(descriptor.id, async ({ itemId, material }) => {
-    const projected = await context.projector.project({ itemId, load: async () => Buffer.from(material) });
-    return Buffer.from(projected.accessToken, "utf8");
+  registerByoBroker(descriptor.id, {
+    apiTargets: descriptor.apiTargets ?? [],
+    project: async ({ itemId, material }) => {
+      const projected = await context.projector.project({ itemId, load: async () => Buffer.from(material) });
+      return Buffer.from(projected.accessToken, "utf8");
+    },
   });
   return {
     id: descriptor.id,
