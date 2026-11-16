@@ -3,6 +3,7 @@ import {
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE,
   VOICE_TUNNEL_CAPABILITY_VOICE_RESUME,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
 } from "../../canon/voice-speech-models.js";
@@ -405,6 +406,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),
         contextSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT),
         endCallSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL),
+        updatesSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE),
         // Which providers' realtime models the voice bot runs (OpenAI's, and xAI's when it announces realtime-xai-v1).
         supports: connectedVoiceBotSupports,
         // A call started in a chat that has turns is given its recent part.

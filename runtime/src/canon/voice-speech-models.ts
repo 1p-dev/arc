@@ -156,6 +156,16 @@ export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-
  */
 export const VOICE_TUNNEL_CAPABILITY_VOICE_RESUME = "voice-resume-v1";
 
+/**
+ * The tunnel capability a voice-bot announces when it tells a realtime call's
+ * caller the agent's mid-call updates (`voice/realtime-update.ts`): a reply the
+ * agent gives on the call's chat that is not an answer the voice took from
+ * `ask_agent`, such as a teammate's result or an answer that came after the
+ * wait. Without it the reply is only written in the chat, and the voice model
+ * is not told to expect updates.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE = "fast-voice-update-v1";
+
 /** Whether the connected voice-bot announced a tunnel capability. */
 export type VoiceBotSupports = (capability: string) => boolean;
 

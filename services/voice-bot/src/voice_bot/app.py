@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.auth import log_refusal, log_safe, parse_voice_expires, verify_start_proof
+from voice_bot.call_updates import tell_call
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.player_one import (
     PlayerOneControlError,
@@ -774,6 +775,35 @@ async def end_session(request: Request) -> dict[str, object]:
         "sessionKey": session.session_key,
         "gatewaySessionEnded": end_gateway_session,
     }
+
+
+@app.post("/calls/{call_id}/update")
+async def update_call(call_id: str, request: Request) -> dict[str, object]:
+    """An update from the agent for a live realtime call's caller (wire.CAPABILITY_FAST_VOICE_UPDATE).
+
+    The runtime sends what the agent said on the call's chat that the voice
+    model did not ask for (runtime voice/realtime-update.ts); the voice model
+    tells the caller once. As for /end and the call's view, the call's
+    instance id authorises it, and an unknown call is not found.
+    """
+    payload = await request.json()
+    instance_id = payload.get("instanceId") if isinstance(payload, dict) else None
+    text = payload.get("text") if isinstance(payload, dict) else None
+    instance_id = str(instance_id).strip() if instance_id else None
+    if not instance_id:
+        log_refusal("update", "missing_call_capability", None)
+        raise HTTPException(status_code=404, detail="Voice session not found")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=400, detail="An update needs its text.")
+    matched_session_id, active_session = _match_session(call_id=call_id, instance_id=instance_id)
+    if not matched_session_id or not active_session:
+        raise HTTPException(status_code=404, detail="Voice session not found")
+    told = await tell_call(instance_id, text.strip())
+    if told is None:
+        # The call is held but runs no realtime voice model now (chained, or not connected yet).
+        return {"ok": True, "told": False}
+    logger.info("fast voice: an update from the agent for call %s, told=%s", log_safe(call_id), told)
+    return {"ok": True, "told": told}
 
 
 @app.get("/calls/{call_id}")

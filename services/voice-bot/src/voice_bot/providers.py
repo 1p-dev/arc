@@ -688,6 +688,11 @@ class _FastChatRealtimeMixin:
         # yet taken in by a response.
         self._results_sent: set[str] = set()
         self._results_landed: set[str] = set()
+        # The agent's updates (tell_update) sent and not yet in the conversation,
+        # then in it and not yet taken in by a response, as for tool results.
+        self._updates_sent: set[str] = set()
+        self._updates_landed: set[str] = set()
+        self._caller_speaking = False
 
     async def _handle_evt_session_created(self, evt):
         # A new connection: a new session and a new conversation.
@@ -698,6 +703,9 @@ class _FastChatRealtimeMixin:
         self._chat_context_sent = False
         self._results_sent.clear()
         self._results_landed.clear()
+        self._updates_sent.clear()
+        self._updates_landed.clear()
+        self._caller_speaking = False
         await super()._handle_evt_session_created(evt)
 
     async def _handle_evt_session_updated(self, evt):
@@ -781,12 +789,63 @@ class _FastChatRealtimeMixin:
         if getattr(item, "type", None) == "function_call_output" and item.call_id in self._results_sent:
             self._results_sent.discard(item.call_id)
             self._results_landed.add(item.call_id)
+        item_id = getattr(item, "id", None)
+        if item_id in self._updates_sent:
+            self._updates_sent.discard(item_id)
+            self._updates_landed.add(item_id)
         await super()._handle_evt_conversation_item_added(evt)
 
     async def _handle_evt_response_created(self, evt):
         await super()._handle_evt_response_created(evt)
         # Server events come in order: every output echoed so far is in this response.
         self._results_landed.clear()
+        self._updates_landed.clear()
+
+    async def _handle_evt_response_done(self, evt):
+        await super()._handle_evt_response_done(evt)
+        # An update that came while the voice model spoke is told once it has finished.
+        await self._answer_updates()
+
+    async def _handle_evt_speech_started(self, evt):
+        self._caller_speaking = True
+        await super()._handle_evt_speech_started(evt)
+
+    async def _handle_evt_speech_stopped(self, evt):
+        # The server's own response to the caller's turn takes any update in.
+        self._caller_speaking = False
+        await super()._handle_evt_speech_stopped(evt)
+
+    async def tell_update(self, text: str) -> bool:
+        """Give the voice model an update from the agent, which it tells the caller once (runtime voice/realtime-update.ts).
+
+        The update goes into the conversation as a system item, kept out of
+        the call's transcript (`context_item_ids`): the agent's reply is in the
+        chat already. A response is asked for at once while nobody speaks;
+        while the voice model speaks, once its response is done; while the
+        caller speaks, the response the server makes at the end of their turn
+        takes it in. False when the connection cannot take it now.
+        """
+        if self.connection_ended or not self._api_session_ready:
+            return False
+        events = self._events
+        item = events.ConversationItem(
+            type="message",
+            role="system",
+            content=[events.ItemContent(type="input_text", text=text)],
+        )
+        self.context_item_ids.add(item.id)
+        self._messages_added_manually[item.id] = True
+        self._updates_sent.add(item.id)
+        await self.send_client_event(events.ConversationItemCreateEvent(item=item))
+        await self._answer_updates()
+        return True
+
+    async def _answer_updates(self) -> None:
+        if not (self._updates_sent or self._updates_landed):
+            return
+        if self._response_active or self._caller_speaking or self.connection_ended:
+            return
+        await self.send_client_event(self._events.ResponseCreateEvent())
 
     @property
     def results_unanswered(self) -> bool:

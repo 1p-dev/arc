@@ -229,19 +229,39 @@ export function fastVoiceAnswering(agentName: string, withTools: boolean): strin
 }
 
 /**
+ * What the voice hands over rather than answers itself (Frank's call on mai, 2026-11-16: asked
+ * to have "the whole conversation in French", the voice answered "That's Wanda's choice... want
+ * me to tell her?" and never passed it on). Whatever the caller wants the agent to do or change
+ * goes to the agent; the voice answers only what it knows.
+ */
+export function fastVoiceHandsOver(agentName: string): string {
+  return `- Never make up a fact, a name, a number, or something ${agentName} did. When you do not know, ask ${agentName} with ask_agent, rather than telling the caller to find it out themselves; anything the caller wants ${agentName} to do or change, its language included, goes to ${agentName} too, at once.`;
+}
+
+/**
+ * What the voice is told of the updates the agent sends it mid-call (`realtime-update.ts`):
+ * the agent's reply to something other than a request the voice is waiting on, such as a
+ * teammate's result, or an answer that took longer than the voice waited.
+ */
+export function fastVoiceUpdateLine(agentName: string): string {
+  return `- ${agentName} may send you an update during the call, marked as one: a teammate's result, or an answer that took longer than you waited. Tell the caller once, briefly and in your own words, starting with "${agentName} says", at the next pause. Do not ask ${agentName} for it again.`;
+}
+
+/**
  * How a Fast voice call handles things, whatever the agent: the part of the
  * agent's own prompt a voice needs, condensed (Frank, 2026-11-15: "hand the
  * basic role prompt to the realtime agents, so they should know how to handle
  * things"). With tools, what the voice does not know goes to the agent.
  */
-export function fastVoiceHandling(agentName: string, withTools: boolean, endCall = false): string {
+export function fastVoiceHandling(agentName: string, withTools: boolean, endCall = false, updates = false): string {
   return [
     "## How you handle things",
     "- Keep replies short and spoken: no lists, headings or markdown.",
     ...fastVoiceAnswering(agentName, withTools),
     withTools
-      ? `- Never make up a fact, a name, a number, or something ${agentName} did. When you do not know, ask ${agentName} with ask_agent, rather than telling the caller to find it out themselves.`
+      ? fastVoiceHandsOver(agentName)
       : `- Say plainly when you do not know. Never make up a fact, a name, a number, or something ${agentName} did.`,
+    ...(withTools && updates ? [fastVoiceUpdateLine(agentName)] : []),
     ...(withTools
       ? [
           "- Before you pass on anything that sends, deletes, pays, books or cannot be undone, repeat it back and wait for a clear yes.",
@@ -347,6 +367,8 @@ export async function buildRealtimeVoiceInstructions(params: {
   openingSpoken?: boolean;
   /** Whether the call's tools include end_call (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
   endCall?: boolean;
+  /** Whether the voice bot tells the caller the agent's updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
+  updates?: boolean;
 }): Promise<string> {
   const cfg = loadConfig();
   const agentName = resolveAgentName(cfg, params.agentId);
@@ -395,7 +417,7 @@ export async function buildRealtimeVoiceInstructions(params: {
       spokenByVoiceBot: params.openingSpoken === true,
       withTools,
     }),
-    fastVoiceHandling(agentName, withTools, params.endCall === true),
+    fastVoiceHandling(agentName, withTools, params.endCall === true, params.updates === true),
     callTimeSection({ agentId: params.agentId, sessionKey, now: params.now ?? new Date() }),
   ];
   // The card's notes get what the rest of the fixed part leaves, up to their
@@ -442,6 +464,8 @@ export async function resolveRealtimeVoiceSession(params: {
   contextSupported?: boolean;
   /** Whether the connected voice bot runs end_call itself (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
   endCallSupported?: boolean;
+  /** Whether the connected voice bot tells the caller the agent's updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
+  updatesSupported?: boolean;
   /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
   /** What the connected voice bot announced: which providers' realtime models it runs. Absent, OpenAI's alone. */
@@ -476,6 +500,7 @@ export async function resolveRealtimeVoiceSession(params: {
       context,
       openingSpoken: contextSupported,
       endCall,
+      updates: withTools && params.updatesSupported === true,
     }),
     tools: withTools ? [...FAST_VOICE_TOOLS, ...(endCall ? [FAST_VOICE_END_CALL_TOOL] : [])] : [],
     ...(contextSupported

@@ -465,9 +465,16 @@ describe("what the Realtime session is told", () => {
   it("hands what the voice does not know to the agent with tools, and passes nothing on without", () => {
     // What it cannot see goes to the agent; the caller is never sent off to find it out (ARC for Frank, 2026-11-16).
     expect(fastVoiceHandling("Ada", true)).toContain(
-      "When you do not know, ask Ada with ask_agent, rather than telling the caller to find it out themselves.",
+      "When you do not know, ask Ada with ask_agent, rather than telling the caller to find it out themselves",
     );
     expect(fastVoiceHandling("Ada", true)).toContain("repeat it back and wait for a clear yes");
+    // What the caller wants the agent to do or change, its language included, is the agent's (Frank's call on mai, 2026-11-16).
+    expect(fastVoiceHandling("Ada", true)).toContain(
+      "anything the caller wants Ada to do or change, its language included, goes to Ada too, at once.",
+    );
+    // The agent's mid-call updates are expected only on a voice-bot that tells them.
+    expect(fastVoiceHandling("Ada", true, true, true)).toContain('starting with "Ada says"');
+    expect(fastVoiceHandling("Ada", true, true, false)).not.toContain("Ada says");
     expect(fastVoiceHandling("Ada", false)).toContain("Say plainly when you do not know.");
     expect(fastVoiceHandling("Ada", false)).not.toContain("pass on");
   });

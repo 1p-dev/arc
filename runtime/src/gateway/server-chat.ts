@@ -911,6 +911,12 @@ export function createAgentEventHandler({
       };
       broadcast("chat", payload);
       nodeSendToSession(sessionKey, "chat", payload);
+      if (sessionKey && text && !shouldSuppressSilent) {
+        // A live realtime call on this chat hears the reply as an update (voice/realtime-update.ts).
+        void import("../voice/realtime-update.js")
+          .then(({ handOnRunReplyToCall }) => handOnRunReplyToCall({ sessionKey, runId: clientRunId, text }))
+          .catch(() => undefined);
+      }
       return;
     }
     const errorMessage = error ? formatForLog(error) : undefined;

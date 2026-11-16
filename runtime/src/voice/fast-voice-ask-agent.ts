@@ -20,10 +20,12 @@
  */
 
 import { extractAssistantText } from "../agents/tools/sessions-helpers.js";
+import { VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE } from "../canon/voice-speech-models.js";
 import type { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { REMOTE_LIVE_VOICE_FIELD, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession, type VoiceSessionRecord } from "./sessions.js";
+import { getVoiceTunnelClient } from "./tunnel-runtime.js";
 
 /** How long the voice waits for the agent's answer before it is told to go on without it. */
 export const ASK_AGENT_WAIT_MS = 240_000;
@@ -47,6 +49,21 @@ export type AskAgentAnswer = {
 const requestsInFlight = new Map<string, Promise<unknown>>();
 /** How many requests each chat has in hand, waiting or being worked on. */
 const requestsWaiting = new Map<string, number>();
+
+/**
+ * Each request's run, by its run id (the request id), while the voice waits for its answer and a
+ * while after: true once the voice has taken the run's answer, false when it stopped waiting. The
+ * run's reply in the chat is handed to the call as an update only when the voice did not take it
+ * (`realtime-update.ts`), so an answer that came after the wait still reaches the caller.
+ */
+const asksInHand = new Map<string, Promise<boolean>>();
+/** How long a settled request is remembered, for its run's reply, which comes about when the wait ends. */
+const ASK_SETTLED_KEPT_MS = 10 * 60_000;
+
+/** Whether the voice took the answer of the run with this id from `ask_agent`; false for any other run. */
+export async function voiceTookAnswerOf(runId: string): Promise<boolean> {
+  return (await asksInHand.get(runId)) ?? false;
+}
 
 function oneAtATime<T>(sessionKey: string, work: () => Promise<T>): Promise<T> {
   const previous = requestsInFlight.get(sessionKey) ?? Promise.resolve();
@@ -126,6 +143,8 @@ export type AskAgentDeps = {
   subagent: Subagent;
   getVoiceSession: typeof getVoiceSession;
   isHostedChat: (sessionKey: string) => Promise<boolean>;
+  /** Whether an answer that comes after the wait is told on the call (`realtime-update.ts`); absent, no. */
+  updatesReachCall?: (call: VoiceSessionRecord) => boolean;
 };
 
 async function defaultDeps(): Promise<AskAgentDeps> {
@@ -136,6 +155,10 @@ async function defaultDeps(): Promise<AskAgentDeps> {
     getVoiceSession,
     // A chat a peer on another installation started here: its turns are the peer's, never a voice relay's.
     isHostedChat: async (sessionKey) => (await import("../a2a/conversation/admission.js")).isA2aHostedChat(sessionKey),
+    // As `realtime-update.ts` decides it; read here, not imported from it, which imports this module.
+    updatesReachCall: (call) =>
+      call.realtimeMode === true &&
+      Boolean(getVoiceTunnelClient()?.supportsCapability?.(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE)),
   };
 }
 
@@ -168,7 +191,7 @@ export async function askAgentFromVoice(params: AskParams, given?: AskAgentDeps)
 }
 
 async function askOnce(params: AskParams, deadline: number, deps: AskAgentDeps): Promise<AskAgentAnswer> {
-  const { call, toolCallId, request } = params;
+  const { call, toolCallId } = params;
   // A request that waited behind another runs only if its call is still the live one: once the caller has
   // hung up, or a new call has started on the chat, nobody is there to hear it or to stop it.
   const live = deps.getVoiceSession({ sessionKey: call.sessionKey, callId: call.callId, instanceId: call.instanceId });
@@ -183,6 +206,30 @@ async function askOnce(params: AskParams, deadline: number, deps: AskAgentDeps):
     };
   }
   const requestId = `voice-request:${call.callId}:${call.instanceId}:${toolCallId}`;
+  let settle: (took: boolean) => void = () => {};
+  asksInHand.set(
+    requestId,
+    new Promise<boolean>((resolve) => {
+      settle = resolve;
+    }),
+  );
+  let answer: AskAgentAnswer | undefined;
+  try {
+    answer = await askAndWait(params, requestId, deadline, deps);
+    return answer;
+  } finally {
+    settle(answer !== undefined && answer.outcome !== "still_working");
+    setTimeout(() => asksInHand.delete(requestId), ASK_SETTLED_KEPT_MS).unref?.();
+  }
+}
+
+async function askAndWait(
+  params: AskParams,
+  requestId: string,
+  deadline: number,
+  deps: AskAgentDeps,
+): Promise<AskAgentAnswer> {
+  const { call, request } = params;
   const { runId } = await deps.subagent.run({
     sessionKey: call.sessionKey,
     // The turn's input is the typed entry. This line is never prompted, and the request stays out of it so
@@ -196,8 +243,9 @@ async function askOnce(params: AskParams, deadline: number, deps: AskAgentDeps):
   if (done.status === "timeout") {
     return {
       outcome: "still_working",
-      output:
-        "The agent is still working on it. Tell the caller it is taking a while and its answer will be in the chat; carry on with them meanwhile.",
+      output: deps.updatesReachCall?.(call)
+        ? "The agent is still working on it. Tell the caller it is taking a while and you will tell them its answer when it comes; carry on with them meanwhile."
+        : "The agent is still working on it. Tell the caller it is taking a while and its answer will be in the chat; carry on with them meanwhile.",
     };
   }
   if (done.status === "error") {

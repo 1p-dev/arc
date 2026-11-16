@@ -194,3 +194,17 @@ export async function getVoiceBotCall(callId: string, instanceId?: string): Prom
     throw error;
   }
 }
+
+/**
+ * Tell a live realtime call an update from the agent (`realtime-update.ts`): the voice model gives
+ * it to the caller once. The call's `instanceId` authorises it, as for its view. Resolves with
+ * whether the voice-bot gave it to the model; a call it no longer holds is a 404.
+ */
+export async function tellVoiceBotCall(callId: string, instanceId: string, text: string): Promise<boolean> {
+  const result = await voiceBotRequest<{ told?: unknown }>(
+    `/calls/${encodeURIComponent(callId)}/update`,
+    { method: "POST", body: { instanceId, text } },
+    STATUS_TIMEOUT_MS,
+  );
+  return result.told === true;
+}

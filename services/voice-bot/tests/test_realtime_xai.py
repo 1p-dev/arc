@@ -164,5 +164,67 @@ class XaiRealtimeBehaviourTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(service.results_unanswered)
 
 
+class AgentUpdateTests(unittest.IsolatedAsyncioTestCase):
+    """The agent's mid-call update is told once (runtime voice/realtime-update.ts), on any realtime provider."""
+
+    def service(self):
+        service = build_realtime_service(xai_session(), app_config())
+        service.send_client_event = AsyncMock()
+        service._api_session_ready = True
+        return service
+
+    def sent(self, service):
+        return [call.args[0] for call in service.send_client_event.await_args_list]
+
+    async def test_an_update_while_nobody_speaks_is_added_and_answered_at_once(self):
+        service = self.service()
+        self.assertTrue(await service.tell_update("Mai says the mailbox has two new messages."))
+        sent = self.sent(service)
+        self.assertIsInstance(sent[0], grok_events.ConversationItemCreateEvent)
+        self.assertEqual(sent[0].item.role, "system")
+        self.assertEqual(sent[0].item.content[0].text, "Mai says the mailbox has two new messages.")
+        # Kept out of the call's transcript: the reply is in the chat already.
+        self.assertIn(sent[0].item.id, service.context_item_ids)
+        self.assertIsInstance(sent[1], grok_events.ResponseCreateEvent)
+
+    async def test_an_update_while_the_voice_speaks_waits_for_its_response_to_end(self):
+        service = self.service()
+        service._response_active = True
+        await service.tell_update("An update.")
+        self.assertEqual(len(self.sent(service)), 1)
+        service._response_active = False
+        with patch.object(GrokRealtimeLLMService, "_handle_evt_response_done", new=AsyncMock()):
+            await service._handle_evt_response_done(SimpleNamespace())
+        self.assertIsInstance(self.sent(service)[-1], grok_events.ResponseCreateEvent)
+        # Once a response has taken it in, the next one does not ask again.
+        item_id = self.sent(service)[0].item.id
+        with patch.object(GrokRealtimeLLMService, "_handle_evt_conversation_item_added", new=AsyncMock()):
+            await service._handle_evt_conversation_item_added(SimpleNamespace(item=SimpleNamespace(type="message", id=item_id)))
+        with patch.object(GrokRealtimeLLMService, "_handle_evt_response_created", new=AsyncMock()):
+            await service._handle_evt_response_created(SimpleNamespace())
+        before = len(self.sent(service))
+        with patch.object(GrokRealtimeLLMService, "_handle_evt_response_done", new=AsyncMock()):
+            await service._handle_evt_response_done(SimpleNamespace())
+        self.assertEqual(len(self.sent(service)), before)
+
+    async def test_an_update_while_the_caller_speaks_is_left_to_the_response_to_their_turn(self):
+        service = self.service()
+        with patch.object(GrokRealtimeLLMService, "_handle_evt_speech_started", new=AsyncMock()):
+            await service._handle_evt_speech_started(SimpleNamespace())
+        await service.tell_update("An update.")
+        self.assertEqual(len(self.sent(service)), 1)
+
+    async def test_a_connection_that_cannot_take_it_says_so(self):
+        service = self.service()
+        service._api_session_ready = False
+        self.assertFalse(await service.tell_update("An update."))
+        self.assertEqual(self.sent(service), [])
+
+    async def test_the_capability_is_announced(self):
+        from voice_bot.wire import CAPABILITY_FAST_VOICE_UPDATE
+
+        self.assertIn(CAPABILITY_FAST_VOICE_UPDATE, TUNNEL_CAPABILITIES)
+
+
 if __name__ == "__main__":
     unittest.main()

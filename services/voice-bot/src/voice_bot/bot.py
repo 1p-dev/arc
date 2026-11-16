@@ -52,6 +52,7 @@ from pipecat.transports.websocket.fastapi import (
 )
 from pipecat.workers.runner import WorkerRunner
 
+from voice_bot.call_updates import register_call, unregister_call
 from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService, build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.player_one import (
@@ -2335,6 +2336,9 @@ async def _run_realtime_session(
     realtime_llm = build_realtime_service(session, config, tools=voice_tools.schema if voice_tools else None)
     if voice_tools:
         voice_tools.register(realtime_llm)
+    # The agent's mid-call updates reach this call's voice model (call_updates.py),
+    # registered once the pipeline runs and released when it ends.
+    tell_update = getattr(realtime_llm, "tell_update", None)
     # Realtime normally speaks its own model output, but the connection cue
     # must not spend a model turn. Keep one TTS stage before the Realtime
     # service solely for TTSSpeakFrame startup cues. Realtime output originates
@@ -2457,6 +2461,8 @@ async def _run_realtime_session(
 
     runner = WorkerRunner(handle_sigint=False)
     try:
+        if callable(tell_update):
+            register_call(session.instance_id, tell_update)
         await runner.run(task)
         logger.info(
             "realtime pipeline returned normally for session %s",
@@ -2472,6 +2478,8 @@ async def _run_realtime_session(
         )
         raise
     finally:
+        if callable(tell_update):
+            unregister_call(session.instance_id, tell_update)
         await transcript.close()
 
 

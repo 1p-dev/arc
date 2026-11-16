@@ -72,6 +72,12 @@ VOICE_RESUME_HEARD_HEADER = "x-player-one-voice-resume-heard"
 # (providers.FastVoiceGrokRealtimeLLMService), with the same tools, opening,
 # chat context and end_call as on OpenAI.
 CAPABILITY_REALTIME_XAI = "realtime-xai-v1"
+# With this one, the runtime sends a realtime call the agent's mid-call updates
+# (POST /calls/{call_id}/update: a teammate's result, or an ask_agent answer
+# that came after the wait), and the voice model tells the caller each once
+# (providers._FastChatRealtimeMixin.tell_update). The runtime tells the model
+# to expect them only on a call this voice-bot runs.
+CAPABILITY_FAST_VOICE_UPDATE = "fast-voice-update-v1"
 TUNNEL_CAPABILITIES = (
     CAPABILITY_PREPARATION_ACK,
     CAPABILITY_TEXT_TO_DIALOGUE,
@@ -80,6 +86,7 @@ TUNNEL_CAPABILITIES = (
     CAPABILITY_FAST_VOICE_END_CALL,
     CAPABILITY_VOICE_RESUME,
     CAPABILITY_REALTIME_XAI,
+    CAPABILITY_FAST_VOICE_UPDATE,
 )
 
 
