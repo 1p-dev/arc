@@ -8,7 +8,12 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { AgentVoiceConfig } from "./config.js";
-import { chooseLiveVoiceProvider, liveVoiceKindOrder, liveVoiceOfferedOnly, liveVoiceRowAllowed } from "./live-voice-kind.js";
+import {
+  chooseLiveVoiceProvider,
+  liveVoiceKindOrder,
+  liveVoiceOfferedOnly,
+  liveVoiceRowAllowed,
+} from "./live-voice-kind.js";
 import { hasOwnVoice } from "./own-voice.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 

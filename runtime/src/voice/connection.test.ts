@@ -295,7 +295,11 @@ describe("voice on the provider's connection", () => {
   it("runs a call on xAI's connection at its public address, and on no endpoint of its own", async () => {
     // xAI's endpoint is https://api.x.ai/v1 (KNOWN_PROVIDERS); the voice-bot's sockets go to api.x.ai.
     expect(liveCallEndpointRefusal("xai", "https://api.x.ai/v1")).toBeUndefined();
-    for (const hostile of ["https://api.x.ai.evil.example/v1", "http://api.x.ai/v1", "https://gateway.example/xai/v1"]) {
+    for (const hostile of [
+      "https://api.x.ai.evil.example/v1",
+      "http://api.x.ai/v1",
+      "https://gateway.example/xai/v1",
+    ]) {
       expect(liveCallEndpointRefusal("xai", hostile), hostile).toContain("endpoint of its own");
     }
     const xai = deps({ "xai:default": apiKey("xai", XAI_KEY) });

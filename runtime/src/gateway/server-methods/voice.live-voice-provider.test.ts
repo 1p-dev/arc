@@ -207,7 +207,12 @@ describe("a call on xAI", () => {
     expect((await start()).ok).toBe(true);
     expect(speaks()).toBeTruthy();
     expect(listens()).toBeTruthy();
-    expect(startedOn()).toMatchObject({ ttsProvider: "xai", sttProvider: "xai", ttsModel: speaks(), sttModel: listens() });
+    expect(startedOn()).toMatchObject({
+      ttsProvider: "xai",
+      sttProvider: "xai",
+      ttsModel: speaks(),
+      sttModel: listens(),
+    });
     expect(resolveVoiceCallConnections).toHaveBeenCalledWith(
       expect.objectContaining({ sttProvider: "xai", ttsProvider: "xai" }),
     );
