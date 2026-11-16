@@ -417,8 +417,14 @@ export class VoiceTunnelClient {
       });
       const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
-      // A Fast voice call's tools are the gateway's to offer (voice.session.start), never the tunnel peer's.
-      const { realtimeTools: _peerTools, ...peerBody } = body ?? {};
+      // A Fast voice call's tools, opening and chat context are the gateway's to give
+      // (voice.session.start), never the tunnel peer's.
+      const {
+        realtimeTools: _peerTools,
+        realtimeOpening: _peerOpening,
+        realtimeContext: _peerContext,
+        ...peerBody
+      } = body ?? {};
       const session = startVoiceSession({
         ...peerBody,
         instanceIdRequired: supportsPreparationAck,

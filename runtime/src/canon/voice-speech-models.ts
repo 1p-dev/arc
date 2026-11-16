@@ -86,6 +86,25 @@ export const VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dial
  */
 export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS = "fast-voice-tools-v1";
 
+/**
+ * The tunnel capability a voice-bot announces when it speaks a Fast voice
+ * call's opening from the session ("Hi, I'm Fast Chat. I can check things
+ * with Mai.") and replays the chat's recent part as the conversation's first
+ * items. Without it the call is given neither, and the model introduces
+ * itself in its first reply, since a model told the caller heard an opening,
+ * or that it holds the chat, that its voice-bot never gave would say what is
+ * not so.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1";
+
+/**
+ * The tunnel capability a voice-bot announces when it runs a Fast voice
+ * call's `end_call` itself: the model's own hang-up, after its goodbye, the
+ * same end as the red button. Without it the tool is not offered and the
+ * model is not told it can hang up.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1";
+
 /** Whether the connected voice-bot announced a tunnel capability. */
 export type VoiceBotSupports = (capability: string) => boolean;
 

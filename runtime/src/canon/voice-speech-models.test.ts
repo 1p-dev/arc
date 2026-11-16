@@ -26,6 +26,8 @@ import {
   realtimeVoicesFor,
   speaksOnLiveCalls,
   speechVoiceSettingsToSend,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
@@ -166,6 +168,26 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_FAST_VOICE_TOOLS = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_TOOLS[^)]*\)$/m);
     expect(voiceBot("control", "player_one.py")).toContain('_tunnel_request(session, "tool", payload');
+  });
+
+  it("is the capability the voice-bot announces when it speaks the opening and replays the chat", () => {
+    // The runtime sends a Fast voice call its opening and the chat's recent part
+    // only to a voice-bot that announces this (voice/realtime-mode.ts), which
+    // speaks the one (bot.py startup_cues) and replays the other (providers.py).
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_CONTEXT = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_CONTEXT[^)]*\)$/m);
+    expect(voiceBot("bot.py")).toContain("session.realtime_opening");
+    expect(voiceBot("providers.py")).toContain("chat_context=session.realtime_context");
+  });
+
+  it("is the capability the voice-bot announces when it runs end_call itself", () => {
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_END_CALL = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_END_CALL[^)]*\)$/m);
+    expect(voiceBot("fast_voice_tools.py")).toContain('END_CALL = "end_call"');
   });
 });
 

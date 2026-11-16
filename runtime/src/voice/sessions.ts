@@ -19,6 +19,7 @@ import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
+import type { RealtimeVoiceContext } from "./realtime-context.js";
 import {
   pinRemoteLiveVoiceSkill,
   REMOTE_LIVE_VOICE_SKILL,
@@ -93,6 +94,10 @@ export type VoiceSessionRecord = {
   realtimeInstructions?: string;
   /** The tools a Fast voice call's model may call (`fast-voice-tools.ts`). Tunnel-only, like the instructions. */
   realtimeTools?: FastVoiceTool[];
+  /** What the voice bot says while a Fast voice call connects (`fastVoiceOpening`). */
+  realtimeOpening?: string;
+  /** The recent part of the call's chat (`realtime-context.ts`). Tunnel-only: it carries the chat's text. */
+  realtimeContext?: RealtimeVoiceContext;
   metadata?: Record<string, unknown>;
 };
 
@@ -120,6 +125,8 @@ export type VoiceSessionStartInput = {
   realtimeVoice?: string;
   realtimeInstructions?: string;
   realtimeTools?: FastVoiceTool[];
+  realtimeOpening?: string;
+  realtimeContext?: RealtimeVoiceContext;
   metadata?: Record<string, unknown>;
 };
 
@@ -422,7 +429,14 @@ function realtimeFields(
   existing: VoiceSessionRecord | undefined,
 ): Pick<
   VoiceSessionRecord,
-  "realtimeMode" | "realtimeProvider" | "realtimeModel" | "realtimeVoice" | "realtimeInstructions" | "realtimeTools"
+  | "realtimeMode"
+  | "realtimeProvider"
+  | "realtimeModel"
+  | "realtimeVoice"
+  | "realtimeInstructions"
+  | "realtimeTools"
+  | "realtimeOpening"
+  | "realtimeContext"
 > {
   // Each kept on its own: a Realtime model on the session says the call COULD
   // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
@@ -432,6 +446,11 @@ function realtimeFields(
   const realtimeVoice = cleanString(input.realtimeVoice) ?? existing?.realtimeVoice;
   const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
   const realtimeTools = Array.isArray(input.realtimeTools) ? input.realtimeTools : existing?.realtimeTools;
+  const realtimeOpening = cleanString(input.realtimeOpening) ?? existing?.realtimeOpening;
+  const realtimeContext =
+    input.realtimeContext && Array.isArray(input.realtimeContext.messages)
+      ? input.realtimeContext
+      : existing?.realtimeContext;
   return {
     ...(realtimeMode === undefined ? {} : { realtimeMode }),
     ...(realtimeProvider === undefined ? {} : { realtimeProvider }),
@@ -439,16 +458,18 @@ function realtimeFields(
     ...(realtimeVoice === undefined ? {} : { realtimeVoice }),
     ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
     ...(realtimeTools === undefined ? {} : { realtimeTools }),
+    ...(realtimeOpening === undefined ? {} : { realtimeOpening }),
+    ...(realtimeContext === undefined ? {} : { realtimeContext }),
   };
 }
 
 /**
  * A voice session as the browser may see it: without the Realtime
- * instructions, which carry the operator's notes, or the tools, which only
- * the voice bot uses.
+ * instructions, which carry the operator's notes, the recent chat it was
+ * given, or the tools, which only the voice bot uses.
  */
 export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
-  const { realtimeInstructions: _instructions, realtimeTools: _tools, ...rest } = session;
+  const { realtimeInstructions: _instructions, realtimeTools: _tools, realtimeContext: _context, ...rest } = session;
   return rest;
 }
 

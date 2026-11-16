@@ -1,6 +1,11 @@
 import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { VOICE_CALL_PROVIDERS, VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS } from "../../canon/voice-speech-models.js";
+import {
+  VOICE_CALL_PROVIDERS,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
+} from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
 import {
   curatedCatalogueRevision,
@@ -486,6 +491,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
         agentVoice,
         connectedProviders: connected,
         toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),
+        contextSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT),
+        endCallSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL),
+        // A call started in a chat that has turns is given its recent part.
+        ...(requestedSessionKey
+          ? {
+              readRecentChat: async () =>
+                (await import("../voice-recent-chat.js")).readRecentChatForVoice(requestedSessionKey),
+            }
+          : {}),
       });
       // Helper: use request value, fall back to agent config, then undefined.
       const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
@@ -705,6 +719,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
               realtimeVoice: realtime.voice,
               realtimeInstructions: realtime.instructions,
               realtimeTools: realtime.tools,
+              ...(realtime.opening ? { realtimeOpening: realtime.opening } : {}),
+              ...(realtime.context ? { realtimeContext: realtime.context } : {}),
             }
           : {}),
         metadata:
@@ -813,8 +829,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
       });
     }
 
+    // The browser's view: never the Realtime instructions, tools or chat context.
     respond(true, {
-      session,
+      session: browserVoiceSession(session),
       sessionKey: session.sessionKey,
       callId: session.callId,
       instanceId: session.instanceId,

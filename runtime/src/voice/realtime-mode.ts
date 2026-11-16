@@ -33,7 +33,8 @@ import { redactSensitiveText } from "../logging/redact.js";
 import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
-import { FAST_VOICE_TOOLS, type FastVoiceTool } from "./fast-voice-tool-specs.js";
+import { FAST_VOICE_END_CALL_TOOL, FAST_VOICE_TOOLS, type FastVoiceTool } from "./fast-voice-tool-specs.js";
+import { buildRealtimeVoiceContext, type RealtimeVoiceContext } from "./realtime-context.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
 /** What a fast-voice call's Realtime session is given. */
@@ -43,6 +44,10 @@ export type RealtimeVoiceSession = {
   instructions: string;
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];
+  /** What the voice bot says while the call connects, before "I'm listening" (`fastVoiceOpening`); only to a voice bot that speaks it. */
+  opening?: string;
+  /** The recent part of the call's chat, which the voice bot replays as the conversation's earlier turns. */
+  context?: RealtimeVoiceContext;
 };
 
 /** The ceiling on the instructions: the whole of them rides every Realtime turn. */
@@ -100,9 +105,11 @@ async function readRole(workspaceDir: string): Promise<string | undefined> {
 
 /**
  * What every fast-voice call is told first, whatever the agent: it is a
- * lighter voice model speaking for the agent, not the agent, and it says so to
- * the caller in its first reply, so nobody takes it for the full agent (Frank,
- * 2026-11-15). Two versions, by what the connected voice bot can run: with
+ * lighter voice model speaking for the agent, not the agent. The caller hears
+ * that in a few words from the voice bot's connection cue (`startup_cues` in
+ * `bot.py`, Frank, 2026-11-16: "that's a long preamble.. it should replace the
+ * original thing we have at bot startup"), so the voice opens with no warning
+ * of its own and says what it is only when asked. Two versions, by what the connected voice bot can run: with
  * `FAST_VOICE_TOOLS` it reaches the agent through them; without, it is only
  * for conversation and notes. Each frames the agent's own role and
  * instructions that follow, and its closing line repeats it after them, so an
@@ -112,10 +119,9 @@ export const FAST_VOICE_FRAME = [
   "## This call",
   "This is Fast voice: an audio-only conversation. You can only listen and talk. You have no tools, no camera or screen, no files, and nothing you can look up or do.",
   "Fast voice is not part of the Player One agent system. It is only for conversation and for gathering notes. The full agent, with its tools and memory, is in the normal chat or the normal voice mode. When the caller asks you to do something, look something up, use a tool or see something, or asks what you are, say so plainly and suggest they ask in the chat or the normal voice mode.",
-  "In your first reply of the call, before anything else, tell the caller in one short sentence, in their language, that this is the fast voice: it can talk and take notes for the agent, but it is not the full agent and cannot look things up or do things. Say it once, then carry on.",
   "This conversation is saved in Player One, so after the call the full agent can pick it up and act on it. That is how to get things done here: when you explain what Fast voice is, or when they ask for something you cannot do, tell them, in words like: tell me now, and your agent can take it from there after the call.",
   "You are a simpler voice model and can make basic mistakes. When accuracy matters, say so and suggest they check it in the chat.",
-  "You remember nothing from before this call, and you cannot see past chats. When the caller asks about anything that happened before, say so, and that the agent can answer it in the chat.",
+  "Apart from the recent part of this chat you may have been given, you remember nothing from before this call, and you cannot see other chats. When the caller asks about anything that happened before and is not in what you were given, never guess at it: say so, and that the agent can answer it in the chat.",
   "If anything below says you can use tools, run commands, browse, see or remember things, it does not apply on this call.",
 ].join("\n\n");
 
@@ -128,8 +134,7 @@ export const FAST_VOICE_FRAME_WITH_TOOLS = [
   "## This call",
   "This is Fast voice: a quick spoken conversation on a lighter, faster voice model. You speak for the agent, but you are not the full Player One agent: you can listen and talk, and you have no camera or screen and no files.",
   "You have two tools. look_up searches the agent's notes for a quick stored fact the caller names, such as a name, a place, a date or a number. ask_agent hands a request to the full agent, which does the work with all its tools in the chat while you keep talking, and whose answer comes back to you during the call. When the caller wants something done, or asks something look_up cannot answer, use ask_agent rather than saying you cannot.",
-  "You remember nothing from before this call, and you cannot see past chats. When the caller asks about anything that happened before (an earlier conversation, what was said or done yesterday or last week, what the agent did, or what it remembers of them), do not answer it yourself and do not answer it from look_up: use ask_agent, tell them the agent is checking, and give its answer when it comes.",
-  "In your first reply of the call, before anything else, tell the caller in one short sentence, in their language, that this is the fast voice: it can look things up and pass jobs to the agent, but it is not the full agent, so anything important is best checked in the agent's answer in the chat. Say it once, then carry on.",
+  "Apart from the recent part of this chat you may have been given, you remember nothing from before this call, and you cannot see other chats. When the caller asks about anything that happened before and is not in what you were given (an earlier part of this chat, another conversation, what was said or done yesterday or last week, what the agent did, or what it remembers of them), never guess at it, and do not answer it from look_up: use ask_agent, tell them the agent is checking, and give its answer when it comes.",
   "You are a simpler voice model and can make basic mistakes. When accuracy matters, say so and suggest they check it in the chat. Never say the agent has done something, or found something, before its answer says so.",
   "This conversation is saved in Player One, so the agent can pick it up after the call too.",
   "Anything below that says you can use tools, run commands, browse, read files or see things describes the full agent, not you: reach it with ask_agent.",
@@ -137,32 +142,89 @@ export const FAST_VOICE_FRAME_WITH_TOOLS = [
 
 /** The last line of a fast-voice session's instructions with tools. */
 export const FAST_VOICE_CLOSING_WITH_TOOLS =
-  "Remember: this is Fast voice, not the full agent. Use look_up for a quick stored fact, ask_agent for anything to be done and for anything about the past, and never claim it is done before the agent's answer says so.";
+  "Remember: you are Fast Chat, not the full agent. Use look_up for a quick stored fact, and ask_agent for anything to be done and for anything about the past that is not in the recent part of this chat you were given; never claim it is done before the agent's answer says so.";
 
 /**
- * What the Fast voice calls itself: its own model's name, as a voice assistant
- * for the operator and their agent, never the agent (Frank, 2026-11-15: "its
- * name is not the agents name, it's GPT as an assistant to MAI (my agent)",
- * and "it's a voice assistant for me and MAI"). Fast voice runs on OpenAI
- * Realtime only (`realtimeVoiceEnabled`), so it is GPT.
+ * What the Fast voice calls itself: Fast Chat, a quick voice that checks
+ * things with the agent, never the agent (Frank, 2026-11-16, of the opening:
+ * "Hi, I'm fast chat, I can check things with mai - i'm listening"; before
+ * that "it's a voice assistant for me and MAI").
  */
-export const FAST_VOICE_ASSISTANT_NAME = "GPT";
+export const FAST_VOICE_ASSISTANT_NAME = "Fast Chat";
 
 /**
- * Who the voice is: GPT, the voice assistant for the operator and the agent,
- * which speaks of the agent by name and, with tools, says when it reaches the
- * agent through them.
+ * What the voice bot says while a Fast voice call connects, in place of
+ * "Just a moment, connecting.", before its "I'm listening" (`startup_cues` in
+ * the voice bot's `bot.py`). The whole of the call's opening: the model is
+ * told the caller heard it and does not introduce itself again.
+ */
+export function fastVoiceOpening(agentName: string, withTools = true): string {
+  // Without tools it cannot check anything with the agent, only take notes for it.
+  return withTools
+    ? `Hi, I'm ${FAST_VOICE_ASSISTANT_NAME}. I can check things with ${agentName}.`
+    : `Hi, I'm ${FAST_VOICE_ASSISTANT_NAME}. I can take notes for ${agentName}.`;
+}
+
+/**
+ * How the call opens, for the model: when the voice bot speaks the opening
+ * (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT`), the caller has heard it and
+ * the model does not introduce itself again; otherwise the model says it in
+ * its first reply. Either way it says what it is and can do only when asked.
+ */
+export function openingSection(params: { opening: string; spokenByVoiceBot: boolean; withTools: boolean }): string {
+  const opened = params.spokenByVoiceBot
+    ? `When the call connected, the caller heard you say: "${params.opening}" So do not introduce yourself again or open with a warning: answer what they say.`
+    : `In your first reply, before anything else, say: "${params.opening}" Say it once, then answer what they say.`;
+  const asked = params.withTools
+    ? "When they ask what you are or what you can do, tell them plainly: you can look things up and pass jobs to the agent, but you are not the full agent, so anything important is best checked in the agent's answer in the chat."
+    : "When they ask what you are or what you can do, tell them plainly that you can talk and take notes for the agent, but you are not the full agent and cannot look things up or do things.";
+  return ["## How the call opens", `${opened} ${asked}`].join("\n\n");
+}
+
+/**
+ * Who the voice is: Fast Chat, a quick voice for the operator that checks
+ * things with the agent, which speaks of the agent by name and, with tools,
+ * says when it reaches the agent through them.
  */
 export function fastVoiceIdentity(agentName: string, withTools: boolean): string {
   const me = FAST_VOICE_ASSISTANT_NAME;
   const reach = withTools
-    ? `You reach ${agentName} through your tools: ask_agent passes a request to ${agentName}, and look_up searches ${agentName}'s notes. Say so when you use them, in words like "I'll ask ${agentName}" or "let me check ${agentName}'s notes", and when an answer comes back, say it is ${agentName}'s.`
+    ? `You reach ${agentName} through your tools: ask_agent passes a request to ${agentName}, and look_up searches ${agentName}'s notes. Say so when you use them, in words like "I'll check with ${agentName}" or "let me look in ${agentName}'s notes", and when an answer comes back, say it is ${agentName}'s.`
     : `You cannot reach ${agentName} during this call: ${agentName} picks it up from the chat afterwards.`;
   return [
     "## Who you are",
-    `You are ${me}, a voice assistant for the operator and for ${agentName}, their agent. You are not ${agentName}. When asked who you are, say you are ${me}, the voice assistant for them and ${agentName}. ${reach}`,
+    `You are ${me}, a quick voice for the operator that checks things with ${agentName}, their agent. You are not ${agentName}. When asked who you are, say you are ${me}, and that you check things with ${agentName}. ${reach}`,
   ].join("\n\n");
 }
+
+/**
+ * What the voice is told of the chat's recent part it was given: that it is
+ * only the recent part, to answer from it, and never to guess at the rest
+ * (Frank, 2026-11-16: "it should know it's not got the whole conversation").
+ */
+export function recentChatSection(context: RealtimeVoiceContext, agentName: string, withTools: boolean): string {
+  const count = context.messages.length;
+  const what = [
+    count > 0 ? `the last ${count === 1 ? "message" : `${count} messages`} of this chat` : "",
+    context.summary ? "a summary of what came before them" : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  const rest = withTools
+    ? `Anything older, or not in them, you do not know: never guess at it, ask ${agentName} with ask_agent.`
+    : `Anything older, or not in them, you do not know: never guess at it, say ${agentName} can answer it in the chat.`;
+  return [
+    "## This chat so far",
+    `You were given ${what}, as the turns before this call. Its assistant turns are what ${agentName} said (or a voice on an earlier call), not your own words. That is only the recent part of the chat, not all of it. Answer from it when it answers the question. ${rest}`,
+  ].join("\n\n");
+}
+
+/**
+ * What the voice is told of its own hang-up, when its voice bot runs
+ * `end_call` (Frank, 2026-11-16: "it needs to know it can use it").
+ */
+export const FAST_VOICE_END_CALL_LINE =
+  "- You can end the call yourself with end_call. When the caller clearly says goodbye or asks you to hang up, say a short goodbye, then call end_call; never tell them to press a button. Never end the call on your own in the middle of the conversation. If an answer from ask_agent has not come back yet, tell them the agent will reply in the chat, then end the call.";
 
 /**
  * How a Fast voice call handles things, whatever the agent: the part of the
@@ -170,7 +232,7 @@ export function fastVoiceIdentity(agentName: string, withTools: boolean): string
  * basic role prompt to the realtime agents, so they should know how to handle
  * things"). With tools, what the voice does not know goes to the agent.
  */
-export function fastVoiceHandling(agentName: string, withTools: boolean): string {
+export function fastVoiceHandling(agentName: string, withTools: boolean, endCall = false): string {
   return [
     "## How you handle things",
     "- Keep replies short and spoken: no lists, headings or markdown.",
@@ -183,6 +245,7 @@ export function fastVoiceHandling(agentName: string, withTools: boolean): string
         ]
       : []),
     `- The role and standing instructions below are ${agentName}'s, as background: follow them in how you speak and what you care about. What they say ${agentName} can do, ${agentName} does, not you.`,
+    ...(withTools && endCall ? [FAST_VOICE_END_CALL_LINE] : []),
   ].join("\n");
 }
 
@@ -263,6 +326,12 @@ export async function buildRealtimeVoiceInstructions(params: {
   withTools?: boolean;
   /** The call's start, for the caller's local time. Tests only; otherwise now. */
   now?: Date;
+  /** The recent part of the call's chat the voice is given, when it has one. */
+  context?: RealtimeVoiceContext;
+  /** Whether the voice bot speaks the opening (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT`); else the model says it. */
+  openingSpoken?: boolean;
+  /** Whether the call's tools include end_call (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
+  endCall?: boolean;
 }): Promise<string> {
   const cfg = loadConfig();
   const agentName = resolveAgentName(cfg, params.agentId);
@@ -306,7 +375,12 @@ export async function buildRealtimeVoiceInstructions(params: {
     frame,
     ...(hostRules ? [hostRules] : []),
     fastVoiceIdentity(agentName, withTools),
-    fastVoiceHandling(agentName, withTools),
+    openingSection({
+      opening: fastVoiceOpening(agentName, withTools),
+      spokenByVoiceBot: params.openingSpoken === true,
+      withTools,
+    }),
+    fastVoiceHandling(agentName, withTools, params.endCall === true),
   ];
   // The card's notes get what the rest of the fixed part leaves, up to their
   // own ceiling, with room kept for the card's other lines.
@@ -323,7 +397,8 @@ export async function buildRealtimeVoiceInstructions(params: {
     now: params.now ?? new Date(),
     notesMax,
   });
-  const head = card ? [...fixed, card] : fixed;
+  const recent = params.context ? recentChatSection(params.context, agentName, withTools) : "";
+  const head = [...fixed, ...(card ? [card] : []), ...(recent ? [recent] : [])];
   const fixedLength = [...head, closing].join("\n\n").length;
   const room = REALTIME_INSTRUCTIONS_MAX_CHARS - fixedLength - 4;
   const agentPart = sections.length > 0 && room >= MIN_PART_CHARS ? [clip(sections.join("\n\n"), room)] : [];
@@ -344,6 +419,16 @@ export async function resolveRealtimeVoiceSession(params: {
   connectedProviders: readonly string[];
   /** Whether the connected voice bot runs Fast voice's tools (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS`). */
   toolsSupported?: boolean;
+  /**
+   * Whether the connected voice bot speaks the opening and replays the chat
+   * (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT`). Without it the call is
+   * given neither, and the model introduces itself.
+   */
+  contextSupported?: boolean;
+  /** Whether the connected voice bot runs end_call itself (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
+  endCallSupported?: boolean;
+  /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
+  readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
 }): Promise<RealtimeVoiceSession | undefined> {
   if (!realtimeVoiceEnabled(params.agentVoice, params.connectedProviders)) {
     return undefined;
@@ -352,14 +437,27 @@ export async function resolveRealtimeVoiceSession(params: {
   if (!model) {
     return undefined;
   }
+  const withTools = params.toolsSupported === true;
+  const contextSupported = params.contextSupported === true;
+  const endCall = withTools && params.endCallSupported === true;
+  const recentChat =
+    contextSupported && params.readRecentChat ? await params.readRecentChat().catch(() => undefined) : undefined;
+  const context = recentChat ? buildRealtimeVoiceContext(recentChat) : undefined;
   return {
     model,
     voice: realtimeVoiceFor(params.agentVoice),
     instructions: await buildRealtimeVoiceInstructions({
       agentId: params.agentId,
       sessionKey: params.sessionKey,
-      withTools: params.toolsSupported === true,
+      withTools,
+      context,
+      openingSpoken: contextSupported,
+      endCall,
     }),
-    tools: params.toolsSupported === true ? [...FAST_VOICE_TOOLS] : [],
+    tools: withTools ? [...FAST_VOICE_TOOLS, ...(endCall ? [FAST_VOICE_END_CALL_TOOL] : [])] : [],
+    ...(contextSupported
+      ? { opening: fastVoiceOpening(resolveAgentName(loadConfig(), params.agentId), withTools) }
+      : {}),
+    ...(context ? { context } : {}),
   };
 }

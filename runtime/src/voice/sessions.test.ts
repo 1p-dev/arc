@@ -166,6 +166,8 @@ describe("voice session registration", () => {
       realtimeModel: "gpt-realtime",
       realtimeVoice: "marin",
       realtimeInstructions: "You are Ada.",
+      realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+      realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
     });
     try {
       // The voice-bot's control.start carries none of the realtime fields.
@@ -175,9 +177,12 @@ describe("voice session registration", () => {
         realtimeModel: "gpt-realtime",
         realtimeVoice: "marin",
         realtimeInstructions: "You are Ada.",
+        realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+        realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
       });
-      // The browser never sees the instructions, which carry the operator's notes.
+      // The browser never sees the instructions, which carry the operator's notes, or the chat it was given.
       expect(browserVoiceSession(again)).not.toHaveProperty("realtimeInstructions");
+      expect(browserVoiceSession(again)).not.toHaveProperty("realtimeContext");
       expect(browserVoiceSession(again)).toMatchObject({ realtimeMode: true, realtimeVoice: "marin" });
       expect(prepared.instanceId).toBe(again.instanceId);
     } finally {

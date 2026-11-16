@@ -44,9 +44,13 @@ const {
   FAST_VOICE_CLOSING_WITH_TOOLS,
   FAST_VOICE_FRAME,
   FAST_VOICE_ASSISTANT_NAME,
+  FAST_VOICE_END_CALL_LINE,
   FAST_VOICE_FRAME_WITH_TOOLS,
   fastVoiceHandling,
   fastVoiceIdentity,
+  fastVoiceOpening,
+  openingSection,
+  recentChatSection,
   REALTIME_INSTRUCTIONS_MAX_CHARS,
   realtimeVoiceEnabled,
   realtimeVoiceFor,
@@ -117,11 +121,120 @@ describe("which calls run on OpenAI Realtime", () => {
       voice: OPENAI_REALTIME_DEFAULT_VOICE,
     });
     expect(realtime?.instructions).toContain(
-      "You are GPT, a voice assistant for the operator and for Ada, their agent.",
+      "You are Fast Chat, a quick voice for the operator that checks things with Ada, their agent.",
     );
     // A voice-bot that has not announced Fast voice's tools gets none, and the voice is told it has none.
     expect(realtime?.tools).toEqual([]);
     expect(realtime?.instructions.startsWith(FAST_VOICE_FRAME)).toBe(true);
+  });
+
+  it("reads the chat only for a call that runs on Fast voice, and gives it the opening and the chat's recent part", async () => {
+    const readRecentChat = vi.fn(async () => ({
+      messages: [
+        { role: "user", content: "What's on today?" },
+        { role: "assistant", content: [{ type: "text", text: "The dentist at 10." }] },
+      ],
+    }));
+    await expect(
+      resolveRealtimeVoiceSession({
+        agentId: "ada",
+        agentVoice: { realtimeMode: false },
+        connectedProviders: openai,
+        readRecentChat,
+      }),
+    ).resolves.toBeUndefined();
+    expect(readRecentChat).not.toHaveBeenCalled();
+
+    const realtime = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      sessionKey: "agent:ada:chat:c1",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      contextSupported: true,
+      readRecentChat,
+    });
+    expect(readRecentChat).toHaveBeenCalledOnce();
+    expect(realtime?.opening).toBe("Hi, I'm Fast Chat. I can check things with Ada.");
+    expect(realtime?.context).toEqual({
+      messages: [
+        { role: "user", text: "What's on today?" },
+        { role: "assistant", text: "The dentist at 10." },
+      ],
+    });
+    expect(realtime?.instructions).toContain("## This chat so far");
+    expect(realtime?.instructions).toContain(
+      `When the call connected, the caller heard you say: "Hi, I'm Fast Chat. I can check things with Ada."`,
+    );
+
+    // A chat that cannot be read starts the call without its context.
+    const unread = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      contextSupported: true,
+      readRecentChat: async () => {
+        throw new Error("no transcript");
+      },
+    });
+    expect(unread?.context).toBeUndefined();
+    expect(unread?.instructions).not.toContain("## This chat so far");
+  });
+
+  it("offers end_call only to a voice-bot that runs it, and tells the voice it can hang up itself (Frank, 2026-11-16)", async () => {
+    const withEndCall = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      endCallSupported: true,
+    });
+    expect(withEndCall?.tools.map((tool) => tool.name)).toEqual(["look_up", "ask_agent", "end_call"]);
+    expect(withEndCall?.instructions).toContain(FAST_VOICE_END_CALL_LINE);
+    expect(FAST_VOICE_END_CALL_LINE).toContain("You can end the call yourself with end_call.");
+    expect(FAST_VOICE_END_CALL_LINE).toContain("never tell them to press a button");
+    expect(FAST_VOICE_END_CALL_LINE).toContain("Never end the call on your own in the middle of the conversation.");
+    expect(FAST_VOICE_END_CALL_LINE).toContain("tell them the agent will reply in the chat, then end the call");
+    const tool = withEndCall?.tools.find((entry) => entry.name === "end_call");
+    expect(tool?.description).toContain("You can hang up: never tell the caller to press a button.");
+
+    const without = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+    });
+    expect(without?.tools.map((entry) => entry.name)).toEqual(["look_up", "ask_agent"]);
+    expect(without?.instructions).not.toContain("end_call");
+    // No tools at all: nothing to hang up with.
+    const noTools = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      endCallSupported: true,
+    });
+    expect(noTools?.tools).toEqual([]);
+    expect(noTools?.instructions).not.toContain("end_call");
+  });
+
+  it("gives a voice-bot that does not speak the opening or replay the chat neither, and has the model introduce itself", async () => {
+    const readRecentChat = vi.fn(async () => ({ messages: [{ role: "user", content: "Hello" }] }));
+    const realtime = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      sessionKey: "agent:ada:chat:c1",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      readRecentChat,
+    });
+    expect(readRecentChat).not.toHaveBeenCalled();
+    expect(realtime?.opening).toBeUndefined();
+    expect(realtime?.context).toBeUndefined();
+    expect(realtime?.instructions).toContain(
+      `In your first reply, before anything else, say: "Hi, I'm Fast Chat. I can check things with Ada."`,
+    );
+    expect(realtime?.instructions).not.toContain("the caller heard you say");
+    expect(realtime?.instructions).not.toContain("## This chat so far");
   });
 
   it("gives the tools, and the frame that names them, only to a voice-bot that runs them", async () => {
@@ -194,7 +307,9 @@ describe("what the Realtime session is told", () => {
 
     const text = await buildRealtimeVoiceInstructions({ agentId: "ada", sessionKey: "agent:ada:voice:c1" });
 
-    expect(text).toContain("You are GPT, a voice assistant for the operator and for Ada, their agent.");
+    expect(text).toContain(
+      "You are Fast Chat, a quick voice for the operator that checks things with Ada, their agent.",
+    );
     expect(text).toContain("Finds sources and checks them.");
     expect(text).toContain("Use British English.");
     expect(text).toContain("Always cite the source.");
@@ -236,19 +351,20 @@ describe("what the Realtime session is told", () => {
     expect(nameless).not.toContain("operator of this instance");
   });
 
-  it("names the voice GPT, the voice assistant for the operator and the agent, never the agent (Frank, 2026-11-15)", async () => {
+  it("names the voice Fast Chat, which checks things with the agent and is never the agent (Frank, 2026-11-16)", async () => {
     writeFileSync(path.join(workspace, "ROLE.md"), "# Researcher\n\nFinds sources.");
 
     const withTools = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true });
-    expect(FAST_VOICE_ASSISTANT_NAME).toBe("GPT");
+    expect(FAST_VOICE_ASSISTANT_NAME).toBe("Fast Chat");
     expect(withTools).toContain(fastVoiceIdentity("Ada", true));
     expect(withTools).toContain(
-      "You are GPT, a voice assistant for the operator and for Ada, their agent. You are not Ada.",
+      "You are Fast Chat, a quick voice for the operator that checks things with Ada, their agent. You are not Ada.",
     );
-    expect(withTools).toContain("say you are GPT, the voice assistant for them and Ada");
+    expect(withTools).toContain("say you are Fast Chat, and that you check things with Ada");
     // It reaches the agent through its tools, and says so.
     expect(withTools).toContain("You reach Ada through your tools: ask_agent passes a request to Ada");
-    expect(withTools).toContain(`"I'll ask Ada"`);
+    expect(withTools).toContain(`"I'll check with Ada"`);
+    expect(withTools).not.toContain("GPT");
     // The role is the agent's, not the voice's.
     expect(withTools).toContain("## Ada's role");
     expect(withTools).not.toContain("## Your role");
@@ -257,6 +373,41 @@ describe("what the Realtime session is told", () => {
     const without = await buildRealtimeVoiceInstructions({ agentId: "ada" });
     expect(without).toContain("You cannot reach Ada during this call");
     expect(without).not.toContain("ask_agent");
+  });
+
+  it("opens the call in Frank's words, with the agent's name", () => {
+    expect(fastVoiceOpening("Mai")).toBe("Hi, I'm Fast Chat. I can check things with Mai.");
+    expect(fastVoiceOpening("Mai", false)).toBe("Hi, I'm Fast Chat. I can take notes for Mai.");
+  });
+
+  it("tells the voice it has only the recent part of the chat, to answer from it and never guess at the rest", async () => {
+    const context = {
+      messages: [
+        { role: "user" as const, text: "Book the dentist for Tuesday." },
+        { role: "assistant" as const, text: "Booked for Tuesday at 10." },
+      ],
+      summary: "Earlier, the operator planned a trip to Malta.",
+    };
+    const withTools = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true, context });
+    expect(withTools).toContain("## This chat so far");
+    expect(withTools).toContain(recentChatSection(context, "Ada", true));
+    expect(withTools).toContain(
+      "You were given the last 2 messages of this chat and a summary of what came before them",
+    );
+    expect(withTools).toContain("That is only the recent part of the chat, not all of it.");
+    expect(withTools).toContain(
+      "Its assistant turns are what Ada said (or a voice on an earlier call), not your own words.",
+    );
+    expect(withTools).toContain("never guess at it, ask Ada with ask_agent");
+    // The messages themselves are conversation items, not instructions.
+    expect(withTools).not.toContain("Book the dentist");
+
+    const one = recentChatSection({ messages: [{ role: "user", text: "Hi" }] }, "Ada", false);
+    expect(one).toContain("You were given the last message of this chat, as the turns before this call.");
+    expect(one).toContain("say Ada can answer it in the chat");
+
+    const none = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true });
+    expect(none).not.toContain("## This chat so far");
   });
 
   it("hands what the voice does not know to the agent with tools, and passes nothing on without", () => {
@@ -414,10 +565,24 @@ describe("the fixed Fast voice frame", () => {
     expect(FAST_VOICE_FRAME).toContain("does not apply on this call");
   });
 
-  it("has the voice warn the caller in its first reply that it is not the full agent, with tools or without", () => {
+  it("opens once: the voice-bot's opening, or the model's first reply, and says what it is only when asked (Frank, 2026-11-16)", () => {
+    const opening = fastVoiceOpening("Ada");
+    const spoken = openingSection({ opening, spokenByVoiceBot: true, withTools: true });
+    expect(spoken).toContain(`When the call connected, the caller heard you say: "${opening}"`);
+    expect(spoken).toContain("do not introduce yourself again or open with a warning");
+    expect(spoken).toContain("When they ask what you are or what you can do, tell them plainly");
+    const said = openingSection({ opening, spokenByVoiceBot: false, withTools: true });
+    expect(said).toContain(`In your first reply, before anything else, say: "${opening}" Say it once`);
+    const noTools = openingSection({
+      opening: fastVoiceOpening("Ada", false),
+      spokenByVoiceBot: true,
+      withTools: false,
+    });
+    expect(noTools).toContain("Hi, I'm Fast Chat. I can take notes for Ada.");
+    expect(noTools).toContain("cannot look things up or do things");
     for (const frame of [FAST_VOICE_FRAME, FAST_VOICE_FRAME_WITH_TOOLS]) {
-      expect(frame).toContain("In your first reply of the call, before anything else, tell the caller");
-      expect(frame).toContain("it is not the full agent");
+      expect(frame).not.toContain("In your first reply");
+      expect(frame).not.toContain("introduce yourself");
     }
   });
 
@@ -432,15 +597,17 @@ describe("the fixed Fast voice frame", () => {
     expect(FAST_VOICE_FRAME_WITH_TOOLS).not.toContain("no tools");
     // Anything about the past goes to the full agent, never answered by the voice or from look_up (Frank, 2026-11-15).
     expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain(
-      "You remember nothing from before this call, and you cannot see past chats.",
+      "Apart from the recent part of this chat you may have been given, you remember nothing from before this call",
     );
     expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain(
-      "do not answer it yourself and do not answer it from look_up: use ask_agent",
+      "never guess at it, and do not answer it from look_up: use ask_agent",
     );
     expect(FAST_VOICE_CLOSING_WITH_TOOLS).toContain(
-      "ask_agent for anything to be done and for anything about the past",
+      "ask_agent for anything to be done and for anything about the past that is not in the recent part of this chat you were given",
     );
-    expect(FAST_VOICE_FRAME).toContain("You remember nothing from before this call, and you cannot see past chats.");
+    expect(FAST_VOICE_FRAME).toContain(
+      "Apart from the recent part of this chat you may have been given, you remember nothing from before this call",
+    );
     expect(FAST_VOICE_CLOSING_WITH_TOOLS).toContain("not the full agent");
   });
 

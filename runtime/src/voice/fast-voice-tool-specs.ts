@@ -18,6 +18,7 @@ export type FastVoiceTool = {
 
 export const FAST_VOICE_LOOK_UP = "look_up";
 export const FAST_VOICE_ASK_AGENT = "ask_agent";
+export const FAST_VOICE_END_CALL = "end_call";
 
 export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
   {
@@ -51,3 +52,17 @@ export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
     },
   },
 ];
+
+/**
+ * Fast Chat's own hang-up (Frank, 2026-11-16: "is it possible to allow the
+ * realtime voice agent to hangup?", and "it needs to know it can use it").
+ * The voice bot runs it itself, never over the tunnel: it lets the goodbye
+ * finish, then ends the call as the red button does. Offered only to a voice
+ * bot that announces `VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`.
+ */
+export const FAST_VOICE_END_CALL_TOOL: FastVoiceTool = {
+  name: FAST_VOICE_END_CALL,
+  description:
+    "End the call yourself. You can hang up: never tell the caller to press a button. Use it only when the caller clearly says goodbye or asks you to hang up, never on your own in the middle of the conversation. Say a short goodbye first, then call it. If an answer from ask_agent has not come back yet, tell the caller the agent will reply in the chat, then call it.",
+  parameters: { type: "object", properties: {}, required: [] },
+};
