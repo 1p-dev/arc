@@ -341,6 +341,17 @@ test("the frame is measured again when the keyboard goes", async ({ page }) => {
   expect(m.bar!.bottom).toBeCloseTo(SCREEN.height, 0);
 });
 
+test("the Menu reaches the screen's foot in an old copy whose viewport reads short, as the frame does", async ({ page }) => {
+  // Overlays open in the frame's box on a phone, so the Menu is the frame's height (h-full), never 100dvh.
+  await openIphoneApp(page, { webView: SCREEN.height - CLOCK, top: CLOCK });
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.locator("[data-mobile-navigation-drawer]");
+  await expect(menu).toBeVisible();
+  await page.waitForTimeout(600);
+  const box = await menu.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(box).toBeCloseTo(SCREEN.height, 0);
+});
+
 test("an icon added under the old style asks once to be added again, and a dismissal is kept on the device", async ({ page }) => {
   await openIphoneApp(page, { webView: SCREEN.height, top: CLOCK });
   const hint = page.getByText(HINT);
