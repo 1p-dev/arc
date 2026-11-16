@@ -397,7 +397,7 @@ describe("the provider access seam", () => {
         operatorDisabled: { "openai:images": { setAt: Date.now() - 1_000 } },
       });
       const allowedRow = rowUse("image-generation", { named: false, allowed: true });
-      expect(allowedRow).toEqual({ kind: "image-generation", automatic: true, allowed: true });
+      expect(allowedRow).toEqual({ kind: "image-generation", onPurpose: false, automatic: true, allowed: true });
       await expect(resolveProviderAccess({ provider: "openai", agentDir, ...allowedRow }, deps)).resolves.toEqual({
         ok: false,
         provider: "openai",

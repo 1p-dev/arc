@@ -107,7 +107,7 @@ export function rowUse(kind: RoutableKind, row: { named: boolean; allowed?: bool
   if (row.named) {
     return { kind, onPurpose: true, automatic: false };
   }
-  return { kind, automatic: true, ...(row.allowed ? { allowed: true } : {}) };
+  return { kind, onPurpose: false, automatic: true, ...(row.allowed ? { allowed: true } : {}) };
 }
 
 /** What the answer reads; tests replace these. */

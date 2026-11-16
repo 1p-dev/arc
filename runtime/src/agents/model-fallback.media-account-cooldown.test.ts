@@ -230,16 +230,17 @@ describe("runWithImageModelFallback and the account store", () => {
     });
     expect(result.attempts[0]?.dispatched).toBeUndefined();
 
-    // Named by the call, or allowed by the operator: the kept-out key serves it.
-    const onPurpose = mediaRun();
+    // Allowed by the operator, but the kept-out key bills and was never allowed for reading PDFs (Frank, 2026-11-16):
+    // still passed over without a call. A model the call names takes it (the next test).
+    const allowed = mediaRun();
     await runWithImageModelFallback({
       cfg: mediaCfg(),
       agentDir: "/agent",
       kind: "pdf-reading",
       onPurpose: (provider) => provider === "anthropic",
-      run: onPurpose,
+      run: allowed,
     });
-    expect(onPurpose.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
+    expect(allowed.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
   });
 
   it("treats only the model the call named as chosen on purpose, never the configured fallbacks behind it", async () => {

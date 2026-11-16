@@ -44,8 +44,9 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
       kind,
       onPurpose,
       automatic,
+      allowed,
     }: { provider: string } & ProviderAccessUse) => {
-      access.uses.push({ provider, kind, onPurpose, automatic });
+      access.uses.push({ provider, kind, onPurpose, automatic, ...(allowed ? { allowed } : {}) });
       if (access.keptOut.has(provider) && kind === "web-search" && automatic && !onPurpose) {
         return { ok: false, provider, reason: "kept-out" };
       }
@@ -350,7 +351,7 @@ describe("web search runs on its provider's connection", () => {
   });
 
   // Frank, 2026-11-14: no automatic part uses a non-routable model by its own choice.
-  it("never runs a search the list chose on a key kept out of web search; a call that names it, or an allowed row, does", async () => {
+  it("never runs a search the list chose on a key kept out of web search, an allowed row's included; a call that names it does", async () => {
     access.state.set("brave", "ok");
     access.state.set("google", "ok");
     access.keptOut.add("brave");
@@ -369,10 +370,16 @@ describe("web search runs on its provider's connection", () => {
     expect(access.uses.at(-1)).toEqual({ provider: "brave", kind: "web-search", onPurpose: true, automatic: false });
 
     executed.length = 0;
+    // Allowed, the row is still the list's own choice: the seam takes a kept-out key for it only if it cannot bill
+    // (Frank, 2026-11-16), so it is told the row is allowed and refuses this one.
     setModelSwitch("web-search", "brave", "always");
     await runWebSearch({ config: {}, args: { query: "allowed" } });
-    expect(executed.map((entry) => entry.provider)).toEqual(["brave"]);
-    expect(access.uses.at(-1)).toMatchObject({ provider: "brave", onPurpose: true });
+    expect(executed.map((entry) => entry.provider)).toEqual(["gemini"]);
+    expect(access.uses.find((use) => use.provider === "brave" && use.allowed)).toMatchObject({
+      onPurpose: false,
+      automatic: true,
+      allowed: true,
+    });
   });
 
   it("a call that names its provider is a choice on purpose: that one, with no fallback", async () => {
