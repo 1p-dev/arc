@@ -614,7 +614,9 @@ describe("A copy stored as open only to people signed in here", () => {
       { ok: false, error: { code: "INVALID_REQUEST" } },
     ]);
     for (const patch of [{ includeToolDetails: true }, { live: true }, {}]) {
-      expect(await updateReadonlyShare(PERSON, { shareId: copy.id, ...patch }, tick(), deps)).toMatchObject({ ok: true });
+      expect(await updateReadonlyShare(PERSON, { shareId: copy.id, ...patch }, tick(), deps)).toMatchObject({
+        ok: true,
+      });
     }
     expect(getReadonlyCopy(copy.id)?.access).toBe("signed_in");
     expect((await get(copy.path)).status).toBe(302);
