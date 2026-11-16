@@ -119,9 +119,11 @@ describe("the journal service", () => {
     });
   });
 
-  it("a branch or tree read by a session the store does not know is refused", () => {
-    expect(
-      queryJournal({ readerSessionKey: "agent:main:subagent:ghost", raw: {}, maxBytes: 1_000 }, arc()),
-    ).toMatchObject({ ok: false, code: "unknown_session" });
+  it("a read by a session the store does not know is refused, whatever its scope: its project is unknown too", () => {
+    for (const raw of [{}, { scope: "tree" }, { scope: "all" }]) {
+      expect(
+        queryJournal({ readerSessionKey: "agent:main:subagent:ghost", raw, maxBytes: 1_000 }, arc()),
+      ).toMatchObject({ ok: false, code: "unknown_session" });
+    }
   });
 });

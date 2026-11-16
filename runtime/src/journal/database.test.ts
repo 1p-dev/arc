@@ -16,6 +16,7 @@ const JOURNAL_INDEXES = [
   "idx_journal_entries_arc",
   "idx_journal_entries_at",
   "idx_journal_entries_idem",
+  "idx_journal_entries_project",
   "idx_journal_entries_root",
   "idx_journal_entries_root_status",
   "idx_journal_entries_session",

@@ -29,6 +29,7 @@ describe("the journal store", () => {
         role: null,
         teams: [],
         arc: null,
+        project: "proj-build",
       },
     ]);
     expect(page.next).toBeNull();

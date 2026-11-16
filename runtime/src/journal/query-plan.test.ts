@@ -61,7 +61,7 @@ describe("each read walks the index for its most selective filter", () => {
     ["a file path", { file: "src/journal/f3.ts", status: "active" }, ALL, "idx_journal_files_name"],
     ["text, which no index answers", { text: "deploy" }, ALL, "idx_journal_entries_at"],
     ["one project, everywhere", {}, PROJECT, "idx_journal_entries_project"],
-    ["one project and a status, everywhere", { status: "active" }, PROJECT, "idx_journal_entries_project"],
+    ["one project and a status, everywhere", { status: "blocked" }, PROJECT, "idx_journal_entries_status"],
     ["the caller's branch in its project", {}, BRANCH_IN_PROJECT, "idx_journal_entries_root"],
   ])("%s uses %s, in order, with no sort", (_name, overrides, scope, index) => {
     for (const cursor of [null, CURSOR]) {

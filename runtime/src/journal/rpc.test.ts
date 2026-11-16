@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
+import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-helpers.js";
 import { JOURNAL_RPC_MAX_BYTES, JOURNAL_RPC_METHODS as M, createJournalHandlers } from "./rpc.js";
 
 type Call = { ok: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string } };
@@ -40,6 +40,7 @@ describe("journal.append and journal.query", () => {
       who: "worker-two",
       managerKey: ARC.manager.sessionKey,
       rootKey: ARC.main.sessionKey,
+      project: PROJECTS.build.id,
     });
     // A replay is the same entry under the same key (the key alone is not enough).
     const again = await call(M.append, {
@@ -58,6 +59,7 @@ describe("journal.append and journal.query", () => {
     expect(read.result).toMatchObject({
       ok: true,
       scope: "branch",
+      project: PROJECTS.build.id,
       next: null,
       entries: [{ who: "worker-two", status: "waiting", taskId: "t-7", files: ["runtime/src/journal/rpc.ts"] }],
     });

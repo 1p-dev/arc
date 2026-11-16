@@ -88,7 +88,7 @@ describe("a version 3 journal.db", () => {
 
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT id, status, note, role, teams, arc FROM journal_entries").all()).toEqual([
+    expect(db.prepare("SELECT id, status, note, role, teams, arc, project FROM journal_entries").all()).toEqual([
       {
         id: 7,
         status: "waiting",
@@ -96,6 +96,7 @@ describe("a version 3 journal.db", () => {
         role: "worker",
         teams: '["team-a"]',
         arc: "agent:main:main",
+        project: null,
       },
     ]);
     expect(db.prepare("SELECT entry_id, path FROM journal_files").all()).toEqual([{ entry_id: 7, path: "src/a.ts" }]);
@@ -108,7 +109,9 @@ describe("a version 3 journal.db", () => {
 
     // The indexes and triggers the old table took with it are back.
     const indexes = (db.prepare(TABLE_INDEXES).all() as Array<{ name: string }>).map((row) => row.name);
-    expect(indexes).toEqual(expect.arrayContaining(["idx_journal_entries_status", "idx_journal_entries_arc"]));
+    expect(indexes).toEqual(
+      expect.arrayContaining(["idx_journal_entries_status", "idx_journal_entries_arc", "idx_journal_entries_project"]),
+    );
     expect(db.prepare("SELECT team FROM journal_teams WHERE entry_id = ?").all(lastInsertRowid)).toEqual([
       { team: "team-b" },
     ]);

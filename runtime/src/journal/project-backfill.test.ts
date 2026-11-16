@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
+import { getSessionProjectIds } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { getJournalDb, setJournalDbPathForTests } from "./database.js";
 import { memoryJournal, readFilters } from "./journal.test-helpers.js";
@@ -38,6 +39,12 @@ function versionFourFile(file: string): void {
   `);
   db.close();
 }
+
+// The real filings, with a way to make 1p.db out of reach for one call.
+vi.mock("../projects/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../projects/store.js")>();
+  return { ...actual, getSessionProjectIds: vi.fn(actual.getSessionProjectIds) };
+});
 
 let directory: string | null = null;
 let open: DatabaseSync | null = null;
@@ -94,6 +101,19 @@ describe("entries written before projects were stamped", () => {
     expect(rows).toEqual([
       { project: DEFAULT_PROJECT_ID },
       { project: DEFAULT_PROJECT_ID },
+      { project: DEFAULT_PROJECT_ID },
+    ]);
+  });
+
+  it("a tagging that fails leaves the journal working and the entries untagged, and the next open tags them", () => {
+    const file = oldFile();
+    vi.mocked(getSessionProjectIds).mockImplementationOnce(() => {
+      throw new Error("1p.db out of reach");
+    });
+    setJournalDbPathForTests(file);
+    expect(getJournalDb().prepare("SELECT DISTINCT project FROM journal_entries").all()).toEqual([{ project: null }]);
+    setJournalDbPathForTests(file);
+    expect(getJournalDb().prepare("SELECT DISTINCT project FROM journal_entries").all()).toEqual([
       { project: DEFAULT_PROJECT_ID },
     ]);
   });

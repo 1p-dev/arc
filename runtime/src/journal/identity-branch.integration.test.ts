@@ -7,8 +7,12 @@ import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../conf
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
-import { createProject, resolveProjectIdByIdOrName, setSessionProjectId } from "../projects/store.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import {
+  createProject,
+  resolveProjectIdByIdOrName,
+  setSessionProjectId,
+  setSessionProjectIds,
+} from "../projects/store.js";
 import { readLeadEntryFromStore } from "../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../sessions/session-lineage.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
@@ -82,7 +86,11 @@ describe("the journal's writer identity and reader branch, both real", () => {
         });
       }
 
+      // The tree is filed under Build, the stranger under Elsewhere; the worker's
+      // entry is written under a cased key, so its filing is found by the canonical one.
+      const build = createProject({ name: "Build" });
       const elsewhere = createProject({ name: "Elsewhere" });
+      setSessionProjectIds([MAIN, MANAGER, WORKER], build.id);
       setSessionProjectId(STRANGER, elsewhere.id);
 
       const deps = {
@@ -123,7 +131,7 @@ describe("the journal's writer identity and reader branch, both real", () => {
         const read = queryJournal({ readerSessionKey: reader, raw: { scope: "all", ...raw }, maxBytes: 100_000 }, deps);
         return read.ok ? read.page.entries.map((e) => [e.who, e.project]) : [];
       };
-      expect(everywhere(MAIN)).toEqual([["worker-one", DEFAULT_PROJECT_ID]]);
+      expect(everywhere(MAIN)).toEqual([["worker-one", build.id]]);
       expect(everywhere(STRANGER)).toEqual([["stranger", elsewhere.id]]);
       expect(everywhere(MAIN, { project: "elsewhere" })).toEqual([["stranger", elsewhere.id]]);
     });

@@ -14,10 +14,12 @@ import { getSessionProjectIds } from "../projects/store.js";
  * not name the column. An open with nothing to tag costs one probe of the
  * project index, which holds the untagged rows too, and takes no write lock.
  *
- * One transaction, as the schema's own rebuild is: it runs once on a file, at
- * the first open on a build that stamps projects. An entry it cannot tag (1p.db
- * out of reach) stays untagged until the next open, and meanwhile is read only
- * by a read of every project.
+ * It runs once on a file, at the first open on a build that stamps projects,
+ * synchronously as the schema's own upgrade does: one transaction per writer,
+ * so the write-ahead log grows by one session's entries at a time rather than
+ * by the whole table. An entry it cannot tag (1p.db out of reach) stays
+ * untagged until the next open, and meanwhile is read only by a read of every
+ * project.
  */
 
 /** The project each session is filed under, the default for one filed under none. */
@@ -41,22 +43,26 @@ export function tagUntaggedJournalEntries(
       )
       .all() as Array<{ session_key: string }>
   ).map((row) => row.session_key);
-  // Read before the write lock is taken: it reads another file.
+  // Read before any write lock is taken: it reads another file.
   const projects = projectsOf(sessionKeys);
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const tag = db.prepare("UPDATE journal_entries SET project = ? WHERE session_key = ? AND project IS NULL");
-    let tagged = 0;
-    for (const sessionKey of sessionKeys) {
-      const project = projects.get(sessionKey);
-      if (project) {
-        tagged += Number(tag.run(project, sessionKey).changes);
-      }
+  const tag = db.prepare(
+    `UPDATE journal_entries INDEXED BY idx_journal_entries_session SET project = ?
+      WHERE session_key = ? AND project IS NULL`,
+  );
+  let tagged = 0;
+  for (const sessionKey of sessionKeys) {
+    const project = projects.get(sessionKey);
+    if (!project) {
+      continue;
     }
-    db.exec("COMMIT");
-    return tagged;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      tagged += Number(tag.run(project, sessionKey).changes);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
+  return tagged;
 }

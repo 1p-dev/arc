@@ -579,8 +579,8 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `journal.append` | `operator.write` |  | `journal/rpc.ts` | One entry of the arc journal for a named session; its writer, manager, root, role and teams come from that session's own row, never from the params. |
-| `journal.query` | `operator.read` |  | `journal/rpc.ts` | Reads entries around a named session, or everything without one; a read by `division` (or `team`, its old name) with no `sessionKey` needs `scope: "all"`; an entry's division ids are `divisions`. Writes nothing. |
+| `journal.append` | `operator.write` |  | `journal/rpc.ts` | One entry of the arc journal for a named session; its writer, manager, root, role, teams and project come from that session's own row and filing, never from the params, and the answer names the `project` it stamped. |
+| `journal.query` | `operator.read` |  | `journal/rpc.ts` | Reads entries around a named session, or everything without one; a read by `division` (or `team`, its old name) with no `sessionKey` needs `scope: "all"`; an entry's division ids are `divisions`. A read keeps to the named session's project, or reads every project without one, unless `project` names one by id or exact name, or says `all`; the answer's `project` says which (null for every project). Writes nothing. |
 
 ## `judge`
 

@@ -7,8 +7,8 @@ import { JOURNAL_SCALES, JOURNAL_URGENCIES, type JournalReadFilters } from "./fi
  * Every read walks ONE index newest first, named with `INDEXED BY` so the plan
  * cannot drift with the data, and stops after `scanRows` rows whatever the
  * other filters are. The most selective filter present drives the walk (a
- * file name, a task, a writer, a team, the caller's branch or tree, a project,
- * a status, else time; a team walks `journal_teams` as a file name walks
+ * file name, a task, a writer, a team, the caller's branch or tree, a status,
+ * a project, else time; a team walks `journal_teams` as a file name walks
  * `journal_files`); everything else is checked on the rows the walk yields,
  * here, in `keep`. So no read reads the whole table: one that finds too little
  * in its window says so with a cursor, and the next read resumes where it
@@ -144,11 +144,13 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
   if (scope.kind !== "all") {
     return { index: "idx_journal_entries_root", equals: [["root_key", scope.rootKey]] };
   }
-  if (scope.project) {
-    return { index: "idx_journal_entries_project", equals: [["project", scope.project]] };
-  }
+  // A status before a project: a rare status (blocked, failed) is found on its
+  // own index, and the project is checked on the rows it yields.
   if (filters.status !== null) {
     return { index: "idx_journal_entries_status", equals: [["status", filters.status]] };
+  }
+  if (scope.project) {
+    return { index: "idx_journal_entries_project", equals: [["project", scope.project]] };
   }
   return { index: "idx_journal_entries_at", equals: [] };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
-import { ARC, arcServiceDeps, memoryJournal } from "../../journal/journal.test-helpers.js";
+import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "../../journal/journal.test-helpers.js";
 import type { JournalServiceDeps } from "../../journal/service.js";
 import { getDefaultConfig, getEffectiveToolsConfig, type AgentRoleHint } from "../prompt-config/config.js";
 import { ToolInputError } from "./common.js";
@@ -49,6 +49,7 @@ describe("the journal tool", () => {
     });
     expect(await run(ARC.manager.sessionKey, { action: "read" })).toEqual({
       scope: "branch",
+      project: PROJECTS.build.id,
       entries: [
         {
           at: "2026-11-10T09:00:00.000Z",

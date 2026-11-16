@@ -147,18 +147,42 @@ describe("a blurb recorded in the journal", () => {
     const blurb = { kind: "event", urgency: "notable", scale: "task", taskId: "R-a1b2" };
     await write(deps, ARC.worker1, { ...blurb, status: "waiting", note: "Which login: email or phone?" });
     await write(deps, ARC.away, { ...blurb, taskId: "R-c3d4", status: "waiting", note: "Elsewhere's question" });
+    // The runtime's own hand-off event is waiting too, and routine.
+    await write(deps, ARC.worker2, { kind: "event", status: "waiting", note: "Handed off: paused for another task." });
 
-    const waiting = { kind: "event", status: "waiting", division: "team-build" };
+    const waiting = { kind: "event", status: "waiting", minUrgency: "notable", division: "team-build" };
     expect(read(deps, ARC.manager, waiting).page.entries).toMatchObject([{ taskId: "R-a1b2", who: "worker-one" }]);
     expect(read(deps, ARC.away, waiting).page.entries).toMatchObject([{ taskId: "R-c3d4", who: "worker-away" }]);
     expect(read(deps, ARC.away, { ...waiting, project: PROJECTS.build.name }).page.entries).toMatchObject([
       { taskId: "R-a1b2" },
     ]);
 
+    // The answer reaches the requester, which journals it answered under the same id.
     const later = arcServiceDeps(deps.store, () => 2_000);
-    await write(later, ARC.manager, { ...blurb, status: "completed", note: "Decided: email." });
+    await write(later, ARC.worker1, { ...blurb, status: "completed", note: "Answered: email." });
     expect(
-      read(later, ARC.worker1, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => entry.status),
+      read(later, ARC.manager, { taskId: "R-a1b2", scope: "tree" }).page.entries.map((entry) => entry.status),
     ).toEqual(["completed", "waiting"]);
+  });
+});
+
+describe("a hostile project on a read", () => {
+  it.each<[string, unknown, string | null]>([
+    ["all in capitals reads every project", "ALL", null],
+    ["blank keeps to the reader's own", "   ", PROJECTS.build.id],
+    ["a name in another case finds its project", "AWAY", PROJECTS.away.id],
+  ])("%s", (_name, project, expected) => {
+    expect(read(arc(), ARC.manager, { project }).project).toBe(expected);
+  });
+
+  it.each<[string, unknown]>([
+    ["longer than the limit", "p".repeat(257)],
+    ["with a control character", "proj-build\u001b[2J"],
+    ["not a string", 7],
+    ["a traversal", "../proj-build"],
+    ["a wildcard", "%"],
+  ])("%s is refused by field", (_name, project) => {
+    const result = queryJournal({ readerSessionKey: ARC.manager.sessionKey, raw: { project }, maxBytes: 1_000 }, arc());
+    expect(result).toMatchObject({ ok: false, code: "invalid_field", field: "project" });
   });
 });
