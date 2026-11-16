@@ -41,6 +41,16 @@ export function sidebarChatSearchFilter(agentId: string | null): string {
   return `(${CHAT_TYPES_FILTER}) AND (agent_id = ${JSON.stringify(agentId)})`;
 }
 
+/**
+ * The /search page's Chats tab for the same query and agent ("Open in search" under the results; Frank, 2026-11-16).
+ * The project needs no parameter: /search follows the project row as the sidebar does.
+ */
+export function sidebarChatSearchPageHref(query: string, agentId: string | null): string {
+  const params = new URLSearchParams({ scope: "sessions", q: query.trim() });
+  if (agentId) params.set("agent", agentId);
+  return `/search?${params.toString()}`;
+}
+
 /** One chat in the panel. */
 export interface SidebarChatSearchRow {
   sessionKey: string;

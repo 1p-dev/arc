@@ -1593,6 +1593,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         }}
         // The open chat's result is already on screen: a press only closes the phone's drawer, and never folds
         // the hidden list's helpers as a press on the open lead's own row does.
+        onNavigate={onNavigate}
         onOpen={(sessionKey, target) => {
           if (sessionKey.toLowerCase() === activeKey) onNavigate?.();
           else openSession(sessionKey, target);

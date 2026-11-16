@@ -4,9 +4,9 @@ import { Search } from "lucide-react";
 import { SidebarScopeRow } from "@/components/sidebar/recent-chats/SidebarScopeRow";
 import { cn } from "@/lib/utils";
 import { SIDEBAR_CHAT_SEARCH_LABEL, SidebarChatSearchField } from "./SidebarChatSearchField";
-import { SidebarChatSearchResults, type SidebarChatSearchResultsProps } from "./SidebarChatSearchResults";
+import { SIDEBAR_SEARCH_STEP_ITEMS, SidebarChatSearchResults, type SidebarChatSearchResultsProps } from "./SidebarChatSearchResults";
 
-export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsProps, "query"> {
+export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsProps, "query" | "sectionRef" | "onLeaveTop"> {
   /** False where the list has no field (the Sidekick panel): the children are drawn as they are. */
   enabled: boolean;
   /** The field greys while the list is in selection mode, as the agent switcher does. */
@@ -73,6 +73,7 @@ export function SidebarChatSearch({
   const wide = expanded || value !== "";
   const inputRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const expand = useCallback(() => {
     // The field must be drawn before it can take the caret.
     flushSync(() => setExpanded(true));
@@ -166,6 +167,8 @@ export function SidebarChatSearch({
               if (!focused && value === "") setExpanded(false);
             }}
             onCollapse={() => collapse(true)}
+            // ArrowDown steps into the results, as the arrows step through them.
+            onArrowDown={() => resultsRef.current?.querySelector<HTMLElement>(SIDEBAR_SEARCH_STEP_ITEMS)?.focus()}
             // Collapsed it is the icon's box less 3px at the left, so its glyph sits where the icon's does.
             className={cn(
               "absolute right-0 top-0 z-10 bg-sidebar duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
@@ -177,7 +180,7 @@ export function SidebarChatSearch({
       </SidebarScopeRow>
       {open ? (
         <div data-sidebar-chat-search-panel className={pickingAgent ? "hidden" : "contents"}>
-          <SidebarChatSearchResults query={value} {...results} />
+          <SidebarChatSearchResults query={value} {...results} sectionRef={resultsRef} onLeaveTop={() => inputRef.current?.focus()} />
         </div>
       ) : null}
       <div data-sidebar-chat-search-below className={open && !pickingAgent ? "hidden" : "contents"}>

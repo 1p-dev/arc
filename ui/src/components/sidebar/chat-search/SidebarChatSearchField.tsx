@@ -34,6 +34,8 @@ export interface SidebarChatSearchFieldProps {
   onFocusChange?: (focused: boolean) => void;
   /** Escape with nothing to clear: the row closes the field. Without it the key passes on. */
   onCollapse?: () => void;
+  /** ArrowDown in the field: the row steps into the results. */
+  onArrowDown?: () => void;
   /** The input, for the row to give it the caret as it opens the field. */
   inputRef?: RefObject<HTMLInputElement>;
   /** Where the row places the field (its share of the row and its offset from the column). */
@@ -54,7 +56,7 @@ export interface SidebarChatSearchFieldProps {
  * black ("the dark border is very dark, softer"). The step is about 1.9:1 on the sidebar, under the 3:1 the global
  * ring keeps; the caret marks the focused field as well.
  */
-export function SidebarChatSearchField({ value, onChange, onClear, disabled = false, onFocusChange, onCollapse, inputRef: givenRef, className }: SidebarChatSearchFieldProps) {
+export function SidebarChatSearchField({ value, onChange, onClear, disabled = false, onFocusChange, onCollapse, onArrowDown, inputRef: givenRef, className }: SidebarChatSearchFieldProps) {
   const ownRef = useRef<HTMLInputElement>(null);
   const inputRef = givenRef ?? ownRef;
   const clear = () => {
@@ -63,6 +65,11 @@ export function SidebarChatSearchField({ value, onChange, onClear, disabled = fa
     inputRef.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" && onArrowDown) {
+      event.preventDefault();
+      onArrowDown();
+      return;
+    }
     if (event.key !== "Escape") return;
     if (!value) {
       // Nothing to clear: the row closes the field, or, with no row to close it, the key passes on.

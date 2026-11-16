@@ -12,6 +12,7 @@
  */
 import { Profiler, useRef, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchHit } from "@/gateway/jobsApi";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
@@ -81,6 +82,8 @@ function Column({
   const [cardHidden, setCardHidden] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   return (
+    <MemoryRouter initialEntries={["/chat/main"]}>
+    <Where />
     <div data-testid="scroller" ref={scrollRef}>
       <SidebarChatSearch
         enabled
@@ -99,15 +102,43 @@ function Column({
       </SidebarChatSearch>
       <div data-testid="card" className={cardHidden ? "hidden" : "contents"}>Ada Example</div>
     </div>
+    </MemoryRouter>
   );
+}
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
 }
 
 const field = () => screen.getByRole("searchbox", { name: SIDEBAR_CHAT_SEARCH_LABEL });
 const listHidden = () => screen.getByTestId("list").closest("[data-sidebar-chat-search-below]")!.classList.contains("hidden");
+/** The pause after the last key, the search sent on the settled query, and its answer taken. */
 const settle = async () => {
   await act(async () => { vi.advanceTimersByTime(SEARCH_QUERY_SETTLE_MS); });
+  await act(async () => { vi.advanceTimersByTime(1); });
   await act(async () => { await Promise.resolve(); });
 };
+
+/** Answers to search.query held until the test releases them, by query. */
+function holdSearches() {
+  const held = new Map<string, (hits: SearchHit[]) => void>();
+  gateway.request.mockImplementation((method: string, params?: { q?: string }) => {
+    if (method !== "search.query") return Promise.resolve({ ok: true, payload: {} });
+    return new Promise((resolve) => {
+      held.set(String(params?.q ?? ""), (hits) => resolve({ ok: true, payload: { hits, query: params?.q, processingTimeMs: 1 } }));
+    });
+  });
+  return {
+    release: async (q: string, hits: SearchHit[]) => {
+      await act(async () => {
+        held.get(q)!(hits);
+        await Promise.resolve();
+      });
+    },
+  };
+}
+const rowTitles = () => [...document.querySelectorAll("[data-sidebar-chat-search-row] button")].map((button) => button.textContent);
 
 describe("the sidebar's chat search results", () => {
   it("are one row per chat in the search's order, case and repeats folded, at most fifteen", () => {
@@ -275,21 +306,75 @@ describe("the sidebar's chat search", () => {
     expect(screen.getAllByText("No results").length).toBeGreaterThan(0);
   });
 
-  it("says Searching… only once a slow search has run past 300 ms, and the search's error when it fails", async () => {
+  it("keeps the last rows through a new search and swaps straight to a fast answer, with no blank and no status", async () => {
+    // Frank, 2026-11-16: "the blank should wait 300ms also".
     vi.useFakeTimers();
-    let answer: (value: unknown) => void = () => undefined;
+    const searches = holdSearches();
+    render(<Column />);
+    fireEvent.change(field(), { target: { value: "plan" } });
+    await settle();
+    await searches.release("plan", [message("a", "agent:main:chat-1", "Plan A", "<mark>plan</mark>")]);
+    expect(rowTitles()).toEqual(["Plan A"]);
+
+    fireEvent.change(field(), { target: { value: "planet" } });
+    await settle();
+    // The request is out: the last rows stay, nothing says Searching.
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(rowTitles()).toEqual(["Plan A"]);
+    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
+    await searches.release("planet", [message("b", "agent:main:chat-2", "Planet B", "<mark>planet</mark>")]);
+    expect(rowTitles()).toEqual(["Planet B"]);
+    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
+  });
+
+  it("blanks the rows and says Searching… together only once 300 ms pass with no answer, Open in search hidden meanwhile", async () => {
+    vi.useFakeTimers();
+    const searches = holdSearches();
+    render(<Column />);
+    fireEvent.change(field(), { target: { value: "plan" } });
+    await settle();
+    await searches.release("plan", [message("a", "agent:main:chat-1", "Plan A", "<mark>plan</mark>")]);
+
+    fireEvent.change(field(), { target: { value: "planet" } });
+    await settle();
+    await act(async () => { vi.advanceTimersByTime(290); });
+    expect(rowTitles()).toEqual(["Plan A"]);
+    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(20); });
+    expect(rowTitles()).toEqual([]);
+    expect(screen.getAllByText("Searching…").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Open in search" })).toBeNull();
+
+    await searches.release("planet", [message("b", "agent:main:chat-2", "Planet B", "<mark>planet</mark>")]);
+    expect(rowTitles()).toEqual(["Planet B"]);
+    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "Open in search" })).toBeInTheDocument();
+  });
+
+  it("drops an answer a newer query overtook", async () => {
+    vi.useFakeTimers();
+    const searches = holdSearches();
+    render(<Column />);
+    fireEvent.change(field(), { target: { value: "old" } });
+    await settle();
+    fireEvent.change(field(), { target: { value: "new" } });
+    await settle();
+    await searches.release("new", [message("n", "agent:main:chat-2", "New one", "<mark>new</mark>")]);
+    expect(rowTitles()).toEqual(["New one"]);
+    await searches.release("old", [message("o", "agent:main:chat-1", "Old one", "<mark>old</mark>")]);
+    expect(rowTitles()).toEqual(["New one"]);
+  });
+
+  it("says the search's error when it fails, in place of the rows", async () => {
+    vi.useFakeTimers();
     gateway.request.mockImplementation((method: string) => (method === "search.query"
-      ? new Promise((resolve) => { answer = resolve; })
+      ? Promise.resolve({ ok: false, error: { message: "request timed out" } })
       : Promise.resolve({ ok: true, payload: {} })));
     render(<Column />);
     fireEvent.change(field(), { target: { value: "slow" } });
-    await act(async () => { vi.advanceTimersByTime(290); });
-    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
-    await act(async () => { vi.advanceTimersByTime(20); });
-    expect(screen.getAllByText("Searching…").length).toBeGreaterThan(0);
-    await act(async () => { answer({ ok: false, error: { message: "request timed out" } }); });
-    expect(screen.queryAllByText("Searching…")).toHaveLength(0);
+    await settle();
     expect(screen.getAllByText("Search service is not responding").length).toBeGreaterThan(0);
+    expect(rowTitles()).toEqual([]);
   });
 
   it("leaves the list where it was scrolled, and spaces alone open nothing", () => {
@@ -339,6 +424,60 @@ describe("the sidebar's chat search", () => {
     expect(commits.slice(closed)).toEqual(["field, results, no picker"]);
     expect(field()).toHaveValue("garden");
     expect(document.querySelectorAll("[data-sidebar-chat-search-row]")).toHaveLength(1);
+  });
+});
+
+describe("Open in search", () => {
+  it("follows the results and No results, opening /search's Chats tab with the query and the agent, the sidebar's search left as it is", async () => {
+    // Frank, 2026-11-16: "can we also add 'open in search' to below the results".
+    vi.useFakeTimers();
+    gateway.hits = [message("m1", "agent:scout:chat-4", "Notes from the Tuesday call", "the <mark>launch</mark>")];
+    render(<Column agentId="scout" />);
+    fireEvent.change(field(), { target: { value: "launch day" } });
+    await settle();
+    const link = screen.getByRole("link", { name: "Open in search" });
+    const results = document.querySelector("[data-sidebar-chat-search-results]")!;
+    // Below the last result.
+    const rows = results.querySelectorAll("[data-sidebar-chat-search-row]");
+    expect(rows[rows.length - 1].compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link).toHaveAttribute("href", "/search?scope=sessions&q=launch+day&agent=scout");
+    fireEvent.click(link);
+    expect(screen.getByTestId("where")).toHaveTextContent("/search?scope=sessions&q=launch+day&agent=scout");
+    expect(field()).toHaveValue("launch day");
+
+    // Under No results too, and with All agents it names no agent.
+    cleanup();
+    gateway.hits = [];
+    render(<Column />);
+    fireEvent.change(field(), { target: { value: "zebra" } });
+    await settle();
+    expect(screen.getAllByText("No results").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Open in search" })).toHaveAttribute("href", "/search?scope=sessions&q=zebra");
+  });
+
+  it("is reached by the arrow keys: down from the field into the results, down from the last result, up back to the field", async () => {
+    vi.useFakeTimers();
+    gateway.hits = [
+      message("a", "agent:main:chat-1", "Chat one", "<mark>plan</mark>"),
+      message("b", "agent:main:chat-2", "Chat two", "<mark>plan</mark>"),
+    ];
+    render(<Column />);
+    act(() => { field().focus(); });
+    fireEvent.change(field(), { target: { value: "plan" } });
+    await settle();
+    const buttons = [...document.querySelectorAll<HTMLElement>("[data-sidebar-chat-search-row] button")];
+    const link = screen.getByRole("link", { name: "Open in search" });
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(buttons[1]);
+    fireEvent.keyDown(buttons[1], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(link);
+    fireEvent.keyDown(link, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(buttons[1]);
+    fireEvent.keyDown(buttons[1], { key: "ArrowUp" });
+    fireEvent.keyDown(buttons[0], { key: "ArrowUp" });
+    expect(document.activeElement).toBe(field());
   });
 });
 
