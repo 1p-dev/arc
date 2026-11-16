@@ -40,12 +40,15 @@ describe("which agents may be team members", () => {
     });
   });
 
-  it.each(["engram", "passthrough", "flowdown-compiler", "coordinator"])("the system agent %s is refused even though it is registered", (agentId) => {
-    expect(teamMemberAgentRefusal(agentId, facts(["main", agentId]))).toMatchObject({
-      ok: false,
-      code: "team_agent_not_eligible",
-    });
-  });
+  it.each(["engram", "passthrough", "flowdown-compiler", "coordinator"])(
+    "the system agent %s is refused even though it is registered",
+    (agentId) => {
+      expect(teamMemberAgentRefusal(agentId, facts(["main", agentId]))).toMatchObject({
+        ok: false,
+        code: "team_agent_not_eligible",
+      });
+    },
+  );
 
   it("a sandboxed agent is refused, and one whose jail cannot be read is refused too", () => {
     expect(teamMemberAgentRefusal("kiosk", facts(["kiosk"], ["kiosk"]))).toMatchObject({
