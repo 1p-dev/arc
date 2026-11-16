@@ -36,7 +36,12 @@ export type ByoOAuthProviderDescriptor = {
   /** Scopes sent with the authorisation request (and token requests, where `scopeOnTokenRequest`). */
   requestedScopes: readonly string[];
   scopeOnTokenRequest: boolean;
-  extraAuthorizeParams?(options: Record<string, string>): Record<string, string>;
+  extraAuthorizeParams?(options: Record<string, string>, sign: { accountHint?: string }): Record<string, string>;
+  /**
+   * The parameter that opens the provider's sign-in on a known account, for a reconnect. Absent for
+   * a provider that takes none, whose sign-in then asks as it always does.
+   */
+  accountHintParam?: string;
   /** Scopes the grant must hold, compared case-insensitively; unchecked when the provider reports none. */
   requiredScopes: readonly string[];
   /** The account label for a fresh grant, when the token response carries none. */

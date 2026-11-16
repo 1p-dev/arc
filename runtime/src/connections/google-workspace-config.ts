@@ -791,6 +791,8 @@ export function buildGoogleAuthorisationUrl(input: {
   callbackUrl: string;
   scopes: string[];
   state: string;
+  /** The account a reconnect signs in again, so Google opens on it instead of asking. */
+  accountHint?: string;
 }): string {
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", input.clientId);
@@ -800,6 +802,9 @@ export function buildGoogleAuthorisationUrl(input: {
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("include_granted_scopes", "true");
   url.searchParams.set("prompt", "consent");
+  if (input.accountHint) {
+    url.searchParams.set("login_hint", input.accountHint);
+  }
   url.searchParams.set("state", input.state);
   return url.toString();
 }

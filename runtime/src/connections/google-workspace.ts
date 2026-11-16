@@ -43,6 +43,7 @@ import {
 } from "./google-workspace-oauth.js";
 import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
+import { reconnectAccountHint } from "./reconnect-hint.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccess,
@@ -690,6 +691,7 @@ async function startConnection(
         callbackUrl: requirements.callbackUrl,
         scopes: requirements.scopes,
         state,
+        accountHint: reconnectAccountHint(item, clientSource),
       }),
       expiresAt,
       ...requirements,

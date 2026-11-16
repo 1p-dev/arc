@@ -99,7 +99,10 @@ export const ONEDRIVE_DESCRIPTOR: CloudDriveDescriptor = {
   tokenUrl: (options) => `https://login.microsoftonline.com/${tenantOf(options)}/oauth2/v2.0/token`,
   requestedScopes: ONEDRIVE_SCOPES,
   scopeOnTokenRequest: true,
-  extraAuthorizeParams: () => ({ response_mode: "query", prompt: "select_account" }),
+  // A first connect lets the person pick the account; a reconnect opens on the one already connected.
+  extraAuthorizeParams: (_options, sign): Record<string, string> =>
+    sign.accountHint ? { response_mode: "query" } : { response_mode: "query", prompt: "select_account" },
+  accountHintParam: "login_hint",
   requiredScopes: ["Files.ReadWrite.All"],
   identify: async (call) => {
     const { status, body } = await providerCall({ ...call, url: `${GRAPH}/me?$select=mail,userPrincipalName` });
