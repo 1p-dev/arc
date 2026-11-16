@@ -21,6 +21,15 @@
  * have died owing them a reply. The streaming voice recorder produces a run of
  * them before every dictated turn -- see `sessions/appended-without-run.ts`.
  *
+ * Nor are a realtime call's lines (user-role with `remoteLiveVoice`): the voice
+ * model answers the caller itself, and the agent never takes those lines as a
+ * run's input. The caller's line is written once its transcription finishes,
+ * which is often after the voice model has begun its reply, so a request the
+ * voice model passed on (`ask_agent`) started with the caller's line as the
+ * leaf and was closed as interrupted when nothing had died (Wanda's call on
+ * mai, 2026-11-16: five false notices in one call, each telling the agent the
+ * last request "may not have been acted on").
+ *
  * The closer says when the run was cut off, because it is written later, when
  * the next run starts, and a model given no time guessed one. That time is
  * taken from the transcript when a gateway-restart entry recorded it. When
@@ -34,6 +43,7 @@ import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-me
 import { isAppendedWithoutRunMessage } from "../../../sessions/appended-without-run.js";
 import { isScheduledTaskPost } from "../../../sessions/scheduled-task-post.js";
 import { normalizeSystemEntryMeta } from "../../../sessions/system-entry.js";
+import { REMOTE_LIVE_VOICE_FIELD } from "../../../voice/remote-live-voice.js";
 import { buildAbortNoticeSystemMeta, INTERRUPTED_TURN_ROLLUP_KEY } from "../../abort-notice.js";
 import { formatAgentRequestTime } from "../../current-time.js";
 
@@ -98,6 +108,12 @@ export function buildInterruptedTurnCloserText(params: {
  * (`operatorTimeZoneForTurn`); without one they are UTC. It is called only when
  * a closer is written.
  */
+/** A realtime call's line as the transcript keeps it: it carries the call's record (`voice/remote-live-voice.ts`). */
+function isRealtimeCallLine(message: Record<string, unknown>): boolean {
+  const record = message[REMOTE_LIVE_VOICE_FIELD];
+  return typeof record === "object" && record !== null;
+}
+
 export function closeInterruptedTurnIfNeeded(
   sessionManager: InterruptedTurnSessionManager,
   options: { now?: number; resolveTimeZone?: () => string | undefined } = {},
@@ -114,7 +130,7 @@ export function closeInterruptedTurnIfNeeded(
     }
     // An older build's row carries the metadata under the old key.
     const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]);
-    if (!systemMeta && !isAppendedWithoutRunMessage(message)) {
+    if (!systemMeta && !isAppendedWithoutRunMessage(message) && !isRealtimeCallLine(message)) {
       hasDanglingUserTurn = true;
       break;
     }

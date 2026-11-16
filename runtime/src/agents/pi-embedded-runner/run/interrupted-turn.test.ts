@@ -7,6 +7,7 @@ import { buildGatewayInterruptionInput, type GatewayInterruptionFacts } from "..
 import { APPENDED_WITHOUT_RUN_FIELD } from "../../../sessions/appended-without-run.js";
 import { SCHEDULED_TASK_POST_FIELD } from "../../../sessions/scheduled-task-post.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
+import { REMOTE_LIVE_VOICE_FIELD } from "../../../voice/remote-live-voice.js";
 import { makeAgentAssistantMessage } from "../../test-helpers/agent-message-fixtures.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 
@@ -206,6 +207,25 @@ describe("closeInterruptedTurnIfNeeded", () => {
       JSON.stringify("chunk-0003-final text"),
     ]);
     expect(JSON.stringify(contextMessages)).not.toContain(CLOSER_HEAD);
+  });
+
+  it("leaves a realtime call's caller line alone: the voice model answered it, no run took it", async () => {
+    const sm = await createCompletedTurnSession();
+    // The voice model's acknowledgement, then the caller's line, written once its transcription finished.
+    sm.appendMessage({
+      ...makeAssistant("Checking with her.", 3),
+      [REMOTE_LIVE_VOICE_FIELD]: { speaker: "voice-model", provider: "xai", callId: "call-1" },
+    } as unknown as Parameters<SessionManager["appendMessage"]>[0]);
+    sm.appendMessage({
+      role: "user",
+      content: "Can you check the mailbox?",
+      timestamp: 4,
+      [REMOTE_LIVE_VOICE_FIELD]: { speaker: "operator", provider: "xai", callId: "call-1" },
+    } as unknown as Parameters<SessionManager["appendMessage"]>[0]);
+    const leafBefore = sm.getLeafId();
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    expect(sm.getLeafId()).toBe(leafBefore);
   });
 
   it("still closes a genuinely interrupted turn that streamed voice chunks were appended on top of", async () => {
