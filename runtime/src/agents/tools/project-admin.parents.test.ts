@@ -58,21 +58,21 @@ describe("project tools and parents", () => {
     const europe = createProject({ name: "Europe" });
 
     expect(await run(admin, { action: "update", project: "Europe", parent: "g1 holding" })).toMatchObject({
-      project: { id: europe.id, parentId: g1.id },
+      projects: [{ id: europe.id, parentId: g1.id }],
     });
     expect(await run(admin, { action: "update", project: europe.id, parent: "" })).toMatchObject({
-      project: { parentId: null },
+      projects: [{ parentId: null }],
     });
     expect(await run(admin, { action: "update", project: europe.id, parent: g1.id })).toMatchObject({
-      project: { parentId: g1.id },
+      projects: [{ parentId: g1.id }],
     });
     // Leaving `parent` out leaves the parent alone.
     expect(await run(admin, { action: "update", project: europe.id, description: "EU arm" })).toMatchObject({
-      project: { parentId: g1.id },
+      projects: [{ parentId: g1.id }],
     });
 
     const created = await run(admin, { action: "create", name: "Acme Ltd", parent: "Europe" });
-    expect(created).toMatchObject({ project: { name: "Acme Ltd", parentId: europe.id } });
+    expect(created).toMatchObject({ projects: [{ name: "Acme Ltd", parentId: europe.id }] });
 
     // An unknown parent is the parent's refusal, not the project's.
     expect(await run(admin, { action: "update", project: europe.id, parent: "Nobody Ltd" })).toMatchObject({

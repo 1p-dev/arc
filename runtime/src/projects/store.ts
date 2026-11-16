@@ -832,13 +832,32 @@ function assertProjectHasNoChildren(db: DatabaseSync, projectId: string): void {
   });
 }
 
-export function deleteProject(projectIdValue: string): void {
+/** What a delete changed: the project, the chats moved to Default and the members left with no other project. */
+export type ProjectDeleteResult = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sessionsMoved: number;
+  /** Members whose only project this was, by entity type; they now sit in Default Project. */
+  movedToDefault: Partial<Record<ProjectEntityType, number>>;
+};
+
+export function countProjects(): number {
+  const row = getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number };
+  return Number(row.n);
+}
+
+export function deleteProject(projectIdValue: string): ProjectDeleteResult {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   if (projectId === DEFAULT_PROJECT_ID) {
     throw new Error("cannot_delete_default_project");
   }
   const db = getPlayerOneDb();
   requireProject(db, projectId);
+  const name = String((db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as { name: string }).name);
+  const parentId = readProjectParentId(db, projectId);
+  let sessionsMoved = 0;
+  const movedToDefault: Partial<Record<ProjectEntityType, number>> = {};
   // Before anything is touched: the operator moves the children first, and
   // the parent pointer's foreign key would otherwise answer with a raw error.
   assertProjectHasNoChildren(db, projectId);
@@ -862,10 +881,10 @@ export function deleteProject(projectIdValue: string): void {
   try {
     // Again inside the write lock: a child filed under it since the check above.
     assertProjectHasNoChildren(db, projectId);
-    db.prepare("UPDATE session_projects SET project_id = ?, updated_at = ? WHERE project_id = ?").run(
-      DEFAULT_PROJECT_ID,
-      now,
-      projectId,
+    sessionsMoved = Number(
+      db
+        .prepare("UPDATE session_projects SET project_id = ?, updated_at = ? WHERE project_id = ?")
+        .run(DEFAULT_PROJECT_ID, now, projectId).changes ?? 0,
     );
     db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
     const hasLink = db.prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1");
@@ -873,6 +892,7 @@ export function deleteProject(projectIdValue: string): void {
       const entityType = assertProjectEntityType(link.entity_type);
       if (!hasLink.get(entityType, link.entity_id)) {
         insertLinks(db, entityType, link.entity_id, [DEFAULT_PROJECT_ID], now, assertResourceAccessPolicy(link.access));
+        movedToDefault[entityType] = (movedToDefault[entityType] ?? 0) + 1;
       }
     }
     db.exec("COMMIT");
@@ -881,6 +901,7 @@ export function deleteProject(projectIdValue: string): void {
     throw error;
   }
   emitProjectsChanged({ action: "delete", projectId });
+  return { id: projectId, name, parentId, sessionsMoved, movedToDefault };
 }
 
 export function linkEntity(

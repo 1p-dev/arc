@@ -33,6 +33,10 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 
 A project with sub-projects cannot be deleted: `project_admin` refuses with `project_has_children` and names them. Give each sub-project its own outcome in the proposal: a new parent (`project_admin` `update` with `parent`) or top level (an empty `parent`). A moved sub-project stops getting the Knowledge this project passed on, so name in the proposal what it will lose and whether it needs a direct connection instead.
 
+## Clearing many throwaway projects
+
+`project_admin` `delete` takes one project per call, and its answer is short (the project, `sessionsMoved`, `movedToDefault`, `totalProjects` left), so a long run of deletes stays readable. Find the projects with `project_list` and `name_prefix` or `name_contains`, with `compact` for just ids and names, rather than reading the whole list. Put that list to the operator as one proposal that names the count and the first few names, get one confirmation for it, then delete each by id. A project that cannot go (it still has sub-projects or skills, or it is Default Project) is refused with the reason: note it and go on.
+
 Deleting the container moves any remaining chats and true membership orphans to Default Project. Project-owned skill content blocks container deletion until it has been moved, trashed or permanently deleted. Treat the membership fallback as a safety net, not as the migration plan.
 
 Direct standalone Fold connections disappear with the Project container; the registered Fold source itself remains available for other Projects. Memory Space and Workspace sources follow their resource memberships. Do not delete a shared Fold project merely because one Player One Project stopped using it.

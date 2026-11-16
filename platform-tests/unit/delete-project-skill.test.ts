@@ -31,4 +31,10 @@ describe("delete-project skill", () => {
   it("forbids direct database and filesystem deletion workarounds", () => {
     expect(skill).toContain("Never substitute raw SQLite or filesystem edits");
   });
+
+  it("clears many projects one call each, found with a compact filtered list and confirmed once", () => {
+    expect(skill).toContain("takes one project per call");
+    expect(skill).toContain("`name_prefix` or `name_contains`");
+    expect(skill).toContain("one confirmation for it");
+  });
 });

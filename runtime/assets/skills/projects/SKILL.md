@@ -39,7 +39,7 @@ Too many projects get in the way: work scatters across them, the operator keeps 
 
 Use the `project-set` toolset. It is available to every active internal agent:
 
-- `project_list` lists projects with counts for every supported entity type.
+- `project_list` lists projects with counts for every supported entity type, narrow it with `name_prefix` or `name_contains`, and pass `compact` for ids and names only.
 - `project_get` returns one project and its members. Pass an optional entity type when the full member list would be noisy.
 - `project_current` reads or switches this chat's project by id or exact name.
 - `project_skills` lists project skill metadata or reads one project skill by exact name. Omit `project` to use this chat's project. In a sub-project the list adds `inherited`: the skills of the levels above, each with the project that owns it.
@@ -70,6 +70,6 @@ The selected project's connection workbench is [Project Knowledge](/project/know
 
 ## Deleting a project
 
-Load `delete-project`. It carries the inspection, itemised-plan, explicit-confirmation and audit workflow, including project skills and sub-projects. Never collapse deletion into a single `project_admin` call.
+Load `delete-project`. It carries the inspection, itemised-plan, explicit-confirmation and audit workflow, including project skills and sub-projects. Never collapse deletion into a single `project_admin` call. `project_admin` `delete` takes one project per call; `delete-project` says how to clear many.
 
 If `project-admin-set` is unavailable, you are not the operator-facing agent. Do not work around the policy. Report what you found with `project-set` and ask the operator to make the change through main or the Projects UI.
