@@ -7,6 +7,7 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from voice_bot.config import AppConfig
+from voice_bot.turn_end import DEFAULT_TURN_END_SILENCE_MS, turn_end_silence_ms
 
 
 def _pick(payload: dict[str, Any], *keys: str) -> Any:
@@ -172,6 +173,10 @@ class SessionDescriptor(BaseModel):
     # whose voice-bot announced the capability; a runtime that predates it
     # never does, so its calls keep the runtime's written continuation.
     voice_resume: bool = False
+    # How long the caller may fall silent before the call takes their words as
+    # finished (voice_bot/turn_end.py), from the runtime; the default when a
+    # runtime that predates it sends none.
+    turn_end_silence_ms: int = DEFAULT_TURN_END_SILENCE_MS
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -305,6 +310,7 @@ class SessionDescriptor(BaseModel):
             ),
             realtime_context=realtime_context_from_payload(_pick(data, "realtime_context", "realtimeContext")),
             voice_resume=_pick(data, "voice_resume", "voiceResume") is True,
+            turn_end_silence_ms=turn_end_silence_ms(_pick(data, "turn_end_silence_ms", "turnEndSilenceMs")),
         )
 
     def public_dict(self) -> dict[str, Any]:

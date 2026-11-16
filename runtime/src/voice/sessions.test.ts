@@ -70,6 +70,7 @@ import {
   updateVoiceSessionMetadata,
   VOICE_SKILL,
 } from "./sessions.js";
+import { DEFAULT_TURN_END_SILENCE_MS } from "./turn-end.js";
 
 let seq = 0;
 /** Unique per case: the registry is process-global. */
@@ -357,6 +358,27 @@ describe("a call's language", () => {
       expect(startVoiceSession({ sessionKey, callId, agentId: "main", sttLanguage: "not a tag" }).sttLanguage).toBe(
         "de",
       );
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+});
+
+describe("a call's pause before the caller's turn ends", () => {
+  it("is the default on a call that names none, kept across the voice-bot's own start, and sent to it", () => {
+    const callId = uniqueCallId("turn-end");
+    const sessionKey = `agent:main:voice:${callId}`;
+    try {
+      const fresh = startVoiceSession({ sessionKey, callId, agentId: "main" });
+      expect(fresh.turnEndSilenceMs).toBe(DEFAULT_TURN_END_SILENCE_MS);
+      expect(startVoiceSession({ sessionKey, callId, turnEndSilenceMs: 2000 }).turnEndSilenceMs).toBe(2000);
+      // control.start names none, and a value that is no pause is not one: the call keeps its own.
+      expect(startVoiceSession({ sessionKey, callId }).turnEndSilenceMs).toBe(2000);
+      for (const junk of [0, -5, Number.NaN, "1500" as never]) {
+        expect(startVoiceSession({ sessionKey, callId, turnEndSilenceMs: junk }).turnEndSilenceMs).toBe(2000);
+      }
+      // The voice-bot reads it from the session the browser's start carries.
+      expect(browserVoiceSession(getVoiceSession({ sessionKey })!).turnEndSilenceMs).toBe(2000);
     } finally {
       endVoiceSession({ sessionKey });
     }

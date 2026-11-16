@@ -47,6 +47,20 @@ Once the socket is open the pipeline runs inline in the WebSocket handler:
 
 Spoken turns are routed, not pinned. The request carries `x-player-one-routing-surface: voice` and an unqualified `agent:<id>` model, so routing rules for the voice surface decide. A provider-qualified model id counts as an explicit override and wins, as does a model pinned on the call.
 
+### When the caller's turn ends
+
+One value decides how long the caller may fall silent before the call takes their words as finished: about a second by default (`DEFAULT_TURN_END_SILENCE_MS`, 1000 ms, in `runtime/src/voice/turn-end.ts`). The gateway sends it with every call as `turnEndSilenceMs` on the voice session, and the voice service gives it to whatever hears the caller stop (`services/voice-bot/src/voice_bot/turn_end.py`):
+
+| Call | What ends the caller's words | Before 2026-11-17 |
+|---|---|---|
+| Realtime on xAI | the server VAD's `silence_duration_ms` | not set, so xAI's undocumented default, which posted the caller's words in pieces at short pauses mid-sentence |
+| Realtime on OpenAI | semantic VAD's eagerness: `low` (waits up to 8 s for the caller to go on) from 800 ms, `auto` below | `auto` |
+| Chained, listening on ElevenLabs | `vad_silence_threshold_secs` | 1.02 s |
+| Chained, listening on OpenAI | the transcription session's server VAD `silence_duration_ms` | not set, so the session's default, 500 ms |
+| Chained, listening on xAI | `endpointing` | not set, so xAI's default, 400 ms |
+
+On a chained call the turn then ends 0.68 s after the last final transcript (`TranscriptionTimeoutTurnStopStrategy` in `bot.py`), so a chained reply starts about 1.7 s after the caller's last word at the default, plus the agent's own time. The voice service keeps every value between 300 ms and 3 s, the range ElevenLabs takes, and uses the same default when a runtime sends none. A voice service that predates the value ignores it and keeps its own. Telephony is not covered: its provider hears the caller.
+
 ### Interruption
 
 The rule is interrupt to cancel. Real speech from the caller always wins, and nothing in the pipeline suppresses it. An interruption cancels the in-flight model call, and the partial text already produced returns as context on the next turn, so the model resumes where it was cut off.

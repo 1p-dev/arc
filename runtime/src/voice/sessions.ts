@@ -33,6 +33,7 @@ import {
   readTelephonyCallMetadata,
   TELEPHONY_TRANSPORT,
 } from "./telephony/entries.js";
+import { DEFAULT_TURN_END_SILENCE_MS } from "./turn-end.js";
 
 const logVoice = createSubsystemLogger("voice");
 
@@ -103,6 +104,12 @@ export type VoiceSessionRecord = {
    * the call started on a voice-bot that announced `VOICE_TUNNEL_CAPABILITY_VOICE_RESUME`, never on a Fast voice call.
    */
   voiceResume?: boolean;
+  /**
+   * How long the caller may fall silent before the call takes their words as finished (`turn-end.ts`). The gateway
+   * decides it, and every record the registry builds carries one; a voice-bot that predates it ignores it and keeps
+   * its own values.
+   */
+  turnEndSilenceMs?: number;
   metadata?: Record<string, unknown>;
 };
 
@@ -133,6 +140,7 @@ export type VoiceSessionStartInput = {
   realtimeOpening?: string;
   realtimeContext?: RealtimeVoiceContext;
   voiceResume?: boolean;
+  turnEndSilenceMs?: number;
   metadata?: Record<string, unknown>;
 };
 
@@ -405,6 +413,7 @@ function buildRecord(
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
     ttsSocket: ttsSocketFor(input, existing),
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
+    turnEndSilenceMs: turnEndSilenceFor(input, existing),
     // The voice-bot's own start (a reconnect over the tunnel) carries none of
     // these, so the mode the gateway decided survives it.
     ...realtimeFields(input, existing),
@@ -429,6 +438,15 @@ function ttsSocketFor(
   }
   const model = cleanString(input.ttsModel);
   return !model || model === existing?.ttsModel ? existing?.ttsSocket : undefined;
+}
+
+/** The start's pause when it names a usable one, else the call's own (a reconnect), else the default. */
+function turnEndSilenceFor(input: VoiceSessionStartInput, existing: VoiceSessionRecord | undefined): number {
+  const named = input.turnEndSilenceMs;
+  if (typeof named === "number" && Number.isFinite(named) && named > 0) {
+    return Math.round(named);
+  }
+  return existing?.turnEndSilenceMs ?? DEFAULT_TURN_END_SILENCE_MS;
 }
 
 function realtimeFields(

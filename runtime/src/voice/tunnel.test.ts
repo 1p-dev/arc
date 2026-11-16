@@ -395,6 +395,13 @@ describe("control requests", () => {
     });
   });
 
+  it("takes no pause before the caller's turn ends from the voice-bot: the gateway gives it", async () => {
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected();
+    await control(socket, "control.start", { sessionKey: "k", turnEndSilenceMs: 50 });
+    expect(sessions.startVoiceSession.mock.calls.at(-1)?.[0]).not.toHaveProperty("turnEndSilenceMs");
+  });
+
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {
     sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
     const { socket } = connected([]);

@@ -52,6 +52,7 @@ from voice_bot.speech_models import (
     openai_realtime_model,
     openai_stt_model,
 )
+from voice_bot.turn_end import openai_semantic_eagerness
 from voice_bot.wire import TEXT_TO_DIALOGUE_SOCKET
 
 logger = logging.getLogger(__name__)
@@ -460,10 +461,9 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
-            # 1.2s minus 15% -- operator asked for a snappier end-of-speech
-            # cut-off (2026-06-10). The turn-stop timeout in bot.py was
-            # reduced by the same factor (0.8 -> 0.68).
-            vad_silence_threshold_secs=1.02,
+            # The caller's pause before their words are taken as finished,
+            # the call's own (turn_end.py). It was 1.02 s until 2026-11-17.
+            vad_silence_threshold_secs=session.turn_end_silence_ms / 1000,
             # Reject marginal ambient/echo frames at the STT boundary. The
             # browser volume gate cannot distinguish a nearby voice from the
             # caller, and nothing after the STT can prevent a false transcript
@@ -481,7 +481,7 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         )
         logger.info(
             "ElevenLabs STT config: model=%s commit=VAD "
-            "vad_silence=%.1fs vad_threshold=%.2f min_speech=%dms min_silence=%dms",
+            "vad_silence=%.2fs vad_threshold=%.2f min_speech=%dms min_silence=%dms",
             stt_settings.model,
             stt_settings.vad_silence_threshold_secs,
             stt_settings.vad_threshold,
@@ -505,19 +505,27 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "wss://api.openai.com/v1/realtime"),
             language=language,
-            turn_detection=None,  # None = server VAD with defaults (per pipecat docs).
+            # Server VAD, ending the caller's words on the call's pause
+            # (turn_end.py). Until 2026-11-17 the field was left out, so the
+            # session's default applied: 500 ms, as OpenAI documents it.
+            turn_detection={"type": "server_vad", "silence_duration_ms": session.turn_end_silence_ms},
             settings=OpenAIRealtimeSTTService.Settings(model=stt_model),
         )
 
     if provider == "xai":
         # xAI's streaming socket (wss://api.x.ai/v1/stt). Its finals come on
         # the server's end of speech, and the turn ends on their timing, as for
-        # ElevenLabs (bot.py TranscriptionTimeoutTurnStopStrategy). The model is
-        # the runtime's: it sends only one that streams.
+        # ElevenLabs (bot.py TranscriptionTimeoutTurnStopStrategy). The end of
+        # speech is the call's pause (turn_end.py), where xAI's own is 400 ms.
+        # The model is the runtime's: it sends only one that streams.
         return XAISTTService(
             api_key=_resolve_stt_api_key(session, config),  # secret-scan-ok: the call's key passed on, no literal
             **({"ws_url": session.stt_base_url} if session.stt_base_url else {}),
-            settings=XAISTTService.Settings(model=session.stt_model, language=language),
+            settings=XAISTTService.Settings(
+                model=session.stt_model,
+                language=language,
+                endpointing=session.turn_end_silence_ms,
+            ),
         )
 
     raise ValueError(f"Unsupported STT provider '{provider}'")
@@ -946,7 +954,12 @@ def build_grok_realtime_service(
     session_properties = grok_events.SessionProperties(
         instructions=realtime_instructions(session, REALTIME_LANGUAGE_LABELS.get(language, "English")),
         voice=(session.realtime_voice or XAI_REALTIME_DEFAULT_VOICE).strip().lower(),
-        turn_detection=grok_events.TurnDetection(type="server_vad"),
+        # The caller's turn ends on the call's pause (turn_end.py). Left to xAI's
+        # own default, the call posted the caller's words in pieces at short
+        # pauses mid-sentence (operator, 2026-11-17).
+        turn_detection=grok_events.TurnDetection(
+            type="server_vad", silence_duration_ms=session.turn_end_silence_ms
+        ),
         audio=grok_events.AudioConfiguration(
             input=grok_events.AudioInput(
                 transcription=grok_events.InputAudioTranscription(
@@ -993,10 +1006,12 @@ def build_openai_realtime_service(
     language_label = REALTIME_LANGUAGE_LABELS.get(language, "English")
 
     # Server-side turn detection: semantic_vad gives ChatGPT-like
-    # "knows when you're done speaking" behavior.
+    # "knows when you're done speaking" behaviour. It takes no silence, so the
+    # call's pause picks how long it waits for the caller (turn_end.py); it
+    # was "auto" until 2026-11-17.
     turn_detection = realtime_events.SemanticTurnDetection(
         type="semantic_vad",
-        eagerness="auto",
+        eagerness=openai_semantic_eagerness(session.turn_end_silence_ms),
         create_response=True,
         interrupt_response=True,
     )
