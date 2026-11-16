@@ -53,7 +53,8 @@ export function followThemeColour(doc: Document = document, colour: string = THE
   paint();
   painters.add(paint);
   const observer = typeof MutationObserver === "undefined" ? null : new MutationObserver(paint);
-  observer?.observe(root, { attributes: true, attributeFilter: ["class", "data-theme"] });
+  // data-phone-shell: the phone's frame comes and goes with the width, and with it a band's --top-edge.
+  observer?.observe(root, { attributes: true, attributeFilter: ["class", "data-theme", "data-phone-shell"] });
   return () => {
     painters.delete(paint);
     observer?.disconnect();

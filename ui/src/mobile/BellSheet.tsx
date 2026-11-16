@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -39,6 +39,8 @@ export interface BellStatus {
   animate: boolean;
   /** Their rows, under the notifications. */
   readouts: readonly BellReadout[];
+  /** Told when the sheet opens and closes, so a figure only its row shows is fetched only while it is in view. */
+  onSheetOpenChange?: (open: boolean) => void;
 }
 
 export interface BellSheetProps {
@@ -53,6 +55,7 @@ export interface BellSheetProps {
   /** The notifications, which scroll. */
   children: ReactNode;
   readouts: readonly BellReadout[];
+  onSheetOpenChange?: (open: boolean) => void;
 }
 
 const ROW_CLASS =
@@ -65,24 +68,39 @@ const ROW_CLASS =
  * resources) opens it in the sheet's place, with a way back; one with a page opens the page; notes opens its own
  * sheet in this one's place. A swipe down, a press outside, Escape and the phone's Back close it (`Drawer`).
  */
-export function BellSheet({ open, onOpenChange, trigger, title, head, children, readouts }: BellSheetProps) {
+export function BellSheet({ open, onOpenChange, trigger, title, head, children, readouts, onSheetOpenChange }: BellSheetProps) {
   const navigate = useNavigate();
   const [view, setView] = useState<string | null>(null);
   const shown = view === null ? null : (readouts.find((readout) => readout.key === view) ?? null);
   const panel = shown?.open.kind === "panel" ? shown.open : null;
+  // The panel on show is told when it leaves, however it leaves: kept apart from `readouts`, since its readout can
+  // drop out of them while it shows (provider status until the accounts are read again, resources gone stale).
+  const leaving = useRef<((open: boolean) => void) | undefined>(undefined);
 
   const leavePanel = () => {
-    panel?.onOpenChange?.(false);
+    leaving.current?.(false);
+    leaving.current = undefined;
     setView(null);
   };
   const change = (next: boolean) => {
     if (!next) leavePanel();
     onOpenChange(next);
   };
+  // Closed by a choice in the notifications (which sets the inbox's own state), or its readout gone: back to the list.
+  const stale = view !== null && (!open || panel === null);
+  useEffect(() => {
+    if (stale) leavePanel();
+    // leavePanel reads a ref and sets state; it needs no dependency of its own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale]);
+  useEffect(() => {
+    onSheetOpenChange?.(open);
+  }, [open, onSheetOpenChange]);
   const close = () => change(false);
   const press = (readout: BellReadout) => {
     const action = readout.open;
     if (action.kind === "panel") {
+      leaving.current = action.onOpenChange;
       setView(readout.key);
       action.onOpenChange?.(true);
       return;
@@ -120,7 +138,7 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
             <div className="shrink-0">{head}</div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
             {readouts.length > 0 ? (
-              <section data-bell-sheet-status aria-label="Status" className="shrink-0 border-t border-border pb-1">
+              <section data-bell-sheet-status className="shrink-0 border-t border-border pb-1">
                 <h3 className="px-4 pb-1 pt-2.5 text-xs font-semibold text-muted-foreground">Status</h3>
                 {readouts.map((readout) => (
                   <BellReadoutRow key={readout.key} readout={readout} onPress={() => press(readout)} />
@@ -150,6 +168,7 @@ function BellReadoutRow({ readout, onPress }: { readout: BellReadout; onPress: (
           className={cn("shrink-0 tabular-nums", readout.alarm ? "font-medium text-destructive" : "text-muted-foreground")}
         >
           {readout.value}
+          {readout.alarm ? <span className="sr-only">, needs a look</span> : null}
         </span>
       ) : null}
     </>

@@ -45,6 +45,7 @@ const stubs = vi.hoisted(() => ({
 type StubBellStatus = {
   alarms: number;
   readouts: Array<{ key: string; value: string | null; alarm: boolean; open: { kind: string; to?: string } }>;
+  onSheetOpenChange?: (open: boolean) => void;
 };
 vi.mock("@/components/OperatorInbox", () => ({
   // On a phone the bell is handed the corner's readouts; the stub lays them out to read back.
@@ -52,6 +53,8 @@ vi.mock("@/components/OperatorInbox", () => ({
     <button
       type="button"
       data-testid="item-bell"
+      // Pressed, it tells the corner its sheet is open, as the real bell's sheet does.
+      onClick={() => status?.onSheetOpenChange?.(true)}
       data-alarms={status?.alarms}
       data-readouts={status ? JSON.stringify(status.readouts.map((r) => [r.key, r.value, r.alarm, r.open.kind, r.open.to ?? null])) : undefined}
     >
@@ -298,8 +301,10 @@ beforeEach(() => {
   stubs.usageCalls.length = 0;
   stubs.resources.data = {
     available: true,
+    stale: false,
+    lastReceivedAtMs: Date.now(),
     agentsRunning: 4,
-    snapshot: { memory: { workingSetBytes: 760_000_000, fraction: 0.38 } },
+    snapshot: { state: "ok", sampleIntervalMs: 10_000, cpu: { percent: 12 }, memory: { workingSetBytes: 760_000_000, fraction: 0.38 } },
   };
   stubs.usage.data = { totals: { totalTokens: 1_234_000 } };
 });
@@ -1029,13 +1034,6 @@ describe("ShellCorner", () => {
       stubs.provider.accounts = [];
       stubs.provider.alertCount = 0;
       stubs.provider.hasProviderAlert = false;
-      stubs.resources.data = {
-        available: true,
-        stale: false,
-        lastReceivedAtMs: Date.now(),
-        agentsRunning: 4,
-        snapshot: { state: "ok", sampleIntervalMs: 10_000, cpu: { percent: 12 }, memory: { workingSetBytes: 760_000_000, fraction: 0.38 } },
-      };
     });
 
     const bell = () => screen.getByTestId("item-bell");
@@ -1060,10 +1058,15 @@ describe("ShellCorner", () => {
       renderCorner(gateway, { path: "/jobs" });
       await settle(gateway);
       await waitFor(() => expect(readouts().map(([key]) => key)).toEqual(MENU));
+      // The token figure shows only in its row, so it is not fetched until the sheet opens.
+      expect(readouts()[2]).toEqual(["tokens", null, false, "page", USAGE_ROUTE]);
+      expect(stubs.usageCalls.every((call) => !call.enabled)).toBe(true);
+      fireEvent.click(bell());
+      await waitFor(() => expect(readouts()[2]).toEqual(["tokens", "1.2M tok", false, "page", USAGE_ROUTE]));
       expect(readouts()).toEqual([
         ["providers", "3 ok", false, "panel", null],
         ["running", "4 running", false, "page", ACTIVE_AGENTS_ROUTE],
-        ["tokens", "1.2M tok", false, "page", USAGE_ROUTE],
+        ["tokens", "1.2M tok", false, "page", USAGE_ROUTE], // secret-scan-ok: the token widget's route
         ["resources", "725 MB · 38%", false, "panel", null],
         ["jobs", "3 active", false, "page", ACTIVE_JOBS_ROUTE],
         ["scheduled", "2 scheduled", false, "page", SCHEDULED_ROUTE],

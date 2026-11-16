@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 import { NotesDrawer } from "@/components/notes/NotesDrawer";
 import {
@@ -43,7 +43,11 @@ export function usePhoneBellStatus({ activeJobs, scheduledTasks }: { activeJobs:
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const resourceAttention = useAlertAttention(resources.activeAlertKeys, { ready: resources.ready, selected: resourcesOpen });
   const [notesOpen, setNotesOpen] = useState(false);
-  const tokensToday = useTokensToday(items.includes("tokens"));
+  // The token figure shows only in its row, so it is fetched only while the sheet is open; the other readouts' state
+  // runs all the time, since their alerts are the bell's.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const onSheetOpenChange = useCallback((open: boolean) => setSheetOpen(open), []);
+  const tokensToday = useTokensToday(sheetOpen && items.includes("tokens"));
 
   const { data, snapshot } = resources;
   const ctx: CornerWidgetContext = {
@@ -140,5 +144,5 @@ export function usePhoneBellStatus({ activeJobs, scheduledTasks }: { activeJobs:
       {items.includes(NOTES_WIDGET_KEY) ? <NotesDrawer open={notesOpen} onOpenChange={setNotesOpen} /> : null}
     </>
   );
-  return { status: { alarms, attentionKey: attention.join("|"), animate, readouts }, overlays };
+  return { status: { alarms, attentionKey: attention.join("|"), animate, readouts, onSheetOpenChange }, overlays };
 }

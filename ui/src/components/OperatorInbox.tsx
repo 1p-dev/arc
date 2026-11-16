@@ -1582,6 +1582,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         title="Operator Alerts"
         head={head}
         readouts={status?.readouts ?? []}
+        onSheetOpenChange={status?.onSheetOpenChange}
       >
         {list}
       </BellSheet>

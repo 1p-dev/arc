@@ -178,7 +178,8 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
           data-provider-status-panel=""
           className={cn("z-[600] flex max-h-[calc(100dvh-5rem)] max-w-none flex-col p-0", STATUS_PANEL_WIDTH_CLASS)}
         >
-          <ProviderStatusPanel status={status} onDismiss={() => handleOpenChange(false)} />
+          {/* Closed as it always was from inside the panel: the tile order stays held until the popover closes itself. */}
+          <ProviderStatusPanel status={status} onDismiss={() => status.setOpen(false)} />
         </PopoverContent>
       </Popover>
       <ProviderStatusDetails status={status} />

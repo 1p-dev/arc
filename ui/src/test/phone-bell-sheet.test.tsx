@@ -124,6 +124,38 @@ describe("the bell on a phone", () => {
     expect(providerPanel).toHaveBeenLastCalledWith(false);
   });
 
+  it("tells the panel it has gone when the sheet closes from inside it, and opens on the list next time", async () => {
+    renderBell();
+    fireEvent.click(bell());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    fireEvent.click(row("providers"));
+    expect(providerPanel).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(bell()).toHaveAttribute("aria-expanded", "false"));
+    expect(providerPanel).toHaveBeenLastCalledWith(false);
+    fireEvent.click(bell());
+    await waitFor(() => expect(row("providers")).toBeInTheDocument());
+    expect(screen.queryByTestId("provider-panel")).toBeNull();
+  });
+
+  it("goes back to the list, telling the panel, when its readout drops out while it shows", async () => {
+    const view = renderBell();
+    fireEvent.click(bell());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    fireEvent.click(row("providers"));
+    const without = status();
+    without.readouts = without.readouts.filter((readout) => readout.key !== "providers");
+    view.rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <OperatorInbox status={without} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(providerPanel).toHaveBeenLastCalledWith(false));
+    expect(screen.queryByTestId("provider-panel")).toBeNull();
+    expect(row("jobs")).toBeInTheDocument();
+  });
+
   it("closes the sheet and goes to the page a readout without a panel comes from", async () => {
     renderBell();
     fireEvent.click(bell());
@@ -149,6 +181,7 @@ describe("the bell on a phone", () => {
     await waitFor(() => expect(sheet()).not.toBeNull());
     expect(row("providers")).toHaveAttribute("data-bell-readout-alarm");
     expect(row("providers").querySelector("[data-bell-readout-value]")).toHaveClass("text-destructive");
+    expect(row("providers")).toHaveTextContent("2 alerts, needs a look");
   });
 
   it("keeps the desktop's bell as it was: a popover, with no readouts counted", () => {
@@ -156,6 +189,8 @@ describe("the bell on a phone", () => {
     renderBell(status({ alarms: 2 }));
     expect(bell()).toHaveAccessibleName("Operator alerts");
     fireEvent.click(bell());
+    expect(screen.getByText("Operator Alerts")).toBeVisible();
+    expect(bell()).toHaveAttribute("aria-expanded", "true");
     expect(sheet()).toBeNull();
     expect(document.querySelector("[data-bell-readout]")).toBeNull();
   });
