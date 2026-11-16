@@ -402,6 +402,15 @@ describe("VoiceOrb call finalisation", () => {
       arrange: () => state.gateway.request.mockResolvedValue({ ok: true, payload: { config: {} } }),
       need: { kind: "voice", agentId: "support-agent" },
     },
+    {
+      name: "the agent has its own voice turned on but none chosen",
+      arrange: () =>
+        state.gateway.request.mockResolvedValue({
+          ok: true,
+          payload: { config: { ttsProvider: "elevenlabs" }, ownVoice: true },
+        }),
+      need: { kind: "voice", agentId: "support-agent" },
+    },
   ])("shows a setup card and sends nothing when $name", async ({ arrange, need }) => {
     arrange();
     const onSetupNeeded = vi.fn();
@@ -424,6 +433,41 @@ describe("VoiceOrb call finalisation", () => {
     expect(onSetupNeeded).toHaveBeenCalledTimes(1);
     expect(state.voiceSend).not.toHaveBeenCalled();
     expect(state.prepareVoiceSession).not.toHaveBeenCalled();
+  });
+
+  // 2026-11-16: "Follow the voice lists" deletes the agent's voice id on purpose (runtime/src/voice/own-voice.ts), so a
+  // missing id alone is not "no voice". The gateway's resolver picks from the Live calls list.
+  it("starts the call with no setup card when the agent follows the voice lists", async () => {
+    state.gateway.request.mockResolvedValue({ ok: true, payload: { config: {}, ownVoice: false } });
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:support-agent:aa:voice-lists",
+      callId: "call-lists",
+      instanceId: "attempt-lists",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "xai", ttsProvider: "xai" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-lists",
+      sessionKey: "agent:support-agent:aa:voice-lists",
+      callId: "call-lists",
+      wsUrl: "/ws/voice-session-lists",
+    });
+    const onSetupNeeded = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="support-agent"
+          sessionKey="agent:support-agent:aa:voice-lists"
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
+    expect(onSetupNeeded).not.toHaveBeenCalled();
   });
 
   it("asks the gateway to resume a reply a drop cut off, and sends no chat message", async () => {

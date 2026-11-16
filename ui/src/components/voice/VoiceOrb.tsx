@@ -1361,15 +1361,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         return;
       }
 
-      // Block if the target agent has no voice configured.
+      // Block if the target agent has a voice of its own turned on but none chosen. An agent that follows the voice
+      // lists (`ownVoice === false`) has no voice id by design: the gateway's resolver picks from the lists.
       if (targetAgentId) {
         try {
           const configRes = await gateway.request("voice.config.get", { agentId: targetAgentId });
           assertVoiceGeneration(callGenerationRef.current, generation);
-          const agentConfig = (configRes?.payload as {
+          const agentVoice = configRes?.payload as {
             config?: { ttsVoiceId?: string; ttsProvider?: string };
-          } | undefined)?.config;
-          if (!agentConfig?.ttsVoiceId) {
+            ownVoice?: boolean;
+          } | undefined;
+          if (agentVoice?.ownVoice !== false && !agentVoice?.config?.ttsVoiceId) {
             onSetupNeeded?.({ kind: "voice", agentId: targetAgentId });
             setPhase("idle");
             notifyDisconnected();
