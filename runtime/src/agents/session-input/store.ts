@@ -184,6 +184,28 @@ export function dropQueuedSessionInputsForSession(
 }
 
 /**
+ * How many inputs wait for a session that no run has taken: what a halt would
+ * drop, counted without touching it, for the notice that a session below a
+ * manager ended (`agents/session-end-notice.ts`), which says nothing while one
+ * waits. A leased row is the one a run has taken, the run that just ended
+ * among them, so it is not counted.
+ */
+export function countUnclaimedSessionInputsForSession(
+  db: DatabaseSync,
+  sessionKey: string,
+  now: number = Date.now(),
+): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS waiting
+         FROM session_input_queue
+        WHERE session_key = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
+    )
+    .get(sessionKey, now) as { waiting?: number } | undefined;
+  return row?.waiting ?? 0;
+}
+
+/**
  * The queued messages from another session that carry no origin
  * (`sessions/message-origin.ts`) and whose source shows one (`sourceOrigin`):
  * each with the payload that carries it. A row whose source shows none is not

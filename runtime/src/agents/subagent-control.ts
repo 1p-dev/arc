@@ -10,6 +10,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
+import { noticeHaltedSessionStopped } from "../gateway/session-end-notices.js";
 import {
   cancelGatewayHarnessTurn,
   quietGatewaySession,
@@ -747,6 +748,10 @@ async function haltStoppedBranch(params: {
       markBackgroundCommands: markerForOneHalt(),
       leaveLockQueues,
       recordStop: recordGatewaySessionStop,
+      // Not awaited: the line queues behind the manager's own run, which a stop does not wait for.
+      tellManager: async (stopped) => {
+        void noticeHaltedSessionStopped(stopped);
+      },
       nameOf,
     },
   });

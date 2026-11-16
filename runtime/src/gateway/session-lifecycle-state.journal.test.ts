@@ -10,11 +10,20 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   update: vi.fn(async () => undefined),
   write: vi.fn(async () => undefined),
+  teammate: vi.fn(() => true),
+  notice: vi.fn(async (_facts: { outcome: string; stoppedBy?: string; died?: string }) => undefined),
 }));
 
 vi.mock("./session-utils.js", () => ({ loadSessionEntry: mocks.load }));
 vi.mock("../config/sessions.js", () => ({ updateSessionStoreEntry: mocks.update }));
-vi.mock("../journal/lifecycle-events.js", () => ({ writeLifecycleTaskEvent: mocks.write }));
+vi.mock("../journal/lifecycle-events.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../journal/lifecycle-events.js")>()),
+  writeLifecycleTaskEvent: mocks.write,
+}));
+vi.mock("./session-end-notices.js", () => ({
+  isTeammateSession: mocks.teammate,
+  noticeGatewaySessionEnd: mocks.notice,
+}));
 
 import { persistGatewaySessionLifecycleEvent } from "./session-lifecycle-state.js";
 
@@ -32,7 +41,12 @@ describe("persisting a run's lifecycle", () => {
     await persistGatewaySessionLifecycleEvent({ sessionKey: "AGENT:main:subagent:w1", event });
 
     expect(mocks.update).toHaveBeenCalledTimes(1);
-    expect(mocks.write).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", entry: ENTRY, event });
+    expect(mocks.write).toHaveBeenCalledWith({
+      sessionKey: "agent:main:subagent:w1",
+      entry: ENTRY,
+      event,
+      teammate: true,
+    });
     expect(mocks.update.mock.invocationCallOrder[0]).toBeLessThan(mocks.write.mock.invocationCallOrder[0]);
   });
 
@@ -48,5 +62,68 @@ describe("persisting a run's lifecycle", () => {
       event: { ts: 1, data: { phase: "fallback" } },
     });
     expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("tells a teammate's manager how its run ended, from the row as it was and the run that ended", async () => {
+    const row = { ...ENTRY, parentSessionKey: "agent:main:subagent:m1", startedAt: 5 };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: { ts: 9, runId: "run-1", data: { phase: "end", endedAt: 8 } },
+      startedBy: { sessionKey: "agent:main:subagent:m1" },
+    });
+
+    expect(mocks.notice).toHaveBeenCalledWith({
+      sessionKey: "agent:main:subagent:w1",
+      outcome: "ended",
+      at: 8,
+      runId: "run-1",
+      startedBy: { sessionKey: "agent:main:subagent:m1" },
+      row,
+    });
+  });
+
+  it("leaves a manager's stop to its halt, which knows who stopped it, and tells nothing for a start or a hand-off", async () => {
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
+    for (const data of [
+      { phase: "end", aborted: true, abortReason: "manager_stop" },
+      { phase: "start" },
+      { phase: "end", aborted: true, abortReason: "sessions_yield" },
+      { phase: "end", aborted: true, abortReason: "superseded" },
+    ]) {
+      await persistGatewaySessionLifecycleEvent({ sessionKey: "agent:main:subagent:w1", event: { ts: 1, data } });
+    }
+    expect(mocks.notice).not.toHaveBeenCalled();
+  });
+
+  it("tells the operator's Stop as a stop by the operator, and a failure or a timeout as a death", async () => {
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
+    const end = (data: Record<string, unknown>) =>
+      persistGatewaySessionLifecycleEvent({ sessionKey: "agent:main:subagent:w1", event: { ts: 1, data } });
+
+    await end({ phase: "end", aborted: true, abortReason: "user_stop" });
+    await end({ phase: "error" });
+    await end({ phase: "end", aborted: true, abortReason: "request_timeout" });
+
+    expect(mocks.notice.mock.calls.map(([facts]) => [facts.outcome, facts.stoppedBy, facts.died])).toEqual([
+      ["stopped", "operator", undefined],
+      ["died", undefined, "run-failed"],
+      ["died", undefined, "timed-out"],
+    ]);
+  });
+
+  it("tells nothing for a session that is not a teammate's, and still journals what its row allows", async () => {
+    mocks.teammate.mockReturnValue(false);
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:main", entry: ENTRY });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:main",
+      event: { ts: 1, data: { phase: "end" } },
+    });
+
+    expect(mocks.notice).not.toHaveBeenCalled();
+    expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ teammate: false }));
+    mocks.teammate.mockReturnValue(true);
   });
 });

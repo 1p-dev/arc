@@ -1,16 +1,19 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
+import type { RunStarter } from "../agents/session-end-notice.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
-import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
+import { lifecycleEndOf, writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
+import { isTeammateSession, noticeGatewaySessionEnd } from "./session-end-notices.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
 
 type LifecyclePhase = "start" | "end" | "error";
 
 type LifecycleEventLike = Pick<AgentEventPayload, "ts"> & {
+  runId?: string;
   data?: {
     phase?: unknown;
     startedAt?: unknown;
@@ -226,6 +229,23 @@ export function resolveTurnSenderSession(input?: {
   return provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() || undefined : undefined;
 }
 
+/**
+ * Who started a run, from what its input carried: someone outside the tree
+ * speaking in that chat (the operator's own message, a contact, an app on the
+ * API, another installation's agent), else the session whose message it was.
+ * A timer, a callback and a restart's resume have neither.
+ */
+export function resolveRunStarter(
+  input?: Parameters<typeof resolveTurnSenderSession>[0] & { inputProvenance?: Pick<InputProvenance, "kind"> },
+): RunStarter | undefined {
+  const kind = input?.inputProvenance?.kind;
+  if (kind === "external_user" || kind === "remote_peer") {
+    return { outside: true };
+  }
+  const sessionKey = resolveTurnSenderSession(input);
+  return sessionKey ? { sessionKey } : undefined;
+}
+
 /** Is a halt standing on this session's row (`haltedAt`), whoever put it there? */
 export function isSessionHalted(sessionKey: string): boolean {
   return typeof loadSessionEntry(sessionKey).entry?.haltedAt === "number";
@@ -260,6 +280,8 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   sessionKey: string;
   event: LifecycleEventLike;
   turnFrom?: string;
+  /** Who started the run that ended (`resolveRunStarter`), read at its end. */
+  startedBy?: RunStarter;
 }): Promise<void> {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -289,9 +311,25 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   });
   // A teammate's task in and out, on the journal's record without its tokens
   // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
+  const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
   await writeLifecycleTaskEvent({
     sessionKey: sessionEntry.canonicalKey,
     entry: sessionEntry.entry,
     event: params.event,
+    teammate,
   });
+  // And its manager told that it ended, was stopped or died, from the row as
+  // it was at the run's end, whose start says which run it reported in
+  // (`gateway/session-end-notices.ts`; it never throws either).
+  const ended = teammate ? lifecycleEndOf(params.event) : null;
+  if (ended) {
+    await noticeGatewaySessionEnd({
+      sessionKey: sessionEntry.canonicalKey,
+      ...ended,
+      at: resolveLifecycleEndedAt(params.event) ?? Date.now(),
+      ...(params.event.runId ? { runId: params.event.runId } : {}),
+      ...(params.startedBy ? { startedBy: params.startedBy } : {}),
+      row: sessionEntry.entry,
+    });
+  }
 }

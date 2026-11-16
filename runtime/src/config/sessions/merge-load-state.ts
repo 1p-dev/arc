@@ -64,6 +64,8 @@ const LIVE_ROW_OWNS = [
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",
   ...LIVE_ROW_PLACE_FIELDS,
+  // Stamped when the session messages its lead, in its own turn.
+  "lastReportedAt",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

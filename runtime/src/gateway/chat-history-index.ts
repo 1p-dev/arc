@@ -2690,6 +2690,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "gateway-restart",
   "notification-event",
   "acp-progress",
+  "session-end",
   "prepared-agent-task",
   "prepared-agent-result",
   "engram-session-context",

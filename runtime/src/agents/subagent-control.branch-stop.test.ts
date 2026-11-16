@@ -71,6 +71,19 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   loadConfig: () => configState.cfg ?? { session: { mainKey: "main", scope: "per-sender" } },
 }));
 
+// What the halt asks to tell the stopped session's manager; the decision
+// itself is session-end-notice.test.ts's.
+const managerTold = vi.hoisted(() => ({
+  calls: [] as Array<{ sessionKey: string; stopperKey?: string; stoppedAtMs: number }>,
+}));
+
+vi.mock("../gateway/session-end-notices.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-end-notices.js")>()),
+  noticeHaltedSessionStopped: async (stopped: { sessionKey: string; stopperKey?: string; stoppedAtMs: number }) => {
+    managerTold.calls.push(stopped);
+  },
+}));
+
 const MAIN = "agent:main:main";
 const MANAGER = "agent:main:subagent:manager";
 const WORKER = "agent:main:subagent:worker";
@@ -131,6 +144,7 @@ function handleFor(key: string) {
 
 beforeEach(() => {
   aborts.clear();
+  managerTold.calls.length = 0;
   resetSubagentRegistryForTests({ persist: false });
   runsTesting.resetActiveEmbeddedRuns();
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-branch-stop-"));
@@ -370,6 +384,71 @@ describe("stopping a session by its key, as worker_cancel does", () => {
     } finally {
       release();
     }
+  });
+});
+
+// A manager is told when a session below it is stopped by someone else
+// (agents/session-end-notice.ts). Only the halt knows who stopped it, and it
+// asks for the stopped session alone: every other session it reaches has its
+// manager inside the stopped branch.
+describe("the manager above a stopped session hears it", () => {
+  it("is asked for once, for the stopped session and its stopper, never for a session below it", async () => {
+    await stopSessionByKey({ cfg, sessionKey: HELPER, stopperKey: MAIN });
+
+    expect(aborts.get(HELPER_RUN)).toBe(1);
+    expect(rowOf(HELPER)?.haltedBy).toBe(MAIN);
+    expect(rowOf(HELPER_RUN)?.haltedBy).toBe(MAIN);
+    expect(managerTold.calls).toEqual([{ sessionKey: HELPER, stopperKey: MAIN, stoppedAtMs: expect.any(Number) }]);
+  });
+
+  it("is asked for an idle stopped session the halt still reached, through its timer", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) => ({ wakes: sessionKey === HELPER ? ["timer-helper"] : [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    try {
+      await stopSessionByKey({ cfg, sessionKey: HELPER, stopperKey: MAIN });
+    } finally {
+      release();
+    }
+
+    expect(rowOf(HELPER)?.haltedBy).toBe(MAIN);
+    expect(managerTold.calls.map((call) => call.sessionKey)).toEqual([HELPER]);
+  });
+
+  it("is not asked for a session that had finished with nothing pending, which the stop left as it was", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+
+    await stopSessionByKey({ cfg, sessionKey: HELPER, stopperKey: MAIN });
+
+    expect(rowOf(HELPER)?.haltedAt).toBeUndefined();
+    expect(managerTold.calls).toEqual([]);
+  });
+
+  it("is asked as the operator's for the operator's own kill", async () => {
+    await killSubagentRunAdmin({ cfg, sessionKey: MANAGER });
+
+    expect(managerTold.calls).toEqual([{ sessionKey: MANAGER, stoppedAtMs: expect.any(Number) }]);
+  });
+
+  it("is never asked by kill all: the caller is the manager of everything it stops first", async () => {
+    await killAllControlledSubagentRuns({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      runs: listControlledSubagentRunsAndSessions({ cfg, controllerSessionKey: MAIN }),
+    });
+
+    expect(aborts.get(MANAGER)).toBeDefined();
+    expect(managerTold.calls).toEqual([]);
   });
 });
 

@@ -258,6 +258,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { wireVoiceConfigChangedEvents } from "./server/voice-config-events.js";
+import { noticeRecoveryGaveUp } from "./session-end-notices.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
@@ -2054,6 +2055,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, { queuedBefore: haltedAtMs });
       return { wakes, queuedInputs: queued.dropped };
     },
+    // The same wakes, left in place. Read per call: no halt shares its list.
+    wakesOf: async (sessionKey) => sessionWakeIds(await cron.list(), sessionKey),
     recordStop: async (notice) => {
       // Queued on the session's lane, behind its stopped run, so it is in the
       // transcript before the session's next model call; written only when no
@@ -2460,6 +2463,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       deliver: (params) => sessionInputService.deliver(params),
       deliverWithRunAuthority: (params, runAuthority) =>
         sessionInputService.deliverWithRunAuthority(params, runAuthority),
+      gaveUp: (run) => void noticeRecoveryGaveUp(run),
     });
     if (restartRecovery.found > 0) {
       logSessionInput.info(

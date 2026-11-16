@@ -1859,9 +1859,18 @@ function changedPluginSessionState(
   hydratedChanged: boolean;
   placeChanged: string[];
   revived: string[];
+  stampChanged: boolean;
 } {
   if (!existing) {
-    return { tools: [], skills: [], modesChanged: false, hydratedChanged: false, placeChanged: [], revived: [] };
+    return {
+      tools: [],
+      skills: [],
+      modesChanged: false,
+      hydratedChanged: false,
+      placeChanged: [],
+      revived: [],
+      stampChanged: false,
+    };
   }
   // A drop is not the only way a stale snapshot loses an intentional change.
   // The clears (a project change dropping loadedSkills, a new session dropping todos)
@@ -1922,6 +1931,10 @@ function changedPluginSessionState(
     hydratedChanged,
     placeChanged,
     revived,
+    // When the session last reported to its lead, stamped by its own send on
+    // most worker turns: kept like the rest, but a stale snapshot of it is
+    // routine, so it is kept without the warning.
+    stampChanged: existing.lastReportedAt !== next.lastReportedAt,
   };
 }
 
@@ -1959,14 +1972,20 @@ async function persistResolvedSessionEntry(params: {
   let next = params.next;
   if (!params.allowLoadStateShrink) {
     const changed = changedPluginSessionState(params.resolved.existing, next);
-    if (
+    const warned =
       changed.tools.length > 0 ||
       changed.skills.length > 0 ||
       changed.modesChanged ||
       changed.hydratedChanged ||
       changed.placeChanged.length > 0 ||
-      changed.revived.length > 0
-    ) {
+      changed.revived.length > 0;
+    if (changed.stampChanged && !warned && params.resolved.existing) {
+      // Only the stamp: the live row's, present or absent.
+      const { lastReportedAt: _stale, ...rest } = next;
+      const live = params.resolved.existing.lastReportedAt;
+      next = live === undefined ? rest : { ...rest, lastReportedAt: live };
+    }
+    if (warned) {
       // A writer that did NOT declare intent to change plugin state is about
       // to overwrite live state with a stale snapshot. Merge the live row's
       // protected fields back in so a mid-run change survives this

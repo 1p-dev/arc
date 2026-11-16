@@ -3,6 +3,7 @@ import type { TerminalModelFailurePresentation } from "../agents/model-fallback-
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { noteRunFallbackEntry, runHasFallbackEntry } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
+import type { RunStarter } from "../agents/session-end-notice.js";
 import { resolveRequesterForChildSession } from "../agents/subagent-registry.js";
 import { TEAMMATE_SEND_TOOL_NAME } from "../agents/tools/policy/teammate-tools.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
@@ -34,6 +35,7 @@ import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
+  resolveRunStarter,
   resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -745,6 +747,8 @@ export function createAgentEventHandler({
     keepMarker?: boolean;
     /** The session whose message started this run; a halted session's own manager lifts its halt. */
     turnFrom?: string;
+    /** Who started the run that ended, for its manager's notice of the end. */
+    startedBy?: RunStarter;
   }) => {
     // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
     // before a deferred callback runs, so a marker cleared there survives into
@@ -766,6 +770,7 @@ export function createAgentEventHandler({
           sessionKey: params.sessionKey,
           event: params.event,
           ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
+          ...(params.startedBy ? { startedBy: params.startedBy } : {}),
         }).catch(() => undefined);
       }
     });
@@ -1360,6 +1365,9 @@ export function createAgentEventHandler({
       // The session whose message started this run: a teammate message, or an
       // input provenance naming one (a manager's steer or send).
       const turnFrom = lifecyclePhase === "start" ? resolveTurnSenderSession(runContext) : undefined;
+      // Read before the run's context goes: the end is told to the session's
+      // manager unless someone outside, or another session, started the run.
+      const startedBy = lifecyclePhase === "start" ? undefined : resolveRunStarter(runContext);
       deferLifecycleDurability({
         event: evt,
         runId: clientRunId,
@@ -1367,6 +1375,7 @@ export function createAgentEventHandler({
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
         keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
         ...(turnFrom ? { turnFrom } : {}),
+        ...(startedBy ? { startedBy } : {}),
       });
     }
 

@@ -1,4 +1,9 @@
-import { isStopAbortReason, readAbortReason, type AbortReason } from "../agents/abort-reason.js";
+import {
+  isOperatorStopAbortReason,
+  isStopAbortReason,
+  readAbortReason,
+  type AbortReason,
+} from "../agents/abort-reason.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
@@ -12,15 +17,21 @@ import { appendJournalEntry, type JournalServiceDeps } from "./service.js";
  *
  * The one writer, called from the session lifecycle's persistence
  * (`gateway/session-lifecycle-state.ts`), which every run's start, end and
- * error passes. Only a session `teammate` start placed writes one (its own
- * team and a role on its row); the main chat, a helper and an ordinary chat do
- * not. The entry goes through the same service as the tool's, so who, manager,
- * root, role, teams and arc come from the session's own row.
+ * error passes, and from boot recovery for a run that died with the gateway
+ * (`gateway/session-end-notices.ts`). Only a session a `teammate` start made
+ * writes one, placed (its own team and a role on its row) or not, inside an
+ * arc or outside it; the main chat, a `sessions_spawn` helper, a coding
+ * harness and an ordinary chat do not. The entry goes through the same service
+ * as the tool's, so who, manager, root, role, teams and arc come from the
+ * session's own row. It is keyed on the session and its run, the key its
+ * manager's notice of the end carries (`agents/session-end-notice.ts`), so a
+ * run's end told twice is written once.
  *
  * A convenience: a failure is logged and never reaches the run.
  */
 
 export type LifecycleEventLike = {
+  runId?: string;
   data?: { phase?: unknown; aborted?: unknown; stopReason?: unknown; abortReason?: unknown };
 };
 
@@ -70,16 +81,56 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   return { note: "Finished the task.", urgency: "routine", status: "completed" };
 }
 
+/** What a run's end is for the session's manager (`agents/session-end-notice.ts`). */
+export type LifecycleEnd =
+  | { outcome: "ended" }
+  | { outcome: "stopped"; stoppedBy?: "operator" }
+  | { outcome: "died"; died: "run-failed" | "timed-out" };
+
+/**
+ * The same reading of a run's end, for its manager: a clean finish ended its
+ * work, a stop stopped it, a failure or a timeout killed it. A start, a
+ * hand-off and a run cut short by a restart, a newer message or a dropped
+ * caller are none of these. A manager's stop is not told from here: its halt
+ * tells it, knowing who stopped it (`agents/session-branch-halt.ts`).
+ */
+export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
+  const task = taskEventOf(event);
+  switch (task?.status) {
+    case "completed":
+      return { outcome: "ended" };
+    case "stopped": {
+      const reason = readAbortReason(event.data?.abortReason);
+      if (reason === "manager_stop") {
+        return null;
+      }
+      return isOperatorStopAbortReason(reason) ? { outcome: "stopped", stoppedBy: "operator" } : { outcome: "stopped" };
+    }
+    case "failed":
+      return { outcome: "died", died: "run-failed" };
+    case "blocked":
+      return { outcome: "died", died: "timed-out" };
+    default:
+      return null;
+  }
+}
+
 /** A session `teammate` start placed: its own team and a role are on its row. */
 export function isPlacedTeammate(entry: Pick<SessionEntry, "arcTeam" | "role"> | undefined): boolean {
   return Boolean(entry?.arcTeam?.trim() && entry.role?.trim());
 }
 
 export async function writeLifecycleTaskEvent(
-  params: { sessionKey: string; entry: Pick<SessionEntry, "arcTeam" | "role"> | undefined; event: LifecycleEventLike },
+  params: {
+    sessionKey: string;
+    entry: Pick<SessionEntry, "arcTeam" | "role"> | undefined;
+    event: LifecycleEventLike;
+    /** A `teammate` start's session that is not placed: below a lead, with no announce or relay of its own. */
+    teammate?: boolean;
+  },
   deps?: JournalServiceDeps,
 ): Promise<void> {
-  if (!isPlacedTeammate(params.entry)) {
+  if (!isPlacedTeammate(params.entry) && params.teammate !== true) {
     return;
   }
   const taskEvent = taskEventOf(params.event);
@@ -97,7 +148,7 @@ export async function writeLifecycleTaskEvent(
           status: taskEvent.status,
           note: taskEvent.note,
         },
-        idemKey: null,
+        idemKey: params.event.runId ? `${params.sessionKey}:${params.event.runId}` : null,
       },
       deps,
     );

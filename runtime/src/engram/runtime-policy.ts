@@ -90,6 +90,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // The operator asked for something on a Fast voice call and the voice model
   // passed it on (`voice/fast-voice-tools.ts`): the turn is the agent doing it.
   "voice-request",
+  // A session below this manager ended or died while it was waiting on it
+  // (`agents/session-end-notice.ts`): the turn exists for the manager to look,
+  // resume or replace, which a tool-free turn could only describe.
+  "session-end",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

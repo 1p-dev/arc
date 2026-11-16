@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
+import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -764,6 +765,12 @@ export async function startTeamChatExchange(params: {
       if (delivery.status === "dropped") {
         throw new Error("Team chat target input was dropped before it could start.");
       }
+      // A message to its own lead is a report: the end of the sender's run
+      // then wakes nobody for it (`agents/session-end-notice.ts`).
+      await stampReportToLead({
+        senderKey: oriented.senderSessionKey,
+        recipientKey: oriented.recipientSessionKey,
+      });
 
       const updated = recordTeamChatRun(current.threadId, replyId) ?? current;
       return {

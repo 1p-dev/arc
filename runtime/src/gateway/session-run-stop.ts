@@ -40,6 +40,12 @@ export type SessionStopper = {
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
+  /**
+   * The wakes the session set that `quiet` would remove, read without
+   * removing them: the notice that a session below a manager ended says
+   * nothing while one is set (`agents/session-end-notice.ts`).
+   */
+  wakesOf?: (sessionKey: string) => Promise<string[]>;
 };
 
 const state = resolveGlobalSingleton<{ stopper?: SessionStopper }>(Symbol.for("player-one.sessionRunStop"), () => ({}));
@@ -76,6 +82,11 @@ export function cancelGatewayHarnessTurn(sessionKey: string): boolean {
 /** Quiet this halted session; nothing removed when no gateway is up. */
 export async function quietGatewaySession(sessionKey: string, haltedAtMs: number): Promise<SessionQuieted> {
   return (await state.stopper?.quiet(sessionKey, haltedAtMs)) ?? { wakes: [], queuedInputs: 0 };
+}
+
+/** The wakes this session set, untouched; none when no gateway is up. */
+export async function gatewaySessionWakes(sessionKey: string): Promise<string[]> {
+  return (await state.stopper?.wakesOf?.(sessionKey)) ?? [];
 }
 
 /** Queue the manager's stop notice for this session; nothing when no gateway is up. */

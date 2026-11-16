@@ -98,6 +98,42 @@ describe("writing the event", () => {
     expect(result.ok && result.page.entries).toEqual([]);
   });
 
+  it("records a teammate that is not placed, outside an arc or in one, the same as a placed one", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    await writeLifecycleTaskEvent(
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        entry: {},
+        event: { runId: "run-1", data: { phase: "start" } },
+        teammate: true,
+      },
+      deps,
+    );
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker1.sessionKey, entry: {}, event: { data: { phase: "start" } }, teammate: false },
+      deps,
+    );
+    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => [e.status, e.who])).toEqual([["active", "worker-one"]]);
+  });
+
+  it("writes one run's end once when it arrives twice, and each run's own", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    const write = (runId: string, phase: string) =>
+      writeLifecycleTaskEvent(
+        { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { runId, data: { phase } } },
+        deps,
+      );
+    await write("run-1", "start");
+    await write("run-1", "end");
+    await write("run-1", "end");
+    await write("run-2", "end");
+    const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => e.status)).toEqual(["completed", "completed", "active"]);
+  });
+
   it("is read by the same scopes as any entry: a sibling's branch never sees it", async () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store);

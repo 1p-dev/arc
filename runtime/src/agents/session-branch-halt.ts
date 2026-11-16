@@ -6,6 +6,7 @@ import {
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
+import { pendingReasons, type PendingReason } from "./session-pending-work.js";
 
 /**
  * A manager's stop holds: after the runs are stopped, every session in the
@@ -81,6 +82,14 @@ export type BranchHaltDeps = {
   leaveLockQueues: (sessionKey: string) => Promise<string[]>;
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
+  /**
+   * Tell the manager of the stopped session, which is above the branch, that
+   * it was stopped (`session-end-notice.ts`, which leaves out a manager that
+   * is the stopper or is halted itself). Only the stopped session's: every
+   * other session the halt reaches has its manager inside the branch, and
+   * telling that one would wake a session the stop meant to keep still.
+   */
+  tellManager?: (params: { sessionKey: string; stopperKey?: string; stoppedAtMs: number }) => Promise<void>;
   /** A session as the halted sessions should read it: its label, if it has one. */
   nameOf: (sessionKey: string) => string | undefined;
   /** Every session below, a page at a time. */
@@ -90,8 +99,8 @@ export type BranchHaltDeps = {
   log?: TaggedLogger;
 };
 
-/** Why a halt marked a session halted. */
-export type HaltReason = "running" | "run below" | "timer" | "command" | "queued input" | "lock wait";
+/** Why a halt marked a session halted: what it had going (`session-pending-work.ts`). */
+export type HaltReason = PendingReason;
 
 /**
  * A session the halt marked, as its kill result names it: arc run 4's main
@@ -389,14 +398,14 @@ export async function haltSessionBranch(params: {
         return [] as string[];
       });
       result.lockWaitsLeft += lockWaitsLeft.length;
-      // A command still running is pending work too: its exit would have woken the session.
-      const why = [
-        params.stopped.has(key) ? "running" : reached.has(key) ? "run below" : undefined,
-        quieted.wakes.length > 0 ? "timer" : undefined,
-        (commandsOf.get(key)?.marked ?? 0) > 0 ? "command" : undefined,
-        quieted.queuedInputs > 0 ? "queued input" : undefined,
-        lockWaitsLeft.length > 0 ? "lock wait" : undefined,
-      ].filter((reason): reason is HaltReason => reason !== undefined);
+      const why = pendingReasons({
+        running: params.stopped.has(key),
+        runBelow: reached.has(key),
+        wakes: quieted.wakes.length,
+        commands: commandsOf.get(key)?.marked ?? 0,
+        queuedInputs: quieted.queuedInputs,
+        lockWaits: lockWaitsLeft.length,
+      });
       if (why.length === 0) {
         // Finished before the stop, with nothing pending: it keeps its status.
         result.left.push(key);
@@ -444,6 +453,21 @@ export async function haltSessionBranch(params: {
         lockWaitsLeft,
       });
       await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
+      // Running or idle: the halt knows who stopped it, which its run's end does not.
+      if (params.includeSelf && key === params.sessionKey && deps.tellManager) {
+        await deps
+          .tellManager({
+            sessionKey: key,
+            ...(params.stopperKey ? { stopperKey: params.stopperKey } : {}),
+            stoppedAtMs: params.stoppedAtMs,
+          })
+          .catch((error: unknown) => {
+            log.warn(
+              { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, error: String(error) },
+              "could not tell the stopped session's manager; the halt stands",
+            );
+          });
+      }
       result.halted.push(key);
       result.haltedSessions.push({ sessionKey: key, ...marked });
     } catch (error) {

@@ -534,6 +534,14 @@ export type SessionEntry = {
   haltedAt?: number;
   haltedBy?: string;
   /**
+   * When this session last sent its own lead a message (`teammate` start or
+   * send), so the end of its run can tell whether it reported in that run:
+   * a manager is woken only for a session below it that did not
+   * (`agents/session-end-notice.ts`). Written mid-run, so the live row owns it
+   * (`merge-load-state.ts`).
+   */
+  lastReportedAt?: number;
+  /**
    * Arc's team: the id of the team this session is a member of, a short slug
    * the manager that leads that team made (`sessions/arc-team.ts`). Written by
    * `teammate` start and kept across a reset; absent outside an arc. Not the

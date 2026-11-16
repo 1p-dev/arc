@@ -148,6 +148,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // next model call, as `manager-stop` is. The runtime's own notice, keeping
   // the "[System message]" label. Never starts a turn. Runtime-written only.
   "arc-moved",
+  // A session below this one ended its work, was stopped, died or was closed
+  // (arc: `agents/session-end-notice.ts`): which session, which of the four,
+  // and whether it sent this session a message in that run. Written as a
+  // line that starts no turn, or, when this session is still waiting on that
+  // one, delivered as its input, which starts a turn with its ordinary tools
+  // so it can look, resume or replace. Hidden from the chat; runtime-written
+  // only, since a forged one could have a manager replace a live session.
+  "session-end",
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
@@ -347,6 +355,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "worker-resumed",
   // Names the session's new manager; a forged one would send its work to a stranger.
   "arc-moved",
+  // Says a session below ended, was stopped, died or was closed; only the runtime knows.
+  "session-end",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -608,6 +618,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "worker-cancelled": "omit", // the stop order; the record is the worker ledger's row
   "worker-resumed": "omit", // the end of that stop; the record is the same row
   "arc-moved": "omit", // about this session's place; the record is its row
+  "session-end": "omit", // a session below ended; the record is the journal's lifecycle event
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
   "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn

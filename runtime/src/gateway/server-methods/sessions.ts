@@ -102,6 +102,7 @@ import {
   validateSessionsSendParams,
 } from "../protocol/index.js";
 import { sessionExistsRefusal } from "../session-create-only.js";
+import { markSessionClosing, noticeSessionClosed } from "../session-end-notices.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
@@ -2560,6 +2561,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
 
+    // A chat moved to the Trash is closed: its manager hears that once, so the
+    // end of the run the cleanup below stops is not also told as a death.
+    const closesChat = !purgeTranscript && !internalDeleteKind;
+    if (closesChat) {
+      markSessionClosing(canonicalKey ?? target.canonicalKey ?? key);
+    }
     const shouldCleanRuntime = !forceTrashGeneration || permanentPlan?.runtimeState === "present";
     if (shouldCleanRuntime) {
       let mutationCleanupError: Awaited<ReturnType<typeof cleanupSessionBeforeMutation>>;
@@ -2810,6 +2817,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         : [];
     if (deleted && !purgeTranscript) {
       dropIndexBestEffort(sessionId);
+    }
+    if (deleted && closesChat) {
+      // Silently: the operator closed it, and its manager reads the line when it
+      // next looks. Not awaited: the line queues behind the manager's own run.
+      void noticeSessionClosed({ sessionKey: canonicalKey ?? target.canonicalKey ?? key, row: entry });
     }
     if (deleted && !purgeTranscript) {
       const emitLifecycleHooks = p.emitLifecycleHooks !== false;

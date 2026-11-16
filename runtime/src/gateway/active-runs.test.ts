@@ -65,10 +65,11 @@ function readStoredRuns(): unknown[] {
 
 type RecoveryDelivery = Parameters<typeof recoverInterruptedRuns>[0]["deliver"];
 
-function recoverWith(deliver: RecoveryDelivery) {
+function recoverWith(deliver: RecoveryDelivery, gaveUp?: (run: { sessionKey: string; runId: string }) => void) {
   return recoverInterruptedRuns({
     deliver,
     deliverWithRunAuthority: (params) => deliver(params),
+    ...(gaveUp ? { gaveUp } : {}),
   });
 }
 
@@ -822,6 +823,58 @@ describe("gateway restart notices", () => {
       }),
     );
     expect(readStoredRuns()).toEqual([]);
+  });
+
+  // Its session died with the gateway, and the run's end was never recorded:
+  // recovery giving up is where its manager is told (session-end-notices.ts).
+  it("says a run it gives up died, too old or looping, and never one it resumes", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:subagent:old",
+        runId: "old-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 25 * HOUR_MS,
+      },
+      {
+        sessionKey: "agent:main:subagent:loop",
+        runId: "loop-run:gateway-restart:third-gateway",
+        instanceId: "fourth-gateway",
+        startedAt: NOW + 123,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "loop-run",
+        recoveryRestartCount: 3,
+      },
+      { sessionKey: "agent:main:subagent:fresh", runId: "fresh-run", instanceId: "previous-gateway", startedAt: NOW },
+    ]);
+    const gaveUp = vi.fn();
+    const deliver = vi.fn(() => ({ deliveryId: "resumed", status: "queued" as const }));
+
+    await recoverWith(deliver, gaveUp);
+
+    expect(gaveUp.mock.calls).toEqual([
+      [{ sessionKey: "agent:main:subagent:old", runId: "old-run" }],
+      [{ sessionKey: "agent:main:subagent:loop", runId: "loop-run:gateway-restart:third-gateway" }],
+    ]);
+  });
+
+  it("says nothing of a run whose give-up notice did not land: the next boot tries again", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:main",
+        runId: "interrupted-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 25 * HOUR_MS,
+      },
+    ]);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    const gaveUp = vi.fn();
+
+    await recoverWith(
+      vi.fn(() => ({ deliveryId: "never", status: "queued" as const })),
+      gaveUp,
+    );
+
+    expect(gaveUp).not.toHaveBeenCalled();
   });
 
   it("keeps a too-old marker for the next boot when its notice cannot be written", async () => {
