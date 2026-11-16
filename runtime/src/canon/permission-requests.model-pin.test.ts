@@ -61,3 +61,33 @@ describe("a model-pin request", () => {
     expect(describePermissionRequestOutcome(nova, pin, "expired")).toContain("Nobody answered");
   });
 });
+
+// Frank, 2026-11-16: a one-off call naming a model outside the routing asks first. The same card, for one call of a
+// kind (agents/one-call-model.ts), with the kind's page so the agent and the operator see how to make it easy next time.
+describe("a model-pin request for one call of a kind", () => {
+  const once = {
+    ...pin,
+    routingKind: "image-generation",
+    rowKey: "player-one-fixture-host/fixture-flagship",
+    page: "Image Models > Generation",
+  } as const;
+
+  it("keeps the kind, the row and the page, and refuses chat or a kind that is not one", () => {
+    expect(normalizePermissionRequestChange(once)).toEqual({ ok: true, change: once });
+    expect(normalizePermissionRequestChange({ ...once, routingKind: "chat" })).toMatchObject({ ok: false });
+    expect(normalizePermissionRequestChange({ ...once, routingKind: "Images!" })).toMatchObject({ ok: false });
+    expect(normalizePermissionRequestChange({ ...once, rowKey: "" })).toMatchObject({ ok: false });
+    expect(normalizePermissionRequestChange({ ...once, page: "a\nb" })).toMatchObject({ ok: false });
+  });
+
+  it("asks for one call of the kind, and tells the agent to make it and how to skip the card next time", () => {
+    expect(describePermissionRequest(nova, once)).toBe(
+      "Nova asks to use Fixture Flagship once for making images, although it is used only when picked and may bill per use",
+    );
+    const approved = describePermissionRequestOutcome(nova, once, "approved");
+    expect(approved).toContain("you may use Fixture Flagship once for making images");
+    expect(approved).toContain(`${MODEL_PIN_GRANT_MINUTES} minutes`);
+    expect(approved).toContain("add it to the list on Image Models > Generation");
+    expect(describePermissionRequestOutcome(nova, once, "denied")).toContain("Nothing changed");
+  });
+});

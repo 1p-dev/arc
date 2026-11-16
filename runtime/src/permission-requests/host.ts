@@ -21,6 +21,7 @@ import { agentNameFrom } from "../agents/agent-name.js";
 import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
+import { oneCallGrantKey } from "../agents/one-call-grant.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
 import { isListedKind, turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
@@ -112,6 +113,15 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
+  if (change.kind === "model-pin" && change.routingKind && change.rowKey) {
+    // One call of another kind (the one-call gate): a row turned off since stays refused, and no card asks while
+    // the operator has not let agents ask. Whether it is used only when picked was read when the card was raised.
+    const off = turnedOffRow(change.routingKind, change.rowKey);
+    if (off) {
+      return off;
+    }
+    return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
   if (change.kind === "model-pin") {
     // Asked again of the pin gate's own rule (the model's switch and its account's place for chat), so the card
     // never offers a pin nobody needs, and never turns one away that the gate would refuse: a model on an account
@@ -188,7 +198,14 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           return;
         case "model-pin":
           // One pin of this model may use the yes, soon: the pin writer spends it (agents/model-pin-approval.ts).
-          grantModelPin(modelKey(change.provider, change.model), Date.now() + MODEL_PIN_GRANT_TTL_MS);
+          // A one-call card's yes is that call's, under its own key, held by the chat that asked, or by its agent
+          // when the card names no chat, so no other agent can spend it (agents/one-call-grant.ts).
+          grantModelPin(
+            change.routingKind && change.rowKey
+              ? oneCallGrantKey(change.routingKind, change.rowKey, record.sessionKey ?? `agent:${record.requesterId}`)
+              : modelKey(change.provider, change.model),
+            Date.now() + MODEL_PIN_GRANT_TTL_MS,
+          );
           return;
         case "model-allow": {
           // A model turned off since the card was raised stays off: the answer fails with the refusal, which the

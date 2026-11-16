@@ -86,7 +86,16 @@ type Change =
       effort?: string;
       accountKind?: AccountKind;
     }
-  | { kind: "model-pin"; provider: string; model: string; label: string; accountKind?: AccountKind }
+  | {
+      kind: "model-pin";
+      provider: string;
+      model: string;
+      label: string;
+      accountKind?: AccountKind;
+      /** One call of another kind, not a pin (the runtime's one-call gate), and that kind's page. */
+      once?: true;
+      page?: string;
+    }
   | { kind: "share"; share: ShareChange }
   | AccountPlaceChange
   | { kind: "unknown" };
@@ -139,8 +148,18 @@ function readChange(value: unknown): Change {
       const model = field("model");
       const label = field("label");
       const accountKind = ACCOUNT_KINDS.find((kind) => kind === raw.accountKind);
+      const once = field("routingKind") !== undefined;
+      const page = once ? field("page") : undefined;
       return provider && model && label
-        ? { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}) }
+        ? {
+            kind: "model-pin",
+            provider,
+            model,
+            label,
+            ...(accountKind ? { accountKind } : {}),
+            ...(once ? { once: true as const } : {}),
+            ...(page ? { page } : {}),
+          }
         : { kind: "unknown" };
     }
     case "share": {
@@ -275,7 +294,10 @@ function ChangeDetail({ change }: { change: Change }) {
           <AccountKindLabel kind={change.accountKind} className="self-center" />
         </div>
         <p data-permission-request-pin-note className="mt-1 text-[11px] text-muted-foreground">
-          Kept out of automatic use. Approving lets the agent use it once, within 30 minutes. Nothing else changes.
+          {change.once
+            ? "Kept out of automatic use for this. Approving lets the agent use it for one call, within 30 minutes. Nothing else changes."
+            : "Kept out of automatic use. Approving lets the agent use it once, within 30 minutes. Nothing else changes."}
+          {change.page ? ` To have it used without asking, add it to the list on ${change.page}.` : null}
         </p>
       </>
     );

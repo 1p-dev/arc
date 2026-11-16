@@ -9,6 +9,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { saveAuthProfileStore } from "../agents/auth-profiles.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
+import { oneCallGrantKey } from "../agents/one-call-grant.js";
 import {
   closeRoutingStore,
   readModelSwitches,
@@ -100,6 +101,46 @@ describe("the host and a model-pin request", () => {
     expect(redeemModelPinGrant(key)).toBe(false);
     await host.apply(record());
     expect(redeemModelPinGrant(key, Date.now() + MODEL_PIN_GRANT_TTL_MS + 1_000)).toBe(false);
+  });
+});
+
+// Frank, 2026-11-16: a one-off call naming a model outside the routing asks first. The yes on a one-call card is that
+// call's, under its own key: a pin never spends it, and it never lets a pin through.
+describe("the host and a model-pin request for one call of a kind", () => {
+  const once: PermissionRequestChange = {
+    ...change,
+    routingKind: "image-generation",
+    rowKey: key,
+    page: "Image Models > Generation",
+  };
+  beforeEach(() => {
+    setRoutingDbPathForTests(":memory:");
+  });
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("raises the card only while agents may ask, and stores one grant for that kind's call, not a pin's", async () => {
+    setAgentsMayAskOutsideRouting(false);
+    expect(await host.checkChange?.(helper, once)).toContain("has not allowed agents to ask");
+    setAgentsMayAskOutsideRouting(true);
+    expect(await host.checkChange?.(helper, once)).toBeNull();
+    await host.apply({ ...record(once), sessionKey: "agent:helper:main" });
+    expect(redeemModelPinGrant(key)).toBe(false);
+    // Held by the chat that asked (the record's), so no other chat or agent spends it.
+    expect(redeemModelPinGrant(oneCallGrantKey("image-generation", key, "agent:other:main"))).toBe(false);
+    expect(redeemModelPinGrant(oneCallGrantKey("image-generation", key, "agent:helper:main"))).toBe(true);
+    expect(redeemModelPinGrant(oneCallGrantKey("image-generation", key, "agent:helper:main"))).toBe(false);
+    // A card with no chat on record is held by its agent.
+    await host.apply(record(once));
+    expect(redeemModelPinGrant(oneCallGrantKey("image-generation", key, "agent:helper"))).toBe(true);
+  });
+
+  it("raises no card for a row turned off for the kind", async () => {
+    setAgentsMayAskOutsideRouting(true);
+    setModelSwitch("image-generation", key, "off");
+    expect(await host.checkChange?.(helper, once)).toContain("is turned off for");
   });
 });
 

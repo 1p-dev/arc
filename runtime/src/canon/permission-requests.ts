@@ -40,7 +40,11 @@
  *   Instance-wide like a model default, and raised only by the `models` tool's
  *   `ask_pin`, after resolving the model through the catalogue. Approving
  *   stores one grant that a single pin of that model redeems within
- *   `MODEL_PIN_GRANT_MINUTES` (agents/model-pin-approval.ts).
+ *   `MODEL_PIN_GRANT_MINUTES` (agents/model-pin-approval.ts). With `routingKind`
+ *   it asks for ONE call of that kind naming the row (`rowKey`) instead, the
+ *   one-call gate's ask (agents/one-call-model.ts, Frank 2026-11-16): the grant
+ *   is that call's, and `page` names the kind's page, where adding the row
+ *   makes it easy next time.
  * - `model-allow`: an agent asking for one model to be used automatically for
  *   a kind although it is outside routing (its account kept out, or blocked):
  *   approving writes the model's "always" switch (canon/model-routability.ts),
@@ -260,6 +264,10 @@ export type PermissionRequestChange =
       label: string;
       /** The kind of account the pin would run on, so an API key is never approved unseen. */
       accountKind?: AccountKind;
+      /** One call of this kind, not a pin (the one-call gate): the routing kind, the row's key and the kind's page. */
+      routingKind?: string;
+      rowKey?: string;
+      page?: string;
     }
   | {
       kind: "model-allow";
@@ -345,6 +353,25 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
 /** A model id as a catalogue row carries it: no spaces, and it may hold a slash or a colon (`hf:<org>/<model>`). */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/u;
+
+/** A one-call card's fields (`model-pin` with `routingKind`): absent for a pin, the fields, or why they are wrong. */
+function normalizeOneCallFields(
+  raw: Record<string, unknown>,
+): { routingKind: string; rowKey: string; page?: string } | { reason: string } | undefined {
+  if (raw.routingKind === undefined) {
+    return undefined;
+  }
+  const routingKind = typeof raw.routingKind === "string" ? raw.routingKind.trim() : "";
+  const rowKey = typeof raw.rowKey === "string" ? raw.rowKey.trim() : "";
+  if (!ROUTING_KIND_ID.test(routingKind) || routingKind === "chat" || !MODEL_ID.test(rowKey)) {
+    return { reason: "a one-call card names a routing kind other than chat, and the row's key as its list keys it" };
+  }
+  const page = typeof raw.page === "string" ? raw.page.trim() : "";
+  if (page && (page.length > 80 || /[\r\n]/u.test(page))) {
+    return { reason: "page is the kind's page, one short line" };
+  }
+  return { routingKind, rowKey, ...(page ? { page } : {}) };
+}
 
 /** An effort level's shape; the host checks it against the row's own levels. */
 const EFFORT = /^[a-z]{2,12}$/u;
@@ -668,9 +695,13 @@ export function normalizePermissionRequestChange(
       const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
         ? (raw.accountKind as AccountKind)
         : undefined;
+      const once = normalizeOneCallFields(raw);
+      if (once && "reason" in once) {
+        return { ok: false, reason: once.reason };
+      }
       return {
         ok: true,
-        change: { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}) },
+        change: { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}), ...once },
       };
     }
     case "model-allow":
@@ -740,7 +771,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
           : ""
       }`;
     case "model-pin":
-      return `use ${change.label}, which is used only when picked, for itself or for what it starts`;
+      return change.routingKind
+        ? `use ${change.label} once for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`
+        : `use ${change.label}, which is used only when picked, for itself or for what it starts`;
     case "model-allow":
       return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
     case "account-place":
@@ -868,6 +901,26 @@ export function describePermissionRequestOutcome(
       case "expired":
         return (
           `Nobody answered the request to make ${subject} ${setting} in time, so nothing changed. ` +
+          "Continue the task without it, and ask again only if you still need it."
+        );
+    }
+  }
+  if (change.kind === "model-pin" && change.routingKind) {
+    const kindWords = routingKindWords(change.routingKind);
+    const nextTime = change.page
+      ? ` To have it used without asking next time, the operator can add it to the list on ${change.page}.`
+      : "";
+    switch (status) {
+      case "approved":
+        return (
+          `The operator approved your request: you may use ${change.label} once for ${kindWords}, in the next ${MODEL_PIN_GRANT_MINUTES} minutes. ` +
+          `Make the call now, naming it as before.${nextTime} Continue the task.`
+        );
+      case "denied":
+        return `The operator said no to using ${change.label} for ${kindWords}. Nothing changed. Continue the task without it.`;
+      case "expired":
+        return (
+          `Nobody answered the request to use ${change.label} for ${kindWords} in time, so nothing changed. ` +
           "Continue the task without it, and ask again only if you still need it."
         );
     }
