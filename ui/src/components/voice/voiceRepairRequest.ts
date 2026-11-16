@@ -62,7 +62,7 @@ export function voiceSetupRequest(need: VoiceSetupNeed): VoiceRepairRequest {
       " has no voice assigned, and they asked you to pick a voice. " +
       "Load the voice-setup skill, let the user choose OpenAI or ElevenLabs, then follow the skill to validate the key and assign a voice. " +
       "When calling set_voice, include agentId and provider. " +
-      "They can also preview available voices in the agent details page under the Voice tab.",
+      "They can also preview available voices on the agent's page, in Settings > Voice.",
     displayText: label,
   };
 }

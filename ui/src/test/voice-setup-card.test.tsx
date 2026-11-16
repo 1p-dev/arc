@@ -22,7 +22,7 @@ describe("VoiceSetupCard", () => {
       need: { kind: "voice" as const, agentId: "general" },
       button: "Pick a voice",
       asked: "they asked you to pick a voice",
-      shown: "general has no voice assigned",
+      shown: "general has no voice assigned.*Settings > Voice",
     },
   ])("sends the $button request only on a click, worded as the operator's ask", ({ need, button, asked, shown }) => {
     const send = vi.fn();

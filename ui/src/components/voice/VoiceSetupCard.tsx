@@ -24,7 +24,7 @@ export function VoiceSetupCard({
   const text =
     need.kind === "connect"
       ? "No voice provider is connected, so the call did not start. Connect OpenAI or ElevenLabs on the Accounts page, or ask the agent to walk you through it."
-      : `${need.agentId ? `${need.agentId} has` : "This agent has"} no voice assigned, so the call did not start. Pick one on the agent's page (Advanced > Voice), or ask the agent to help you choose.`;
+      : `${need.agentId ? `${need.agentId} has` : "This agent has"} no voice assigned, so the call did not start. Pick one in the agent's Settings > Voice, or ask the agent to help you choose.`;
   return (
     <Notice tone="info" accent role="status" className="mb-2" data-voice-setup-card={need.kind}>
       <Mic aria-hidden="true" />
