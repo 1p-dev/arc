@@ -2,7 +2,8 @@
  * An agent asks before it pins itself, or something it starts, to a model the
  * operator keeps out of automatic use (routable model lists plan, phase 3;
  * Frank's decision 3: "an agent asks before pinning itself, or what it starts,
- * to a not-routable model; a one-off call naming a model is allowed").
+ * to a not-routable model"; on 2026-11-16 he added that a one-off call naming
+ * such a model asks first too, which agents/one-call-model.ts does).
  *
  * "Kept out" is the one rule's answer for chat (canon/model-routability.ts,
  * asked through routing/chat-row-routability.ts): the model is blocked, or its
@@ -79,8 +80,8 @@ export function formatNotRoutablePinRefusal(
     `reason="<one sentence the operator reads on the card>"); when the operator's recorded words name it (their ` +
     `message in this turn, a scheduled job they wrote, or, in an arc they approved, your pinned brief), no card is ` +
     `needed. Try again once ` +
-    `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval, ` +
-    `unless the model waits for the operator's OK (needs-ok): that one is refused until they allow its account.`
+    `they approve. Nothing was changed. A single call of another kind that names such a model, such as one image, asks the same way (ask_pin with kind), ` +
+    `unless its account bills and is not allowed for that kind: that one is refused until they allow the account (use_for).`
   );
 }
 

@@ -935,7 +935,7 @@ export function createProvidersTool(ctx?: {
               place,
               ...(cleared.length > 0 ? { clearedAllowed: cleared } : {}),
               ...(moved.usedFor ? { usedFor: moved.usedFor.rows } : {}),
-              note: `Player One will no longer pick this account by itself for ${kindWords} or fail over to it. It still serves when chosen on purpose (a pin, or a call that names the model). It applies from the next call.${
+              note: `Player One will no longer pick this account by itself for ${kindWords} or fail over to it. It still serves when chosen on purpose: the operator's own pick, and an agent's pin or one call only once the operator says yes. It applies from the next call.${
                 cleared.length > 0
                   ? ` It was the provider's last account on for ${kindWords}, so the ${cleared.length} model${cleared.length === 1 ? "" : "s"} allowed one by one from it ${cleared.length === 1 ? "is" : "are"} switched off too: ${cleared.join(", ")}.`
                   : ""

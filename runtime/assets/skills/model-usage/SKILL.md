@@ -41,7 +41,8 @@ role lacks this surface — tell the operator, do not self-grant.
   nothing per token whatever its C; it spends plan quota, and its rc says how
   fast. A row flagged `not-routable:account` or `not-routable:blocked` is used
   only when picked, so Player One never spends on it by itself: spend there
-  comes from a pin or a call that names it.
+  comes from the operator's own pick, or an agent's pin or one call that the
+  operator said yes to first.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the
   model the background jobs run on.
 - **`oc_sessions_list`** — the core tool. Every session with `model`, `totalTokens`,

@@ -186,7 +186,7 @@ function notRoutableRefusal(
         : "it is kept out of automatic use";
   return {
     ok: false,
-    reason: `${key} is used only when picked for ${kind}: ${why}. Making it ${job} would have it used automatically, which can bill, so it is the operator's alone, on the kind's page, where allowing it asks once. Tell them; a single call that names it still runs on it`,
+    reason: `${key} is used only when picked for ${kind}: ${why}. Making it ${job} would have it used automatically, which can bill, so it is the operator's alone, on the kind's page, where allowing it asks once. Tell them; a single call that names it asks them first (models(action=ask_pin, kind))`,
   };
 }
 

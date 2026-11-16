@@ -562,7 +562,7 @@ never fails over to it: a subscription at its limit ends the turn with a card
 that names the key that could answer, and never spends the key on its own. A
 row used only when picked still serves when chosen on purpose (a
 `/model provider/model@profile` pin, the first model of a rule, one call that
-names it). With nothing used automatically for chat, the chat reads "Select a
+names it; an agent's pin or one call asks the operator first, the same gate, and one whose account bills and is not allowed for the kind waits for the account's yes, `providers(action=use_for)`). With nothing used automatically for chat, the chat reads "Select a
 model" and a job or channel turn fails with a card naming the fix; routing
 never falls back to a kept-out account. An instance with only API keys is
 unchanged.
