@@ -62,6 +62,18 @@ export function readAccountPlace(
   return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileCanBill(store, profileId) });
 }
 
+/**
+ * What is written for an account's place for `kind`, for the writers (a clear asks whether there is anything to
+ * clear): the stored value alone, never the gained-kind answer `readAccountPlace` gives for a missing entry.
+ */
+export function storedAccountPlace(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+): AccountPlace | undefined {
+  return kind === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[kind];
+}
+
 /** Whether the last step of adding this account is still open: its uses that can bill are held off. */
 export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boolean {
   return store.accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;

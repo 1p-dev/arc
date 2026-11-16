@@ -27,7 +27,7 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
-import { profileIdsOfProvider, readAccountPlace, servedKindsOfStoredProfile } from "./routability.js";
+import { profileIdsOfProvider, readAccountPlace, servedKindsOfStoredProfile, storedAccountPlace } from "./routability.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -189,7 +189,8 @@ export async function clearAccountPlace(params: {
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      if (readAccountPlace(store, params.profileId, kind) === undefined) {
+      // What is written, not the rule's answer: a missing entry of a key with stored places reads as held.
+      if (storedAccountPlace(store, params.profileId, kind) === undefined) {
         return false;
       }
       cleared = true;
