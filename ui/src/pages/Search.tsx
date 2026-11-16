@@ -592,7 +592,8 @@ const SEARCH_ASSIST_DEF = defineAssist({
     "The Search page: one search across the operator's chats, jobs, agents and files, with tabs (All, Chats, " +
     "Jobs, Files) to narrow it. On All, a chat that matches several times is one result with its first two " +
     "hits and a \"more from this chat\" button. Every tab says \"No results\" when nothing matches, and shows " +
-    "\"Searching...\" only when a search is slow. The manual version of what the assistant does with its search tool.",
+    "\"Searching...\" in place of the last results only when a search takes over 300 ms. " +
+    "The manual version of what the assistant does with its search tool.",
   context:
     "When the operator wants to find something, run the `context_search` tool and answer, rather than " +
     "pointing them at this page -- it reads the same content. The page is here for them to browse " +
@@ -826,10 +827,13 @@ function ResolvedSearchPage() {
   const activeJobs = jobs.filter((j) => j.status === "active").length;
   const unreadMessages = messages.filter((m) => !m.readBy.includes("operator")).length;
 
-  // What the results area says, the same on every tab. The last hits stay up while a new query runs; once the index has
-  // answered with none, the area says "No results" for that query (`answeredQuery`, which names the query the hits
-  // answer, not the one in the box), and a failure stands alone. Held over an empty answer, "No results" stays up
-  // through the next search rather than blinking out to a blank page.
+  // What the results area says, the same on every tab (Frank, 2026-11-16). The last hits stay while a new query runs,
+  // and an answer within LOADER_DELAY_MS replaces them straight away. Past it the search is slow: the old hits go and
+  // "Searching..." with the skeleton takes their place until the answer comes. Once the index has answered with none,
+  // the area says "No results" for that query (`answeredQuery`, the query the hits answer, not the one in the box),
+  // and a failure stands alone.
+  const chatSlow = useDelayedTrue(chatResultsLoading, LOADER_DELAY_MS);
+  const otherSlow = useDelayedTrue(searchLoading, LOADER_DELAY_MS);
   const chatRowsShown = filteredChatSerp.length > 0;
   const otherRowsShown = agentHits.length > 0 || otherHits.length > 0;
   const noResultsFor = answeredQuery ?? q;
@@ -876,7 +880,7 @@ function ResolvedSearchPage() {
           {/* Date range and chat filters */}
           <div className="flex flex-wrap items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
-            <SearchingStatus searching={chatResultsLoading} />
+            <SearchingStatus shown={chatSlow} />
             <div className="ml-auto flex items-center gap-2">
               <ChatFilterButtons
                 pinnedOnly={pinnedOnly}
@@ -890,11 +894,11 @@ function ResolvedSearchPage() {
             </div>
           </div>
 
-          <SearchResultsSkeleton waiting={chatResultsLoading && !chatRowsShown && !chatNoResults} />
+          <SearchResultsSkeleton shown={chatSlow} />
 
           {!chatResultsLoading && searchError && <SearchError message={searchError} />}
 
-          {chatNoResults && (
+          {chatNoResults && !chatSlow && (
             <SearchNoResults query={noResultsFor} detail={noResultsDetail} action={noResultsAction} />
           )}
 
@@ -902,7 +906,7 @@ function ResolvedSearchPage() {
               a list of results framed them as one object; the results ARE the
               page here, so a container round them was a container inside a
               container. */}
-          {filteredChatSerp.length > 0 && (
+          {chatRowsShown && !chatSlow && (
             <div className="divide-y divide-border" aria-busy={chatResultsLoading}>
               {filteredChatSerp.map((result) => {
                 const sessionHit = result.session;
@@ -1030,11 +1034,11 @@ function ResolvedSearchPage() {
           {/* Date filter for non-chat scopes */}
           <div className="flex items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
-            <SearchingStatus searching={searchLoading} />
+            <SearchingStatus shown={otherSlow} />
           </div>
 
           {/* Agent hits -- horizontal cards */}
-          {agentHits.length > 0 && (
+          {agentHits.length > 0 && !otherSlow && (
             <section aria-busy={searchLoading}>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
@@ -1065,16 +1069,16 @@ function ResolvedSearchPage() {
             </section>
           )}
 
-          <SearchResultsSkeleton waiting={searchLoading && !otherRowsShown && !otherNoResults} />
+          <SearchResultsSkeleton shown={otherSlow} />
 
           {!searchLoading && searchError && <SearchError message={searchError} />}
 
-          {otherNoResults && (
+          {otherNoResults && !otherSlow && (
             <SearchNoResults query={noResultsFor} detail={noResultsDetail} action={noResultsAction} />
           )}
 
           {/* Mixed results list */}
-          {otherHits.length > 0 && (
+          {otherHits.length > 0 && !otherSlow && (
             <section>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">

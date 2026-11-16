@@ -2,22 +2,22 @@ import type { ReactNode } from "react";
 import { Loader2, Search } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 
 /**
  * What the Search page says while it waits and when it has nothing, one set for every tab (All, Chats, Jobs, Agents,
- * Files) so none of them can answer differently. The last results stay on screen while a new query runs (the page
- * keeps them); these say the rest: a "Searching..." that appears only if the wait outlasts {@link LOADER_DELAY_MS}, a
- * skeleton when there is nothing yet to keep, the failure, and "No results".
+ * Files) so none of them can answer differently. Frank's rule for search loading (2026-11-16): the last results stay
+ * while the next query runs, an answer within `LOADER_DELAY_MS` (300 ms) replaces them straight away, and past that the
+ * old results go and "Searching..." with the skeleton takes their place until the answer comes. The page decides when
+ * the wait is slow (`useDelayedTrue(loading, LOADER_DELAY_MS)`), once, and hands the same answer to both of these and
+ * to its rows, so they cannot disagree by a frame.
  */
 
 /**
  * "Searching..." for a search that is taking a while. The region is always mounted and says nothing at first, so a
  * screen reader hears the words when they arrive (accessibility, "Treat live-region timing as behaviour"), and the
- * row it sits in does not move when they do. A search that answers within the delay never shows it.
+ * row it sits in does not move when they do.
  */
-export function SearchingStatus({ searching }: { searching: boolean }) {
-  const shown = useDelayedTrue(searching, LOADER_DELAY_MS);
+export function SearchingStatus({ shown }: { shown: boolean }) {
   return (
     <div role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
       {shown && (
@@ -30,9 +30,8 @@ export function SearchingStatus({ searching }: { searching: boolean }) {
   );
 }
 
-/** The shape of a list of results while the first answer for a tab is on its way, after the same delay. */
-export function SearchResultsSkeleton({ waiting }: { waiting: boolean }) {
-  const shown = useDelayedTrue(waiting, LOADER_DELAY_MS);
+/** The shape of a list of results, in the place of the old ones, while a slow search runs. */
+export function SearchResultsSkeleton({ shown }: { shown: boolean }) {
   if (!shown) return null;
   return (
     <div aria-hidden className="divide-y divide-border">

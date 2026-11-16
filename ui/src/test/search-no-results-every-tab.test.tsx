@@ -187,7 +187,9 @@ describe.each(Object.keys(SEARCH_SCOPES) as SearchScope[])("the %s tab on Search
     expect(screen.queryByText("Search failed")).toBeNull();
   });
 
-  it("keeps the last query's results while the next one runs, then replaces them with No results", async () => {
+  it("keeps the last results for a quick answer, blanks them for Searching... once the wait passes the delay, then says No results", async () => {
+    // Frank, 2026-11-16: keep the old results while the next query runs; an answer within 300 ms swaps straight
+    // in; past 300 ms the old results go and "Searching..." takes their place.
     state.answer = async () => answering([hit]);
     renderSearch(`${query}refund`);
     await settle(50);
@@ -196,14 +198,36 @@ describe.each(Object.keys(SEARCH_SCOPES) as SearchScope[])("the %s tab on Search
     const next = held();
     state.answer = () => next.promise;
     await typeQuery("zzzz");
-    // Still waiting: the last results stay, marked busy, and nothing yet says the new query found none.
+    // Still inside the delay: the last results stay, marked busy, and nothing yet says the new query found none.
     expect(screen.getByText(shown).closest("[aria-busy=true]")).not.toBeNull();
     expect(screen.queryByText(/No results/)).toBeNull();
+    expect(screen.queryByText("Searching...")).toBeNull();
+
+    // Past the delay: the old results are gone, and the page says it is searching.
+    await settle(LOADER_DELAY_MS);
+    expect(screen.queryByText(shown)).toBeNull();
+    expect(screen.getByText("Searching...")).toBeTruthy();
 
     next.settle(answering([]));
     await settle(10);
-    expect(screen.queryByText(shown)).toBeNull();
+    expect(screen.queryByText("Searching...")).toBeNull();
     expect(screen.getByText("No results for “zzzz”")).toBeTruthy();
+  });
+
+  it("swaps straight to a second query's answer that comes within the delay, with no blank between", async () => {
+    state.answer = async () => answering([]);
+    renderSearch(`${query}zzzz`);
+    await settle(50);
+    expect(screen.getByText("No results for “zzzz”")).toBeTruthy();
+
+    const next = held();
+    state.answer = () => next.promise;
+    await typeQuery("refund");
+    expect(screen.getByText("No results for “zzzz”")).toBeTruthy();
+    next.settle(answering([hit]));
+    await settle(10);
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.queryByText("Searching...")).toBeNull();
   });
 
   it("names the query it answered, not the one being typed, while a newer one runs", async () => {
