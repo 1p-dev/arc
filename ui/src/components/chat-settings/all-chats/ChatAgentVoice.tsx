@@ -26,7 +26,8 @@ const NOT_VOICED: Readonly<Record<"remote" | "passthrough" | "sandboxed", { icon
 export function ChatAgentVoice({ sessionKey, agentId: givenAgentId }: { sessionKey: string | null; agentId?: string }) {
   const headingId = useId();
   const { roster, agentId, agent, name } = useChatAgent(sessionKey, givenAgentId);
-  const title = `Voice for ${name}`;
+  // The agent's own voice, which is who speaks on its calls and in its replies, in every chat with it.
+  const title = `Calls with ${name}`;
   const notVoiced = !agent
     ? null
     : isRemoteAgent(agent)

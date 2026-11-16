@@ -132,7 +132,7 @@ describe("All chats › Voice", () => {
 
   it("draws the agent page's own voice section for the chat's agent, under the pane's title", async () => {
     renderPage();
-    const heading = screen.getByRole("heading", { level: 3, name: "Voice for Mai" });
+    const heading = screen.getByRole("heading", { level: 3, name: "Calls with Mai" });
     const section = screen.getByTestId("agent-voice");
     expect(section).toHaveAttribute("aria-labelledby", heading.id);
     expect(within(section).queryByRole("heading", { level: 2 })).toBeNull();
@@ -145,7 +145,7 @@ describe("All chats › Voice", () => {
 
   it("is, on the new chat page with no chat yet, for the agent the greeting names", async () => {
     renderPage(null, "nova");
-    expect(screen.getByRole("heading", { name: "Voice for Nova" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Calls with Nova" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("agent-voice")).toHaveTextContent("Speaks as Nina (professional)."));
     expect(state.request).toHaveBeenCalledWith("voice.config.get", { agentId: "nova", checkPlan: true });
   });
@@ -165,6 +165,73 @@ describe("All chats › Voice", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
+  // Frank, 2026-11-16: "how do i select grok for using voice, i cant find anywhere to do it".
+  it("chooses another connected provider's voice, and saving moves the agent's voice to that provider", async () => {
+    state.listProviderVoices.mockImplementation(async ({ provider }: { provider: string }) =>
+      provider === "openai"
+        ? [{ voiceId: "cedar", name: "Cedar", category: "built-in" }]
+        : [{ voiceId: "aria", name: "Aria", category: "premade" }],
+    );
+    renderPage();
+    const choice = await screen.findByRole("group", { name: "Voice provider" });
+    fireEvent.click(within(choice).getByRole("radio", { name: "OpenAI" }));
+    expect(await screen.findByText(/Saving a voice here makes this agent speak with OpenAI/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Cedar/, pressed: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(voiceSets()).toEqual([
+        { agentId: "main", config: { ttsProvider: "openai", ttsVoiceId: "cedar", ttsVoiceName: "Cedar" } },
+      ]),
+    );
+  });
+
+  it("starts the choice again on another provider, so a voice chosen on one is never saved on the other", async () => {
+    state.listProviderVoices.mockImplementation(async ({ provider }: { provider: string }) =>
+      provider === "openai"
+        ? [{ voiceId: "cedar", name: "Cedar", category: "built-in" }]
+        : [{ voiceId: "aria", name: "Aria", category: "premade" }, { voiceId: "brook", name: "Brook", category: "premade" }],
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /^Brook/, pressed: false }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "Voice provider" })).getByRole("radio", { name: "OpenAI" }));
+    expect(await screen.findByRole("button", { name: /^Cedar/, pressed: false })).toBeInTheDocument();
+    // Brook was ElevenLabs': nothing is chosen on OpenAI, so there is nothing to save.
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(voiceSets()).toEqual([]);
+  });
+
+  it("says what a call uses now under Fast voice, from the voice resolver", async () => {
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: { agentId: string; route?: boolean }) => {
+      if (method === "voice.config.get" && params.route) {
+        return {
+          ok: true,
+          payload: {
+            config: state.configs[params.agentId] ?? {},
+            route: {
+              answers: {
+                call: {
+                  mode: "realtime",
+                  steps: [{ step: "conversing", provider: "openai", voice: "marin", decidedBy: "fast-voice" }],
+                },
+              },
+            },
+          },
+        };
+      }
+      return base!(method, params as never);
+    });
+    renderPage();
+    const line = await waitFor(() => {
+      const found = document.querySelector("[data-voice-call-now]");
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(line).toHaveTextContent("A call runs on Fast voice now: OpenAI");
+    expect(line).toHaveTextContent("While Fast voice is on it decides every call, whatever voice is chosen below.");
+  });
+
   it("turns Fast voice on through the same RPC, as the agent page's switch does", async () => {
     renderPage();
     const toggle = await screen.findByRole("switch", { name: "Fast voice (OpenAI Realtime)" });
@@ -175,7 +242,7 @@ describe("All chats › Voice", () => {
 
   it("says why for an agent that does not speak here, with no controls and no read of its voice", async () => {
     renderPage("agent:scout:chat-1");
-    expect(screen.getByRole("heading", { name: "Voice for Scout" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Calls with Scout" })).toBeInTheDocument();
     expect(document.querySelector('[data-voice-not-voiced="sandboxed"]')).toHaveTextContent("it does not speak replies or take calls");
     cleanup();
     renderPage("agent:far:chat-1");
@@ -184,12 +251,19 @@ describe("All chats › Voice", () => {
     expect(state.request).not.toHaveBeenCalledWith("voice.config.get", expect.anything());
   });
 
-  it("puts the Global settings line under the agent's part, and the calls' language under the line", async () => {
+  it("puts the agent's calls first, the voice messages after them, then the Global settings line and the calls' language", async () => {
     renderPage();
     const agentPart = screen.getByTestId("agent-voice");
     const line = screen.getByRole("separator", { name: "Global settings" });
-    const calls = screen.getByRole("region", { name: "Calls" });
-    expect(agentPart.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const calls = screen.getByRole("region", { name: "Every agent's calls" });
+    const messages = screen.getByRole("region", { name: "Voice messages" });
+    expect(agentPart.compareDocumentPosition(messages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(messages.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The voice options beside the chat input, the same body, with where each applies.
+    expect(within(messages).getByRole("checkbox", { name: "Continue listening" })).toBeInTheDocument();
+    expect(within(messages).getByRole("checkbox", { name: "Auto send" })).toBeInTheDocument();
+    expect(within(messages).getByText(/Speak back is this chat's\. The rest are kept in this browser/)).toBeInTheDocument();
+    expect(within(messages).getByRole("group", { name: "Playback speed" })).toBeInTheDocument();
     expect(line.compareDocumentPosition(calls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(calls).getByRole("combobox", { name: "Language" })).toHaveTextContent("English");
     expect(within(calls).queryByRole("textbox")).toBeNull();

@@ -39,3 +39,34 @@ export function hasOwnVoice(config: AgentVoiceConfig | null | undefined): boolea
 export function followVoiceLists(agentId: string, stateDir?: string): AgentVoiceConfig {
   return setAgentVoiceConfig(agentId, {}, stateDir, { remove: AGENT_OWN_VOICE_FIELDS });
 }
+
+/**
+ * What a patch that moves an agent's voice to another provider leaves stale: a voice, a model or a voice name stored
+ * for the provider it leaves, unless the patch names a new one. A speech provider change drops the voice, its name and
+ * the speech and narration models; a listening provider change drops the listening model. A pick for one provider never reaches
+ * another's call (the Voice settings picker, `voice.config.set`; `voice_setup set_voice` does the same itself).
+ */
+export function staleOnProviderChange(
+  stored: AgentVoiceConfig | null | undefined,
+  patch: Partial<AgentVoiceConfig>,
+): Array<keyof AgentVoiceConfig> {
+  const moved = (from: string | undefined, to: string | undefined) =>
+    Boolean(to?.trim() && from?.trim() && from.trim().toLowerCase() !== to.trim().toLowerCase());
+  // A field the patch leaves empty names nothing: the stored value would stay, so it counts as unnamed.
+  const unnamed = (field: keyof AgentVoiceConfig) => {
+    const value = patch[field];
+    return value === undefined || value === null || (typeof value === "string" && !value.trim());
+  };
+  const stale: Array<keyof AgentVoiceConfig> = [];
+  if (moved(stored?.ttsProvider, patch.ttsProvider)) {
+    for (const field of ["ttsVoiceId", "ttsModel", "narrationModel", "ttsVoiceName"] as const) {
+      if (unnamed(field)) {
+        stale.push(field);
+      }
+    }
+  }
+  if (moved(stored?.sttProvider, patch.sttProvider) && unnamed("sttModel")) {
+    stale.push("sttModel");
+  }
+  return stale;
+}

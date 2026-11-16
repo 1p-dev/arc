@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceModels } from "@/gateway/voiceGatewayApi";
@@ -31,8 +31,12 @@ export type AgentVoice = {
   voicePlan: AgentVoicePlan | undefined;
   /** False when the runtime has no voice bot to reach (`VOICE_BOT_URL` unset). */
   voiceEnabled: boolean;
-  /** The provider the agent speaks with: its own, else the first connected one in the runtime's order. */
+  /** The provider whose voices the picker shows: the one chosen here, else the agent's own, else the first connected. */
   provider: string | undefined;
+  /** The voice providers connected for voice, in the runtime's order, that a voice can be chosen on. */
+  providers: string[];
+  /** Shows another provider's voices; saving one of them moves the agent's voice to that provider. */
+  chooseProvider: (provider: string) => void;
   providerLabel: string | undefined;
   /** That provider's connection, connected or why not (`voice.connections`). */
   connection: VoiceConnectionStatus | undefined;
@@ -72,8 +76,8 @@ export type AgentVoice = {
  *
  * The voices are the agent's own voice provider's. An agent with none set gets the first voice provider (in the
  * runtime's order, voice.models) with a connection that can serve voice, and a saved voice then sets that provider
- * too. Follow-up: switching an agent to another provider needs voice.config.set to drop the old provider's model
- * pins, which it cannot yet.
+ * too. Another connected provider's voices can be shown (`chooseProvider`); saving one moves the agent's voice there,
+ * and `voice.config.set` drops the models stored for the provider it leaves.
  */
 export function useAgentVoice(agentId: string): AgentVoice {
   const gw = useGateway();
@@ -91,11 +95,16 @@ export function useAgentVoice(agentId: string): AgentVoice {
 
   const voiceModels = useVoiceModels();
   const agentProvider = config.ttsProvider?.trim().toLowerCase() || undefined;
+  const [chosenProvider, setChosenProvider] = useState<string | undefined>();
+  const providers = useMemo(
+    () => voiceProviderIds(voiceModels, ...connected).filter((id) => connected.includes(id)),
+    [connected, voiceModels],
+  );
   const provider = useMemo(() => {
+    if (chosenProvider && providers.includes(chosenProvider)) return chosenProvider;
     if (agentProvider) return agentProvider;
-    const order = voiceProviderIds(voiceModels, ...connected);
-    return order.find((id) => connected.includes(id));
-  }, [agentProvider, connected, voiceModels]);
+    return providers[0];
+  }, [agentProvider, chosenProvider, providers]);
   const connection = useMemo(
     () => (provider ? connections.find((entry) => entry.provider === provider) : undefined),
     [connections, provider],
@@ -141,20 +150,34 @@ export function useAgentVoice(agentId: string): AgentVoice {
     };
   }, [agentId, gw]);
 
+  // The provider the shown list belongs to: a read for another provider that answers late is dropped, and the list
+  // empties while the next provider's voices load, so no voice is ever chosen under the wrong provider.
+  const listFor = useRef<string | undefined>(undefined);
   const refreshVoices = useCallback(async () => {
+    listFor.current = provider;
     if (!provider || !providerConnected) {
       setVoices([]);
       return;
     }
     setVoicesLoading(true);
     try {
-      setVoices(await api.listProviderVoices({ provider }));
+      const listed = await api.listProviderVoices({ provider });
+      if (listFor.current === provider) setVoices(listed);
     } catch {
-      setVoices([]);
+      if (listFor.current === provider) setVoices([]);
     } finally {
-      setVoicesLoading(false);
+      if (listFor.current === provider) setVoicesLoading(false);
     }
   }, [api, provider, providerConnected]);
+
+  const chooseProvider = useCallback(
+    (next: string) => {
+      if (next === provider) return;
+      setVoices([]);
+      setChosenProvider(next);
+    },
+    [provider],
+  );
 
   useEffect(() => {
     void refreshVoices();
@@ -162,12 +185,21 @@ export function useAgentVoice(agentId: string): AgentVoice {
 
   const saveVoice = useCallback(
     async (voiceId: string): Promise<AgentVoiceConfig | null> => {
+      // A voice is saved only from the list it was chosen in, which is the shown provider's.
+      if (voiceId && !voices.some((entry) => entry.voiceId === voiceId)) {
+        toast.error("Choose a voice from the list shown, then save.");
+        return null;
+      }
       setSaving(true);
       try {
         const voiceName = voices.find((entry) => entry.voiceId === voiceId)?.name;
+        // A voice belongs to its provider: saving one stores the provider these voices are from, and an agent whose
+        // calls listen on a provider of their own moves its listening with it. The runtime drops the models stored for
+        // the provider it leaves (`voice.config.set`).
+        const moves = Boolean(provider && voiceId && provider !== agentProvider);
         const patch: Partial<AgentVoiceConfig> = {
-          // A voice belongs to its provider: an agent with no provider set gets the one these voices are from.
-          ...(agentProvider || !provider || !voiceId ? {} : { ttsProvider: provider }),
+          ...(moves ? { ttsProvider: provider } : {}),
+          ...(moves && config.sttProvider?.trim() ? { sttProvider: provider } : {}),
           ttsVoiceId: voiceId || undefined,
           ttsVoiceName: voiceName || undefined,
         };
@@ -177,6 +209,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
         const updated = saved.config ?? {};
         setConfig(updated);
         setOwnVoice(saved.ownVoice === true);
+        setChosenProvider(undefined);
         toast.success(`Voice updated${voiceName ? ` to ${voiceName}` : ""}`);
         return updated;
       } catch (err) {
@@ -186,7 +219,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
         setSaving(false);
       }
     },
-    [agentId, agentProvider, gw, provider, voices],
+    [agentId, agentProvider, config.sttProvider, gw, provider, voices],
   );
 
   const followLists = useCallback(async () => {
@@ -228,6 +261,8 @@ export function useAgentVoice(agentId: string): AgentVoice {
     voicePlan,
     voiceEnabled,
     provider,
+    providers,
+    chooseProvider,
     providerLabel: provider ? voiceProviderLabel(provider) : undefined,
     connection,
     providerConnected,

@@ -1,12 +1,14 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { SectionHeader, SubsectionHeader } from "@/components/SectionHeader";
-import { AgentVoiceAnswers } from "@/components/agent-voice/AgentVoiceAnswers";
+import { AgentVoiceAnswers, CallNow } from "@/components/agent-voice/AgentVoiceAnswers";
+import { useVoiceAnswers } from "@/components/agent-voice/useVoiceAnswers";
 import { AgentVoiceNotices } from "@/components/agent-voice/AgentVoiceNotices";
 import { CurrentVoice } from "@/components/agent-voice/CurrentVoice";
 import { FastVoiceSetting } from "@/components/agent-voice/FastVoiceSetting";
 import { SpokenRepliesFold } from "@/components/agent-voice/SpokenRepliesFold";
 import { VoicePicker } from "@/components/agent-voice/VoicePicker";
+import { VoiceProviderChoice } from "@/components/agent-voice/VoiceProviderChoice";
 import { VoiceSourceChoice } from "@/components/agent-voice/VoiceSourceChoice";
 import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
 
@@ -22,8 +24,10 @@ import { useAgentVoice } from "@/components/agent-voice/useAgentVoice";
  * While Fast voice is on, the source and the voices decide only spoken replies outside calls, so they fold under one
  * closed row that says the current choice (`SpokenRepliesFold`, which keeps them mounted); nothing in them changes. One component in both
  * homes, rather than tabs, because the source and the voice are one setting serving calls and replies alike while
- * Fast voice is off. Last, what the agent uses now for each voice use and which level decided it (`AgentVoiceAnswers`,
- * the voice resolver's answer).
+ * Fast voice is off. Under Fast voice, one line says what a call uses now (`CallNow`); the voices have a provider choice
+ * when more than one is connected (`VoiceProviderChoice`, Frank, 2026-11-16: "how do i select grok"); last, what the
+ * agent uses now for each voice use and which level decided it (`AgentVoiceAnswers`). Both read the voice resolver's
+ * answer once (`useVoiceAnswers`).
  */
 export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: { agentId: string; title?: string; nested?: boolean }) {
   const headingId = useId();
@@ -35,6 +39,9 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
     );
   const agentVoice = useAgentVoice(agentId);
   const { loading, config: serverConfig, voices } = agentVoice;
+  // The voice resolver's answers, read again after every save: what a call uses now, and every use at the foot.
+  const answers = useVoiceAnswers(agentId, `${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${agentVoice.fastVoice.on}`);
+  const saved = { id: serverConfig.ttsVoiceId, name: serverConfig.ttsVoiceName };
 
   // The voice chosen in the list, saved with Save; it follows the saved voice whenever that changes (loaded, saved).
   const savedVoiceId = serverConfig.ttsVoiceId ?? "";
@@ -42,6 +49,14 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
   const [draftFor, setDraftFor] = useState(savedVoiceId);
   if (draftFor !== savedVoiceId) {
     setDraftFor(savedVoiceId);
+    setDraftVoiceId(savedVoiceId);
+  }
+  // Another provider's voices are a new list: the choice starts again there from the saved voice, which that list does
+  // not hold, so nothing is chosen and there is nothing to save until a voice of it is picked.
+  const shownProvider = agentVoice.provider ?? "";
+  const [draftProvider, setDraftProvider] = useState(shownProvider);
+  if (draftProvider !== shownProvider) {
+    setDraftProvider(shownProvider);
     setDraftVoiceId(savedVoiceId);
   }
 
@@ -70,17 +85,16 @@ export function AgentVoiceEditor({ agentId, title = "Voice", nested = false }: {
     <section aria-labelledby={headingId} data-testid="agent-voice" data-fast-voice={fastVoiceOn ? "on" : "off"} className="space-y-6">
       {header(fastVoiceOn ? undefined : <CurrentVoice config={serverConfig} voices={voices} />)}
       <AgentVoiceNotices voice={agentVoice} />
-      <FastVoiceSetting fastVoice={agentVoice.fastVoice} className="max-w-2xl" />
+      <div className="max-w-2xl space-y-2">
+        <FastVoiceSetting fastVoice={agentVoice.fastVoice} />
+        <CallNow answers={answers} voices={voices} saved={saved} />
+      </div>
       <SpokenRepliesFold voice={agentVoice} folded={fastVoiceOn} unsaved={draftVoiceId !== savedVoiceId}>
         <VoiceSourceChoice voice={agentVoice} className="max-w-2xl" />
+        <VoiceProviderChoice voice={agentVoice} />
         <VoicePicker voice={agentVoice} draftVoiceId={draftVoiceId} onChoose={setDraftVoiceId} onSave={() => void handleSave()} />
       </SpokenRepliesFold>
-      <AgentVoiceAnswers
-        agentId={agentId}
-        revision={`${serverConfig.updatedAt ?? ""}|${agentVoice.ownVoice}|${fastVoiceOn}`}
-        voices={voices}
-        saved={{ id: serverConfig.ttsVoiceId, name: serverConfig.ttsVoiceName }}
-      />
+      <AgentVoiceAnswers answers={answers} voices={voices} saved={saved} nested={nested} />
     </section>
   );
 }

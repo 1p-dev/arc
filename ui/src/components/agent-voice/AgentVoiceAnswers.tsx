@@ -1,16 +1,8 @@
-import { useEffect, useId, useState } from "react";
-import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useId } from "react";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { voiceUseLabel } from "@/components/settings/model-lists/voice-uses";
-
-/**
- * One step of a voice function as the voice resolver answers it (`voice.config.get` with `route`, `answers`;
- * runtime/src/voice/resolver/answer.ts). Only what this read-out draws.
- */
-type Step = { step: string; provider?: string; voice?: string; decidedBy: string; fixed?: boolean };
-type Answer = { mode?: string; steps: Step[]; refusal?: { message: string } };
-type Answers = Partial<Record<"call" | "spoken-reply" | "audio-say" | "transcription", Answer>>;
+import type { Answers, Step } from "./useVoiceAnswers";
 
 /** Who decided, in the words the Voice Models page uses, for the list each function reads. */
 function levelWords(step: Step, list: string): string {
@@ -41,49 +33,27 @@ function stepWords(step: Step | undefined, list: string, names: VoiceNames): str
   return `${voiceProviderLabel(step.provider)}${voice ? `, ${voice}` : ""} (${levelWords(step, list)})`;
 }
 
-/** The agent's answers, read again whenever `revision` changes (a save). Null until read, or when the read failed. */
-function useVoiceAnswers(agentId: string, revision: string): Answers | null {
-  const gw = useGateway();
-  const { status } = useGatewayStatus();
-  // Kept with the agent they were read for, so another agent's answers never show while a read is in flight.
-  const [read, setRead] = useState<{ agentId: string; answers: Answers | null } | null>(null);
-  useEffect(() => {
-    if (status !== "connected") return;
-    let live = true;
-    gw.request("voice.config.get", { agentId, route: true })
-      .then((res) => {
-        const route = res.ok ? (res.payload as { route?: { answers?: Answers } } | undefined)?.route : undefined;
-        if (live) setRead({ agentId, answers: route?.answers ?? null });
-      })
-      .catch(() => {
-        if (live) setRead({ agentId, answers: null });
-      });
-    return () => {
-      live = false;
-    };
-  }, [gw, agentId, revision, status]);
-  return read?.agentId === agentId ? read.answers : null;
-}
-
 /**
  * What this agent uses now for each voice use, and which level decided it: the voice resolver's answer, the same one
  * the call log names and the Voice Models tabs show (voice-routing plan, section 02: "the agent's voice page shows,
  * for each function, what it will use and which level decided"). The words are the Voice Models page's "Used for".
  */
 export function AgentVoiceAnswers({
-  agentId,
-  revision,
+  answers,
   voices,
   saved,
+  nested = false,
 }: {
-  agentId: string;
-  revision: string;
+  /** The voice resolver's answers, which the editor reads once (`useVoiceAnswers`). */
+  answers: Answers | null;
   voices: readonly VoiceProviderVoiceRecord[];
   /** The agent's saved voice id and name, for a voice the provider's list does not hold. */
   saved?: { id?: string; name?: string };
+  /** Under a nested section title (Chat settings), a level lower. */
+  nested?: boolean;
 }) {
   const headingId = useId();
-  const answers = useVoiceAnswers(agentId, revision);
+  const Heading = nested ? "h4" : "h3";
   if (!answers) return null;
   const names: VoiceNames = { voices, ...(saved ? { saved } : {}) };
   const call = answers.call;
@@ -107,9 +77,9 @@ export function AgentVoiceAnswers({
 
   return (
     <section aria-labelledby={headingId} className="max-w-2xl space-y-2" data-agent-voice-answers>
-      <h3 id={headingId} className="text-sm font-semibold text-foreground">
+      <Heading id={headingId} className="text-sm font-semibold text-foreground">
         What this agent uses now
-      </h3>
+      </Heading>
       <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
         {rows.map(([use, words]) => (
           <div key={use} className="contents" data-voice-use={use}>
@@ -119,5 +89,36 @@ export function AgentVoiceAnswers({
         ))}
       </dl>
     </section>
+  );
+}
+
+/**
+ * What a call with this agent uses right now, and why, in one line under Fast voice: the voice resolver's answer for a
+ * call from a chat. While Fast voice is on it says so, since then it decides every call whatever voice is chosen.
+ */
+export function CallNow({
+  answers,
+  voices,
+  saved,
+}: {
+  answers: Answers | null;
+  voices: readonly VoiceProviderVoiceRecord[];
+  saved?: { id?: string; name?: string };
+}) {
+  const call = answers?.call;
+  if (!call) return null;
+  const names: VoiceNames = { voices, ...(saved ? { saved } : {}) };
+  const conversing = call.steps.find((step) => step.step === "conversing");
+  const speaking = call.steps.find((step) => step.step === "speaking");
+  const listening = call.steps.find((step) => step.step === "listening");
+  const text = call.refusal
+    ? `A call would not start: ${call.refusal.message}`
+    : conversing
+      ? `A call runs on Fast voice now: ${stepWords(conversing, "Live calls", names)}. While Fast voice is on it decides every call, whatever voice is chosen below.`
+      : `A call speaks with ${stepWords(speaking, "Live calls", names)} and listens with ${stepWords(listening, "Live calls", names)}.`;
+  return (
+    <p className="text-xs text-muted-foreground" data-voice-call-now>
+      {text}
+    </p>
   );
 }

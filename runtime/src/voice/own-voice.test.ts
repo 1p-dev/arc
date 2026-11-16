@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
-import { followVoiceLists, hasOwnVoice } from "./own-voice.js";
+import { followVoiceLists, hasOwnVoice, staleOnProviderChange } from "./own-voice.js";
 
 let root: string;
 const previous = { state: process.env.PLAYER_ONE_STATE_DIR, config: process.env.PLAYER_ONE_CONFIG_PATH };
@@ -88,5 +88,39 @@ describe("an agent's own voice", () => {
   it("can be cleared again, and from an agent that never had a voice, without error", () => {
     expect(hasOwnVoice(followVoiceLists("support"))).toBe(false);
     expect(hasOwnVoice(followVoiceLists("support"))).toBe(false);
+  });
+});
+
+// Frank, 2026-11-16: "how do i select grok for using voice": choosing a voice on another provider in the Voice settings
+// must not carry the old provider's model picks to the new one.
+describe("a voice moved to another provider", () => {
+  it("drops the speech and narration models and the voice's name stored for the provider it leaves", () => {
+    const stored = {
+      ttsProvider: "elevenlabs",
+      ttsModel: "eleven_v4",
+      narrationModel: "eleven_v4",
+      ttsVoiceName: "Isla",
+      sttProvider: "elevenlabs",
+      sttModel: "scribe_v2_realtime",
+    };
+    expect(staleOnProviderChange(stored, { ttsProvider: "xai", ttsVoiceId: "eve", sttProvider: "xai" })).toEqual([
+      "ttsModel",
+      "narrationModel",
+      "ttsVoiceName",
+      "sttModel",
+    ]);
+    // A field the patch names is kept, one it leaves empty is not, and nothing goes when the provider stays.
+    expect(staleOnProviderChange(stored, { ttsProvider: "xai", ttsVoiceId: "eve", ttsVoiceName: "Eve" })).toEqual([
+      "ttsModel",
+      "narrationModel",
+    ]);
+    expect(staleOnProviderChange(stored, { ttsProvider: "xai", ttsVoiceId: "" })).toEqual([
+      "ttsVoiceId",
+      "ttsModel",
+      "narrationModel",
+      "ttsVoiceName",
+    ]);
+    expect(staleOnProviderChange(stored, { ttsProvider: "ElevenLabs", ttsVoiceId: "other" })).toEqual([]);
+    expect(staleOnProviderChange(null, { ttsProvider: "xai" })).toEqual([]);
   });
 });

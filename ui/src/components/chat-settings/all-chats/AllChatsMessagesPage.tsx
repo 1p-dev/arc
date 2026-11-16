@@ -1,12 +1,7 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { SECTION_LIST_CLASS, SubsectionHeader } from "@/components/SectionHeader";
-import { SegmentedFilter } from "@/components/SegmentedFilter";
-import { AUDIO_PLAYBACK_RATES, chooseAudioPlaybackRate, readAudioPlaybackRate } from "@/lib/audio-playback-rate";
 import type { ChatSettingsPageProps } from "../contract";
-import { ChatWideSettingRow } from "./ChatWideSettingRow";
-
-/** "1×", "1.25×": a speed as the player's button says it. */
-const rateLabel = (rate: number) => `${rate}×`;
+import { PlaybackSpeedRow } from "./PlaybackSpeedRow";
 
 /**
  * All chats › Messages: what every chat does with the messages that come and go: the speed voice messages play at,
@@ -18,7 +13,6 @@ const rateLabel = (rate: number) => `${rate}×`;
  */
 export default function AllChatsMessagesPage(_props: ChatSettingsPageProps) {
   const voiceHeading = useId();
-  const [rate, setRate] = useState(() => readAudioPlaybackRate());
 
   return (
     <div data-all-chats-messages className="space-y-10">
@@ -26,24 +20,10 @@ export default function AllChatsMessagesPage(_props: ChatSettingsPageProps) {
         <SubsectionHeader
           headingId={voiceHeading}
           title="Voice messages"
-          description="Recording, and whether an agent answers aloud, are in the voice options beside the chat input."
+          description="Recording, and whether an agent answers aloud, are in All chats › Voice and in the voice options beside the chat input."
         />
         <div className={SECTION_LIST_CLASS}>
-          <ChatWideSettingRow
-            title="Playback speed"
-            help="How fast every voice message and spoken reply plays, as a player's speed button sets it. In this browser."
-            control={() => (
-              <SegmentedFilter<string>
-                label="Playback speed"
-                value={String(rate)}
-                options={AUDIO_PLAYBACK_RATES.map((value) => ({ value: String(value), label: rateLabel(value) }))}
-                onChange={(next) => {
-                  if (chooseAudioPlaybackRate(Number(next))) setRate(Number(next));
-                }}
-                onCard
-              />
-            )}
-          />
+          <PlaybackSpeedRow />
         </div>
       </section>
     </div>
