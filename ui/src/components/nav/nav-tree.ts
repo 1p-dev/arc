@@ -23,7 +23,6 @@ import {
   LayoutDashboard,
   MessageCircle,
   MessageSquare,
-  MessagesSquare,
   Mic,
   MonitorSmartphone,
   MoonStar,
@@ -186,7 +185,7 @@ export const ADMIN_NAV: NavNode[] = [
     children: [
       { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Everything you share: files shared from a chat, public links to a sandboxed agent, chat invites, join requests to answer, and agents paired with other installations", icon: Share, common: true, tileLine: "What you share, and the requests to answer" },
       { key: "admin-mcp", to: "/admin/mcp", label: "MCP", description: "Connect coding harnesses such as Claude Code to this instance, and let its agents sign in to outside services and their MCP servers", keywords: ["accounts", "connectors"], icon: TerminalSquare },
-      { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", keywords: ["accounts", "chat apps", "WhatsApp", "Slack"], icon: MessagesSquare, common: true, tileLine: "Messaging and email connections" },
+      { key: "admin-external-connections", to: "/admin/connections", label: "Connections", description: "Accounts, storage and messaging apps your agents can reach: connect, test, route and disconnect", keywords: ["accounts", "messaging", "chat apps", "email", "storage", "WhatsApp", "Slack", "Google"], icon: PlugZap, common: true, tileLine: "Accounts, storage and messaging apps" },
       { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", keywords: ["voice", "phone numbers"], icon: Phone, common: true, tileLine: "Lines your agents answer and call from" },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
       { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", keywords: ["notifications"], icon: Bell },

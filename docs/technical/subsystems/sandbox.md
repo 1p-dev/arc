@@ -99,7 +99,7 @@ The former security-group feature shared a credential document into an agent's w
 
 ## How a customer reaches one
 
-Through a connected channel. A route binding in the `bindings` array of `1p.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/channels`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
+Through a connected channel. A route binding in the `bindings` array of `1p.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/connections`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
 
 The agent's own chat, at `/chat/<agentId>` in the web UI, is behind the operator's login and is for testing. There is no public web chat surface: no embeddable widget ships, and an agent is not reachable by a stranger until a channel binding exists. Some shipped skills still describe web chat as a customer route; treat that as stale.
 

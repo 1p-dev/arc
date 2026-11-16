@@ -1,6 +1,7 @@
 import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { optionalText, uniqueStrings } from "../google-workspace-config.js";
+import { isConnectionOwnerAgent } from "../owner-agent.js";
 import type { ConnectionCallerContext, ConnectionItemView } from "../types.js";
 import type { ByoOAuthProviderDescriptor } from "./types.js";
 
@@ -39,8 +40,9 @@ export function callerVaultContext(caller: ConnectionCallerContext): VaultAuthor
     sessionKey: callerSession(caller),
     consumer: "connections",
     purpose: "manage a tenant-owned external connection",
-    mainAgent: agentId === "main",
-    sandboxed: false,
+    mainAgent: isConnectionOwnerAgent(agentId),
+    sandboxed: caller.sandboxed === true,
+    // The passthrough agent never gets this far: the connections tool refuses it, as oc_vault does.
     passthrough: false,
   };
 }

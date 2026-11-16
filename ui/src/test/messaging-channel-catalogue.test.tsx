@@ -28,7 +28,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-import Messaging from "@/pages/Messaging";
+import { MessagingChannels as Messaging } from "@/components/connections/MessagingChannels";
 
 beforeEach(() => {
   vi.clearAllMocks();

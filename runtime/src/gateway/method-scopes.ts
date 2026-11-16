@@ -58,6 +58,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   [PAIRING_SCOPE]: [
     "channel.pair.list",
     "channel.pair.approve",
+    "channel.allow.list",
+    "channel.allow.remove",
     "node.pair.request",
     "node.pair.list",
     "node.pair.approve",
@@ -96,6 +98,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.imported.refresh",
   ],
   [READ_SCOPE]: [
+    // What can be connected and what is: no credential material.
+    "connections.catalogue",
+    "connections.list",
+    "connections.requirements",
+    "connections.status",
     "health",
     // What the "Search chats by meaning" card shows (search/chat-meaning/control.ts).
     "chatMeaning.status",
@@ -1100,6 +1107,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // itself owner-only. A write-only request must not seed an ordinary durable
     // row under the stable setup idempotency key before an owner retries.
     "workspace.cloudDrive.connect",
+    // The Connections page starts and ends a connection the same way the owner's main agent does.
+    "connections.start",
+    "connections.disconnect",
   ],
 };
 

@@ -1184,12 +1184,12 @@
 {"recordType":"path","path":"channels.email.accounts.*.address","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.auth","kind":"channel","type":"object","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":true}
 {"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef","kind":"channel","type":"object","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":true}
-{"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef.adapter","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
+{"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef.adapter","kind":"channel","type":"string","required":true,"enumValues":["microsoft-365","google-workspace"],"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef.id","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef.provider","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.auth.connectionRef.source","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.auth.mode","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
-{"recordType":"path","path":"channels.email.accounts.*.auth.provider","kind":"channel","type":"string","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
+{"recordType":"path","path":"channels.email.accounts.*.auth.provider","kind":"channel","type":"string","required":true,"enumValues":["microsoft-365","google-workspace"],"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.bounce","kind":"channel","type":"object","required":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":true}
 {"recordType":"path","path":"channels.email.accounts.*.bounce.markTaskFailed","kind":"channel","type":"boolean","required":true,"defaultValue":true,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}
 {"recordType":"path","path":"channels.email.accounts.*.bounce.retainDays","kind":"channel","type":"integer","required":true,"defaultValue":30,"deprecated":false,"sensitive":false,"tags":[],"hasChildren":false}

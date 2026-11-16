@@ -167,7 +167,7 @@ channels.slack.actions                     -- gate message, reaction, pin, membe
 channels.slack.slashCommand.enabled        -- dedicated /player-one handler; default false
 ```
 
-For Socket Mode setup, use the guided Slack connection in `/admin/channels`. Choose Slack's **From a manifest** option and paste Player One's generated JSON. Do not choose the AI agent or Starter app templates. Keep Slack-issued token rotation off: Player One stores static `xapp-` and `xoxb-` credentials and does not exchange refresh tokens. After changing the manifest or scopes, reinstall the app in the workspace before copying the current bot token.
+For Socket Mode setup, use the guided Slack connection in `/admin/connections`. Choose Slack's **From a manifest** option and paste Player One's generated JSON. Do not choose the AI agent or Starter app templates. Keep Slack-issued token rotation off: Player One stores static `xapp-` and `xoxb-` credentials and does not exchange refresh tokens. After changing the manifest or scopes, reinstall the app in the workspace before copying the current bot token.
 
 Slack's `dmPolicy` and `allowFrom` govern inbound one-to-one DMs. `groupPolicy`, `requireMention` and `channels.slack.channels` govern public and private workspace channels instead. DMs do not require a mention. Group DMs use the separate `dm.groupEnabled` and `dm.groupChannels` controls. An outbound DM bypasses inbound policy, so it cannot validate that inbound access is ready.
 

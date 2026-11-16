@@ -751,7 +751,7 @@ async function handleOAuthCallback(
     statusCode: 200,
     html: oauthCompletionHtml(
       "Connection not completed",
-      "Return to Player One and restart Microsoft 365 setup from the chat.",
+      "Return to Player One and connect Microsoft 365 again, on the Connections page or in the chat.",
     ),
   };
   if (existing.status === "complete") {
@@ -768,7 +768,7 @@ async function handleOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection link expired",
-        "Return to Player One and restart Microsoft 365 setup from the chat.",
+        "Return to Player One and connect Microsoft 365 again, on the Connections page or in the chat.",
       ),
     };
   }

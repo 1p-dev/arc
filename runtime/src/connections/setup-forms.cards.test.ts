@@ -20,7 +20,9 @@ import {
 } from "../canon/a2ui-chat-catalogue.mjs";
 import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
+import { CHANNEL_CONNECT_PACKS } from "./channel-packs.js";
 import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
+import { connectCard } from "./connect-card.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
 import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
@@ -42,6 +44,21 @@ const builder = createCardBuilder({
   validateDataModel,
   limits: LIMITS,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+});
+
+describe("the card an agent offers when something is not connected", () => {
+  it.each(MANIFESTS)("$id is a card ui_show shows as it is, with a link to its steps on the page", (manifest) => {
+    const card = connectCard(manifest);
+    const built = builder.build(
+      card as never,
+      { sessionKey: "agent:main:main" },
+      { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+    );
+    expect(built).toMatchObject({ ok: true });
+    expect(card.components.find((component) => component.component === "Link")).toMatchObject({
+      href: `/admin/connections?connect=${manifest.id}`,
+    });
+  });
 });
 
 describe("connection setup forms as cards", () => {
@@ -116,5 +133,17 @@ describe("connection setup forms as cards", () => {
         expect(step.card, `${adapter.id} ${step.stage}`).toEqual(formCard(step.form));
       }
     }
+  });
+});
+
+describe("the token apps the Connections page connects itself", () => {
+  it.each(CHANNEL_CONNECT_PACKS)("$channel saves every field to Vault, each under a config key", (pack) => {
+    expect(pack.step.form.fields.length).toBeGreaterThan(0);
+    for (const field of pack.step.form.fields) {
+      expect(field.type).toBe("secret");
+      expect(field.persist?.name).toMatch(new RegExp(`^player-one-${pack.channel}-`));
+      expect(pack.secretKeys[field.id]).toBeTruthy();
+    }
+    expect(pack.consoleUrl).toMatch(/^https:/);
   });
 });

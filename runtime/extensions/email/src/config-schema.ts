@@ -30,21 +30,28 @@ export const SecretInputSchema = z.union([z.string(), SecretRefSchema, GatewaySe
 export const EmailConnectionRefSchema = z.object({
   source: z.literal("connection"),
   provider: z.literal("player-one"),
-  adapter: z.literal("microsoft-365"),
+  adapter: z.enum(["microsoft-365", "google-workspace"]),
   id: z.string().min(1).max(200),
 });
 
 // How the account signs in to IMAP and SMTP. `password` is the classic pair
 // (app password in the `pass` slots). `oauth2` signs in with XOAUTH2 using a
 // token from the named connection, and the `pass` slots are not used.
-export const EmailAuthConfigSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("password") }),
-  z.object({
-    mode: z.literal("oauth2"),
-    provider: z.literal("microsoft-365"),
-    connectionRef: EmailConnectionRefSchema,
-  }),
-]);
+export const EmailAuthConfigSchema = z
+  .discriminatedUnion("mode", [
+    z.object({ mode: z.literal("password") }),
+    z.object({
+      mode: z.literal("oauth2"),
+      provider: z.enum(["microsoft-365", "google-workspace"]),
+      connectionRef: EmailConnectionRefSchema,
+    }),
+  ])
+  .refine(
+    // The provider says how to sign in, and the reference which connection to sign in with: one
+    // provider's sign-in with another's connection is a config that can only fail.
+    (auth) => auth.mode !== "oauth2" || auth.provider === auth.connectionRef.adapter,
+    { message: "auth.provider must match the connection reference's adapter", path: ["provider"] },
+  );
 
 const RateBucketSchema = z.object({
   count: z.number().int().positive(),

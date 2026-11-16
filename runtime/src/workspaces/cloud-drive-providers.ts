@@ -15,6 +15,8 @@ export type CloudDriveProviderInfo = {
   setupSeed: string;
   /** Option name to its validator: the only keys a remote's `connectionOptions` may hold. */
   remoteOptions: Readonly<Record<string, (value: string) => boolean>>;
+  /** Options the backend always takes, not the person's to set. */
+  fixedOptions?: Readonly<Record<string, string>>;
 };
 
 const OPAQUE_ID = (value: string) => /^[A-Za-z0-9!._-]{1,200}$/u.test(value);
@@ -26,6 +28,7 @@ export const CLOUD_DRIVE_PROVIDERS: Readonly<Record<OAuthProvider, CloudDrivePro
     backend: "drive",
     setupSeed: "google-drive",
     remoteOptions: {},
+    fixedOptions: { scope: "drive" },
   },
   dropbox: {
     label: "Dropbox",

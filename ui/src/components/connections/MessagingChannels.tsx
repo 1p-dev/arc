@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AssistExplainButton } from "@/site-assist/AssistPrompt";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
-import PageShell from "@/components/PageShell";
-import PageHeader from "@/components/PageHeader";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import EmptyState from "@/components/EmptyState";
+import { patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
+import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
 import { canTestOperatorChannel } from "@/lib/operator-test-channels";
 import {
   AlertTriangle,
@@ -26,27 +24,6 @@ import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 // ---------------------------------------------------------------------------
 // channels.status payload shape (subset we use)
 // ---------------------------------------------------------------------------
-
-type ChannelAccount = {
-  accountId: string;
-  name?: string;
-  enabled?: boolean;
-  configured?: boolean;
-  linked?: boolean;
-  running?: boolean;
-  connected?: boolean;
-  healthState?: string;
-  lastError?: string | null;
-  /** Advice that is not an error: the account works, with less (Slack without agent names). */
-  notices?: string[];
-  lastInboundAt?: number | null;
-  lastOutboundAt?: number | null;
-  lastConnectedAt?: number | null;
-  reconnectAttempts?: number;
-  audience?: string;
-  audienceType?: string;
-  mode?: string;
-};
 
 /**
  * What `channels.inbound.get` reports for one account: the resolved
@@ -83,13 +60,16 @@ type StatusPayload = {
   channels?: Record<string, ChannelSummary>;
   channelAccounts?: Record<string, ChannelAccount[]>;
   channelDefaultAccountId?: Record<string, string>;
+  /** Which channels' plugins can log out; an older runtime leaves it out. */
+  channelCanDisconnect?: Record<string, boolean>;
+  /** Which channels pair, and so have requests and approved senders; an older runtime leaves it out. */
+  channelHasPairing?: Record<string, boolean>;
 };
 
 // ---------------------------------------------------------------------------
 // Connection status -- one bucket per visible state.
 // ---------------------------------------------------------------------------
 
-type Bucket = "connected" | "configured" | "error" | "unconfigured" | "off";
 
 /** Why a hard-gated channel is off, by its `channels.status` code. */
 const PLUGIN_GATE_TEXT: Record<string, string> = {
@@ -101,28 +81,6 @@ const PLUGIN_GATE_TEXT: Record<string, string> = {
 
 function setupPromptFor(label: string): string {
   return `Help me set up ${label}. Follow the secure channel configuration guidance, store credentials with a SecretRef, and tell me exactly which operator-only step I need to complete.`;
-}
-
-// Plugins put setup-state strings in `lastError` (e.g. WhatsApp reports
-// "not linked" until QR pairing). Treat those as "needs setup", not "error".
-const SETUP_STATE_RE = /^(not\s*(linked|paired|logged\s*in|configured)|no\s+(auth|credentials|token|session)|missing\s+(token|credentials|auth)|unconfigured|disconnected)\.?$/i;
-
-function isSetupStateMessage(msg: string | null | undefined): boolean {
-  return !!msg && SETUP_STATE_RE.test(msg.trim());
-}
-
-const ERROR_HEALTH_STATES = new Set([
-  "auth-failed",
-  "cooldown",
-  "error",
-  "failed",
-  "logged-out",
-  "plugin-error",
-  "reconnecting",
-]);
-
-function isErrorHealthState(healthState: string | null | undefined): boolean {
-  return !!healthState && ERROR_HEALTH_STATES.has(healthState.trim().toLowerCase());
 }
 
 /**
@@ -158,21 +116,6 @@ function listActiveFilters(filters: Record<string, unknown> | undefined): string
     }
   }
   return on.sort();
-}
-
-function bucketFor(account: ChannelAccount): Bucket {
-  // An explicit connection is authoritative even if the plugin still carries
-  // an older error. `running` alone only means the worker is alive: retry and
-  // cooldown workers must continue to show that the account needs attention.
-  if (account.connected) return "connected";
-  // Plugin explicitly tells us it's not set up (e.g. WhatsApp "not linked").
-  // This overrides `configured: true` -- the auth dir might exist on disk but
-  // the channel itself says there's no usable session.
-  if (isSetupStateMessage(account.lastError)) return "unconfigured";
-  if (account.lastError || isErrorHealthState(account.healthState)) return "error";
-  if (account.running || account.linked) return "connected";
-  if (account.configured) return "configured";
-  return "unconfigured";
 }
 
 const BUCKET_META: Record<
@@ -229,52 +172,52 @@ function relTime(ts: number | null | undefined): string | null {
 
 type ConfirmState = { channel: string; accountId: string } | null;
 
-const MESSAGING_ASSIST_DEF = defineAssist({
-  id: "manage-messaging",
-  title: "Messaging",
-  coverage: {
-    level: "partial",
-    notes:
-      "The assistant can read channel status and walk the operator through setup, but the final connect " +
-      "step (scanning a QR, completing a sign-in or supplying a secret) happens in the operator's browser " +
-      "or on their phone.",
-  },
-  summary:
-    "The Messaging page shows every registered messaging and email connection, each one's status, and " +
-    "secure assistant-led setup, refresh and disconnect controls. The assistant can report status and guide setup; the final " +
-    "credential or sign-in step is the operator's.",
-  skills: ["ui-messaging"],
-  panel: {
-    autoOpen: true,
-    title: "Messaging",
-    placeholder: "Ask about your messaging channels…",
-    greeting: "I can tell you which apps you're connected on and help you set up a new one.",
-  },
-  prompts: [
-    {
-      id: "channel-status",
-      label: "Which channels are connected?",
-      prompt:
-        "Tell me which messaging channels are connected and working, and whether any need attention or " +
-        "reconnecting.",
-    },
-    {
-      id: "connect-channel",
-      label: "Connect a new channel",
-      mode: "draft",
-      prompt:
-        "Help me connect a new messaging channel. Tell me which apps I can use and walk me through " +
-        "setting one up.",
-    },
-  ],
-});
-
 /** A Set up or Repair click on its way to the assistant: switching the
  *  channel on first, or waiting for the panel to take the prompt. */
 type Handover = { phase: "enabling" | "handing"; prompt: string };
 
-export default function Messaging() {
-  useAssistDefinition(MESSAGING_ASSIST_DEF, "page");
+export type MessagingChannelsProps = {
+  /** Token apps the Connections page connects itself, by channel id. */
+  tokenForms?: readonly string[];
+  onTokenConnect?: (channel: string, label: string, enablePatch?: Record<string, unknown>) => void;
+  /**
+   * What the page shows under a set-up channel that pairs, such as who is waiting to message it. A
+   * channel with no pairing has none, and is not asked.
+   */
+  renderChannelExtras?: (channel: string) => ReactNode;
+  /**
+   * Drawn inside a pairing channel's card once it is opened, after its accounts: details, not calls
+   * to act. It is given the channel's accounts, since who may message a bot is kept per account.
+   */
+  renderChannelDetails?: (channel: string, accounts: ReadonlyArray<{ accountId: string; name?: string }>) => ReactNode;
+  /** The page's search, applied to the channels' names. */
+  query?: string;
+};
+
+/**
+ * The Alerts target field an approved sender's id fills, per channel: a
+ * direct message to someone goes to their own id on these. WhatsApp is left
+ * out because its target is a JID, not the id the allow list keeps.
+ */
+const ALERT_TARGET_FIELD: Record<string, string> = {
+  telegram: "chat_id",
+  slack: "user_id",
+  discord: "user_id",
+  signal: "to",
+  line: "user_id",
+};
+
+/**
+ * Every messaging and email app the assistant can use, with live status, set up, repair, test,
+ * inbound routing and disconnect: the Messaging page's list, as a section of the Connections page.
+ */
+export function MessagingChannels({
+  tokenForms = [],
+  onTokenConnect,
+  renderChannelExtras,
+  renderChannelDetails,
+  query = "",
+}: MessagingChannelsProps = {}) {
   const gw = useGateway();
   const { openWithPrompt, pendingPrompt } = useSiteAssist();
   const [handover, setHandover] = useState<Record<string, Handover>>({});
@@ -322,25 +265,72 @@ export default function Messaging() {
    */
   const testChannel = useCallback(async (channel: string) => {
     const channelLabel = status?.channelLabels?.[channel] ?? channel;
-    setTesting((t) => ({ ...t, [channel]: true }));
-    const res = await gw.request("operator.testChannel", { channel });
-    setTesting((t) => { const n = { ...t }; delete n[channel]; return n; });
+    const run = async (): Promise<void> => {
+      setTesting((t) => ({ ...t, [channel]: true }));
+      const res = await gw.request("operator.testChannel", { channel });
+      setTesting((t) => { const n = { ...t }; delete n[channel]; return n; });
 
-    const payload = (res.payload ?? {}) as {
-      ok?: boolean;
-      error?: string;
-      failed?: Array<{ channel: string; error: string }>;
+      const payload = (res.payload ?? {}) as {
+        ok?: boolean;
+        error?: string;
+        failed?: Array<{ channel: string; error: string }>;
+      };
+      if (res.ok && payload.ok) {
+        toast.success(`${channelLabel}: test message sent`);
+        return;
+      }
+      const reason =
+        payload.error
+        ?? payload.failed?.[0]?.error
+        ?? (res.error as { message?: string } | undefined)?.message
+        ?? "send_failed";
+      if (reason === "no_target_configured") {
+        await offerAlertTarget();
+        return;
+      }
+      toast.error(`${channelLabel}: ${reason}`);
     };
-    if (res.ok && payload.ok) {
-      toast.success(`${channelLabel}: test message sent`);
-      return;
-    }
-    const reason =
-      payload.error
-      ?? payload.failed?.[0]?.error
-      ?? (res.error as { message?: string } | undefined)?.message
-      ?? "send_failed";
-    toast.error(`${channelLabel}: ${reason}`);
+
+    /**
+     * The test is a sample alert, and nobody gets this channel's alerts yet.
+     * A raw "no_target_configured" told the operator nothing. When exactly one
+     * person is approved to message the channel, that is almost always the
+     * operator, so offer them as the target in one click; otherwise point at
+     * the Alerts page, where targets are chosen.
+     */
+    const offerAlertTarget = async (): Promise<void> => {
+      const field = ALERT_TARGET_FIELD[channel];
+      const allowed = field ? await gw.request("channel.allow.list", { channel }) : null;
+      const entries = ((allowed?.ok ? allowed.payload : null) as { entries?: Array<{ id: string; label?: string }> } | null)?.entries ?? [];
+      const title = `${channelLabel}: nobody gets alerts here yet`;
+      if (field && entries.length === 1) {
+        const who = entries[0];
+        const name = who.label ?? who.id;
+        toast.message(title, {
+          description: `Test sends a sample alert. Send ${channelLabel} alerts to ${name}?`,
+          action: {
+            label: `Send to ${name}`,
+            onClick: () => void (async () => {
+              const saved = await gw.request("operator.setConfig", {
+                channels: { [channel]: [{ [field]: who.id, ...(who.label ? { label: who.label } : {}) }] },
+              });
+              if (!saved.ok) {
+                toast.error(`${channelLabel}: ${(saved.error as { message?: string } | undefined)?.message ?? "could not save the alert target"}`);
+                return;
+              }
+              await run();
+            })(),
+          },
+        });
+        return;
+      }
+      toast.message(title, {
+        description: "Test sends a sample alert. Choose who gets them on the Alerts page.",
+        action: { label: "Open Alerts", onClick: () => window.location.assign("/admin/alerts") },
+      });
+    };
+
+    await run();
   }, [gw, status]);
 
   /**
@@ -363,17 +353,12 @@ export default function Messaging() {
    * silently lost. Answers the refusal's message, or null once written.
    */
   const writeConfigPatch = useCallback(async (patch: Record<string, unknown>): Promise<string | null> => {
-    const current = await gw.request("config.get", {});
-    const hash = (current.payload as { hash?: string } | undefined)?.hash;
-    const params: Record<string, unknown> = {
-      raw: JSON.stringify(patch),
-      acknowledged_skills_loaded: true,
-    };
-    if (hash) params.baseHash = hash;
-    const res = await gw.request("config.patch", params);
-    if (res.ok) return null;
-    const errPayload = (res.payload ?? {}) as { error?: string; message?: string };
-    return errPayload.message ?? errPayload.error ?? "Couldn't save.";
+    try {
+      await patchConfig(gw, patch);
+      return null;
+    } catch (refusal) {
+      return refusal instanceof Error ? refusal.message : "Couldn't save.";
+    }
   }, [gw]);
 
   /** Write `inbound.unclaimed` for one account. */
@@ -512,9 +497,10 @@ export default function Messaging() {
       if ((status.channels ?? {})[id] === undefined) return false;
       const norm = id.toLowerCase();
       if (norm === "imessage") return false;
-      return true;
+      const wanted = query.trim().toLowerCase();
+      return !wanted || (status.channelLabels?.[id] ?? id).toLowerCase().includes(wanted);
     });
-  }, [status]);
+  }, [query, status]);
 
   const totals = useMemo(() => {
     if (!status) return { connected: 0, accounts: 0, channels: 0 };
@@ -529,19 +515,13 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell>
-      <div className="space-y-6">
-        <PageHeader
-          icon={MessageCircle}
-          title="Messaging"
-          titleAction={(
-            <AssistExplainButton
-              prompt="Explain Messaging: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
-              title="Help with messaging"
-            />
-          )}
-          description="Connections to messaging platforms your agents can use. Choose any available channel to start secure setup with the site assistant."
-          actions={(
+    <section className="space-y-3" aria-labelledby="messaging-apps-heading">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <h2 id="messaging-apps-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Messaging apps
+          </h2>
+          <div className="ml-auto">
             <button
               onClick={() => void fetchStatus({ probe: true })}
               disabled={refreshing || loading}
@@ -551,10 +531,10 @@ export default function Messaging() {
               {refreshing
                 ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-              {refreshing ? "Checking…" : "Refresh"}
+              {refreshing ? "Checking…" : "Re-check"}
             </button>
-          )}
-        />
+          </div>
+        </div>
 
         {/* Top-level error */}
         {error && (
@@ -697,6 +677,15 @@ export default function Messaging() {
                           className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "" : "-rotate-90"}`}
                         />
                       </button>
+                      {canSetUp && onTokenConnect && tokenForms.includes(id) && (
+                        <button
+                          type="button"
+                          onClick={() => onTokenConnect(id, label, enablePatch)}
+                          className="mr-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                        >
+                          Connect<span className="sr-only"> {label}</span>
+                        </button>
+                      )}
                       {canSetUp && (
                         <button
                           type="button"
@@ -744,6 +733,10 @@ export default function Messaging() {
                         </button>
                       )}
                     </div>
+
+                    {enabled && renderChannelExtras && status?.channelHasPairing?.[id] !== false && (
+                      <div className="space-y-2 px-4 pb-3 empty:hidden">{renderChannelExtras(id)}</div>
+                    )}
 
                     {isOpen && accounts.length > 0 && (
                       <div id={`channel-panel-${id}`} className="border-t border-border/50 divide-y divide-border/50">
@@ -835,7 +828,17 @@ export default function Messaging() {
                                   )}
                                 </div>
                               </div>
-                              {accBucket !== "unconfigured" && (
+                              {accBucket !== "unconfigured" && status?.channelCanDisconnect?.[id] === false && (
+                                <button
+                                  onClick={() => openWithPrompt(`Help me disconnect the ${label} account ${acc.name || acc.accountId}. Follow the secure channel configuration guidance.`, { mode: "send" })}
+                                  className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                                  title="This app has no one-click disconnect, so the assistant removes it with you"
+                                >
+                                  <MessageCircleQuestion className="w-3 h-3" aria-hidden="true" />
+                                  Disconnect with assistant
+                                </button>
+                              )}
+                              {accBucket !== "unconfigured" && status?.channelCanDisconnect?.[id] !== false && (
                                 <button
                                   onClick={() => setConfirm({ channel: id, accountId: acc.accountId })}
                                   disabled={isBusy}
@@ -852,6 +855,14 @@ export default function Messaging() {
                             </div>
                           );
                         })}
+                        {enabled && renderChannelDetails && status?.channelHasPairing?.[id] !== false && (
+                          <div className="px-4 py-3 empty:hidden">
+                            {renderChannelDetails(
+                              id,
+                              accounts.map((acc) => ({ accountId: acc.accountId, name: acc.name ?? undefined })),
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -890,7 +901,7 @@ export default function Messaging() {
           onConfirm={() => void disconnect(confirm.channel, confirm.accountId)}
         />
       )}
-    </PageShell>
+    </section>
   );
 }
 

@@ -289,7 +289,15 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         provider,
         projectId,
         ...(connectionId ? { connectionId } : {}),
+        onPage: true,
       });
+      if (result.status === "connect_on_page") {
+        setDriveAccounts(null);
+        setOpen(false);
+        const back = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+        navigate(`/admin/connections?connect=${encodeURIComponent(result.adapter)}&back=${back}`);
+        return;
+      }
       if (result.status === "choose_account") {
         setDriveAccounts({ provider, accounts: result.accounts });
         return;

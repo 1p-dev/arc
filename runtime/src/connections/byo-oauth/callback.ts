@@ -223,7 +223,7 @@ export async function handleOAuthCallback(
   const notCompletedPage = page(
     200,
     "Connection not completed",
-    `Return to Player One and restart ${label} setup from the chat.`,
+    `Return to Player One and connect ${label} again, on the Connections page or in the chat.`,
   );
   if (existing.status === "complete") {
     await deliverStatus(context, existing, "connected");
@@ -235,7 +235,11 @@ export async function handleOAuthCallback(
   }
   if (existing.expiresAt <= now) {
     await finishIntent(context, existing, service, "expired", { errorCode: "expired" });
-    return page(200, "Connection link expired", `Return to Player One and restart ${label} setup from the chat.`);
+    return page(
+      200,
+      "Connection link expired",
+      `Return to Player One and connect ${label} again, on the Connections page or in the chat.`,
+    );
   }
   const intent = deps.store.claim(descriptor.id, state, now, PROCESSING_LEASE_MS);
   if (!intent) {
@@ -282,6 +286,14 @@ export async function handleOAuthCallback(
     const errorCode = safeErrorCode(error);
     deps.logger?.warn(`[connections:${descriptor.id}] OAuth callback failed: ${errorCode}`);
     await finishIntent(context, intent, service, "failed", { errorCode });
+    if (errorCode === "missing_scopes") {
+      // The one failure the person fixes in the provider's console, so the page says what to do there.
+      return page(
+        200,
+        "Permissions missing",
+        `Your ${label} app did not grant every permission Player One needs: ${descriptor.requiredScopes.join(", ")}. Turn them on in the app's settings and save them, then connect ${label} again.`,
+      );
+    }
     return notCompletedPage;
   }
 }

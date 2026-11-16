@@ -38,16 +38,7 @@ const REMOTE = {
 
 function runtimeStub() {
   return {
-    googleWorkspaceDriveCredentials: vi.fn(async () => ({
-      connectionId: "vault-item-1",
-      accountEmail: "drive@example.com",
-      clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
-      clientSecret: "client-secret", // secret-scan-ok: fixture
-      refreshToken: "refresh-token", // secret-scan-ok: fixture
-      accessToken: "access-token", // secret-scan-ok: fixture
-      accessTokenExpiresAt: Date.now() + 3_600_000,
-    })),
-    cloudDriveAccessToken: vi.fn(),
+    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: Date.now() + 3_600_000 })), // secret-scan-ok: fixture
   };
 }
 
@@ -87,7 +78,8 @@ describe("the connections runtime store is one across the plugin loader's second
 
     const resolved = await resolveConnectionRemoteFs(REMOTE, "Folder A");
 
-    expect(runtime.googleWorkspaceDriveCredentials).toHaveBeenCalledWith({
+    expect(runtime.cloudDriveAccessToken).toHaveBeenCalledWith({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       caller: {
         sessionKey: buildCloudDriveSetupSessionKey("gdrive", "project-a"),
@@ -105,7 +97,7 @@ describe("the connections runtime store is one across the plugin loader's second
 
     const resolved = await pluginGraphBridge.resolveConnectionRemoteFs(REMOTE, "Folder B");
 
-    expect(runtime.googleWorkspaceDriveCredentials).toHaveBeenCalledTimes(1);
+    expect(runtime.cloudDriveAccessToken).toHaveBeenCalledTimes(1);
     expect(resolved.fs).toMatch(/^:drive,.*:Folder B$/u);
   });
 

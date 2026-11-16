@@ -49,7 +49,7 @@ describe("admin search: the words people type", () => {
   it('"account" finds every account page, Accounts first', () => {
     const found = routes("account");
     expect(found[0]).toBe("/admin/accounts");
-    expect(found).toEqual(expect.arrayContaining(["/admin/user", "/admin/mcp", "/admin/channels"]));
+    expect(found).toEqual(expect.arrayContaining(["/admin/user", "/admin/mcp", "/admin/connections"]));
   });
 
   it('"machine" finds the machine and its host: Installation, Resources and Runtime', () => {

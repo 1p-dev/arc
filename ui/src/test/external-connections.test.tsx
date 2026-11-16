@@ -1,0 +1,570 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  firstProblem,
+  givesLine,
+  optionsFrom,
+  safeIcon,
+  safeLink,
+  type ConnectionManifest,
+  type ConnectionStep,
+} from "@/components/connections/connection-model";
+import ExternalConnections from "@/pages/ExternalConnections";
+
+const request = vi.fn();
+const captureVaultMaterial = vi.fn();
+const openWithPrompt = vi.fn();
+
+// One client for the page's life, as the app has: a new one each render would reload it for ever.
+const gateway = { request, httpBaseUrl: "http://runtime.test", token: "operator-token" }; // secret-scan-ok: a test fixture
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gateway,
+}));
+vi.mock("@/gateway/vaultApi", () => ({
+  captureVaultMaterial: (...args: unknown[]) => captureVaultMaterial(...args),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt }),
+}));
+
+const dropbox: ConnectionManifest = {
+  id: "dropbox",
+  label: "Dropbox",
+  description: "Sync folders.",
+  presentation: { group: "storage", gives: ["storage"], termsUrl: "https://dropbox.test/terms", iconUrl: "javascript:alert(1)" },
+  setup: {
+    steps: [
+      {
+        id: "options",
+        stage: "options",
+        form: {
+          title: "Connect Dropbox",
+          fields: [{ type: "text", id: "clientId", label: "App key", required: true }],
+        },
+      },
+      {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Add the app secret",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "credentialRef",
+              label: "App secret",
+              required: true,
+              persist: { name: "dropbox-app", kind: "credential-bundle", tags: ["dropbox"] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+};
+
+function answers(overrides: Record<string, unknown> = {}) {
+  const table: Record<string, unknown> = {
+    "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, ownerAgentId: "dev" },
+    "connections.list": { connections: [] },
+    "channels.status": {
+      channelOrder: ["telegram"],
+      channelLabels: { telegram: "Telegram" },
+      channels: { telegram: {} },
+      channelAccounts: { telegram: [{ accountId: "a", connected: true }] },
+    },
+    "connections.requirements": {
+      callbackUrl: "https://me.test/oauth/dropbox/callback",
+      consoleUrl: "https://dropbox.test/apps",
+      notes: ["Create a Scoped access app."],
+      permissions: ["files.content.read"],
+    },
+    "connections.start": { connectionId: "state-1", authorizationUrl: "https://dropbox.test/authorize?x=1" },
+    "connections.status": { status: "pending" },
+    "connections.disconnect": { ok: true },
+    "channel.pair.list": { requests: [] },
+    "channel.pair.approve": { ok: true },
+    "channel.allow.list": { entries: [] },
+    "channel.allow.remove": { removed: true },
+    ...overrides,
+  };
+  answered = async (method: string) =>
+    table[method] instanceof Error
+      ? { ok: false, error: { message: (table[method] as Error).message } }
+      : { ok: true, payload: table[method] };
+  request.mockImplementation(async (method: string) => await answered(method));
+}
+
+/** The current table's answer to a method, for a test that answers a few methods of its own. */
+let answered: (method: string) => Promise<unknown> = async () => ({ ok: true, payload: undefined });
+
+/** A messaging app's card in the section, found by the panel its header controls. */
+const channelCard = async (id: string) => {
+  await waitFor(() => expect(document.querySelector(`[aria-controls="channel-panel-${id}"]`)).not.toBeNull());
+  return document.querySelector(`[aria-controls="channel-panel-${id}"]`)!.closest("div.rounded-lg") as HTMLElement;
+};
+
+const Where = () => <div data-testid="where">{useLocation().pathname}</div>;
+
+const page = (path = "/admin/connections") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <ExternalConnections />
+    </MemoryRouter>,
+  );
+
+describe("the Connections page", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    answers();
+  });
+
+  it("draws each row from the catalogue, the messaging apps in their own section, and phone lines", async () => {
+    page();
+    expect(await screen.findByText("Dropbox")).toBeInTheDocument();
+    expect(screen.getByText(/Files/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "https://dropbox.test/terms");
+    expect(await channelCard("telegram")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    const phones = screen.getByText("Phone lines").closest("li") as HTMLElement;
+    expect(within(phones).getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/admin/phone-lines");
+  });
+
+  it("does not draw a mark from an address that is not an image", async () => {
+    const { container } = page();
+    await screen.findByText("Dropbox");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("runs the steps: asks, shows what to set up, saves the secret through capture only, and sends to sign-in", async () => {
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(await within(dialog).findByText("App key is needed.")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "key-1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+
+    expect(await within(dialog).findByText("https://me.test/oauth/dropbox/callback")).toBeInTheDocument();
+    expect(within(dialog).getByText("Create a Scoped access app.")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("App secret"), { target: { value: "s3cret" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+
+    const link = await within(dialog).findByRole("link", { name: /Continue with Dropbox/ });
+    expect(link).toHaveAttribute("href", "https://dropbox.test/authorize?x=1");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+
+    expect(captureVaultMaterial).toHaveBeenCalledWith(
+      "http://runtime.test",
+      "operator-token",
+      "s3cret",
+      expect.objectContaining({
+        operation: "user-prompt",
+        // The installation's default agent, as the catalogue names it, never a literal main.
+        agentId: "dev",
+        persist: expect.objectContaining({ name: "dropbox-app", kind: "credential-bundle" }),
+      }),
+    );
+    expect(request).toHaveBeenCalledWith("connections.start", {
+      adapter: "dropbox",
+      credentialItemId: "item-1",
+      options: { clientId: "key-1" },
+    });
+    // The secret went to Vault and nowhere else.
+    expect(JSON.stringify(request.mock.calls)).not.toContain("s3cret");
+  });
+
+  it("says which permissions the app did not grant, when a sign-in comes back short", async () => {
+    answers({ "connections.status": { status: "failed", errorCode: "missing_scopes" } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(
+      await within(dialog).findByText(/did not grant every permission it needs: files\.content\.read/, {}, { timeout: 6000 }),
+    ).toBeInTheDocument();
+  }, 15000);
+
+  it("saves a secret under the name the catalogue gives", async () => {
+    const named: ConnectionManifest = {
+      ...dropbox,
+      setup: {
+        steps: dropbox.setup.steps.map((step) => ({
+          ...step,
+          form: {
+            ...step.form,
+            fields: step.form.fields.map((field) =>
+              field.persist ? { ...field, persist: { ...field.persist, name: "dropbox-app-abc" } } : field,
+            ),
+          },
+        })),
+      },
+    };
+    answers({ "connections.catalogue": { adapters: [named], signIn: { ready: true } } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-2" } } });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    await waitFor(() => expect(captureVaultMaterial).toHaveBeenCalled());
+    const intent = captureVaultMaterial.mock.calls[0][3] as { persist: { name: string } };
+    expect(intent.persist.name).toBe("dropbox-app-abc");
+  });
+
+  it("reconnects with the stored app, asking nothing when the server needs nothing", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("link", { name: /Continue with Dropbox/ })).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith("connections.start", { adapter: "dropbox", credentialItemId: "c1", options: {} });
+    expect(captureVaultMaterial).not.toHaveBeenCalled();
+  });
+
+  it("asks its questions on reconnect when the server refuses without them, and never asks the secret", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, enabled: true, gives: ["storage"] }],
+      },
+      "connections.start": new Error("services are required"),
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByLabelText("App key")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("App secret")).toBeNull();
+  });
+
+  it("says plainly why signing in is off, and keeps Connect off, with no public address", async () => {
+    answers({ "connections.catalogue": { adapters: [dropbox], signIn: { ready: false, reason: "no url" } } });
+    page();
+    expect(await screen.findByText("Signing in needs a public https address")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeDisabled();
+    expect(screen.queryByText("no url")).toBeNull();
+  });
+
+  it("confirms a disconnect, sends the connection's own id, and reads the list again", async () => {
+    answers({
+      "connections.list": {
+        connections: [{ adapter: "dropbox", label: "Dropbox", connectionRef: { id: "c1" }, accountEmail: "me@example.com", enabled: true, gives: ["storage"] }],
+      },
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(request).not.toHaveBeenCalledWith("connections.disconnect", expect.anything());
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("connections.disconnect", { adapter: "dropbox", itemId: "c1" }),
+    );
+  });
+
+  it("still shows messaging apps when the connection service is down, with the reason", async () => {
+    answers({ "connections.catalogue": new Error("The connection service is not running.") });
+    page();
+    expect(await channelCard("telegram")).toBeInTheDocument();
+    expect(screen.getByText("The connection service is not running.")).toBeInTheDocument();
+  });
+
+  it("opens a provider's steps from an agent's Connect card link", async () => {
+    page("/admin/connections?connect=dropbox");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("App key")).toBeInTheDocument();
+  });
+
+  it("comes back to where it was sent from, once connected, and never to another site", async () => {
+    answers({ "connections.status": { status: "complete", accountEmail: "me@example.com" } });
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+    const steps = async () => {
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+      fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+      fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }, { timeout: 6000 }));
+    };
+    const first = render(
+      <MemoryRouter initialEntries={["/admin/connections?connect=dropbox&back=%2Fworkspaces%2Fw1"]}>
+        <ExternalConnections />
+        <Where />
+      </MemoryRouter>,
+    );
+    await steps();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/workspaces/w1"));
+    first.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/admin/connections?connect=dropbox&back=%2F%2Fevil.example"]}>
+        <ExternalConnections />
+        <Where />
+      </MemoryRouter>,
+    );
+    await steps();
+    expect(screen.getByTestId("where")).toHaveTextContent("/admin/connections");
+  }, 20000);
+
+  it("does not open steps from a link to a provider it does not know, or with no way to sign in", async () => {
+    page("/admin/connections?connect=nothing-like-this");
+    await screen.findByText("Dropbox");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("connects a token app in the page: the token to Vault, only its reference to config", async () => {
+    const form = {
+      channel: "telegram",
+      consoleUrl: "https://t.me/BotFather",
+      notes: ["Message @BotFather."],
+      secretKeys: { botToken: "botToken" },
+      config: { enabled: true },
+      step: {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Connect Telegram",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-9" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: { telegram: {} },
+        channelAccounts: { telegram: [] },
+      },
+      "config.get": { hash: "h1" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Message @BotFather.")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    expect(captureVaultMaterial).toHaveBeenCalledWith(
+      "http://runtime.test",
+      "operator-token",
+      "123:abc",
+      expect.objectContaining({ operation: "user-prompt", agentId: "main" }),
+    );
+    const patched = request.mock.calls.find(([method]) => method === "config.patch")?.[1] as { raw: string; baseHash: string };
+    expect(JSON.parse(patched.raw)).toEqual({ channels: { telegram: { enabled: true, botToken: ref } } });
+    expect(patched.baseHash).toBe("h1");
+    expect(JSON.stringify(request.mock.calls)).not.toContain("123:abc");
+  });
+
+  it("switches an app on and gives it its tokens in one write, since switching it on restarts the gateway", async () => {
+    const form = {
+      channel: "telegram",
+      secretKeys: { botToken: "botToken" },
+      config: { dmPolicy: "pairing" },
+      step: {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Connect Telegram",
+          submitLabel: "Save and connect",
+          fields: [
+            {
+              type: "secret",
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-9" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: {
+          telegram: {
+            available: false,
+            disabledReason: "disabled_in_config",
+            enablePatch: { channels: { telegram: { enabled: true } } },
+          },
+        },
+        channelAccounts: { telegram: [] },
+      },
+      "config.get": { hash: "h1" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    const patches = request.mock.calls.filter(([method]) => method === "config.patch");
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse((patches[0]?.[1] as { raw: string }).raw)).toEqual({
+      channels: { telegram: { enabled: true, dmPolicy: "pairing", botToken: ref } },
+    });
+  });
+
+  it("shows who is waiting to message a connected app, and approves them with one press", async () => {
+    answers({
+      "channel.pair.list": { requests: [{ id: "4242", code: "AB12CD", label: "@branko", createdAt: "2026-11-09" }] },
+    });
+    page();
+    const row = await channelCard("telegram");
+    expect(await within(row).findByText("@branko")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: /Approve/ }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.pair.approve", { channel: "telegram", code: "AB12CD" }),
+    );
+  });
+
+  it("shows who may message a connected app once its card is opened, by name or by id, and removes one with one press", async () => {
+    answers({ "channel.allow.list": { entries: [{ id: "111", label: "@branko" }, { id: "222" }] } });
+    page();
+    const row = await channelCard("telegram");
+    // A detail, not a call to act: closed, the card does not show it.
+    expect(within(row).queryByText("Who can message it")).toBeNull();
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    expect(await within(row).findByText("@branko")).toBeInTheDocument();
+    expect(within(row).getByText("222")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Remove @branko" }));
+    // The account's own list: pairing approved them for the account they wrote to.
+    expect(request).toHaveBeenCalledWith("channel.allow.list", { channel: "telegram", accountId: "a" });
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "111", accountId: "a" }),
+    );
+  });
+
+  it("keeps each bot account's senders apart, so one approved on a second bot shows and can be removed", async () => {
+    answers({
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: { telegram: {} },
+        channelAccounts: {
+          telegram: [
+            { accountId: "default", name: "Main bot", connected: true },
+            { accountId: "support", name: "Support bot", connected: true },
+          ],
+        },
+      },
+    });
+    request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "channel.allow.list") {
+        const entries = params.accountId === "support" ? [{ id: "999", label: "@customer" }] : [{ id: "111", label: "@branko" }];
+        return { ok: true, payload: { entries } };
+      }
+      if (method === "channel.allow.remove") return { ok: true, payload: { removed: true } };
+      return (await answered(method)) as never;
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    expect(await within(row).findByText("Who can message Support bot")).toBeInTheDocument();
+    expect(within(row).getByText("Who can message Main bot")).toBeInTheDocument();
+    fireEvent.click(await within(row).findByRole("button", { name: "Remove @customer" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "999", accountId: "support" }),
+    );
+  });
+
+  it("asks nothing about pairing of an app that has none, such as email", async () => {
+    answers({
+      "channels.status": {
+        channelOrder: ["telegram", "email"],
+        channelLabels: { telegram: "Telegram", email: "Email" },
+        channels: { telegram: {}, email: {} },
+        channelAccounts: {
+          telegram: [{ accountId: "a", connected: true }],
+          email: [{ accountId: "inbox", connected: true }],
+        },
+        channelHasPairing: { telegram: true, email: false },
+      },
+    });
+    page();
+    await channelCard("email");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-email"]') as HTMLElement);
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    await waitFor(() => expect(request).toHaveBeenCalledWith("channel.allow.list", { channel: "telegram", accountId: "a" }));
+    const asked = request.mock.calls.filter(([method]) => String(method).startsWith("channel.pair") || String(method).startsWith("channel.allow"));
+    expect(asked.some(([, params]) => (params as { channel?: string }).channel === "email")).toBe(false);
+  });
+
+  it("hands a person to the assistant from a row", async () => {
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask the assistant" }));
+    expect(openWithPrompt).toHaveBeenCalledWith(expect.stringContaining("Dropbox"), { mode: "send" });
+  });
+});
+
+describe("the page's rules", () => {
+  const step: ConnectionStep = {
+    id: "s",
+    stage: "options",
+    form: {
+      title: "t",
+      fields: [
+        { type: "multi-choice", id: "services", label: "Services", required: true },
+        { type: "secret", id: "secret", label: "Secret" },
+      ],
+    },
+  };
+
+  it("names the first thing missing", () => {
+    expect(firstProblem(step, { services: [] })).toBe("Choose at least one: Services.");
+    expect(firstProblem(step, { services: ["mail"] })).toBeNull();
+  });
+
+  it("never puts a secret among the options", () => {
+    expect(optionsFrom([step], { services: ["mail"], secret: "s3cret" })).toEqual({ services: ["mail"] });
+  });
+
+  it("says what a provider gives in words", () => {
+    expect(givesLine(["email"])).toBe("Email");
+    expect(givesLine(["email", "storage", "calendar"])).toBe("Email, files and calendar");
+  });
+
+  it("only trusts https links, and images for marks", () => {
+    expect(safeLink("https://a.test/x")).toBe("https://a.test/x");
+    expect(safeLink("javascript:alert(1)")).toBeNull();
+    expect(safeLink("http://a.test")).toBeNull();
+    expect(safeIcon("data:image/svg+xml,x")).toBe("data:image/svg+xml,x");
+    expect(safeIcon("data:text/html,x")).toBeNull();
+  });
+
+});

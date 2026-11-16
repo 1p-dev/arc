@@ -1,0 +1,284 @@
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { useGateway } from "@/gateway/hooks";
+import { captureVaultMaterial } from "@/gateway/vaultApi";
+import {
+  canDrawSteps,
+  firstProblem,
+  initialValues,
+  optionsFrom,
+  safeLink,
+  textList,
+  type ConnectionManifest,
+  type FieldValues,
+  type Requirements,
+} from "./connection-model";
+import { CredentialsStep } from "./connect/CredentialsStep";
+import { OptionsStep } from "./connect/OptionsStep";
+import { Connected, SignIn } from "./connect/SignInOutcome";
+import { BrandButton, BrandMark, Progress } from "./connect/brand";
+import { brandOf } from "./connect/brand-model";
+
+const POLL_MS = 2500;
+
+/** The states a sign-in does not come back from, in words for the person. */
+const STATUS_WORDS: Record<string, string> = {
+  failed: "The sign-in did not finish. Start it again, or ask the assistant to look at what went wrong.",
+  expired: "The sign-in took too long and ran out. Start it again.",
+  not_found: "This sign-in is no longer known here. Start it again.",
+};
+
+type Phase =
+  | { kind: "form"; index: number }
+  | { kind: "sign-in"; connectionId: string; authorizationUrl: string }
+  | { kind: "done"; accountEmail?: string };
+
+/**
+ * One connection, step by step, drawn from what the server says it needs and
+ * dressed in the provider's own mark and colour. `reconnect` names a connection
+ * already held: its stored app is used again, so it asks no secret.
+ */
+export function ConnectDialog({
+  manifest,
+  ownerAgentId,
+  reconnect,
+  onClose,
+  onConnected,
+  onAskAssistant,
+}: {
+  manifest: ConnectionManifest;
+  /** The agent the secret is saved for: this installation's default agent, from the catalogue. */
+  ownerAgentId: string;
+  reconnect?: { itemId: string };
+  onClose: () => void;
+  onConnected: () => void;
+  onAskAssistant: () => void;
+}) {
+  const gw = useGateway();
+  const brand = useMemo(() => brandOf(manifest), [manifest]);
+  const steps = useMemo(
+    () => manifest.setup.steps.filter((step) => !reconnect || step.stage !== "credentials"),
+    [manifest, reconnect],
+  );
+  const drawable = canDrawSteps(steps);
+  const [phase, setPhase] = useState<Phase>({ kind: "form", index: 0 });
+  const [values, setValues] = useState<FieldValues>(() => initialValues(steps));
+  const [requirements, setRequirements] = useState<Requirements | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(Boolean(reconnect));
+  const triedReconnect = useRef(false);
+
+  const begin = async (credentialItemId: string, options: Record<string, unknown>) => {
+    const res = await gw.request("connections.start", { adapter: manifest.id, credentialItemId, options });
+    if (!res.ok) throw new Error(res.error?.message ?? "The connection could not start.");
+    const started = res.payload as { connectionId?: unknown; authorizationUrl?: unknown };
+    const authorizationUrl = safeLink(started.authorizationUrl);
+    if (!authorizationUrl || typeof started.connectionId !== "string") {
+      throw new Error("The server did not give a sign-in address.");
+    }
+    setPhase({ kind: "sign-in", connectionId: started.connectionId, authorizationUrl });
+  };
+
+  // A reconnect first asks nothing: most providers keep all they need in the stored
+  // connection. Those that want answers again refuse, and their questions then show.
+  useEffect(() => {
+    if (!reconnect || triedReconnect.current) return;
+    triedReconnect.current = true;
+    void begin(reconnect.itemId, {})
+      .catch((failure: unknown) => {
+        // With no questions to fall back on, the refusal is all there is to say.
+        if (steps.length === 0) setError(failure instanceof Error ? failure.message : "That did not work.");
+      })
+      .finally(() => setPreparing(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on open
+  }, [reconnect]);
+
+  // While the person is with the provider, watch for the answer. The provider's
+  // own page says when it is done; this page only has to notice.
+  useEffect(() => {
+    if (phase.kind !== "sign-in") return;
+    let stopped = false;
+    const check = async () => {
+      const res = await gw.request("connections.status", { adapter: manifest.id, connectionId: phase.connectionId });
+      if (stopped || !res.ok) return;
+      const status = res.payload as { status?: string; accountEmail?: string; errorCode?: string };
+      if (status.status === "complete") {
+        setPhase({ kind: "done", accountEmail: status.accountEmail });
+        onConnected();
+      } else if (status.status && STATUS_WORDS[status.status]) {
+        const asked = textList(requirements?.permissions);
+        setError(
+          status.errorCode === "missing_scopes"
+            ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
+            : STATUS_WORDS[status.status],
+        );
+        setPhase({ kind: "form", index: 0 });
+      }
+    };
+    const timer = window.setInterval(() => void check(), POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [gw, manifest.id, onConnected, phase, requirements]);
+
+  const step = phase.kind === "form" ? steps[phase.index] : undefined;
+
+  const submit = async () => {
+    if (!step || phase.kind !== "form") return;
+    const problem = firstProblem(step, values);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const options = optionsFrom(steps.slice(0, phase.index + 1), values);
+      if (reconnect && phase.index === steps.length - 1) {
+        await begin(reconnect.itemId, options);
+      } else if (step.stage === "options") {
+        const res = await gw.request("connections.requirements", { adapter: manifest.id, options });
+        if (!res.ok) throw new Error(res.error?.message ?? "These answers could not be used.");
+        setRequirements(res.payload as Requirements);
+        setPhase({ kind: "form", index: phase.index + 1 });
+      } else {
+        const held = step.form.fields.find((field) => field.type === "secret");
+        const value = held ? values[held.id] : undefined;
+        if (!held?.persist || typeof value !== "string") {
+          throw new Error("This step has nothing to save.");
+        }
+        const baseUrl = gw.httpBaseUrl;
+        const token = gw.token; // secret-scan-ok
+        if (!baseUrl || !token) throw new Error("Reconnect to the runtime and try again.");
+        const captured = await captureVaultMaterial(baseUrl, token, value, {
+          operation: "user-prompt",
+          agentId: ownerAgentId,
+          promptId: `connections-page:${manifest.id}`,
+          fieldId: held.id,
+          fieldLabel: held.label,
+          persist: held.persist,
+        });
+        setValues((current) => ({ ...current, [held.id]: "" }));
+        const itemId = captured.persisted?.ref.id;
+        if (!itemId) throw new Error("The secret was not saved.");
+        await begin(itemId, optionsFrom(steps, values));
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That did not work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title =
+    phase.kind === "done"
+      ? `${brand.label} is connected`
+      : phase.kind === "form" && step
+        ? step.form.title
+        : `Sign in with ${brand.name}`;
+  const description = phase.kind === "form" && step?.form.description ? step.form.description : undefined;
+  // Without a colour of its own the accents fall back to the theme's ring, which reads in both themes.
+  const style = { "--brand": brand.accent ?? "hsl(var(--ring))" } as CSSProperties;
+  const stage = phase.kind === "form" ? phase.index : phase.kind === "sign-in" ? steps.length : steps.length + 1;
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+        style={style}
+        aria-describedby={undefined}
+      >
+        <div className="h-1 w-full shrink-0 bg-[var(--brand)]" aria-hidden="true" />
+        <DialogHeader className="shrink-0 space-y-3 px-5 pb-4 pt-5 text-left sm:px-6">
+          <div className="flex items-center gap-3 pr-6">
+            <BrandMark brand={brand} />
+            <div className="min-w-0">
+              <DialogTitle className="text-lg leading-tight">{title}</DialogTitle>
+              {description && <DialogDescription className="mt-1">{description}</DialogDescription>}
+            </div>
+          </div>
+          {drawable && phase.kind !== "done" && <Progress steps={steps} stage={stage} brand={brand} />}
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-y-auto border-t px-5 py-5 sm:px-6">
+          {!drawable ? (
+            <p className="text-sm text-muted-foreground">
+              This one needs answers this page cannot ask yet. The assistant can take you through it.
+            </p>
+          ) : preparing ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Getting the sign-in ready
+            </p>
+          ) : phase.kind === "done" ? (
+            <Connected brand={brand} accountEmail={phase.accountEmail} steps={steps} values={values} />
+          ) : phase.kind === "sign-in" ? (
+            <SignIn brand={brand} authorizationUrl={phase.authorizationUrl} />
+          ) : step?.stage === "credentials" ? (
+            <CredentialsStep
+              brand={brand}
+              step={step}
+              requirements={requirements}
+              values={values}
+              onChange={(id, value) => setValues((current) => ({ ...current, [id]: value }))}
+            />
+          ) : step ? (
+            <OptionsStep
+              brand={brand}
+              step={step}
+              values={values}
+              onChange={(id, value) => setValues((current) => ({ ...current, [id]: value }))}
+            />
+          ) : null}
+
+          {error && (
+            <Notice tone="danger" accent compact className="mt-4">
+              <NoticeText>{error}</NoticeText>
+            </Notice>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-muted/30 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          {phase.kind === "done" ? (
+            <span />
+          ) : (
+            <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onAskAssistant}>
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Set up with the assistant
+            </Button>
+          )}
+          <div className="flex gap-2 sm:justify-end">
+            {phase.kind === "form" && phase.index > 0 && !reconnect && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setPhase({ kind: "form", index: phase.index - 1 });
+                }}
+              >
+                Back
+              </Button>
+            )}
+            {phase.kind === "done" ? (
+              <BrandButton branded={Boolean(brand.accent)} onClick={onClose}>Done</BrandButton>
+            ) : (
+              drawable && !preparing && phase.kind === "form" && step && (
+                <BrandButton branded={Boolean(brand.accent)} disabled={busy} onClick={() => void submit()}>
+                  {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  {step.form.submitLabel ?? "Continue"}
+                </BrandButton>
+              )
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

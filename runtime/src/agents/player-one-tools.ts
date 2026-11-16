@@ -419,6 +419,7 @@ export function createPlayerOneTools(
       agentId: requesterAgentId,
       sessionKey: options?.agentSessionKey,
       senderIsOwner: options?.senderIsOwner,
+      sandboxed: options?.sandboxed,
       messageChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       messageTo: options?.agentTo,

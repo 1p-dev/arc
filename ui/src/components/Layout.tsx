@@ -93,7 +93,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/mcp/watch": { title: "MCP", subtitle: "Coding harnesses and signed connections" },
   "/admin/mcp/permissions": { title: "MCP", subtitle: "Coding harnesses and signed connections" },
   "/admin/mcp/signed-connections": { title: "MCP", subtitle: "Coding harnesses and signed connections" },
-  "/admin/channels": { title: "Messaging", subtitle: "Connected platforms and accounts" },
+  "/admin/connections": { title: "Connections", subtitle: "Accounts and apps your agents can reach" },
   "/admin/phone-lines": { title: "Phone lines", subtitle: "Telephone lines and the calls they carried" },
   "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and runtime resource usage" },

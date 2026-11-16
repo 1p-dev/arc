@@ -47,7 +47,7 @@ A flow's trigger subscription carries `handling`, a sibling of `filter`. `"obser
 
 Each account carries `inbound.unclaimed` at `channels.<channel>.accounts.<accountId>.inbound.unclaimed`, with `channels.<channel>.inbound.unclaimed` as the channel-wide fallback. `"agent"`, the default, turns a message no flow claimed into an agent turn in the per-sender chat. `"none"` makes no turn and no chat, though observing flows still see the message and run. An unrecognised value reads as `"agent"`, because this setting can only ever silence an account and a typo must not do that quietly.
 
-Read and write the account setting with the owner-only `channel_inbound` tool: `get` reports the resolved value and where it was inherited from, `set` writes it. The operator can also change it on the account's card at `/admin/channels`.
+Read and write the account setting with the owner-only `channel_inbound` tool: `get` reports the resolved value and where it was inherited from, `set` writes it. The operator can also change it on the account's card at `/admin/connections`.
 
 When an operator says the agent has gone quiet on a channel, look first for a handling subscription whose filter is wider than intended: it silences the agent for every message it matches.
 
@@ -61,7 +61,7 @@ This skill is that way. It owns three things:
 
 1. **Reaching the operator.** Agents call `operator_ask` to put a question and wait for a reply, or `operator_notify` to send a one-way alert. Flows use the `ASK OPERATOR` primitive (same plumbing underneath).
 2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
-3. **The UI at `/admin/channels`.** One card per registered messaging or email connection, with live status, secure assistant-led setup and repair, refresh and disconnect controls. Routing remains managed through `operator_channel_config`.
+3. **The UI at `/admin/connections`.** One card per registered messaging or email connection, with live status, secure assistant-led setup and repair, refresh and disconnect controls. Routing remains managed through `operator_channel_config`.
 
 Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
 
@@ -216,15 +216,15 @@ config keys or IDs; see the operator-language preference.)
 
 ---
 
-## The UI -- `/admin/channels`
+## The UI -- `/admin/connections`
 
-It is Admin > Communications > Messaging. It shows one card per registered messaging or email connection, including account status and recent activity. The operator can refresh all statuses, start secure assistant-led setup for an unconfigured channel, expand account details, or disconnect an account.
+It is Admin > Communications > Connections. It shows one card per registered messaging or email connection, including account status and recent activity. The operator can refresh all statuses, start secure assistant-led setup for an unconfigured channel, expand account details, or disconnect an account.
 
 **When to send them to the UI** vs running the tool yourself:
 
-- The operator says "I'll set it up" -> point them at `/admin/channels` and stop. They don't want an agent asking for their chat id one field at a time.
+- The operator says "I'll set it up" -> point them at `/admin/connections` and stop. They don't want an agent asking for their chat id one field at a time.
 - The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
-- Routing and urgency remain managed through `operator_channel_config`; the Messaging page is the connection surface.
+- Routing and urgency remain managed through `operator_channel_config`; the Connections page is the connection surface.
 
 ---
 
@@ -240,7 +240,7 @@ A flow needs the `channel:operator` capability declared in its `## Requires` blo
 - channel:operator
 ```
 
-The capability is satisfied iff the operator has at least one channel configured. If they have not, the linter will fail the flow -- tell them to configure Telegram / Slack / in-app via `/admin/channels` or via `operator_channel_config`.
+The capability is satisfied iff the operator has at least one channel configured. If they have not, the linter will fail the flow -- tell them to configure Telegram / Slack / in-app via `/admin/connections` or via `operator_channel_config`.
 
 ---
 
@@ -308,10 +308,10 @@ An answer typed in the bell settles the request directly.
 
 | Symptom | Check |
 |--------|-------|
-| Flow stuck waiting for operator, operator says they saw nothing | `/admin/channels` -> Pending requests. If the row is there but channels list is empty, no channel is configured. If channels are listed, test each one. |
+| Flow stuck waiting for operator, operator says they saw nothing | `/admin/connections` -> Pending requests. If the row is there but channels list is empty, no channel is configured. If channels are listed, test each one. |
 | Operator replied on Telegram but the flow did not resume | If several requests were pending, check that they used Telegram Reply on the intended prompt. An ordinary message resolves only the sole pending request in that conversation. |
 | `operator_ask` returned `pending` but the operator claims they answered | Check `operator.getRequest({ requestId })`. If status is still `pending`, the inbound never reached the plugin. Check the per-channel inbound log. |
-| `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/admin/channels`). |
+| `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/admin/connections`). |
 | Pending-request count growing with no replies | Agent is over-asking. Consider whether `operator_notify` is more appropriate, or batch questions. |
 
 ---

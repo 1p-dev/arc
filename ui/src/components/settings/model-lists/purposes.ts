@@ -1,4 +1,3 @@
-import type { GatewayClient } from "@/gateway/client";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import type { PurposeListRow, PurposeProvider, PurposeUnusableReason } from "@/gateway/modelPurposesApi";
 
@@ -37,27 +36,8 @@ export function settingProviderId(provider: Pick<PurposeProvider, "provider" | "
   return provider.settingId ?? provider.provider;
 }
 
-type GatewayResponse = { ok: boolean; payload?: unknown; error?: { message?: string } };
-
-/**
- * Apply `patch` (a JSON merge patch: `null` deletes) to the runtime config,
- * against the config's current hash so a concurrent edit is refused rather
- * than overwritten. Throws with the runtime's message when it refuses.
- */
-export async function patchConfig(gateway: GatewayClient, patch: Record<string, unknown>): Promise<void> {
-  const current = (await gateway.request("config.get", {})) as GatewayResponse;
-  if (!current.ok) throw new Error(current.error?.message ?? "Couldn't read the config");
-  const hash = (current.payload as { hash?: string } | undefined)?.hash;
-  const params: Record<string, unknown> = {
-    raw: JSON.stringify(patch),
-    // [g1-patch] config.patch requires acknowledged_skills_loaded: the operator
-    // is making this change on the page, so the UI acknowledges for them.
-    acknowledged_skills_loaded: true,
-    ...(hash ? { baseHash: hash } : {}),
-  };
-  const result = (await gateway.request("config.patch", params)) as GatewayResponse;
-  if (!result.ok) throw new Error(result.error?.message ?? "The change was not saved");
-}
+/** The one write of a config patch, which lives with the gateway's other calls. */
+export { patchConfig } from "@/gateway/configPatch";
 
 /** A save failure as the operator reads it. */
 export function saveErrorText(what: string, err: unknown): string {

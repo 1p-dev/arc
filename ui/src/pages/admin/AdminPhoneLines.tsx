@@ -339,8 +339,8 @@ export default function AdminPhoneLines() {
             Vault
           </Link>
           ; messaging and email connections are on{" "}
-          <Link to="/admin/channels" className="underline underline-offset-2 hover:text-foreground [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:min-h-6">
-            Messaging
+          <Link to="/admin/connections" className="underline underline-offset-2 hover:text-foreground [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:min-h-6">
+            Connections
           </Link>
           .
         </p>

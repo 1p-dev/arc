@@ -261,7 +261,7 @@ describe("connections tool", () => {
 
     expect(failed).toMatchObject({
       status: "error",
-      error: "vault_access_denied",
+      error: "not_allowed",
       errorContext: { kind: "policy", retriable: false },
     });
     expect(JSON.stringify(failed)).toContain("same Vault reference");

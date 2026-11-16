@@ -147,12 +147,29 @@ export const GMAIL_SETTINGS = {
   scope: "https://www.googleapis.com/auth/gmail.settings.basic",
 } as const;
 
+/**
+ * The opt-in mailbox option: the email channel signs in to Gmail's IMAP and SMTP with this
+ * connection instead of an app password. Google allows XOAUTH2 only under the full mail scope, so
+ * it is asked for only when someone turns this on, and only with Gmail selected for read and write:
+ * that scope sends and deletes, which is more than someone who chose read only asked to give.
+ */
+export const GMAIL_MAILBOX = {
+  option: "gmailMailbox",
+  service: "gmail",
+  access: "readwrite",
+  label: "Use this account as an email inbox",
+  description:
+    "Lets Player One receive and send mail as this account with no app password. This gives it full access to the mailbox, sending and deleting included. Off unless you turn it on; needs Gmail with read and write access.",
+  scope: "https://mail.google.com/",
+} as const;
+
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {
   services: GoogleWorkspaceService[];
   access: GoogleWorkspaceAccess;
   gmailSettings: boolean;
+  gmailMailbox?: true;
 };
 
 /** What a connection can be used for: each service, the opt-in Gmail settings and the Workspace admin extras. */
@@ -292,10 +309,20 @@ export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>):
       "Gmail settings needs Gmail selected with read and write access. Select Gmail and read/write, or leave Gmail settings off.",
     );
   }
+  const gmailMailbox = input.gmailMailbox ?? false;
+  if (typeof gmailMailbox !== "boolean") {
+    throw new Error("gmailMailbox must be true or false");
+  }
+  if (gmailMailbox && (!services.includes(GMAIL_MAILBOX.service) || access !== GMAIL_MAILBOX.access)) {
+    throw new Error(
+      "Using this account as an email inbox needs Gmail selected with read and write access, since an inbox sends as the account. Select Gmail and read/write, or leave it off.",
+    );
+  }
   return {
     services: [...new Set(services as GoogleWorkspaceService[])].toSorted(),
     access,
     gmailSettings,
+    ...(gmailMailbox ? { gmailMailbox: true as const } : {}),
   };
 }
 
@@ -308,6 +335,7 @@ export function googleWorkspaceIntentOptions(options: GoogleWorkspaceOptions): R
     services: options.services,
     access: options.access,
     ...(options.gmailSettings ? { [GMAIL_SETTINGS.option]: true } : {}),
+    ...(options.gmailMailbox ? { [GMAIL_MAILBOX.option]: true } : {}),
   };
 }
 
@@ -320,6 +348,7 @@ export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[]
       ? Object.values(ADMIN_EXTRAS).flatMap((extra) => extra[options.access])
       : []),
     ...(options.gmailSettings ? [GMAIL_SETTINGS.scope] : []),
+    ...(options.gmailMailbox ? [GMAIL_MAILBOX.scope] : []),
   ]).toSorted((left, right) => {
     if (left === "openid") {
       return -1;

@@ -25,7 +25,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
 }));
 
-import Messaging from "@/pages/Messaging";
+import { MessagingChannels as Messaging } from "@/components/connections/MessagingChannels";
 
 const NOTICE =
   "Slack shows every message as the app, not the agent that wrote it: add the chat:write.customize permission to the Slack app, then reinstall the app.";

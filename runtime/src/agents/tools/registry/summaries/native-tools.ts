@@ -46,7 +46,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   gateway:
     "Owner only: restarts the gateway, reads and patches its config, looks up config schema paths and runs in-place updates. Config writes need the config-safety skills loaded first and a human-readable completion note.",
   connections:
-    "Owner only, main agent: sets up and manages tenant-owned external connections such as Google Workspace OAuth through one catalogue, showing each setup step with ui_show. Never accept raw tokens or secrets in chat.",
+    "Any agent: what is connected (Dropbox, Google, Gmail, Microsoft, OneDrive, Box, inboxes), and calls a connected account's API without its token. Call first when asked about one. Setup and removal are main's. Never take secrets.",
   channel_pairing:
     "Owner only, main agent: lists and approves pending inbound DM pairing requests for configured messaging channels. List before approving; approval updates the channel allow-list.",
   channel_inbound:

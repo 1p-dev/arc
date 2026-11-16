@@ -95,6 +95,7 @@ export {
 } from "../channels/plugins/setup-helpers.js";
 export {
   clearAccountEntryFields,
+  clearChannelCredentials,
   deleteAccountFromConfigSection,
   setAccountEnabledInConfigSection,
 } from "../channels/plugins/config-helpers.js";

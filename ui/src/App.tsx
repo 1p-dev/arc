@@ -107,7 +107,7 @@ const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Fold = lazyWithRetry(() => import("./pages/Fold"));
-const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
+const ExternalConnections = lazyWithRetry(() => import("./pages/ExternalConnections"));
 const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
 const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
@@ -295,7 +295,7 @@ export const appRoutes = (
       <Route path="/admin/endpoints" element={<Endpoints />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
-      <Route path="/admin/channels" element={<Messaging />} />
+      <Route path="/admin/connections" element={<ExternalConnections />} />
       <Route path="/admin/phone-lines" element={<AdminPhoneLines />} />
       <Route path="/admin/webhooks" element={<Webhooks />} />
       <Route path="/admin/alerts" element={<Alerts />} />

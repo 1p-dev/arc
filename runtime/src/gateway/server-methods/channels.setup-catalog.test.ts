@@ -57,4 +57,31 @@ describe("channels.status", () => {
     expect(payload.channelOrder).not.toContain("mcp");
     expect(payload.channelMeta.map((entry) => entry.id)).not.toContain("mcp");
   });
+
+  it("says which channels pair, so a page asks only those for requests and approved senders", async () => {
+    const pairs: ChannelPlugin = {
+      ...settable,
+      id: "pairing-channel",
+      meta: { ...settable.meta, id: "pairing-channel", label: "Pairs" },
+      pairing: { idLabel: "user id" },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([
+        { pluginId: "test-channel", plugin: settable, source: "test" },
+        { pluginId: "pairing-channel", plugin: pairs, source: "test" },
+      ]),
+    );
+    const respond = vi.fn();
+    await channelsHandlers["channels.status"]({
+      req: { type: "req", id: "1", method: "channels.status" },
+      params: {},
+      respond,
+      client: null,
+      context: { getRuntimeSnapshot: () => ({ channels: {}, channelAccounts: {} }) },
+      isWebchatConnect: () => false,
+    } as unknown as Parameters<(typeof channelsHandlers)["channels.status"]>[0]);
+
+    const payload = respond.mock.calls[0]?.[1] as { channelHasPairing: Record<string, boolean> };
+    expect(payload.channelHasPairing).toMatchObject({ "test-channel": false, "pairing-channel": true });
+  });
 });

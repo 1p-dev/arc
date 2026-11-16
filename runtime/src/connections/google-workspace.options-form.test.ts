@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { formCard } from "../ui-cards/form-card.js";
-import { GMAIL_SETTINGS } from "./google-workspace-config.js";
+import { GMAIL_MAILBOX, GMAIL_SETTINGS } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 
 function optionsForm() {
@@ -22,13 +22,22 @@ describe("Google Workspace options form", () => {
   it("offers Gmail settings as a separate opt-in question after the access level", () => {
     const fields = optionsForm().fields;
     const ids = fields.map((field) => field.id);
-    expect(ids).toEqual(["administrator", "instanceScope", "services", "access", GMAIL_SETTINGS.option]);
-    expect(fields.at(-1)).toEqual({
+    expect(ids).toEqual([
+      "administrator",
+      "instanceScope",
+      "services",
+      "access",
+      GMAIL_SETTINGS.option,
+      GMAIL_MAILBOX.option,
+    ]);
+    expect(fields.at(-2)).toEqual({
       type: "confirm",
       id: "gmailSettings",
       label: "Gmail settings: filters and vacation reply",
       description: GMAIL_SETTINGS.description,
       required: false,
+      advanced: true,
+      showWhen: { field: "services", includes: "gmail" },
       confirmLabel: "Turn on",
       denyLabel: "Leave off",
     });
@@ -55,6 +64,21 @@ describe("Google Workspace options form", () => {
     expect(services && "default" in services ? services.default : undefined).toBeUndefined();
   });
 
+  it("leaves the chat's handoff questions to the chat, and keeps admin and Gmail settings behind More options", () => {
+    const fields = optionsForm().fields;
+    // The agent asks these to guide the person; the runtime ignores them, so the page does not ask.
+    expect(fields.filter((field) => field.chatOnly).map((field) => field.id)).toEqual([
+      "administrator",
+      "instanceScope",
+    ]);
+    const services = fields.find((field) => field.id === "services");
+    expect(services?.options?.filter((option) => option.advanced).map((option) => option.value)).toEqual(["admin"]);
+    expect(fields.find((field) => field.id === GMAIL_MAILBOX.option)?.showWhen).toEqual({
+      field: "services",
+      includes: "gmail",
+    });
+  });
+
   it("lists Gmail settings as a read/write capability of the connection", () => {
     expect(
       GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.find((entry) => entry.id === "gmail-settings"),
@@ -73,8 +97,10 @@ describe("Google Workspace options form", () => {
       "ChoicePicker",
       "ChoicePicker",
       "ConfirmField",
+      "ConfirmField",
     ]);
     expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
-    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailSettings" });
+    expect(fields.at(-2)?.value).toEqual({ path: "/answers/gmailSettings" });
+    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailMailbox" });
   });
 });

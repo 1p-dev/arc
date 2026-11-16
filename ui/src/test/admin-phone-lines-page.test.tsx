@@ -246,10 +246,10 @@ afterEach(() => {
 });
 
 describe("the page's place in Admin", () => {
-  it("sits under Communications beside Messaging, with its route and its title", () => {
+  it("sits under Communications right after Connections, which took Messaging in, with its route and its title", () => {
     const connections = ADMIN_NAV.find((node) => node.key === "admin-connections");
     const keys = (connections?.children ?? []).map((child) => child.key);
-    expect(keys.indexOf("admin-phone-lines")).toBe(keys.indexOf("admin-channels") + 1);
+    expect(keys.indexOf("admin-phone-lines")).toBe(keys.indexOf("admin-external-connections") + 1);
     const entry = connections?.children?.find((child) => child.key === "admin-phone-lines");
     expect(entry).toMatchObject({ to: "/admin/phone-lines", label: "Phone lines" });
     expect(readFileSync("src/App.tsx", "utf8")).toContain('path="/admin/phone-lines"');

@@ -40,13 +40,24 @@ function suppliedTenant(input: Record<string, unknown>): Record<string, string> 
   return tenant === "common" ? {} : { tenant };
 }
 
+const ONEDRIVE_API = [
+  {
+    capability: "graph",
+    label: "Microsoft Graph files API",
+    host: "graph.microsoft.com",
+    pathPrefixes: ["/v1.0/me/drive", "/v1.0/drives/"],
+  },
+];
+
 export const ONEDRIVE_DESCRIPTOR: CloudDriveDescriptor = {
   id: "onedrive",
   label: "OneDrive",
   accountNoun: "OneDrive account",
   clientTags: ["cloud-drive"],
   connectedTags: ["cloud-drive"],
+  apiTargets: ONEDRIVE_API,
   manifest: cloudDriveManifest({
+    api: ONEDRIVE_API,
     id: "onedrive",
     label: "OneDrive",
     description:

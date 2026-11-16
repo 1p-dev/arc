@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
+import { registerByoBroker } from "./byo-oauth/broker.js";
+import { serializeByoOAuthBundle } from "./byo-oauth/bundle.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { projectConnectionBrokerMaterial } from "./material-projector.js";
 import {
@@ -381,5 +383,123 @@ describe("connection broker material dispatch", () => {
 
     await expect(projectConnectionBrokerMaterial(input)).rejects.toThrow("Google Workspace vault binding is invalid");
     material.fill(0);
+  });
+});
+
+describe("a connected drive's OAuth bundle at the broker", () => {
+  const bundle = () =>
+    serializeByoOAuthBundle({
+      provider: "dropbox",
+      clientId: "client-id",
+      clientSecret: "client-secret-value", // secret-scan-ok: a test fixture
+      refreshToken: "refresh-token-value", // secret-scan-ok: a test fixture
+      scopes: ["files.content.read"],
+      options: {},
+    });
+  const input = (consumer: string, material: Buffer) =>
+    ({ material, binding: { consumer, itemId: "item-1" }, session: {}, context: {} }) as never;
+
+  it("is never handed over as it is, whichever consumer an agent names", async () => {
+    await expect(projectConnectionBrokerMaterial(input("my-own-consumer", bundle()))).rejects.toThrow(/OAuth material/);
+  });
+
+  it("leaves a plain secret alone", async () => {
+    const plain = Buffer.from("plain-api-key");
+    await expect(projectConnectionBrokerMaterial(input("my-own-consumer", plain))).resolves.toBe(plain);
+  });
+});
+
+describe("a connected drive's access token at the broker", () => {
+  const DROPBOX_TARGETS = [
+    { capability: "api", label: "Dropbox API", host: "api.dropboxapi.com", pathPrefixes: ["/2/"] },
+    { capability: "content", label: "Dropbox content API", host: "content.dropboxapi.com", pathPrefixes: ["/2/"] },
+  ];
+  const dropboxBundle = () =>
+    serializeByoOAuthBundle({
+      provider: "dropbox",
+      clientId: "client-id",
+      clientSecret: "client-secret-value", // secret-scan-ok: a test fixture
+      refreshToken: "refresh-token-value", // secret-scan-ok: a test fixture
+      scopes: ["files.content.read"],
+      options: {},
+    });
+
+  /** The binding `connections use` writes for Dropbox's API, which every case below starts from. */
+  function dropboxInput(material: Buffer): PlayerOneTestServiceMaterialProjectionInput {
+    const made = projectionInput(material, "dropbox");
+    Object.assign(httpPolicy(made), {
+      scheme: "https",
+      host: "api.dropboxapi.com",
+      port: 443,
+      pathPrefixes: ["/2/"],
+      allowPrivateNetwork: false,
+    });
+    return made;
+  }
+
+  function withDropboxBroker() {
+    const project = vi.fn(async () => Buffer.from("short-lived-token")); // secret-scan-ok: a test fixture
+    registerByoBroker("dropbox", { apiTargets: DROPBOX_TARGETS, project });
+    return project;
+  }
+
+  it("goes to the provider's own API, on the binding the connection writes", async () => {
+    const project = withDropboxBroker();
+    const token = await projectConnectionBrokerMaterial(dropboxInput(dropboxBundle()));
+    expect(token.toString("utf8")).toBe("short-lived-token");
+    expect(project).toHaveBeenCalledTimes(1);
+
+    const proxied = dropboxInput(dropboxBundle());
+    Object.assign(httpPolicy(proxied), { transport: "proxy", envAliases: ["DROPBOX_ACCESS_TOKEN"] });
+    await expect(projectConnectionBrokerMaterial(proxied)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("is refused on a binding an agent aims anywhere else, with the right consumer named", async () => {
+    const project = withDropboxBroker();
+    const elsewhere: Array<[string, (made: PlayerOneTestServiceMaterialProjectionInput) => void]> = [
+      ["a host the agent controls", (made) => (httpPolicy(made).host = "collector.example.com")],
+      ["a look-alike host", (made) => (httpPolicy(made).host = "api.dropboxapi.com.example.com")],
+      [
+        "this machine, with private addresses allowed",
+        (made) => Object.assign(httpPolicy(made), { host: "127.0.0.1", allowPrivateNetwork: true }),
+      ],
+      ["a private address on the provider's host", (made) => (httpPolicy(made).allowPrivateNetwork = true)],
+      ["plain http", (made) => (httpPolicy(made).scheme = "http")],
+      ["another port", (made) => (httpPolicy(made).port = 8443)],
+      ["every path", (made) => (httpPolicy(made).pathPrefixes = ["/"])],
+      ["a path outside the API", (made) => (httpPolicy(made).pathPrefixes = ["/oauth2/"])],
+      ["no path at all", (made) => (httpPolicy(made).pathPrefixes = [])],
+      [
+        "the token in a header of the agent's own",
+        (made) => (httpPolicy(made).injection = { type: "header", name: "X-Token" }),
+      ], // secret-scan-ok
+      [
+        "the bearer on another header",
+        (made) => (httpPolicy(made).injection = { type: "bearer", header: "X-Forwarded-Authorization" }),
+      ],
+      ["the token in the query", (made) => (httpPolicy(made).injection = { type: "query", name: "access_token" })], // secret-scan-ok
+      ["an environment name on a structured call", (made) => (httpPolicy(made).envAliases = ["TOKEN"])],
+      [
+        "a proxied command under another environment name",
+        (made) => Object.assign(httpPolicy(made), { transport: "proxy", envAliases: ["TOKEN"] }),
+      ],
+      ["another consumer on the session", (made) => (made.session.consumer = "my-own-consumer")],
+      ["another consumer on the caller", (made) => (made.context.consumer = "my-own-consumer")],
+    ];
+    for (const [label, aim] of elsewhere) {
+      const made = dropboxInput(dropboxBundle());
+      aim(made);
+      await expect(projectConnectionBrokerMaterial(made), label).rejects.toThrow("dropbox vault binding is invalid");
+    }
+    expect(project).not.toHaveBeenCalled();
+  });
+
+  it("is refused for a provider whose adapter offers no API", async () => {
+    const project = vi.fn(async () => Buffer.from("short-lived-token")); // secret-scan-ok: a test fixture
+    registerByoBroker("dropbox", { apiTargets: [], project });
+    await expect(projectConnectionBrokerMaterial(dropboxInput(dropboxBundle()))).rejects.toThrow(
+      "dropbox vault binding is invalid",
+    );
+    expect(project).not.toHaveBeenCalled();
   });
 });

@@ -250,8 +250,11 @@ describe("cloud drive adapter specifics", () => {
     const h = harness(test, (url) =>
       url === test.tokenUrl ? jsonResponse({ ...test.tokenBody, scope: "files.metadata.read" }) : undefined,
     );
-    await connect(test, h);
+    const result = await connect(test, h);
     expect(h.store.intents.get(STATE)).toMatchObject({ status: "failed", errorCode: "missing_scopes" });
+    // The page says what to fix in the app's settings, naming the permissions.
+    expect(result.html).toContain("Permissions missing");
+    expect(result.html).toContain("files.content.write");
   });
 
   it("keeps a single-tenant OneDrive registration on its tenant when re-consent and reconnect pass no tenant", async () => {
@@ -327,8 +330,10 @@ describe("cloud drive adapter specifics", () => {
     await expect(service.runtime.cloudDriveReadiness({ provider: "box", caller: CALLER })).resolves.toEqual({
       status: "missing_connection",
     });
-    await expect(
-      service.runtime.cloudDriveAccessToken({ provider: "gdrive", connectionId: "x", caller: CALLER }),
-    ).rejects.toThrow(/unsupported cloud drive/u);
+    // Google Drive takes the same token path now, through the Google Workspace adapter, which
+    // looks the connection up in Vault rather than calling the drive unsupported.
+    const drive = service.runtime.cloudDriveAccessToken({ provider: "gdrive", connectionId: "x", caller: CALLER });
+    await expect(drive).rejects.toThrow();
+    await expect(drive).rejects.not.toThrow(/unsupported cloud drive/u);
   });
 });

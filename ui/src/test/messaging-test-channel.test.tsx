@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   openWithPrompt: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  toastMessage: vi.fn(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -34,11 +35,11 @@ vi.mock("sonner", () => ({
   toast: {
     success: (...args: unknown[]) => state.toastSuccess(...args),
     error: (...args: unknown[]) => state.toastError(...args),
-    message: vi.fn(),
+    message: (...args: unknown[]) => state.toastMessage(...args),
   },
 }));
 
-import Messaging from "@/pages/Messaging";
+import { MessagingChannels as Messaging } from "@/components/connections/MessagingChannels";
 
 /** One connected Telegram account and one connected Email account. */
 function connectedStatus() {
@@ -97,6 +98,56 @@ describe("Communications channel test", () => {
 
     await waitFor(() => expect(state.toastError).toHaveBeenCalledWith("Telegram: chat not found"));
     expect(state.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  describe("when nobody gets the channel's alerts yet", () => {
+    type Offer = { description: string; action: { label: string; onClick: () => void } };
+    const offer = () => state.toastMessage.mock.calls.at(-1) as [string, Offer];
+
+    function noTargetThen(allowEntries: Array<{ id: string; label?: string }>) {
+      let targetSaved = false;
+      state.request.mockImplementation(async (method: string, params?: unknown) => {
+        if (method === "operator.testChannel") {
+          return targetSaved
+            ? { ok: true, payload: { ok: true } }
+            : { ok: true, payload: { ok: false, error: "no_target_configured" } };
+        }
+        if (method === "channel.allow.list") return { ok: true, payload: { channel: "telegram", entries: allowEntries } };
+        if (method === "operator.setConfig") {
+          targetSaved = true;
+          return { ok: true, payload: params };
+        }
+        return connectedStatus();
+      });
+    }
+
+    it("offers the one approved sender as the target, and tests again once chosen", async () => {
+      noTargetThen([{ id: "123456789", label: "@someone" }]);
+      render(<Messaging />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Test Telegram" }));
+      await waitFor(() => expect(state.toastMessage).toHaveBeenCalled());
+      const [title, opts] = offer();
+      expect(title).toBe("Telegram: nobody gets alerts here yet");
+      expect(opts.action.label).toBe("Send to @someone");
+      expect(state.toastError).not.toHaveBeenCalled();
+
+      opts.action.onClick();
+      await waitFor(() => expect(state.request).toHaveBeenCalledWith("operator.setConfig", {
+        channels: { telegram: [{ chat_id: "123456789", label: "@someone" }] },
+      }));
+      await waitFor(() => expect(state.toastSuccess).toHaveBeenCalledWith("Telegram: test message sent"));
+    });
+
+    it("points at the Alerts page when it cannot tell who the operator is", async () => {
+      noTargetThen([{ id: "1" }, { id: "2" }]);
+      render(<Messaging />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Test Telegram" }));
+      await waitFor(() => expect(state.toastMessage).toHaveBeenCalled());
+      expect(offer()[1].action.label).toBe("Open Alerts");
+      expect(state.request).not.toHaveBeenCalledWith("operator.setConfig", expect.anything());
+    });
   });
 
   it("offers no test on a channel the operator alert path cannot reach", async () => {

@@ -14,6 +14,8 @@ export type ConnectionFormOption = {
   value: string;
   label: string;
   description?: string;
+  /** Drawn behind "More options" on the Connections page: offered, but most people never need it. */
+  advanced?: boolean;
 };
 
 /** A field of a setup step's form, shown as a form card (`ui-cards/form-card.ts`). Secret values go straight to Vault in the browser. */
@@ -33,6 +35,15 @@ export type ConnectionFormField = {
   keys?: string[];
   allowCustomKeys?: boolean;
   placeholder?: string;
+  /** Drawn behind "More options" on the Connections page; the agent's card shows it as usual. */
+  advanced?: boolean;
+  /**
+   * Asked only in the chat, where the agent uses the answer to guide the person; the runtime
+   * ignores it, so the Connections page leaves it out rather than ask a question with no effect.
+   */
+  chatOnly?: boolean;
+  /** Shown on the page only while another field's answer includes this value, as Gmail's options need Gmail. */
+  showWhen?: { field: string; includes: string };
   /** A secret's shape: `longText` for one of several lines (a key, a certificate, a downloaded credential file), taken by paste or from a chosen file. */
   variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;
@@ -77,6 +88,40 @@ export type ConnectionCapabilityManifest = {
   access: ConnectionAccess[];
 };
 
+/** What a provider gives, named the same across providers, so a feature asks for `storage` and not for Dropbox. */
+export type ConnectionGives = "email" | "storage" | "calendar" | "documents" | "tasks";
+
+/** How a provider is shown: a provider is data on the common core (`provider-packs.ts`). */
+export type ConnectionPresentation = {
+  group: "accounts" | "storage";
+  gives: ConnectionGives[];
+  /** The provider's mark, an `https:` or `data:image/` address; without one the page draws its own for the adapter. */
+  iconUrl?: string;
+  termsUrl?: string;
+  privacyUrl?: string;
+  /** The provider's own name for its sign-in button, "Continue with Google", where the label names a product. */
+  brand?: string;
+  /** The provider's colour as `#rrggbb`, for the connect dialog's accents. */
+  accent?: string;
+  /** A mark for each setup option, by the option's value, so a choice of products shows the products. */
+  optionIcons?: Record<string, string>;
+};
+
+/**
+ * One thing to do at the provider before a connection can start, in the order
+ * to do it: what `requirements` returns as `guide`, so the page and the agent
+ * walk the person through the same steps with the same links.
+ */
+export type ConnectionSetupGuideStep = {
+  title: string;
+  body?: string;
+  links?: Array<{ label: string; url: string }>;
+  /** A value to paste at the provider, with a Copy button. */
+  copy?: { label: string; value: string };
+  /** What to do when the step does not look like this. */
+  tip?: string;
+};
+
 /** Public, non-secret adapter contract used by tools, forms and flow compilation. */
 export type ConnectionManifest = {
   id: string;
@@ -90,6 +135,7 @@ export type ConnectionManifest = {
     steps: ConnectionSetupStep[];
   };
   capabilities: ConnectionCapabilityManifest[];
+  presentation?: ConnectionPresentation;
   defaults: {
     access?: ConnectionAccess;
     maxConcurrentRequests: number;
@@ -121,6 +167,29 @@ export type ConnectionUseSpec = {
   limits?: Partial<VaultUseLimits>;
 };
 
+/** One call to a provider's API that the gateway makes itself, adding the token on the way out. */
+export type ConnectionRequestInput = {
+  connectionRef: ConnectionRef;
+  capability: string;
+  access?: ConnectionAccess;
+  method: string;
+  /** The path on the capability's own host, such as `/2/files/list_folder`. */
+  path: string;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: string;
+  caller: ConnectionCallerContext;
+};
+
+export type ConnectionRequestResult = {
+  status: number;
+  contentType?: string;
+  /** The answer as text; absent for one that is not text, which `bytes` then sizes. */
+  body?: string;
+  bytes: number;
+  truncated: boolean;
+};
+
 export type ConnectionPrepareUseResult = {
   status: "ready";
   connectionRef: ConnectionRef;
@@ -135,6 +204,11 @@ export type ConnectionCallerContext = {
   sessionKey: string;
   agentId?: string;
   projectId?: string;
+  /**
+   * The caller runs jailed. Vault refuses a sandboxed agent on this flag, and only whoever builds
+   * the caller knows it, so it comes from the real agent and is never assumed.
+   */
+  sandboxed?: boolean;
   origin?: SessionInputOrigin;
 };
 
@@ -205,17 +279,6 @@ export type CloudDriveAccessToken = {
   accountEmail?: string;
 };
 
-/** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
-export type GoogleWorkspaceDriveCredentials = CloudDriveAccount & GoogleWorkspaceDriveSecrets; // secret-scan-ok: type names only
-
-type GoogleWorkspaceDriveSecrets = {
-  clientId: string; // secret-scan-ok: trusted configless-rclone projection
-  clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
-  refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
-  accessToken: string; // secret-scan-ok: short-lived configless-rclone projection
-  accessTokenExpiresAt: number;
-};
-
 /**
  * A short-lived access token for signing in to a connected mailbox with
  * XOAUTH2. Trusted in-process projection for the email channel: never
@@ -227,8 +290,27 @@ export type ConnectionMailboxAccessToken = {
   accountEmail?: string;
 };
 
+/** A connected account as the page and any agent see it: no credential material. */
+export type ConnectionAccount = {
+  adapter: string;
+  label: string;
+  connectionRef: ConnectionRef;
+  accountEmail?: string;
+  projectId?: string;
+  enabled: boolean;
+  gives: ConnectionGives[];
+  /**
+   * The parts of the provider's API an agent can call through this connection, by the ids `use` and
+   * `request` take. Empty for a connection that offers no API, such as a mailbox.
+   */
+  capabilities: Array<{ id: string; label: string }>;
+  connectedAt?: number;
+};
+
 export type ConnectionRuntime = {
   catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
+  /** What is connected, across every adapter, as seen from `projectId` (every project without one). */
+  list(params?: { projectId?: string }): Promise<ConnectionAccount[]>;
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
   start(params: {
     adapter: string;
@@ -247,6 +329,8 @@ export type ConnectionRuntime = {
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
+  /** Calls the provider's API for an agent Vault has given the account, on the capability's own host. */
+  request(params: ConnectionRequestInput): Promise<ConnectionRequestResult>;
   prepareUse(params: {
     connectionRef: ConnectionRef;
     capability: string;
@@ -271,10 +355,6 @@ export type ConnectionRuntime = {
     caller: ConnectionCallerContext;
     forceRefresh?: boolean;
   }): Promise<CloudDriveAccessToken>;
-  googleWorkspaceDriveCredentials(params: {
-    connectionId: string;
-    caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveCredentials>;
   /**
    * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP).
    * Background path with no chat caller: the email account configuration that
@@ -303,6 +383,10 @@ export type ConnectionAdapter = {
   }): Promise<Record<string, unknown>>;
   disconnect(input: { credentialRef: VaultRef; caller: ConnectionCallerContext }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
+  /** Throws a `needs_reconnect` failure when this connection's sign-in no longer works. */
+  checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
+  /** A short-lived token for the gateway's own call to the provider. Absent, no direct request. */
+  requestToken?(input: { item: ConnectionItemView }): Promise<string>;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   authorizeUse?(input: {
     item: ConnectionItemView;

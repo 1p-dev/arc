@@ -29,6 +29,7 @@ import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
+import { channelAllowHandlers } from "./server-methods/channel-allow.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatAppendHandlers } from "./server-methods/chat-append.js";
@@ -40,6 +41,7 @@ import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
+import { connectionsHandlers } from "./server-methods/connections.js";
 import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
@@ -193,7 +195,9 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...healthHandlers,
   ...instanceOverviewHandlers,
   ...channelsHandlers,
+  ...connectionsHandlers,
   ...channelPairingHandlers,
+  ...channelAllowHandlers,
   ...chatAppendHandlers,
   ...chatHandlers,
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.

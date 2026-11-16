@@ -82,6 +82,23 @@ function parseRecord(material: Uint8Array, invalid: () => Error): Record<string,
   return parsed as Record<string, unknown>;
 }
 
+/** The provider of anything shaped like a connected bundle, without vouching for the rest of it. */
+export function byoBundleProvider(material: Uint8Array): string | undefined {
+  let record: unknown;
+  try {
+    record = JSON.parse(Buffer.from(material).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    return undefined;
+  }
+  const { provider, clientSecret, refreshToken } = record as Record<string, unknown>;
+  return typeof provider === "string" && typeof clientSecret === "string" && typeof refreshToken === "string"
+    ? provider
+    : undefined;
+}
+
 export function parseByoOAuthBundle(material: Uint8Array, provider: string): ByoOAuthBundle {
   const invalid = () => new Error("OAuth bundle is invalid");
   const record = parseRecord(material, invalid);

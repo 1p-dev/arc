@@ -32,7 +32,7 @@ describe("legacy route redirects", () => {
 
   it("redirects every page that moved out of Manage", () => {
     expect(adminRouteForLegacyPath(legacy(MANAGE, "system"))).toBe("/admin/resources");
-    expect(adminRouteForLegacyPath(legacy(MANAGE, "messaging"))).toBe("/admin/channels");
+    expect(adminRouteForLegacyPath(legacy(MANAGE, "messaging"))).toBe("/admin/connections");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "alerts"))).toBe("/admin/alerts");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "webhooks"))).toBe("/admin/webhooks");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "endpoints"))).toBe("/admin/endpoints");

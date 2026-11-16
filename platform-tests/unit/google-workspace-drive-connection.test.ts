@@ -148,14 +148,11 @@ describe("Google Workspace Drive readiness", () => {
       accountEmail: DRIVE_USER_EMAIL,
     });
     await expect(
-      connection.driveCredentials({ connectionId: item.id, caller: caller() }),
-    ).resolves.toMatchObject({
-      connectionId: item.id,
-      accountEmail: DRIVE_USER_EMAIL,
-      clientId: "drive-client.apps.googleusercontent.com", // secret-scan-ok: fixture
-      clientSecret: "drive-client-secret", // secret-scan-ok: fixture
-      refreshToken: "drive-refresh-token", // secret-scan-ok: fixture
+      connection.driveAccessToken({ connectionId: item.id, caller: caller() }),
+    ).resolves.toEqual({
       accessToken: "temporary-drive-token", // secret-scan-ok: fixture
+      expiresAt: expect.any(Number),
+      accountEmail: DRIVE_USER_EMAIL,
     });
     expect(fetch).toHaveBeenCalledTimes(2);
   });

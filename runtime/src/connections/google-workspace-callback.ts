@@ -276,7 +276,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Return to Player One and restart Google Workspace setup from the chat.",
+        "Return to Player One and connect Google Workspace again, on the Connections page or in the chat.",
       ),
     };
   }
@@ -295,7 +295,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection link expired",
-        "Return to Player One and restart Google Workspace setup from the chat.",
+        "Return to Player One and connect Google Workspace again, on the Connections page or in the chat.",
       ),
     };
   }
@@ -422,7 +422,7 @@ export async function handleGoogleWorkspaceOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Return to Player One and restart Google Workspace setup from the chat.",
+        "Return to Player One and connect Google Workspace again, on the Connections page or in the chat.",
       ),
     };
   }

@@ -905,7 +905,12 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       // later in boot.
       configureWorkspaceConnectionRuntime(connections);
       const result = await connectCloudDriveForWorkspace(
-        { provider, projectId, ...(connectionId ? { connectionId } : {}) },
+        {
+          provider,
+          projectId,
+          ...(connectionId ? { connectionId } : {}),
+          onPage: (params as { onPage?: unknown }).onPage === true,
+        },
         {
           readiness: async (input) => await connections.cloudDriveReadiness(input),
           rcloneStatus: workspaceRcloneStatus,

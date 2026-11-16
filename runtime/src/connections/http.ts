@@ -59,7 +59,7 @@ export function createConnectionOAuthHttpHandler(input: {
         500,
         oauthCompletionHtml(
           "Connection not completed",
-          "Return to Player One and restart the connection from the chat.",
+          "Return to Player One and connect it again, on the Connections page or in the chat.",
         ),
       );
     }

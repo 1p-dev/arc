@@ -97,7 +97,7 @@ Informational, with one read-only tool and one step an agent can take. The opera
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Accounts -- `/admin/accounts`
-- Messaging -- `/admin/channels`
+- Connections, with the messaging apps -- `/admin/connections`
 - Vault -- `/admin/vault`
 - Storage on Resources -- `/admin/resources#disk`
 - Fold -- `/admin/fold`

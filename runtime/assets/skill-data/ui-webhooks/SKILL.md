@@ -54,7 +54,7 @@ Common destinations from here, with the routes to build links from -- the route 
 
 - Phone lines, whose provider posts call events to a webhook of its own -- `/admin/phone-lines`
 - Flows, where a flow trigger's flow lives -- `/manage/flows`
-- Messaging, the chats and channels a message webhook delivers to -- `/admin/channels`
+- Connections, whose messaging apps hold the chats and channels a message webhook delivers to -- `/admin/connections`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

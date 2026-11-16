@@ -217,6 +217,7 @@ export type CloudDriveConnectResult =
       reason: string;
       sessionKey: string;
     }
+  | { status: "connect_on_page"; adapter: string }
   | { status: "error"; reason: string; message: string };
 
 export type WorkspaceSyncDirection = "push" | "pull" | "bisync";
@@ -1457,6 +1458,7 @@ export function useJobsApi() {
         provider: OAuthProvider;
         projectId: string;
         connectionId?: string;
+        onPage?: boolean;
       }) => {
         const res = await gw.request("workspace.cloudDrive.connect", params);
         if (!res.ok) {

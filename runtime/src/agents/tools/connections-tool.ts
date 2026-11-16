@@ -1,13 +1,20 @@
 import { Type } from "@sinclair/typebox";
+import { loadConfig } from "../../config/config.js";
+import { connectCard } from "../../connections/connect-card.js";
+import { ConnectionFailure, type ConnectionFailureCode } from "../../connections/failures.js";
 import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
-import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
+import { isConnectionOwnerAgent } from "../../connections/owner-agent.js";
+import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connections/runtime.js";
+import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
+import { isVaultAgentSurfaceAllowed } from "../../vault/access.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 /**
  * Each adapter's setup steps with their form as a ready card (`ui-cards/form-card.ts`): the `ui_show`
@@ -37,7 +44,16 @@ function withSetupCards<T>(adapters: T): T {
   }) as T;
 }
 
-const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
+const CONNECTION_ACTIONS = [
+  "list",
+  "request",
+  "use",
+  "catalogue",
+  "requirements",
+  "start",
+  "status",
+  "disconnect",
+] as const;
 
 const VaultRefSchema = Type.Object(
   {
@@ -69,7 +85,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "list says what is connected, what each connection gives and the capability ids request and use take for it, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -109,6 +125,40 @@ const ConnectionsInput = Type.Object(
     ),
     credentialRef: Type.Optional(VaultRefSchema),
     connectionRef: Type.Optional(ConnectionRefSchema),
+    capability: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        description:
+          "request, use: which part of the provider's API, by one of the capability ids list gives for the connection.",
+      }),
+    ),
+    method: Type.Optional(
+      Type.String({ minLength: 3, maxLength: 7, description: "request: the HTTP method, such as GET or POST." }),
+    ),
+    path: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 2_048,
+        description: "request: the path on the capability's host, such as /2/files/list_folder for Dropbox's api.",
+      }),
+    ),
+    query: Type.Optional(
+      Type.Record(Type.String({ minLength: 1, maxLength: 128 }), Type.String({ maxLength: 2_048 }), {
+        maxProperties: 32,
+        description: "request: query string parameters.",
+      }),
+    ),
+    headers: Type.Optional(
+      Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.String({ maxLength: 4_096 }), {
+        maxProperties: 16,
+        description:
+          "request: headers such as Content-Type or Dropbox-API-Arg. Never Authorization: the gateway adds the token.",
+      }),
+    ),
+    body: Type.Optional(
+      Type.String({ maxLength: 1_048_576, description: "request: the body, such as a JSON string." }),
+    ),
     connectionId: Type.Optional(
       Type.String({
         minLength: 32,
@@ -124,6 +174,8 @@ export type ConnectionsToolCaller = {
   agentId?: string;
   sessionKey?: string;
   senderIsOwner?: boolean;
+  /** The agent runs jailed: it holds no connected account, as it holds nothing of Vault. */
+  sandboxed?: boolean;
   messageChannel?: string;
   agentAccountId?: string;
   messageTo?: string;
@@ -133,6 +185,10 @@ export type ConnectionsToolCaller = {
 export type ConnectionsToolDependencies = {
   getRuntime?: () => ConnectionRuntime | undefined;
   getProjectId?: (sessionKey: string) => string;
+  /** The mailbox ids of the email channel, which connects outside the connection catalogue. */
+  getEmailAccounts?: () => string[];
+  /** Whether this agent may set connections up: the installation's default agent. */
+  isOwnerAgent?: (agentId: string | undefined) => boolean;
 };
 
 function vaultRef(value: unknown): VaultRef | undefined {
@@ -176,16 +232,60 @@ function connectionRef(value: unknown): ConnectionRef | undefined {
   };
 }
 
-function failure(code: string, message: string, remedy: string, kind: "config" | "policy") {
+function failure(
+  code: string,
+  message: string,
+  remedy: string,
+  kind: "config" | "policy",
+  details: Record<string, unknown> = {},
+) {
   return errorResult({
     message: code,
     kind,
     retriable: false,
     remedy,
     tool: "connections",
-    details: { message },
+    details: { message, ...details },
   });
 }
+
+/**
+ * The catalogue as the agent reads it: the brand marks are pictures for the
+ * Connections page, kilobytes of SVG each, and tell the agent nothing.
+ */
+function withoutMarks<T extends { presentation?: { iconUrl?: string; optionIcons?: Record<string, string> } }>(
+  manifests: T[],
+): T[] {
+  return manifests.map((manifest) => {
+    if (!manifest.presentation) {
+      return manifest;
+    }
+    const { iconUrl: _icon, optionIcons: _options, ...presentation } = manifest.presentation;
+    return { ...manifest, presentation };
+  });
+}
+
+/** A free secret name is a nicety on the catalogue, so failing to list must not stop it. */
+async function accountsOrNone(runtime: ConnectionRuntime) {
+  try {
+    return await runtime.list();
+  } catch {
+    return [];
+  }
+}
+
+/** What to offer the person for each reason a connection cannot be used. Never the provider's console. */
+const FAILURE_REMEDY: Record<ConnectionFailureCode, string> = {
+  not_connected: "Offer to connect it: show connectCard with ui_show, as it is, then carry on once it is connected.",
+  needs_reconnect:
+    "Tell the person the sign-in stopped working and offer to reconnect it: show connectCard with ui_show, as it is.",
+  missing_capability:
+    "Say plainly what this connection does not give. The list action says what it gives; asking for more means reconnecting it on the Connections page.",
+  not_allowed:
+    "This agent has not been given this account. Keep the same Vault reference, and ask for it with oc_vault access_request, or tell the person. Do not ask them for a key instead.",
+  invalid_request:
+    "The call was wrong and the connection is fine: correct what the message names and call again. Do not tell the person to reconnect or to change anything.",
+};
 
 export function createConnectionsTool(
   caller: ConnectionsToolCaller,
@@ -193,6 +293,14 @@ export function createConnectionsTool(
 ): AnyAgentTool {
   const getRuntime = dependencies.getRuntime ?? getGatewayConnectionRuntime;
   const getProjectId = dependencies.getProjectId ?? getSessionProjectId;
+  const isOwnerAgent = dependencies.isOwnerAgent ?? isConnectionOwnerAgent;
+  const getEmailAccounts =
+    dependencies.getEmailAccounts ??
+    (() => {
+      const accounts = (loadConfig().channels as { email?: { accounts?: Record<string, unknown> } } | undefined)?.email
+        ?.accounts;
+      return Object.keys(accounts ?? {});
+    });
   return {
     name: "connections",
     label: "Connections",
@@ -201,11 +309,27 @@ export function createConnectionsTool(
       "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Player One owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
-      if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
+      const requestedAction =
+        typeof (args as Record<string, unknown>).action === "string" ? (args as Record<string, unknown>).action : "";
+      // Any agent the owner is talking to may see what is connected, and use what Vault has given
+      // it, which Vault decides; setting one up stays with the main agent.
+      const anyAgent = requestedAction === "list" || requestedAction === "use" || requestedAction === "request";
+      if (caller.senderIsOwner !== true || (!isOwnerAgent(caller.agentId) && !anyAgent)) {
         return failure(
           "access_denied",
-          "Connections are restricted to the owner-facing main agent.",
-          "Continue in the owner's main chat.",
+          "Setting up a connection is restricted to this installation's main agent.",
+          `Tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}, or in their main chat.`,
+          "policy",
+        );
+      }
+      // A connected account is Vault's to give, and Vault's agent surface belongs to a full local
+      // agent: oc_vault is not built for a jailed agent, the passthrough agent or one whose turns run
+      // on another instance, so none of them reaches an account here either.
+      if (caller.sandboxed === true || !isVaultAgentSurfaceAllowed({ agentId: caller.agentId })) {
+        return failure(
+          "access_denied",
+          "This agent cannot reach connected accounts.",
+          "Tell the person that an agent which runs sandboxed, or outside this installation, has no connected accounts. Their main agent can use the account for them.",
           "policy",
         );
       }
@@ -249,10 +373,35 @@ export function createConnectionsTool(
         (semanticRef ? { source: "vault" as const, provider: "player-one" as const, id: semanticRef.id } : undefined);
 
       try {
+        if (action === "list") {
+          const projectId = getProjectId(sessionKey);
+          const connections = await runtime.list(projectId ? { projectId } : {});
+          const connected = new Set(connections.map((connection) => connection.adapter));
+          return jsonResult({
+            status: "ok",
+            connections,
+            notConnected: (await runtime.catalogue())
+              .filter((manifest) => !connected.has(manifest.id))
+              .map((manifest) => ({
+                adapter: manifest.id,
+                label: manifest.label,
+                gives: manifest.presentation?.gives ?? [],
+                connectCard: connectCard(manifest),
+              })),
+            emailAccounts: getEmailAccounts(),
+            connectPage: CONNECTIONS_PAGE_PATH,
+            hint: `Each connection gives what its gives list says. When what you need is not listed, tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}.`,
+          });
+        }
         if (action === "catalogue") {
           return jsonResult({
             status: "ok",
-            adapters: withSetupCards(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
+            adapters: withSetupCards(
+              withFreeSecretNames(
+                withoutMarks(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
+                await accountsOrNone(runtime),
+              ),
+            ),
           });
         }
         if (!adapter) {
@@ -289,6 +438,61 @@ export function createConnectionsTool(
             threadId: caller.messageThreadId,
           },
         };
+
+        if (action === "request") {
+          const capability = typeof params.capability === "string" ? params.capability : "";
+          const method = typeof params.method === "string" ? params.method : "";
+          const path = typeof params.path === "string" ? params.path : "";
+          if (!semanticRef || !capability || !method || !path) {
+            return failure(
+              "request_fields_required",
+              "request needs the connectionRef from list, a capability, a method and a path.",
+              "Call list: it gives each connection's connectionRef and the capability ids it takes.",
+              "config",
+            );
+          }
+          const answered = await runtime.request({
+            connectionRef: semanticRef,
+            capability,
+            access: typeof params.access === "string" ? params.access : undefined,
+            method,
+            path,
+            query: params.query as Record<string, string> | undefined,
+            headers: params.headers as Record<string, string> | undefined,
+            body: typeof params.body === "string" ? params.body : undefined,
+            caller: context,
+          });
+          return jsonResult({ status: "ok", response: answered });
+        }
+
+        if (action === "use") {
+          const capability = typeof params.capability === "string" ? params.capability : "";
+          if (!semanticRef || !capability) {
+            return failure(
+              "connection_ref_and_capability_required",
+              "use needs the connectionRef from list and a capability.",
+              "Call list: it gives each connection's connectionRef and the capability ids it takes.",
+              "config",
+            );
+          }
+          const prepared = await runtime.prepareUse({
+            connectionRef: semanticRef,
+            capability,
+            access: typeof params.access === "string" ? params.access : undefined,
+            transport: "proxy",
+            caller: context,
+          });
+          return jsonResult({
+            status: "ok",
+            connectionRef: prepared.connectionRef,
+            execution: {
+              tool: "exec",
+              vaultBinding: prepared.bindingId,
+              instruction:
+                "Pass vaultBinding to exec with your own curl or script for this provider's API. The token is added for you on its way out, so do not ask for it or print it, and send no Authorization header of your own.",
+            },
+          });
+        }
 
         if (action === "start") {
           if (!credentialRef) {
@@ -344,15 +548,31 @@ export function createConnectionsTool(
         return failure(
           "invalid_action",
           "The requested connection action is invalid.",
-          "Use requirements, start, status or disconnect.",
+          "Use list, request, use, catalogue, requirements, start, status or disconnect.",
           "config",
         );
       } catch (error) {
+        if (error instanceof ConnectionFailure) {
+          const manifest =
+            error.code === "not_connected" || error.code === "needs_reconnect"
+              ? (await runtime.catalogue({ adapter: error.adapter ?? adapter }).catch(() => []))[0]
+              : undefined;
+          return failure(
+            error.code,
+            error.message,
+            FAILURE_REMEDY[error.code],
+            "config",
+            manifest ? { connectCard: connectCard(manifest) } : {},
+          );
+        }
+        if (error instanceof PlatformRefusalError) {
+          return failure("missing_capability", error.message, FAILURE_REMEDY.missing_capability, "config");
+        }
         if (error instanceof VaultAccessDeniedError) {
           return failure(
-            "vault_access_denied",
+            "not_allowed",
             "Vault has not granted this chat permission to use or manage that connection item.",
-            "Keep the same Vault reference. Request or restore the required Vault access for this project, then retry only after approval.",
+            FAILURE_REMEDY.not_allowed,
             "policy",
           );
         }

@@ -15,6 +15,14 @@ disable-model-invocation: true
 
 A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the runtime-owned `connections` catalogue. It publishes the adapter's staged setup forms (shown as `form` cards) and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
 
+**To see what is connected**, call `connections` `list`: any owner-run agent can, and it answers for its project, with no secrets. Only the main agent runs a setup; any other agent sends the operator to the [Connections page](/admin/connections), where they can connect it themselves.
+
+**When something the person asks for is not connected,** `list` hands you a `connectCard` under `notConnected`: show it with `ui_show` as it is, and carry on once it is connected. Do not walk them through a provider's console unless they ask to.
+
+**To call a provider's API under a connection,** use what you already know of the API: `connections` `request` with the `connectionRef`, a capability from `catalogue`, a method, a path and a body. The gateway makes the call and adds the token, so you never hold it, and each capability reaches one host. For a large or streamed transfer, `connections` `use` returns a `vaultBinding` for `exec` instead, where the runtime can carry it. There is no provider-specific tool to look for.
+
+**A failure says what to offer:** `not_connected` and `needs_reconnect` carry a `connectCard`; `missing_capability` means this connection does not give that; `invalid_request` means the call itself was wrong, so correct it and call again, and say nothing of reconnecting; `not_allowed` means Vault has not given it to this agent, so ask with `oc_vault` `access_request`. Never ask for a key instead.
+
 ## The rule that fixes the common failure
 
 **A model-provider key** (OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint) goes to `models-providers`. Its `providers` tool stores the value in the encrypted vault, grants the provider use-only access and writes the native vault reference into the provider's auth profile. Do not create an unbound vault item or hand-write the key into config.

@@ -185,6 +185,21 @@ outbound: { smtp: { host: "smtp.office365.com", port: 587, secure: false, user: 
 
 If the connection later needs redoing (the account reports *sign-in refused: the mailbox connection needs to be reconnected*, which happens when the administrator revokes it, the client secret expires, or the refresh token ages out unused), run `start` again with `credentialRef: { source: "vault", provider: "player-one", id: <connectionRef.id> }` and the same options; the sign-in link comes back and nothing in the account config changes. To disconnect, remove the account (Disconnecting, below) and then `connections({ action: "disconnect", adapter: "microsoft-365", connectionRef })`.
 
+#### Gmail with the Google connection (agent-facing)
+
+A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Player One full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. An app password stays a fine answer.
+
+1. Connect Google Workspace with Gmail selected and `options: { gmailMailbox: true }`; they can do it on the [Connections page](/admin/connections). A connection made without it has to be reconnected with it on.
+2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
+
+```
+auth: { mode: "oauth2", provider: "google-workspace", connectionRef: <connectionRef from status> },
+inbound: { mode: "imap", imap: { host: "imap.gmail.com", port: 993, secure: true, user: "<address>", useIdle: true, folder: "INBOX", processExisting: false } },
+outbound: { smtp: { host: "smtp.gmail.com", port: 465, secure: true, user: "<address>" }, replyToMode: "thread", from: "<name> <<address>>" }
+```
+
+`user` is the mailbox address on both sides. Then Step 4 and Step 5 as usual.
+
 ### Step 4: Reload (silent)
 
 ```

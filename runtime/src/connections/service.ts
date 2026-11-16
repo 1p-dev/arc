@@ -1,26 +1,36 @@
+import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
-import type { VaultAuthorizationContext } from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultPrincipalType } from "../vault/types.js";
 import type { ByoOAuthAdapterDependencies } from "./byo-oauth/types.js";
 import {
   CLOUD_DRIVE_DESCRIPTORS,
   createCloudDriveConnectionAdapter,
   type CloudDriveConnectionAdapter,
 } from "./cloud-drive/adapter.js";
+import { ConnectionFailure } from "./failures.js";
+import { connectionOperatorContext } from "./google-workspace-config.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
 import type { Microsoft365ConnectionAdapterDependencies } from "./microsoft-365.js";
+import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { resolvePlayerOneTestServiceReceiverUrl } from "./player-one-test-service-oauth.js";
 import { createPlayerOneTestServiceConnectionAdapter } from "./player-one-test-service.js";
 import type { PlayerOneTestServiceConnectionAdapterDependencies } from "./player-one-test-service.js";
+import { connectionVisibleToProject } from "./project-visibility.js";
+import { withProviderPack } from "./provider-packs.js";
+import { providerRequest } from "./provider-request.js";
+import { createConnectionRequestGate } from "./request-gate.js";
 import type {
+  ConnectionAccount,
   ConnectionAdapter,
   ConnectionCallerContext,
   ConnectionRef,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
   ConnectionRuntime,
+  ConnectionUseSpec,
 } from "./types.js";
 
 export type ConnectionService = ReturnType<typeof createConnectionService>;
@@ -58,6 +68,20 @@ function connectionRef(value: ConnectionRef): ConnectionRef {
   };
 }
 
+/** The capabilities an adapter will build a use for, which leaves out what it does itself, such as folder sync. */
+function callableCapabilities(adapter: ConnectionAdapter): Array<{ id: string; label: string }> {
+  return adapter.manifest.capabilities
+    .filter((capability) => {
+      try {
+        adapter.use({ capability: capability.id });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .map((capability) => ({ id: capability.id, label: capability.label }));
+}
+
 function agentContext(caller: ConnectionCallerContext, consumer: string, purpose: string): VaultAuthorizationContext {
   const agentId = caller.agentId?.trim();
   const sessionKey = caller.sessionKey?.trim();
@@ -72,10 +96,29 @@ function agentContext(caller: ConnectionCallerContext, consumer: string, purpose
     sessionKey,
     consumer,
     purpose,
-    mainAgent: agentId === "main",
-    sandboxed: false,
+    mainAgent: isConnectionOwnerAgent(agentId),
+    sandboxed: caller.sandboxed === true,
+    // The passthrough agent never gets this far: the connections tool refuses it, as oc_vault does.
     passthrough: false,
   };
+}
+
+/**
+ * Who is given a connection of their own project without asking: the installation's owner agent,
+ * and a flow the operator runs there. The grant is theirs alone. A grant to the project would let
+ * every agent in it use the account, and any other agent asks for one through Vault, where a
+ * person approves it.
+ */
+function unaskedGrantPrincipal(
+  context: VaultAuthorizationContext,
+): { principalType: VaultPrincipalType; principalId?: string } | undefined {
+  if (context.mainAgent === true) {
+    return { principalType: "main-agent" };
+  }
+  if (isFlowRuntimePrincipalId(context.agentId)) {
+    return { principalType: "agent", principalId: context.agentId };
+  }
+  return undefined;
 }
 
 async function discoverConnectionItem(params: {
@@ -100,7 +143,8 @@ async function discoverConnectionItem(params: {
   }
 
   const projectId = params.caller.projectId?.trim();
-  if (!(accessError instanceof VaultAccessDeniedError) || !projectId) {
+  const principal = unaskedGrantPrincipal(params.context);
+  if (!(accessError instanceof VaultAccessDeniedError) || !projectId || !principal) {
     throw accessError;
   }
   try {
@@ -109,7 +153,7 @@ async function discoverConnectionItem(params: {
       principalId: "connections",
       projectId,
       consumer: "connections",
-      purpose: "maintain project access for a connected account",
+      purpose: "maintain the owner's access to a connected account",
       operator: true,
     };
     const item = await params.vault.getManagedItem(management, params.ref.id);
@@ -127,26 +171,13 @@ async function discoverConnectionItem(params: {
     ) {
       throw accessError;
     }
-    const grants = await params.vault.listItemGrants(management, item.id);
-    const projectUse = grants.some(
-      (grant) =>
-        grant.effect === "allow" &&
-        grant.principalType === "project" &&
-        grant.principalId === projectId &&
-        grant.projectId === projectId &&
-        grant.actions.includes("discover") &&
-        grant.actions.includes("use") &&
-        (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
-    );
-    if (!projectUse) {
-      await params.vault.grantItem(management, {
-        itemId: item.id,
-        principalType: "project",
-        principalId: projectId,
-        projectId,
-        actions: ["discover", "use"],
-      });
-    }
+    // Writing the same grant twice returns the first, so there is nothing to look up before it.
+    await params.vault.grantItem(management, {
+      itemId: item.id,
+      ...principal,
+      projectId,
+      actions: ["discover", "use"],
+    });
     const upgraded = await params.vault.checkItemAccess(params.context, {
       itemId: params.ref.id,
       mode: "use",
@@ -192,6 +223,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     register(adapter);
   }
 
+  const requestGate = createConnectionRequestGate();
+
   const get = (id: string): ConnectionAdapter => {
     const normalized = adapterName(id);
     const adapter = adapters.get(normalized);
@@ -201,12 +234,108 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     return adapter;
   };
 
+  /**
+   * Everything a use of a connection checks before Vault is asked: the capability exists, the item
+   * is this adapter's live connection the caller may find, its sign-in still works, and the adapter
+   * agrees to the access asked.
+   */
+  const authorizeUse = async (params: {
+    connectionRef: ConnectionRef;
+    capability: string;
+    access?: string;
+    transport?: "structured" | "proxy";
+    caller: ConnectionCallerContext;
+  }) => {
+    const ref = connectionRef(params.connectionRef);
+    const adapter = get(ref.adapter);
+    let spec: ConnectionUseSpec;
+    try {
+      spec = adapter.use({
+        capability: params.capability,
+        access: params.access,
+        transport: params.transport,
+      });
+    } catch (error) {
+      throw error instanceof ConnectionFailure
+        ? error
+        : new ConnectionFailure(
+            "missing_capability",
+            error instanceof Error ? error.message : "That is not something this connection gives.",
+            ref.adapter,
+          );
+    }
+    const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
+    const vault = dependencies.service ?? (await getVaultService());
+    const access = await discoverConnectionItem({
+      vault,
+      adapter,
+      ref,
+      caller: params.caller,
+      context: discovery,
+    });
+    if (!adapter.acceptsConnectionItem(access.item)) {
+      throw new ConnectionFailure(
+        "not_connected",
+        `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
+        ref.adapter,
+      );
+    }
+    await adapter.checkUsable?.({ item: access.item });
+    await adapter.authorizeUse?.({
+      item: access.item,
+      capability: params.capability,
+      access: params.access,
+      caller: params.caller,
+    });
+    return { adapter, spec, item: access.item, vault, ref };
+  };
+
   const runtime: ConnectionRuntime = {
     catalogue: async (params = {}) => {
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
       return selected
         .toSorted((left, right) => left.id.localeCompare(right.id))
-        .map((adapter) => structuredClone(adapter.manifest));
+        .map((adapter) => withProviderPack(structuredClone(adapter.manifest)));
+    },
+    list: async (params = {}) => {
+      const vault = dependencies.service ?? (await getVaultService());
+      const items = await vault.listItems(connectionOperatorContext());
+      const accounts: ConnectionAccount[] = [];
+      for (const item of items) {
+        if (!connectionVisibleToProject(item.projectId, params.projectId)) {
+          continue;
+        }
+        const view = {
+          id: item.id,
+          projectId: item.projectId,
+          status: item.status,
+          kind: item.metadata.kind,
+          tags: item.metadata.tags,
+          currentVersion: item.currentVersion,
+          provenance: item.metadata.provenance,
+        };
+        const adapter = [...adapters.values()].find((candidate) => candidate.acceptsConnectionItem(view));
+        if (!adapter) {
+          continue;
+        }
+        const manifest = withProviderPack(adapter.manifest);
+        const accountEmail = item.metadata.provenance?.accountHint;
+        accounts.push({
+          adapter: adapter.id,
+          label: manifest.label,
+          connectionRef: { source: "connection", provider: "player-one", adapter: adapter.id, id: item.id },
+          ...(accountEmail ? { accountEmail } : {}),
+          ...(item.projectId ? { projectId: item.projectId } : {}),
+          enabled: item.status === "active",
+          gives: [...(manifest.presentation?.gives ?? [])],
+          capabilities: callableCapabilities(adapter),
+          ...(item.updatedAt ? { connectedAt: item.updatedAt } : {}),
+        });
+      }
+      return accounts.toSorted(
+        (left, right) =>
+          left.label.localeCompare(right.label) || (left.accountEmail ?? "").localeCompare(right.accountEmail ?? ""),
+      );
     },
     requirements: async (params) => {
       const adapter = get(params.adapter);
@@ -232,35 +361,42 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         credentialRef: params.credentialRef,
         caller: params.caller,
       }),
-    prepareUse: async (params) => {
-      const ref = connectionRef(params.connectionRef);
-      const adapter = get(ref.adapter);
-      const spec = adapter.use({
-        capability: params.capability,
-        access: params.access,
-        transport: params.transport,
-      });
-      const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
-      const vault = dependencies.service ?? (await getVaultService());
-      const access = await discoverConnectionItem({
-        vault,
-        adapter,
-        ref,
-        caller: params.caller,
-        context: discovery,
-      });
-      if (!adapter.acceptsConnectionItem(access.item)) {
-        throw new Error(`connection '${ref.id}' is not an active ${adapter.manifest.label} account`);
+    request: async (params) => {
+      const { adapter, spec, item, vault } = await authorizeUse(params);
+      const policy = spec.policy;
+      if (policy.protocol !== "http") {
+        throw new ConnectionFailure("missing_capability", "That capability is not an HTTP API.", adapter.id);
       }
-      await adapter.authorizeUse?.({
-        item: access.item,
-        capability: params.capability,
-        access: params.access,
-        caller: params.caller,
+      const access = await vault.checkItemAccess(agentContext(params.caller, spec.consumer, spec.purpose), {
+        itemId: item.id,
+        mode: "use",
       });
+      if (!access.allowed) {
+        throw new VaultAccessDeniedError();
+      }
+      if (!adapter.requestToken) {
+        throw new ConnectionFailure(
+          "missing_capability",
+          `${adapter.manifest.label} takes no direct request; use exec with connections use instead.`,
+          adapter.id,
+        );
+      }
+      return await requestGate(
+        { connectionId: item.id, adapter: adapter.id, maxConcurrent: spec.limits?.maxConcurrentRequests ?? 1 },
+        async () =>
+          await providerRequest({
+            policy,
+            input: params,
+            token: async () => await adapter.requestToken!({ item }),
+            fetch: dependencies.fetch ?? globalThis.fetch,
+          }),
+      );
+    },
+    prepareUse: async (params) => {
+      const { spec, item, vault, ref } = await authorizeUse(params);
       const authorization = agentContext(params.caller, spec.consumer, spec.purpose);
       const requested = await vault.requestUse(authorization, {
-        itemId: access.item.id,
+        itemId: item.id,
         policy: spec.policy,
         limits: spec.limits,
       });
@@ -276,8 +412,10 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       provider === "gdrive"
         ? await googleWorkspace.driveReadiness(params)
         : await cloudDrive(provider).driveReadiness(params),
-    cloudDriveAccessToken: async ({ provider, ...params }) => await cloudDrive(provider).accessToken(params),
-    googleWorkspaceDriveCredentials: async (params) => await googleWorkspace.driveCredentials(params),
+    cloudDriveAccessToken: async ({ provider, ...params }) =>
+      provider === "gdrive"
+        ? await googleWorkspace.driveAccessToken(params)
+        : await cloudDrive(provider).accessToken(params),
     mailboxAccessToken: async (params) => {
       const ref = connectionRef(params.connectionRef);
       const adapter = get(ref.adapter);

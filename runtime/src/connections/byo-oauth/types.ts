@@ -42,8 +42,20 @@ export type ByoOAuthProviderDescriptor = {
   identify?(input: ProviderCall): Promise<string | undefined>;
   /** Revoke the grant at the provider. Absent where the provider has no revocation endpoint. */
   revoke?(input: ProviderRevocation): Promise<void>;
+  /**
+   * The provider's API, one capability per host, since a Vault use binding is for one host. An
+   * agent calls it through the broker with what it already knows of the API; none, none offered.
+   */
+  apiTargets?: readonly ByoApiTarget[];
   /** Setup facts for `connections requirements`, besides the callback URL and scopes. */
   requirements(options: Record<string, string>): Record<string, unknown>;
+};
+
+export type ByoApiTarget = {
+  capability: string;
+  label: string;
+  host: string;
+  pathPrefixes: readonly string[];
 };
 
 export type ProviderCall = {

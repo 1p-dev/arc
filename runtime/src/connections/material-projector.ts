@@ -1,3 +1,6 @@
+import { byoBindingAllowed } from "./byo-oauth/binding-check.js";
+import { byoBroker } from "./byo-oauth/broker.js";
+import { byoBundleProvider } from "./byo-oauth/bundle.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   parseGoogleWorkspaceOAuthBundle,
@@ -44,6 +47,21 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   }
   if (input.binding.consumer === PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
     return await projectPlayerOneTestServiceBrokerMaterial(input);
+  }
+  // A use binding names its consumer and its target host, and an agent can write both. So a
+  // connected bundle goes only to its own provider's consumer, only as a short-lived token, and
+  // only on a binding aimed at that provider's own API: handed over as it is, the client secret and
+  // refresh token would go wherever the policy points, and so would the token on any other host.
+  const bundleProvider = byoBundleProvider(input.material);
+  if (bundleProvider) {
+    const registration = bundleProvider === input.binding.consumer ? byoBroker(bundleProvider) : undefined;
+    if (!registration) {
+      throw new Error(`${bundleProvider} OAuth material requires the ${bundleProvider} consumer`);
+    }
+    if (!byoBindingAllowed(input, bundleProvider, registration.apiTargets)) {
+      throw new Error(`${bundleProvider} vault binding is invalid`);
+    }
+    return await registration.project({ itemId: input.binding.itemId, material: input.material });
   }
   return input.material;
 }

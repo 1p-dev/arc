@@ -1,8 +1,10 @@
 import type { VaultSearchResult } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
+import { ConnectionFailure } from "../failures.js";
 import { connectionOperatorContext, optionalEmail, optionalText, parseVaultRef } from "../google-workspace-config.js";
 import { connectionVisibleToProject } from "../project-visibility.js";
-import type { ConnectionAdapter, ConnectionCallerContext } from "../types.js";
+import type { ConnectionAdapter, ConnectionCallerContext, ConnectionUseSpec } from "../types.js";
+import { byoTokenEnvAlias, registerByoBroker } from "./broker.js";
 import { parseByoOAuthBundle, serializeByoClientMaterial } from "./bundle.js";
 import { handleOAuthCallback } from "./callback.js";
 import { createByoAdapterContext, stateToken, type ByoAdapterContext } from "./context.js";
@@ -40,6 +42,55 @@ export type ByoOAuthConnectionAdapter = ConnectionAdapter & {
   /** The connected items of this adapter the caller may use, or the one named. */
   connectedItems(input: { connectionId?: string; caller: ConnectionCallerContext }): Promise<VaultSearchResult[]>;
 };
+
+/** The largest the Vault allows, as for Google: the broker streams, and drive uploads are large. */
+const API_MAX_REQUEST_BYTES = 256 * 1024 * 1024;
+const API_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * How an agent reaches the provider's API. The broker adds the token, so the agent never holds it;
+ * the host is the provider's own, whatever the agent asks. Methods are not narrowed for a read-only
+ * ask, because Dropbox reads by POST: what the sign-in was granted is the limit.
+ */
+function byoUseSpec(
+  descriptor: ByoOAuthProviderDescriptor,
+  input: { capability: string; transport?: "structured" | "proxy" },
+): ConnectionUseSpec {
+  const capability = input.capability.trim().toLowerCase();
+  const target = descriptor.apiTargets?.find((entry) => entry.capability === capability);
+  if (!target) {
+    const known = (descriptor.apiTargets ?? []).map((entry) => entry.capability).join(", ");
+    throw new ConnectionFailure(
+      "missing_capability",
+      known
+        ? `${descriptor.label} capability must use: ${known}`
+        : `${descriptor.label} offers no API through a connection.`,
+      descriptor.id,
+    );
+  }
+  const transport = input.transport ?? "proxy";
+  return {
+    consumer: descriptor.id,
+    purpose: `use the ${target.label} through a connected account`,
+    policy: {
+      protocol: "http",
+      transport,
+      scheme: "https",
+      host: target.host,
+      port: 443,
+      methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+      pathPrefixes: [...target.pathPrefixes],
+      injection: { type: "bearer" },
+      envAliases: transport === "proxy" ? [byoTokenEnvAlias(descriptor.id)] : [],
+      allowPrivateNetwork: false,
+      allowSameOriginRedirects: false,
+      maxRequestBytes: API_MAX_REQUEST_BYTES,
+      maxResponseBytes: API_MAX_RESPONSE_BYTES,
+      responseMode: "full",
+    },
+    limits: { maxConcurrentRequests: descriptor.manifest.defaults.maxConcurrentRequests },
+  };
+}
 
 async function connectedItems(
   context: ByoAdapterContext,
@@ -210,6 +261,13 @@ export function createByoOAuthConnectionAdapter(
         },
       }),
   });
+  registerByoBroker(descriptor.id, {
+    apiTargets: descriptor.apiTargets ?? [],
+    project: async ({ itemId, material }) => {
+      const projected = await context.projector.project({ itemId, load: async () => Buffer.from(material) });
+      return Buffer.from(projected.accessToken, "utf8");
+    },
+  });
   return {
     id: descriptor.id,
     descriptor,
@@ -219,10 +277,28 @@ export function createByoOAuthConnectionAdapter(
     status: async (input) => await status(context, input),
     disconnect: async (input) => await disconnect(context, input),
     acceptsConnectionItem: (item) => isConnectedItem(descriptor, item),
-    use: () => {
-      throw new Error(
-        `${descriptor.label} connections are used by workspace folder sync and are not projected through the Vault broker`,
-      );
+    use: (input) => byoUseSpec(descriptor, input),
+    requestToken: async ({ item }) => {
+      const service = await context.vault();
+      const projected = await context.projector.project({
+        itemId: item.id,
+        load: async () => await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id),
+      });
+      return projected.accessToken;
+    },
+    checkUsable: async ({ item }) => {
+      try {
+        const service = await context.vault();
+        await context.projector.project({
+          itemId: item.id,
+          load: async () => await service.resolveForIntegration(runtimeContext(descriptor, item.projectId), item.id),
+        });
+      } catch (error) {
+        if (error instanceof ConnectionFailure) {
+          throw error;
+        }
+        // Anything else, such as the provider being unreachable, is for the call itself to report.
+      }
     },
     oauthCallback: async (input) => await handleOAuthCallback(context, input),
     accessToken: async (input) => await accessToken(context, input),

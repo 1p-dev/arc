@@ -260,9 +260,6 @@ export const TOOLS_PROVISIONING = [
   // beside site_admin: it writes a credential, the same operator-config trust
   // level. The underlying providers.connect RPC is admin-scoped too.
   "providers",
-  // Tenant-owned OAuth setup. The native Player One tool accepts only native
-  // Vault references and keeps OAuth state and token handling runtime-side.
-  "connections",
   // Approve inbound DM pairing without shelling back into the Player One CLI. Main
   // only, beside the other operator-owned connection setup surfaces.
   "channel_pairing",
@@ -416,6 +413,10 @@ export const TOOLS_ANY_ACTIVE = [
   // Search and purpose-bound access to granted secure items. The factory and
   // service both hard-exclude sandbox and passthrough agents.
   "oc_vault",
+  // What is connected, and a connected account's API under Vault's grants. Any
+  // active agent may list and use; the tool keeps setup and removal to main.
+  // Never sandbox-reachable: its Vault context does not carry the sandbox flag.
+  "connections",
   "summarise_file",
   "timer",
   // Typed judgments from a connected judgment model (TypeSafe's Jev). Every

@@ -3,11 +3,13 @@ import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { aggregateDriveReadiness } from "./cloud-drive/readiness.js";
+import { ConnectionFailure } from "./failures.js";
 import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
   ADMIN_EXTRAS,
+  GMAIL_MAILBOX,
   GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SERVICES,
@@ -32,12 +34,14 @@ import {
   validateOAuthState,
 } from "./google-workspace-config.js";
 import { revokeGoogleRefreshToken, serializeGoogleWebClient } from "./google-workspace-exchange.js";
+import { googleWorkspaceSetupGuide } from "./google-workspace-guide.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   GOOGLE_WORKSPACE_TOKEN_ENV,
   GoogleWorkspaceAccessTokenProjector,
   parseGoogleWorkspaceOAuthBundle,
 } from "./google-workspace-oauth.js";
+import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
@@ -48,7 +52,8 @@ import type {
   ConnectionItemView,
   ConnectionManifest,
   ConnectionUseSpec,
-  GoogleWorkspaceDriveCredentials,
+  CloudDriveAccessToken,
+  ConnectionMailboxAccessToken,
   CloudDriveReadiness,
 } from "./types.js";
 
@@ -69,7 +74,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         stage: "options",
         form: {
           title: "Connect Google Workspace",
-          description: "Choose the APIs and access Player One needs.",
+          description: "Sign in once, and your agents can use the Google apps you choose.",
           fields: [
             {
               type: "choice",
@@ -77,6 +82,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: "Google Cloud setup",
               description: "Who can create the Google Cloud project and Web OAuth client?",
               required: true,
+              chatOnly: true,
               options: [
                 { value: "self", label: "I can do this" },
                 { value: "another", label: "Another administrator" },
@@ -89,6 +95,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: "Player One instances",
               description: "Is this Google setup for this Player One instance only or several instances?",
               required: true,
+              chatOnly: true,
               default: "current",
               options: [
                 { value: "current", label: "This instance only" },
@@ -98,15 +105,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
             {
               type: "multi-choice",
               id: "services",
-              label: "Google Workspace services",
-              description:
-                "Select only the services this Player One instance needs. You can expand the connection later.",
+              label: "What should your agents use?",
+              description: "Pick only what you need. You can add more later.",
               required: true,
               min: 1,
               max: GOOGLE_WORKSPACE_SERVICES.length,
               options: GOOGLE_WORKSPACE_SERVICES.map((value) => ({
                 value,
                 label: GOOGLE_WORKSPACE_API_TARGETS[value].label,
+                ...(value === "admin" ? { advanced: true } : {}),
               })),
             },
             {
@@ -114,7 +121,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: "access",
               label: "Access level",
               description:
-                "Read/write lets Player One carry out requested changes. Read-only limits the connection to viewing and searching.",
+                "Read and write lets agents do what you ask, like send mail or add an event. Read only lets them look, never change.",
               required: true,
               default: "readwrite",
               options: [
@@ -128,6 +135,18 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               label: GMAIL_SETTINGS.label,
               description: GMAIL_SETTINGS.description,
               required: false,
+              advanced: true,
+              showWhen: { field: "services", includes: GMAIL_SETTINGS.service },
+              confirmLabel: "Turn on",
+              denyLabel: "Leave off",
+            },
+            {
+              type: "confirm",
+              id: GMAIL_MAILBOX.option,
+              label: GMAIL_MAILBOX.label,
+              description: GMAIL_MAILBOX.description,
+              required: false,
+              showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",
               denyLabel: "Leave off",
             },
@@ -140,9 +159,9 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
         id: "credentials",
         stage: "credentials",
         form: {
-          title: "Add the Google OAuth client",
+          title: "Make your Google key",
           description:
-            "First use the tenant-specific requirements to create a Google Web OAuth client with the exact callback URL. Then add its downloaded JSON here.",
+            "Make a key for Player One in Google Cloud with the steps below, then add the file Google gives you. It goes straight to the encrypted vault.",
           fields: [
             {
               type: "secret",
@@ -303,10 +322,11 @@ export type GoogleWorkspaceConnectionAdapterDependencies = {
 
 export type GoogleWorkspaceConnectionAdapter = ConnectionAdapter & {
   driveReadiness(input: { connectionId?: string; caller: ConnectionCallerContext }): Promise<CloudDriveReadiness>;
-  driveCredentials(input: {
+  driveAccessToken(input: {
     connectionId: string;
     caller: ConnectionCallerContext;
-  }): Promise<GoogleWorkspaceDriveCredentials>;
+    forceRefresh?: boolean;
+  }): Promise<CloudDriveAccessToken>;
 };
 
 async function authorizeGoogleWorkspaceUse(
@@ -358,7 +378,7 @@ function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorization
     sessionKey,
     consumer: "connections",
     purpose: "manage a tenant-owned external connection",
-    mainAgent: agentId === "main",
+    mainAgent: isConnectionOwnerAgent(agentId),
     sandboxed: false,
     passthrough: false,
   };
@@ -516,12 +536,16 @@ async function driveReadiness(
   );
 }
 
-async function driveCredentials(
-  input: { connectionId: string; caller: ConnectionCallerContext },
+/**
+ * A short-lived token for a Drive remote. Refreshing stays here: the child syncing the folder holds
+ * this token and a broker lease, and never the client secret or the refresh token.
+ */
+async function driveAccessToken(
+  input: { connectionId: string; caller: ConnectionCallerContext; forceRefresh?: boolean },
   deps: GoogleWorkspaceConnectionAdapterDependencies & {
     accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
   },
-): Promise<GoogleWorkspaceDriveCredentials> {
+): Promise<CloudDriveAccessToken> {
   const service = deps.service ?? (await getVaultService());
   const item = await requireVaultUse(service, input.caller, input.connectionId);
   if (!isConnectedGoogleWorkspaceItem(item)) {
@@ -539,20 +563,63 @@ async function driveCredentials(
       material,
       itemId: item.id,
       itemVersion: item.currentVersion,
+      ...(input.forceRefresh ? { forceRefresh: true } : {}),
     });
     projectedToken = projected.token; // secret-scan-ok -- short-lived projected token
     const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
     return {
-      connectionId: item.id,
+      accessToken: projectedToken.toString("utf8"), // secret-scan-ok: short-lived rclone projection
+      expiresAt: projected.expiresAt,
       ...(accountEmail ? { accountEmail } : {}),
-      clientId: bundle.clientId, // secret-scan-ok: trusted configless-rclone projection
-      clientSecret: bundle.clientSecret, // secret-scan-ok: trusted configless-rclone projection
-      refreshToken: bundle.refreshToken, // secret-scan-ok: trusted configless-rclone projection
-      accessToken: projectedToken.toString("utf8"), // secret-scan-ok: short-lived configless-rclone projection
-      accessTokenExpiresAt: projected.expiresAt,
     };
   } finally {
     projectedToken?.fill(0);
+    material?.fill(0);
+  }
+}
+
+/**
+ * A token for the email channel to sign in to Gmail's IMAP and SMTP. It reads as the gateway, not as
+ * an agent, as a mailbox runs with no chat behind it; the account's config names the connection.
+ */
+async function mailboxAccessToken(
+  input: { connectionId: string; forceRefresh?: boolean },
+  deps: GoogleWorkspaceConnectionAdapterDependencies & {
+    accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
+  },
+): Promise<ConnectionMailboxAccessToken> {
+  const id = optionalText(input.connectionId, 200);
+  if (!id) {
+    throw new Error("Google Workspace connection reference is invalid");
+  }
+  const service = deps.service ?? (await getVaultService());
+  const item = await service.getManagedItem(connectionOperatorContext(), id);
+  if (!isConnectedGoogleWorkspaceItem(item)) {
+    throw new Error("Google Workspace connection needs to be reconnected");
+  }
+  let material: Buffer | undefined;
+  let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    const bundle = parseGoogleWorkspaceOAuthBundle(material);
+    if (!bundle.scopes.includes(GMAIL_MAILBOX.scope)) {
+      // Google would refuse the sign-in; reconnecting with the option on is what fixes it.
+      throw new Error("Google Workspace connection needs to be reconnected with the inbox option on");
+    }
+    projected = await deps.accessTokenProjector.projectBundle({
+      material,
+      itemId: item.id,
+      itemVersion: item.currentVersion,
+      ...(input.forceRefresh ? { forceRefresh: true } : {}),
+    });
+    const accountEmail = bundle.accountEmail ?? googleWorkspaceItemProvenance(item)?.accountHint;
+    return {
+      accessToken: projected.token.toString("utf8"), // secret-scan-ok: short-lived token for the email channel
+      expiresAt: projected.expiresAt,
+      ...(accountEmail ? { accountEmail } : {}),
+    };
+  } finally {
+    projected?.token.fill(0);
     material?.fill(0);
   }
 }
@@ -773,6 +840,34 @@ export function isConnectedGoogleWorkspaceItem(item: GoogleWorkspaceItemView): b
   );
 }
 
+/**
+ * A short-lived token for the connection, refreshed when it has run out. A sign-in Google has
+ * revoked fails here as `needs_reconnect`, before a use is prepared and before the gateway's own call.
+ */
+async function connectionAccessToken(
+  item: { id: string; projectId?: string },
+  deps: GoogleWorkspaceConnectionAdapterDependencies & {
+    accessTokenProjector: Pick<GoogleWorkspaceAccessTokenProjector, "projectBundle">;
+  },
+): Promise<string> {
+  const service = deps.service ?? (await getVaultService());
+  const stored = await service.getManagedItem(connectionOperatorContext(item.projectId), item.id);
+  let material: Buffer | undefined;
+  let projected: Awaited<ReturnType<GoogleWorkspaceAccessTokenProjector["projectBundle"]>> | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    projected = await deps.accessTokenProjector.projectBundle({
+      material,
+      itemId: item.id,
+      itemVersion: stored.currentVersion,
+    });
+    return projected.token.toString("utf8"); // secret-scan-ok: short-lived token for the gateway's own call
+  } finally {
+    projected?.token.fill(0);
+    material?.fill(0);
+  }
+}
+
 export function createGoogleWorkspaceConnectionAdapter(
   dependencies: GoogleWorkspaceConnectionAdapterDependencies,
 ): GoogleWorkspaceConnectionAdapter {
@@ -790,17 +885,30 @@ export function createGoogleWorkspaceConnectionAdapter(
   return {
     id: GOOGLE_WORKSPACE_ADAPTER_ID,
     manifest: GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
-    requirements: async (options) => ({
-      ...getGoogleWorkspaceConnectionRequirements(options, { callbackUrl: callbackUrl(deps) }),
-    }),
+    requirements: async (options) => {
+      const requirements = getGoogleWorkspaceConnectionRequirements(options, { callbackUrl: callbackUrl(deps) });
+      return { ...requirements, guide: googleWorkspaceSetupGuide(requirements) };
+    },
     start: async (input) => await startConnection(input, deps),
     status: async (input) => await status(input, deps),
     disconnect: async (input) => await disconnect(input, deps),
     acceptsConnectionItem: (item: ConnectionItemView) => isConnectedGoogleWorkspaceItem(item),
     use: googleWorkspaceUse,
+    requestToken: async ({ item }) => await connectionAccessToken(item, deps),
+    checkUsable: async ({ item }) => {
+      try {
+        await connectionAccessToken(item, deps);
+      } catch (error) {
+        if (error instanceof ConnectionFailure) {
+          throw error;
+        }
+        // Anything else, such as Google being unreachable, is for the call itself to report.
+      }
+    },
     authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),
     driveReadiness: async (input) => await driveReadiness(input, deps),
-    driveCredentials: async (input) => await driveCredentials(input, deps),
+    driveAccessToken: async (input) => await driveAccessToken(input, deps),
+    mailboxAccessToken: async (input) => await mailboxAccessToken(input, deps),
     oauthCallback: async (input) => await handleGoogleWorkspaceOAuthCallback(input, deps),
   };
 }

@@ -220,6 +220,8 @@ export const ChannelsStatusResultSchema = Type.Object(
     channels: Type.Record(NonEmptyString, Type.Unknown()),
     channelAccounts: Type.Record(NonEmptyString, Type.Array(ChannelAccountSnapshotSchema)),
     channelDefaultAccountId: Type.Record(NonEmptyString, NonEmptyString),
+    channelCanDisconnect: Type.Optional(Type.Record(NonEmptyString, Type.Boolean())),
+    channelHasPairing: Type.Optional(Type.Record(NonEmptyString, Type.Boolean())),
   },
   { additionalProperties: false },
 );
@@ -263,6 +265,8 @@ const ChannelPairingRequestSchema = Type.Object(
     code: NonEmptyString,
     createdAt: NonEmptyString,
     lastSeenAt: Type.Optional(NonEmptyString),
+    /** Who is asking, as a handle or a name, when the channel recorded one. */
+    label: Type.Optional(NonEmptyString),
     accountId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },

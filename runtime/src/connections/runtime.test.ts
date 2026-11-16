@@ -3,6 +3,7 @@ import { resolveConnectionRemoteFs } from "../workspaces/cloud-drive-bridge.js";
 import { buildCloudDriveSetupSessionKey } from "../workspaces/cloud-drive-setup.js";
 import { resetWorkspaceConnectionRuntimeForTests } from "../workspaces/connection-runtime-store.js";
 import {
+  CONNECTIONS_PAGE_SESSION,
   clearGatewayConnectionRuntime,
   getGatewayConnectionRuntime,
   initializeGatewayConnectionService,
@@ -17,6 +18,8 @@ import type { ConnectionRuntime } from "./types.js";
 function runtime() {
   return {
     catalogue: vi.fn(async () => []),
+    list: vi.fn(async () => []),
+    request: vi.fn(async () => ({ status: 200, bytes: 0, truncated: false })),
     requirements: vi.fn(async () => ({})),
     start: vi.fn(async () => ({})),
     status: vi.fn(async () => ({})),
@@ -34,15 +37,7 @@ function runtime() {
       purpose: "test",
     })),
     cloudDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
-    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: 1 })), // secret-scan-ok: fixture
-    googleWorkspaceDriveCredentials: vi.fn(async () => ({
-      connectionId: "connection-1",
-      clientId: "client-id", // secret-scan-ok: fixture
-      clientSecret: "client-secret", // secret-scan-ok: fixture
-      refreshToken: "refresh-token", // secret-scan-ok: fixture
-      accessToken: "access-token", // secret-scan-ok: fixture
-      accessTokenExpiresAt: Date.now() + 60_000,
-    })),
+    cloudDriveAccessToken: vi.fn(async () => ({ accessToken: "access-token", expiresAt: Date.now() + 3_600_000 })), // secret-scan-ok: fixture
     mailboxAccessToken: vi.fn(async () => ({
       accessToken: "mailbox-token", // secret-scan-ok: fixture
       expiresAt: Date.now() + 60_000,
@@ -157,7 +152,8 @@ describe("the Google Workspace Drive bridge at boot", () => {
 
     const resolved = await resolveConnectionRemoteFs(DRIVE_REMOTE, "Folder A");
 
-    expect(expected.googleWorkspaceDriveCredentials).toHaveBeenCalledWith({
+    expect(expected.cloudDriveAccessToken).toHaveBeenCalledWith({
+      provider: "gdrive",
       connectionId: "vault-item-1",
       caller: {
         sessionKey: buildCloudDriveSetupSessionKey("gdrive", "project-a"),
@@ -188,5 +184,25 @@ describe("the Google Workspace Drive bridge at boot", () => {
     await expect(resolveConnectionRemoteFs(DRIVE_REMOTE, "Folder A")).rejects.toThrow(
       "The connections runtime is unavailable",
     );
+  });
+});
+
+describe("a connection started from the Connections page", () => {
+  it("delivers nothing to a chat, since the page reads the outcome itself, and leaves chats' deliveries alone", async () => {
+    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "queued" as const }));
+    let wrapped: ((params: any) => Promise<unknown>) | undefined;
+    initializeGatewayConnectionService({
+      dependencies: { deliver } as any,
+      createService: ((dependencies: any) => {
+        wrapped = dependencies.deliver;
+        return { runtime: { catalogue: vi.fn(), list: vi.fn() } };
+      }) as any,
+    });
+    await expect(wrapped?.({ sessionKey: CONNECTIONS_PAGE_SESSION })).resolves.toEqual(
+      expect.objectContaining({ status: "dropped" }),
+    );
+    expect(deliver).not.toHaveBeenCalled();
+    await wrapped?.({ sessionKey: "agent:main:chat-1" });
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 });

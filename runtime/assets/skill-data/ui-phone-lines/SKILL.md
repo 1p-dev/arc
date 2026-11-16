@@ -61,9 +61,9 @@ Empty: "No calls yet". "Couldn’t load the calls" with **Try again** means the 
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Messaging](/admin/channels)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Messaging](/admin/connections)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Messaging, the messaging and email connections -- `/admin/channels`
+- Connections, with the messaging and email apps -- `/admin/connections`
 - Vault, where a line's key and webhook secret live as items -- `/admin/vault/items`
 - Alerts, how the platform reaches the operator -- `/admin/alerts`
 - Webhooks, every address outside services post to, a line's own among them -- `/admin/webhooks`

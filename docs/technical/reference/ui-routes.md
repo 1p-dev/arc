@@ -92,8 +92,8 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/admin/agent-sharing` | Admin > Communications > Sharing | none | Everything this installation shares: files other agents work on with yours in a chat, read-only copies of chats for people, public links to a sandboxed agent and chat invites with their links; join requests to answer; the shares it joined; agents paired with other installations (publish, ask from a link, approve with a code, the agents that arrived); and everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
-| `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
-| `/admin/communications` | Admin > Communications | none | The section's hub page: Sharing, Messaging and Phone lines as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
+| `/admin/communications` | Admin > Communications | none | The section's hub page: Sharing, Connections and Phone lines as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
+| `/admin/connections` | Admin > Communications > Connections | none | The accounts, storage and messaging apps agents can reach: state, connect, reconnect, test, inbound routing and disconnect. |
 | `/admin/mcp` | Admin > Communications > MCP | none | The Access tab: the server address and a key (create one, or paste or reissue an existing one, held in the page's memory only) a coding harness connects to this installation with. The other tabs are `/admin/mcp/:tab`. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
 | `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
@@ -218,7 +218,8 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 | `/manage/endpoints` | `/admin/endpoints` |
 | `/manage/engram` | `/admin/engram` |
 | `/manage/fold` | `/admin/fold` |
-| `/manage/messaging` | `/admin/channels` |
+| `/manage/messaging` | `/admin/connections` |
+| `/admin/channels` | `/admin/connections` |
 | `/manage/observe` | `/admin/observe` |
 | `/manage/system` | `/admin/resources` |
 | `/manage/vault` | `/admin/vault` |
