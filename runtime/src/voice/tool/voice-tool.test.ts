@@ -162,9 +162,9 @@ describe("explain", () => {
     expect(named.functions.call.steps[0].change).toContain("Realtime with on its voice page");
     expect(named.functions.call.steps[0].change).toContain("setting=realtime-with");
     const passed = explainView(
-      conversing("call-mode", [
-        { key: "xai", why: "its connection cannot serve voice now" },
-      ]) as unknown as Parameters<typeof explainView>[0],
+      conversing("call-mode", [{ key: "xai", why: "its connection cannot serve voice now" }]) as unknown as Parameters<
+        typeof explainView
+      >[0],
     ) as View;
     expect(passed.functions.call.steps[0].passedBy).toEqual([
       { key: "xai", why: "its connection cannot serve voice now" },
