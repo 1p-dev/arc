@@ -1,9 +1,24 @@
-FROM node:22-bookworm-slim
+# Build stage. better-sqlite3 is a native module: `npm ci` fetches its prebuilt
+# binary from GitHub and, when that fails, compiles it with node-gyp. The slim
+# image has no compiler or Python, so one timed-out download failed the whole
+# build (roll 123 on mai, 2026-11-17: "prebuild-install warn install Request
+# timed out", then node-gyp found no Python). When the first install fails, the
+# compilers are installed in this stage only and the install runs again,
+# compiling from the package's own sources against this image's Node headers
+# (`npm_config_nodedir`, so node-gyp does not fetch them from nodejs.org). A
+# build whose download works does exactly what it did before, with no extra
+# fetch, and the final image never holds a compiler.
+FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci || { \
+    echo "npm ci failed: installing the compilers and building native modules from source"; \
+    apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ \
+    && npm_config_build_from_source=true npm_config_nodedir=/usr/local npm ci; \
+  }
 
 COPY tsconfig.json ./
 COPY src ./src
@@ -29,6 +44,14 @@ RUN printf '{"version":"%s","builtAt":"%s"}' "${BUILD_VERSION}" "$(date -u +%Y-%
 RUN npm run test:contract
 
 RUN npm run build
+
+# Runtime stage: the same base, so its layers are shared and nothing more is
+# pulled, and /app exactly as the single-stage image had it.
+FROM node:22-bookworm-slim
+
+WORKDIR /app
+
+COPY --from=build /app /app
 
 ENV SEARCH_INDEXER_PORT=4318
 
