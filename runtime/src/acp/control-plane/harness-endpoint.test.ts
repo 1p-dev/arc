@@ -126,6 +126,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
         starting: START,
       }),
     ).toBe(false);
+    failing.endKey.mockClear();
 
     holdHarnessSessionKey({
       keyId: "ak_held",
