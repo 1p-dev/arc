@@ -1,7 +1,6 @@
 /**
  * The memory_copies table arriving on a fresh database and on one that was
- * already running: chained after memory accounts, a new table only, the head
- * of the chain.
+ * already running: chained after memory accounts, a new table only.
  */
 
 import fs from "node:fs";
@@ -12,10 +11,9 @@ import { describe, expect, it } from "vitest";
 import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
 
 describe("the memory_copies schema version", () => {
-  it("is a named constant chained after memory accounts, never a literal, and is the head of the chain", () => {
+  it("is a named constant chained after memory accounts, never a literal", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const MEMORY_COPIES_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION;/);
   });
 });
 

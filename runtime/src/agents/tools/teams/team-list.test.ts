@@ -258,6 +258,10 @@ describe("team_list shows a team to the person", () => {
         await panels.open({ sessionKey: chatOf("scout"), kind: "team", title: "X", source: { teamId }, opener: agent }),
       ).toMatchObject({ ok: false, code: "invalid_source" });
     }
+    const sandboxed = { actor: "agent" as const, workspace: { agentId: "main", sessionKey: chatOf("scout"), sandboxed: true } };
+    expect(
+      await panels.open({ sessionKey: chatOf("scout"), kind: "team", title: "Legal", source: { teamId: legalId }, opener: sandboxed }),
+    ).toMatchObject({ ok: false, code: "access_denied" });
     // The operator reads every team, as on the Teams page.
     expect(
       await panels.open({

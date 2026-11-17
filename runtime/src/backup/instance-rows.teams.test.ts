@@ -23,6 +23,7 @@ import { DEFAULT_PROJECT_ID, createProject, setSystemAgentIds } from "../project
 import type { TeamAgentFacts } from "../teams/eligibility.js";
 import { reconcileTeamProjectLinks, registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { getTeam, listTeams } from "../teams/read.js";
+import { clearRetiredReportingLines } from "../teams/store.js";
 import type { Team, TeamAnswer } from "../teams/types.js";
 import { createTeam, type TeamWriteDeps } from "../teams/write.js";
 import { insertRowDump } from "./boot-restore.js";
@@ -187,7 +188,7 @@ describe("teams through a full restore's rows", () => {
     expect(team(getTeam({ id: SALES })).projectIds).toEqual([DEFAULT_PROJECT_ID]);
   });
 
-  it("bring an older image's reporting lines back into the retired column, and the next open clears them", async () => {
+  it("bring an older image's reporting lines back into the retired column, and the boot's teams step clears them", async () => {
     const { legal } = await sourceTeams();
     // What an image from before the lines were retired dumps: scout reporting to lead.
     getPlayerOneDb().prepare("UPDATE team_members SET reports_to = 'lead' WHERE agent_id = 'scout'").run();
@@ -200,8 +201,8 @@ describe("teams through a full restore's rows", () => {
     expect(column()).toContainEqual({ agent_id: "scout", reports_to: "lead" });
     // Never read in the meantime: the team reads as it was made.
     expect(withoutProjects(team(getTeam({ id: LEGAL })))).toEqual(withoutProjects(legal));
-    closePlayerOneDb();
-    open("target.db");
+    // The pending restore runs before the gateway; the teams boot step that follows clears the lines.
+    expect(await clearRetiredReportingLines()).toBe(1);
     expect(column().every((row) => (row as { reports_to: unknown }).reports_to === null)).toBe(true);
     expect(withoutProjects(team(getTeam({ id: LEGAL })))).toEqual(withoutProjects(legal));
   });

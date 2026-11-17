@@ -8,7 +8,10 @@
  * the test measures the upgrade a running instance takes, not a fresh boot.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PLAYER_ONE_DB_SCHEMA_VERSION, TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
 
@@ -165,34 +168,34 @@ describe("the teams tables", () => {
     }
   });
 
-  it("clear the retired reporting lines on the open that takes the version, keep every other field, and stay cleared", () => {
+  it("take the version that retires reporting lines without touching a row: the teams boot step clears them", () => {
     const db = freshDb();
     try {
       migratePlayerOneDb(db);
       insertTeam(db, TEAM, "Legal");
       insertMember(db, "lead");
       insertMember(db, "scout", "lead");
-      db.prepare("UPDATE team_members SET role = 'specialist', title = 'Reviewer', position = 3 WHERE agent_id = 'scout'").run();
-      // The database as the version before left it: a line in the column.
       db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
         String(TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION - 1),
       );
-      const fields = () =>
-        db.prepare("SELECT agent_id, role, title, position, updated_at FROM team_members ORDER BY agent_id").all();
-      const before = fields();
+      const all = () => db.prepare("SELECT * FROM team_members ORDER BY agent_id").all();
+      const before = all();
 
       migratePlayerOneDb(db);
 
-      expect(db.prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all()).toEqual([
-        { agent_id: "lead", reports_to: null },
-        { agent_id: "scout", reports_to: null },
-      ]);
-      expect(fields()).toEqual(before);
+      // The copy before this migration is what keeps the old lines, so the migration itself leaves them be.
+      expect(all()).toEqual(before);
       expect(schemaVersion(db)).toEqual({ value: String(PLAYER_ONE_DB_SCHEMA_VERSION) });
-      migratePlayerOneDb(db);
-      expect(fields()).toEqual(before);
     } finally {
       db.close();
     }
+  });
+});
+
+describe("the teams-without-reporting-lines schema version", () => {
+  it("is a named constant chained after memory copies, never a literal, and is the head of the chain", () => {
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
+    expect(source).toMatch(/const TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION;/);
   });
 });

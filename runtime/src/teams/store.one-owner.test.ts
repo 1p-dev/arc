@@ -23,7 +23,7 @@ const runtimeRoot = path.resolve(here, "..", "..");
 const MAY_NAME_THE_TABLES = new Set([
   // Every read and write.
   "src/teams/store.ts",
-  // The tables and their index, and clearing the retired reports_to, called from the 1p.db migration.
+  // The tables and their index, called from the 1p.db migration.
   "src/player-one-db/teams-schema.ts",
   // Which backup scope each table of 1p.db belongs to; it reads no row.
   "src/backup/census.ts",

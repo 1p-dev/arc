@@ -349,7 +349,43 @@ describe("the teams boot step", () => {
       teamIds: [],
       registryUnreadable: false,
       projectLinksAdded: 2,
+      reportingLinesCleared: 0,
     });
+  });
+
+  it("clears the retired reporting lines an older image or a restore left, says how many, and keeps every other field", async () => {
+    const made = await legal();
+    const db = getPlayerOneDb();
+    db.prepare("UPDATE team_members SET reports_to = 'lead' WHERE agent_id IN ('scout', 'nova')").run();
+    const before = db.prepare("SELECT agent_id, role, position, updated_at FROM team_members ORDER BY agent_id").all();
+    const { log, lines } = capturingLog();
+    const result = await reconcileTeamsAtBoot({ sweep: emptySweep, reconcileLinks: () => 0, log: () => log });
+    expect(result.reportingLinesCleared).toBe(2);
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "info", fields: { evt: "team-reporting-lines-cleared", cleared: 2 } }),
+    ]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM team_members WHERE reports_to IS NOT NULL").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT agent_id, role, position, updated_at FROM team_members ORDER BY agent_id").all()).toEqual(
+      before,
+    );
+    expect(members(made.id)).toHaveLength(3);
+    const again = await reconcileTeamsAtBoot({ sweep: emptySweep, reconcileLinks: () => 0, log: () => log });
+    expect(again.reportingLinesCleared).toBe(0);
+  });
+
+  it("still sweeps and files teams when clearing the lines throws, and the throw reaches the boot", async () => {
+    const reconcileLinks = vi.fn(() => 0);
+    const sweep = vi.fn(emptySweep);
+    await expect(
+      reconcileTeamsAtBoot({
+        clearLines: () => Promise.reject(new Error("team_members is locked")),
+        sweep,
+        reconcileLinks,
+        log: () => capturingLog().log,
+      }),
+    ).rejects.toThrow("team_members is locked");
+    expect(sweep).toHaveBeenCalledOnce();
+    expect(reconcileLinks).toHaveBeenCalledOnce();
   });
 
   it("a removed team's links are purged by the projects store's orphan sweep", async () => {

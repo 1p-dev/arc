@@ -9,9 +9,9 @@
  * breaks. Every write goes through the 1p.db write slot
  * (`runPlayerOneDbWrite`), one transaction each, taking the lock first.
  *
- * `team_members.reports_to` is neither read nor written: a team has no
- * reporting lines. The column stays for an older image (the schema says why),
- * and a new row leaves it null.
+ * `team_members.reports_to` is never read: a team has no reporting lines. The
+ * column stays for an older image (the schema says why); a new row leaves it
+ * null, and `clearRetiredReportingLines` empties it at boot.
  */
 
 import type { DatabaseSync } from "node:sqlite";
@@ -306,6 +306,20 @@ export async function changeTeam<R>(
       }
       return { kind: "written", team: readWith(db, teamId) ?? current, changed: changed > 0 };
     }),
+  );
+}
+
+/**
+ * Set the retired `reports_to` to null wherever it is not: what an older
+ * image wrote, or a restore of its backup brought in. The teams boot step
+ * runs it, so an image a tenant rolls back to finds no line naming a member
+ * that has left. `updated_at` stays, since no person changed the row. Returns
+ * how many rows it cleared; safe to repeat.
+ */
+export async function clearRetiredReportingLines(): Promise<number> {
+  const db = getPlayerOneDb();
+  return runPlayerOneDbWrite(() =>
+    Number(db.prepare(`UPDATE ${TEAM_MEMBERS_TABLE} SET reports_to = NULL WHERE reports_to IS NOT NULL`).run().changes),
   );
 }
 

@@ -27,11 +27,6 @@ function refuse(code: string, message: string): PanelRefusal {
 }
 
 /**
- * A tab's title: required, one line, at most `PANEL_TITLE_MAX` characters.
- * Refused rather than clipped, so the agent learns the rule from the error on
- * its first try instead of seeing its titles cut (private-repo/1p/plans/panels/ B10).
- */
-/**
  * A name made to fit a tab, for a tab the runtime opens with the name of what
  * it shows (a card's title, a team's name): one line, cut at the limit with an
  * ellipsis, or `fallback` when nothing is left.
@@ -44,6 +39,11 @@ export function fitPanelTitle(raw: string, fallback: string): string {
   return chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("");
 }
 
+/**
+ * A tab's title: required, one line, at most `PANEL_TITLE_MAX` characters.
+ * Refused rather than clipped, so the agent learns the rule from the error on
+ * its first try instead of seeing its titles cut (private-repo/1p/plans/panels/ B10).
+ */
 export function normalizePanelTitle(raw: unknown): { ok: true; title: string } | PanelRefusal {
   const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
   if (!title) {

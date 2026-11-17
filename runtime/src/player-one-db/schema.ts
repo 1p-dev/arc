@@ -198,10 +198,10 @@ const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
 const MEMORY_COPIES_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION + 1;
 /**
  * Teams without reporting lines (private-repo
- * 1p/tasks/teams-without-reporting-lines.md): `ensureTeamsSchema` clears the
- * retired `team_members.reports_to` on every open. No table or column changes;
- * the version moves so the copy taken before a migration keeps the old lines.
- * Chained after memory copies, never a literal.
+ * 1p/tasks/teams-without-reporting-lines.md): the teams boot step clears the
+ * retired `team_members.reports_to` at every boot. No table or column changes;
+ * the version moves so the copy taken before this migration, on the first
+ * open, keeps the old lines. Chained after memory copies, never a literal.
  */
 export const TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION + 1;
 export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION;

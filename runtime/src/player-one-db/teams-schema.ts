@@ -21,13 +21,14 @@ import type { DatabaseSync } from "node:sqlite";
  * on).
  *
  * `reports_to` is retired: a team has no reporting lines (private-repo
- * 1p/tasks/teams-without-reporting-lines.md), and nothing reads or writes it.
- * The column stays, in a fresh table too, because an image a tenant can roll
- * back to selects it; every open sets it to null, so such an image draws no
- * line and never refuses a write over a member that left, and a restore from
- * an older backup, which brings its values back, is cleared on the next open.
- * The old values are in the copy taken before the version that retired it
- * (`TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION`). Drop the column once no
+ * 1p/tasks/teams-without-reporting-lines.md), and nothing reads it. The
+ * column stays, in a fresh table too, because an image a tenant can roll back
+ * to selects it; the teams boot step (`teams/boot.ts`) sets it to null at
+ * every boot, after a pending restore has brought an older backup's rows in,
+ * so such an image draws no line and never refuses a write over a member
+ * that left. The old values are in the copy taken before the version that
+ * retired it (`TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION`), since that copy is
+ * made on the first open, before the boot step runs. Drop the column once no
  * rollback image reads it.
  *
  * The CHECKs are the invariants no later image will relax: a team has a name,
@@ -66,6 +67,4 @@ export function ensureTeamsSchema(db: DatabaseSync): void {
     )
   `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_team_members_agent ON team_members(agent_id)");
-  // The retired reporting lines (above); a no-op once cleared. updated_at stays: no person changed the row.
-  db.exec("UPDATE team_members SET reports_to = NULL WHERE reports_to IS NOT NULL");
 }

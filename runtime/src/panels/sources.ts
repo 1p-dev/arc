@@ -255,16 +255,20 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
 
 /**
  * A team tab names a team that is there, and, for an agent, one it may read
- * by the rule `team_list` follows (`mayReadTeam`), so a tab never draws for
- * the person a team the agent could not have named. The operator reads every
- * team, as on the Teams page.
+ * by the rules `team_list` follows (a sandboxed run reads none; otherwise
+ * `mayReadTeam`), so a tab never draws for the person a team the agent could
+ * not have named. The operator reads every team, as on the Teams page.
  */
 function resolveTeamTab(teamId: string, opener: PanelOpener): ParsedPanelSource {
+  const caller = opener.actor === "agent" ? resolveTeamCaller(opener.workspace) : null;
+  if (caller?.sandboxed) {
+    return refuse("access_denied", "A sandboxed agent cannot show teams.");
+  }
   const read = getTeam({ id: teamId });
   if (!read.ok) {
     return refuse("team_not_found", read.message);
   }
-  if (opener.actor === "agent" && !mayReadTeam(read.team, resolveTeamCaller(opener.workspace))) {
+  if (caller && !mayReadTeam(read.team, caller)) {
     return refuse(
       "team_not_in_project",
       `Team ${teamId} is not in this chat's project, and you are not one of its members. team_list shows the teams you can show.`,

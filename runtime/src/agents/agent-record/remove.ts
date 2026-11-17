@@ -62,7 +62,7 @@ export const STORED_PLACES = [
   "legacy_context_defaults",
   /** Its row of agent_profiles (1p.db). */
   "profile_row",
-  /** Its memberships of teams, and every reportsTo that named it (1p.db). */
+  /** Its memberships of teams (1p.db). */
   "team_memberships",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
   "plugin_state",
