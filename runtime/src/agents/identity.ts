@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "../canon/product-name.js";
 import type { PlayerOneConfig, HumanDelayConfig, IdentityConfig } from "../config/config.js";
 import { resolveAgentEmoji } from "./agent-emoji.js";
 import { resolveGivenAgentName } from "./agent-name.js";
@@ -57,6 +58,12 @@ export function resolveIdentityName(cfg: PlayerOneConfig, agentId: string): stri
   return resolveGivenAgentName(cfg, agentId);
 }
 
+/**
+ * The prefix on a channel message the agent reads. A configured value wins, an
+ * allowlist means none, and a named agent gets its own name. An agent nobody
+ * named gets the product's (Frank, 17 Nov 2026: the fallback only; a stored
+ * `messagePrefix` is the operator's and is never rewritten).
+ */
 export function resolveMessagePrefix(
   cfg: PlayerOneConfig,
   agentId: string,
@@ -72,7 +79,7 @@ export function resolveMessagePrefix(
     return "";
   }
 
-  return resolveIdentityNamePrefix(cfg, agentId) ?? opts?.fallback ?? "[Player One]";
+  return resolveIdentityNamePrefix(cfg, agentId) ?? opts?.fallback ?? `[${PRODUCT_NAME}]`;
 }
 
 /** Helper to extract a channel config value by dynamic key. */

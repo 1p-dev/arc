@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { ensureAgentCard } from "../flowdown/runtime/agent-card.js";
-import { resolveAckReaction } from "./identity.js";
+import { resolveAckReaction, resolveMessagePrefix } from "./identity.js";
 
 // The agent's emoji is its contact card's (`agent-emoji.ts`).
 useAgentCardStoreForTests();
@@ -85,5 +85,28 @@ describe("resolveAckReaction", () => {
     };
 
     expect(resolveAckReaction(cfg, "main", { channel: "telegram" })).toBe("");
+  });
+});
+
+describe("resolveMessagePrefix", () => {
+  it("falls back to the product's name, Arc, for an agent nobody named", () => {
+    expect(resolveMessagePrefix({}, "nameless")).toBe("[Arc]");
+  });
+
+  it("uses the agent's own name before the fallback", () => {
+    ensureAgentCard({ agentId: "named", name: "Tester" });
+
+    expect(resolveMessagePrefix({}, "named")).toBe("[Tester]");
+  });
+
+  it("leaves a stored prefix as the operator wrote it, an older default included", () => {
+    const cfg: PlayerOneConfig = { messages: { messagePrefix: "[Player One]" } };
+
+    expect(resolveMessagePrefix(cfg, "nameless")).toBe("[Player One]");
+    expect(resolveMessagePrefix({}, "nameless", { configured: "" })).toBe("");
+  });
+
+  it("adds no prefix when the channel has an allowlist", () => {
+    expect(resolveMessagePrefix({}, "nameless", { hasAllowFrom: true })).toBe("");
   });
 });
