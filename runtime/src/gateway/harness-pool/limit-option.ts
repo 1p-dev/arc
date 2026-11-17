@@ -24,21 +24,28 @@ function namesScope(rule: RoutingRule, scope: string): boolean {
   );
 }
 
+/**
+ * The routing rule a harness's routing reads: the one the router resolves for scope `harness:<name>`, or, when the
+ * router passes it over because none of its models can serve just now, the first enabled rule that names the scope.
+ * Undefined when there is none. Throws when the table cannot be read; `readHarnessOnLimit` turns that into the default.
+ */
+export function findHarnessRule(harness: string, cfg?: PlayerOneConfig): RoutingRule | undefined {
+  const scope = `harness:${harness}`;
+  const rules = readRoutingTable().rules ?? [];
+  const route = resolveRoute({ cfg, context: { scope } });
+  return route.source === "rule" && route.matchedRuleId
+    ? rules.find((rule) => rule.id === route.matchedRuleId)
+    : // The router passes a rule over when none of its models can serve just now, which is when a limit is being
+      // met: the option is the rule's all the same, so the rule is found by its scope.
+      rules.find((rule) => rule.enabled !== false && namesScope(rule, scope));
+}
+
 export function readHarnessOnLimit(harness: string | undefined, cfg?: PlayerOneConfig): RoutingOnLimit {
   if (!harness) {
     return DEFAULT_ON_LIMIT;
   }
   try {
-    const scope = `harness:${harness}`;
-    const rules = readRoutingTable().rules ?? [];
-    const route = resolveRoute({ cfg, context: { scope } });
-    const matched =
-      route.source === "rule" && route.matchedRuleId
-        ? rules.find((rule) => rule.id === route.matchedRuleId)
-        : // The router passes a rule over when none of its models can serve just now, which is when a limit is being
-          // met: the option is the rule's all the same, so the rule is found by its scope.
-          rules.find((rule) => rule.enabled !== false && namesScope(rule, scope));
-    return matched?.onLimit ?? DEFAULT_ON_LIMIT;
+    return findHarnessRule(harness, cfg)?.onLimit ?? DEFAULT_ON_LIMIT;
   } catch (error) {
     log.warn(`evt=harness-pool-on-limit-unread harness=${harness} error=${String(error)}`);
     return DEFAULT_ON_LIMIT;

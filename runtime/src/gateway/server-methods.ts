@@ -56,6 +56,7 @@ import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
 import { faultsHandlers } from "./server-methods/faults.js";
 import { foldSourcesHandlers } from "./server-methods/fold-sources.js";
 import { foldHandlers } from "./server-methods/fold.js";
+import { harnessesHandlers } from "./server-methods/harnesses.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { inboxHandlers } from "./server-methods/inbox.js";
 import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
@@ -263,6 +264,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...agentManagementHandlers,
   ...skillsRpcHandlers,
   ...cooldownsHandlers,
+  ...harnessesHandlers,
   ...faultsHandlers,
   ...configHandlers,
   ...wizardHandlers,

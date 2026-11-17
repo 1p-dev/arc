@@ -158,6 +158,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.health",
     // Active per-account cooldowns -- a read of the auth-profile usageStats.
     "cooldowns.list",
+    // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
+    // (resting, can bill) and its sessions' accounts. No credential, no write.
+    "harnesses.pool.get",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).

@@ -27,6 +27,11 @@ const HARNESS_PROVIDER: Record<string, string> = {
   gemini: "google",
 };
 
+/** The provider a known harness's own models come from; undefined for a harness only an operator's rule routes. */
+export function harnessProviderOf(harness: string): string | undefined {
+  return HARNESS_PROVIDER[harness];
+}
+
 /**
  * True when a harness's turns draw on a plan rather than bill per token: its provider's
  * account is a plan for every account (`account.plan: "always"`), or a sign-in is a plan

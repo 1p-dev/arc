@@ -202,6 +202,7 @@ const ADVERTISED = [
   "forge.session.deactivate",
   "gateway.identity.get",
   "gateway.restart",
+  "harnesses.pool.get",
   "health",
   "health.ready",
   "inbox.read",
