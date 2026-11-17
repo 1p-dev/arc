@@ -8,11 +8,9 @@ import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { __testing as usageTesting } from "../../agents/auth-profiles/usage.js";
-import {
-  resetCooldownCoordinatorForTests,
-  resetRateLimitLogForTests,
-  setAccountUsageProviderForTests,
-} from "../../agents/cooldown/index.js";
+import { resetCooldownCoordinatorForTests } from "../../agents/cooldown/on-failure.js";
+import { resetRateLimitLogForTests } from "../../agents/cooldown/rate-limit-log.js";
+import { setAccountUsageProviderForTests } from "../../agents/cooldown/usage-provider.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
@@ -318,7 +316,9 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(second.statusCode).toBe(429);
     expect(upstream.accounts).toEqual(["anthropic-a"]);
     expect(Number(second.getHeader("retry-after"))).toBeGreaterThan(2 * 3600 - 10);
-    expect(JSON.parse(second.bodyText()).error.message).toMatch(/account this harness is on reached its 5-hour usage limit/);
+    expect(JSON.parse(second.bodyText()).error.message).toMatch(
+      /account this harness is on reached its 5-hour usage limit/,
+    );
   });
 
   it("keeps a waiting harness on the account that served it: a limit there is waited out, not walked past", async () => {
