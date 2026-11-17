@@ -1,6 +1,6 @@
 ---
 name: player-one-ui
-description: "Tour of the Player One web UI: the sidebar, the Admin menu, every main page, and the chat page in detail, from the composer to the cards in a chat. Load when the operator asks how to do something, where a page or control is, or what something in a chat means."
+description: "Tour of the Arc web UI: the sidebar, the Admin menu, every main page, and the chat page in detail, from the composer to the cards in a chat. Load when the operator asks how to do something, where a page or control is, or what something in a chat means."
 tags: [tour, interface, navigation, how-do-i, where-is, chat-page, composer, chat-controls, team-messages, approval-cards, permission-request, preview-pane, tabs, model-chip, queue, compaction, chat-settings, settings-gear, compact-now, past-compactions, summary-size, idle-compaction, stuck-reply, voice-note, speak-back, share, sharing, share-dialog, read-only-copy, work-with-other-agents, join-request, wake-card, wake-now, always-wake, foreign-agent, share-members, send-changes, sends]
 metadata:
   player-one:
@@ -8,9 +8,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# The Player One interface
+# The Arc interface
 
-The Player One UI is a single-page web app. The left sidebar holds search, the project selector, navigation and recent sessions; a status corner floats at the top right of the page with the live readouts and the notifications bell; the main area shows the active page and runs to the top edge, with no bar across it. The sidebar can be hidden from the icon at the top left and peeked back over the page by resting on that icon; the `ui-layout` skill has the chrome and the `ui-header` skill the corner and search. The whole UI updates live over a persistent connection, so you rarely need to refresh.
+The Arc UI is a single-page web app. The left sidebar holds search, the project selector, navigation and recent sessions; a status corner floats at the top right of the page with the live readouts and the notifications bell; the main area shows the active page and runs to the top edge, with no bar across it. The sidebar can be hidden from the icon at the top left and peeked back over the page by resting on that icon; the `ui-layout` skill has the chrome and the `ui-header` skill the corner and search. The whole UI updates live over a persistent connection, so you rarely need to refresh.
 
 ## Sidebar and status corner
 
@@ -78,7 +78,7 @@ The Overview and every hub have **Search Admin…** at the top: it finds any Adm
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Sharing** | `/admin/agent-sharing` | Everything this installation shares: files other agents work on with yours in a chat, read-only copies of chats for people, public links to a sandboxed agent, chat invites, join requests to answer, shares joined, agents paired with other installations, and who has talked to your agents. The `ui-sharing` skill has it tab by tab. |
-| **MCP** | `/admin/mcp` | Five tabs. Four connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Player One: **Access** (the server address and a key: create, paste or reissue), **Harnesses** (`/admin/mcp/harnesses`, one prompt that has it set itself up, or the lines by hand), **Watch** (`/admin/mcp/watch`, the line that has it take up work) and **Permissions** (`/admin/mcp/permissions`, what a harness can do). **Signed connections** (`/admin/mcp/signed-connections`): the outside services, such as Meme, this installation's agents sign in to with its own identity, and their MCP servers. |
+| **MCP** | `/admin/mcp` | Five tabs. Four connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Arc: **Access** (the server address and a key: create, paste or reissue), **Harnesses** (`/admin/mcp/harnesses`, one prompt that has it set itself up, or the lines by hand), **Watch** (`/admin/mcp/watch`, the line that has it take up work) and **Permissions** (`/admin/mcp/permissions`, what a harness can do). **Signed connections** (`/admin/mcp/signed-connections`): the outside services, such as Meme, this installation's agents sign in to with its own identity, and their MCP servers. |
 | **Connections** (messaging apps) | `/admin/connections` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |

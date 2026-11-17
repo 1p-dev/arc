@@ -6,7 +6,7 @@ metadata:
     emoji: "\U0001F465"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Force-loaded for every agent but a coding one (NANO_BASELINE; NANO_CODING leaves it out). Three lines, held there by team-skills.test.ts (private-repo 1p/plans/teams/PLAN.md, "Skills"). Teams live in Player One's database (team_list, team_admin); a chat started through a team is told its team and role in its start message, so nothing here says which team this agent is in. The team message display note lives in channel-webchat, where the cards are drawn.
+# dev (not loaded -- frontmatter comment): Force-loaded for every agent but a coding one (NANO_BASELINE; NANO_CODING leaves it out). Three lines, held there by team-skills.test.ts (private-repo 1p/plans/teams/PLAN.md, "Skills"). Teams live in Arc's database (team_list, team_admin); a chat started through a team is told its team and role in its start message, so nothing here says which team this agent is in. The team message display note lives in channel-webchat, where the cards are drawn.
 ---
 
 # Teams

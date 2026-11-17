@@ -1,6 +1,6 @@
 # Skills System
 
-How skills work in the Player One platform, from discovery through to agent prompts.
+How skills work in the Arc platform, from discovery through to agent prompts.
 
 ## Skill tiers
 
@@ -28,13 +28,13 @@ Core skills set `always: true` under the `player-one` metadata key rather than u
 
 ## Skill sources (precedence order)
 
-Player One loads skills from six directories, highest precedence first:
+Arc loads skills from six directories, highest precedence first:
 
 1. **Workspace** -- `<agent-workspace>/skills/` (per-agent, operator-managed)
 2. **Project agents** -- project-level agent skill directories
 3. **Personal agents** -- `~/.agents/skills/`
 4. **Managed** -- `~/.1p/skills/managed/` (installed via package managers)
-5. **Bundled** -- shipped with Player One itself
+5. **Bundled** -- shipped with Arc itself
 6. **Extra/plugin** -- `~/.1p/skills/` (synced by this plugin)
 
 A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
@@ -78,7 +78,7 @@ The operator watches the review in a live chat session and can intervene.
 
 ## Child skills
 
-Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids Player One's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
+Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids Arc's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
 
 Example: a research skill might have child skills for different research methodologies, each in `plugin/skill-data/research-methods/`.
 
@@ -109,7 +109,7 @@ plugin/
     frontend-design/   # Example deferred skill
     skill-marketplace/  # External skill registry management
     ...
-  skill-data/          # Child skills (not scanned by Player One)
+  skill-data/          # Child skills (not scanned by Arc)
     ...
   src/
     skills-sync.ts     # Discovery, sync, search index
