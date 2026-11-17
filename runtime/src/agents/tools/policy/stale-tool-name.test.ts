@@ -6,8 +6,12 @@ import {
   removeToolNameFromResolvedPolicy,
   removeToolNameFromStoredPolicy,
   RENAMED_TOOL_ALIASES,
+  renamedToolName,
   type ResolvedToolPolicy,
 } from "./stale-tool-name.js";
+
+/** A name no tool and no rename knows: a plain removal. */
+const STALE = "zz_stale_tool";
 
 /**
  * #658: a tool rename leaves the old name in per-agent policy lists. These pin
@@ -54,11 +58,11 @@ describe("stale tool name: removing it", () => {
   it("removes only that name and leaves every other entry byte-identical", () => {
     const tools: ResolvedToolPolicy = {
       profile: "coding",
-      alsoAllow: ["web_search", "host_site", "hosting", "read"],
-      deny: ["exec", "host_site"],
-      sandbox: { tools: { allow: ["read", "host_site", "write"], deny: ["serve_file"] } },
+      alsoAllow: ["web_search", STALE, "hosting", "read"],
+      deny: ["exec", STALE],
+      sandbox: { tools: { allow: ["read", STALE, "write"], deny: ["serve_file"] } },
     };
-    const { tools: next, removedFrom } = removeToolNameFromResolvedPolicy(tools, "host_site");
+    const { tools: next, removedFrom } = removeToolNameFromResolvedPolicy(tools, STALE);
     expect(removedFrom).toEqual(["alsoAllow", "deny", "sandbox.allow"]);
     expect(next).toEqual({
       profile: "coding",
@@ -70,13 +74,39 @@ describe("stale tool name: removing it", () => {
     // reorder here would show as a diff on every agent the purge touched.
     expect(next.alsoAllow).toEqual(["web_search", "hosting", "read"]);
     // The input is not mutated: the caller compares before and after.
-    expect(tools.alsoAllow).toEqual(["web_search", "host_site", "hosting", "read"]);
+    expect(tools.alsoAllow).toEqual(["web_search", STALE, "hosting", "read"]);
+  });
+
+  it("writes a retired spelling as the current name, so a deny keeps denying the tool", () => {
+    // An entry under the former name means the tool (TOOL_NAME_ALIASES): a
+    // plain removal from `deny` handed `hosting` back to the agent.
+    const tools: ResolvedToolPolicy = {
+      profile: "coding",
+      alsoAllow: ["web_search", "host_site", "hosting", "read"],
+      deny: ["exec", "host_site", "write"],
+      sandbox: { tools: { allow: ["read", "host_site"], deny: ["serve_file"] } },
+    };
+    const { tools: next, removedFrom } = removeToolNameFromResolvedPolicy(tools, "host_site");
+    expect(removedFrom).toEqual(["alsoAllow", "deny", "sandbox.allow"]);
+    expect(next).toEqual({
+      profile: "coding",
+      // Already named under its current name: the old entry just goes.
+      alsoAllow: ["web_search", "hosting", "read"],
+      // In its place, not re-sorted.
+      deny: ["exec", "hosting", "write"],
+      sandbox: { tools: { allow: ["read", "hosting"], deny: ["serve_file"] } },
+    });
+    const { stored } = removeToolNameFromStoredPolicy(
+      { alsoAllow: [], deny: ["Host_Site ", "host_site"] },
+      "host_site",
+    );
+    expect(stored).toEqual({ alsoAllow: [], deny: ["hosting"] });
   });
 
   it("drops a list the removal empties rather than leaving it empty", () => {
     const { tools: next } = removeToolNameFromResolvedPolicy(
-      { profile: "coding", alsoAllow: ["host_site"], deny: ["host_site"] },
-      "host_site",
+      { profile: "coding", alsoAllow: [STALE], deny: [STALE] },
+      STALE,
     );
     expect(next).toEqual({ profile: "coding" });
     expect("alsoAllow" in next).toBe(false);
@@ -85,8 +115,8 @@ describe("stale tool name: removing it", () => {
 
   it("keeps sandbox.tools when a sandbox list empties", () => {
     const { tools: next } = removeToolNameFromResolvedPolicy(
-      { allow: ["read"], sandbox: { tools: { allow: ["host_site"], deny: ["serve_file"] } } },
-      "host_site",
+      { allow: ["read"], sandbox: { tools: { allow: [STALE], deny: ["serve_file"] } } },
+      STALE,
     );
     expect(next.sandbox).toEqual({ tools: { deny: ["serve_file"] } });
   });
@@ -100,8 +130,8 @@ describe("stale tool name: removing it", () => {
 
   it("removes it from a stored override and normalises both lists", () => {
     const { stored, removedFrom } = removeToolNameFromStoredPolicy(
-      { alsoAllow: ["host_site", "hosting"], deny: ["host_site"] },
-      "host_site",
+      { alsoAllow: [STALE, "hosting"], deny: [STALE] },
+      STALE,
     );
     expect(removedFrom).toEqual(["alsoAllow", "deny"]);
     expect(stored).toEqual({ alsoAllow: ["hosting"], deny: [] });
@@ -137,6 +167,13 @@ describe("stale tool name: what kind of name it is", () => {
     expect(classifyStaleToolName("host_site", new Set(["host_site"]))).toEqual({
       classification: "registered",
     });
+  });
+
+  it("reads only its own entries as renames, never an inherited key", () => {
+    expect(classifyStaleToolName("constructor", registered)).toEqual({ classification: "unknown" });
+    expect(renamedToolName("constructor")).toBeUndefined();
+    expect(renamedToolName("__proto__")).toBeUndefined();
+    expect(renamedToolName(" Judge ")).toBe("decide");
   });
 
   it("keeps every alias pointing at a different name", () => {

@@ -58,6 +58,16 @@ export const RENAMED_TOOL_ALIASES: Readonly<Record<string, string>> = {
   judge: "decide",
 };
 
+/**
+ * The name a retired spelling's tool answers to now, or undefined for any other
+ * name. An own-key lookup: a policy entry is free text, and `constructor` must
+ * not read as a rename to `Object`.
+ */
+export function renamedToolName(name: string): string | undefined {
+  const key = normaliseStaleToolName(name);
+  return Object.hasOwn(RENAMED_TOOL_ALIASES, key) ? RENAMED_TOOL_ALIASES[key] : undefined;
+}
+
 /** What a policy entry is, against the tools this runtime actually has. */
 export type ToolNameClassification =
   /** A tool of this name is registered: removing it takes a capability away. */
@@ -100,8 +110,33 @@ function listMatches(list: string[] | undefined, name: string): boolean {
   );
 }
 
+/**
+ * The list without `name`. A retired spelling is written as the tool's current
+ * name instead, in its place, unless the list names that already: the entry
+ * means the tool (`TOOL_NAME_ALIASES`), so taking it out of a deny would hand
+ * the tool back, and out of an allow would take it away (2026-11-17).
+ */
 function withoutName(list: string[], name: string): string[] {
-  return list.filter((entry) => !(typeof entry === "string" && normaliseStaleToolName(entry) === name));
+  const matches = (entry: unknown) => typeof entry === "string" && normaliseStaleToolName(entry) === name;
+  const liveName = renamedToolName(name);
+  if (!liveName || listMatches(list, liveName)) {
+    return list.filter((entry) => !matches(entry));
+  }
+  let placed = false;
+  return list.flatMap((entry) => {
+    if (!matches(entry)) {
+      return [entry];
+    }
+    if (placed) {
+      return [];
+    }
+    placed = true;
+    return [liveName];
+  });
+}
+
+function sameEntries(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
 }
 
 /** Which lists of a resolved config name this tool. Order follows RESOLVED_POLICY_LISTS. */
@@ -158,7 +193,9 @@ export function findToolNameInStoredPolicy(
 }
 
 /**
- * Take the name out of every list of a resolved config.
+ * Take the name out of every list of a resolved config; a retired spelling
+ * becomes the tool's current name instead (`withoutName`), so the policy means
+ * what it meant.
  *
  * Every entry that is not the name survives, in place, byte for byte: the
  * lists are filtered, never rebuilt or re-sorted, and `profile` and any key
@@ -190,7 +227,7 @@ export function removeToolNameFromResolvedPolicy(
       continue;
     }
     const pruned = withoutName(list, wanted);
-    if (pruned.length === list.length) {
+    if (sameEntries(pruned, list)) {
       continue;
     }
     if (pruned.length === 0) {
@@ -208,7 +245,7 @@ export function removeToolNameFromResolvedPolicy(
         continue;
       }
       const pruned = withoutName(list, wanted);
-      if (pruned.length === list.length) {
+      if (sameEntries(pruned, list)) {
         continue;
       }
       if (pruned.length === 0) {
@@ -259,7 +296,7 @@ export function classifyStaleToolName(
   if (registeredToolNames.has(wanted)) {
     return { classification: "registered" };
   }
-  const aliasOf = RENAMED_TOOL_ALIASES[wanted];
+  const aliasOf = renamedToolName(wanted);
   if (aliasOf) {
     return { classification: "alias", aliasOf };
   }

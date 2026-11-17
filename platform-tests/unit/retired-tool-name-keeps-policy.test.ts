@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isToolAllowedByPolicyName } from "../../runtime/src/agents/tool-policy-match.js";
-import { TOOL_NAME_ALIASES } from "../../runtime/src/agents/tool-policy-shared.js";
+import { currentToolName, normalizeToolName, TOOL_NAME_ALIASES } from "../../runtime/src/agents/tool-policy-shared.js";
 import { resolveTools, type ResolvedToolConfig } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 import { allowlistFromConfig } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { RENAMED_TOOL_ALIASES } from "../../runtime/src/agents/tools/policy/stale-tool-name.js";
@@ -135,5 +135,17 @@ describe("a retired tool name in a resolved policy is read as the current name",
   it.each(RENAMES)("the construction filter honours a deny of %s against %s", (former, current) => {
     expect(isToolAllowedByPolicyName(current, { deny: [former] })).toBe(false);
     expect(isToolAllowedByPolicyName(current, { allow: [former] })).toBe(true);
+  });
+});
+
+describe("a name that is no spelling of a tool", () => {
+  it("is read as written, even when it is a key every object inherits", () => {
+    // An own-key lookup: `TOOL_NAME_ALIASES.constructor` is `Object`, which the
+    // group merge would have written into the resolved policy.
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(currentToolName(name)).toBe(name);
+      expect(normalizeToolName(name)).toBe(name.toLowerCase());
+    }
+    expect(resolveTools("worker", { deny: ["constructor"] }).deny).toContain("constructor");
   });
 });

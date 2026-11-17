@@ -29,7 +29,7 @@
 import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
-import { RENAMED_TOOL_ALIASES } from "./stale-tool-name.js";
+import { renamedToolName } from "./stale-tool-name.js";
 import { teammateToolHeldInPlaceOf } from "./teammate-tools.js";
 import { toolHardExclusion, type ToolHardExclusion } from "./tool-hard-exclusions.js";
 
@@ -48,7 +48,7 @@ export function resolveToolNames(requested: readonly string[], exists: (name: st
   const unknown: string[] = [];
   const aliases: Record<string, string> = {};
   for (const name of requested) {
-    const renamed = RENAMED_TOOL_ALIASES[name.trim().toLowerCase()];
+    const renamed = renamedToolName(name);
     const canonical = resolveOcToolAlias(name, exists) ?? (renamed && exists(renamed) ? renamed : undefined);
     if (canonical) {
       accepted.push(canonical);

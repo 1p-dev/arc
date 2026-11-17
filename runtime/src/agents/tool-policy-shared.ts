@@ -24,10 +24,15 @@ export const TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
 
 export const TOOL_GROUPS: Record<string, string[]> = { ...CORE_TOOL_GROUPS };
 
+/** The tool another spelling names, by an own-key lookup: `constructor` is not a spelling of `Object`. */
+function aliasedToolName(key: string): string | undefined {
+  return Object.hasOwn(TOOL_NAME_ALIASES, key) ? TOOL_NAME_ALIASES[key] : undefined;
+}
+
 export function normalizeToolName(name: string) {
   const normalized = name.trim().toLowerCase();
   const unprefixed = normalized.startsWith("oc_") ? normalized.slice(3) : normalized;
-  return TOOL_NAME_ALIASES[unprefixed] ?? unprefixed;
+  return aliasedToolName(unprefixed) ?? unprefixed;
 }
 
 /**
@@ -38,7 +43,7 @@ export function normalizeToolName(name: string) {
  * the allowlist reader compare names.
  */
 export function currentToolName(name: string): string {
-  return TOOL_NAME_ALIASES[name.trim().toLowerCase()] ?? name;
+  return aliasedToolName(name.trim().toLowerCase()) ?? name;
 }
 
 /** A policy list with every entry as `currentToolName` spells it, without duplicates, in order. */

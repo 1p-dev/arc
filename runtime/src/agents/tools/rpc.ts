@@ -512,7 +512,9 @@ async function handleStaleNamePreview(ctx: GatewayMethodContext): Promise<void> 
  * The removal is surgical on BOTH stores rather than a purge of the override
  * followed by `reconcileAgentTools`. Re-resolving would be the canonical write
  * for a policy CHANGE, and it is what `agent.tools.set` does, but this is not a
- * change of policy: it is the deletion of a name that grants nothing. An agent
+ * change of policy: it is the deletion of a name that grants nothing, or, for
+ * a retired spelling, its rewrite as the tool's current name, which means the
+ * same (`stale-tool-name.ts`). An agent
  * whose stored config has drifted from its group template -- an older
  * `TOOL_CONFIG_VERSION`, a hand edit, a template that has moved on -- would
  * come back from a re-resolution with a different tool surface, and an operator
