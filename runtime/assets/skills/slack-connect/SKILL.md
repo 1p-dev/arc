@@ -31,23 +31,23 @@ Choose **From a manifest**. Arc supplies the complete JSON. The AI agent and Sta
 
 1. Open [Create a Slack app](https://api.slack.com/apps?new_app=1), choose **From a manifest**, choose **JSON**, and paste the exact manifest below. At the bottom of the same modal, open **Workspace** and select the Slack workspace where the app will be created and installed. This is a workspace, not a channel or project, and Slack does not let you change it later. Check it carefully, then select **Next**.
 2. Review the configuration, select **Create and Install**, then complete Slack's workspace approval screen.
-3. After selecting **Allow**, wait for Slack to show **Player One is ready!** Expand the single **Your app credentials** section at the top of the modal, then reveal or copy both rows: **Bot token** begins `xoxb-`, and **App token** begins `xapp-`. The current flow creates the App token automatically with `connections:write`; do not create a duplicate.
+3. After selecting **Allow**, wait for Slack to show **Arc is ready!** Expand the single **Your app credentials** section at the top of the modal, then reveal or copy both rows: **Bot token** begins `xoxb-`, and **App token** begins `xapp-`. The current flow creates the App token automatically with `connections:write`; do not create a duplicate.
 4. Capture both values with the secure form below. Never ask the operator to paste either token into chat.
 5. Pause and ask the operator to confirm only that the `xapp-` App token exists, has `connections:write`, and has been saved securely. Do not continue until they confirm this step is complete.
-6. Select **Go to App Settings** at the bottom of the ready modal; Slack opens the settings in a new tab. Read the non-secret `A...` App ID from the settings URL or **Basic Information**, then use it to provide the exact app-specific links above. If Slack returns to the app list instead, open [Your Slack apps](https://api.slack.com/apps) and select the new Player One app. Do not assume the operator is already on the settings page.
-7. Only if Slack did not create the `xapp-` token, or it lacks `connections:write`, give the app-specific **Basic Information** link. Tell the operator to open it, scroll to **App-Level Tokens**, and select **Generate Token and Scopes**. Enter `Player One Socket Mode` as the token name, select **Add Scope**, choose `connections:write`, select **Generate**, capture the new `xapp-` value securely, then select **Done**. Ask for the same non-secret confirmation before continuing.
+6. Select **Go to App Settings** at the bottom of the ready modal; Slack opens the settings in a new tab. Read the non-secret `A...` App ID from the settings URL or **Basic Information**, then use it to provide the exact app-specific links above. If Slack returns to the app list instead, open [Your Slack apps](https://api.slack.com/apps) and select the new Arc app. Do not assume the operator is already on the settings page.
+7. Only if Slack did not create the `xapp-` token, or it lacks `connections:write`, give the app-specific **Basic Information** link. Tell the operator to open it, scroll to **App-Level Tokens**, and select **Generate Token and Scopes**. Enter `Arc Socket Mode` as the token name, select **Add Scope**, choose `connections:write`, select **Generate**, capture the new `xapp-` value securely, then select **Done**. Ask for the same non-secret confirmation before continuing.
 
 If the ready modal has been closed, use the regular App Settings routes. For `xapp-`, give the app-specific **Basic Information** link and tell the operator to scroll to **App-Level Tokens**; reuse the listed token when it has `connections:write`, otherwise generate one with the exact fallback above. For `xoxb-`, give the app-specific **OAuth & Permissions** link and tell the operator to copy **Bot User OAuth Token** from **OAuth Tokens for Your Workspace**. Leave Slack-issued token rotation off.
 
 ```json
 {
   "display_information": {
-    "name": "Player One",
-    "description": "Slack connector for Player One"
+    "name": "Arc",
+    "description": "Slack connector for Arc"
   },
   "features": {
     "bot_user": {
-      "display_name": "Player One",
+      "display_name": "Arc",
       "always_online": false
     },
     "app_home": {
@@ -57,7 +57,7 @@ If the ready modal has been closed, use the regular App Settings routes. For `xa
     "slash_commands": [
       {
         "command": "/player-one",
-        "description": "Send a message to Player One",
+        "description": "Send a message to Arc",
         "should_escape": false
       }
     ]
@@ -202,6 +202,8 @@ An app made from an older manifest has Interactivity off and lacks `chat:write.c
 
 Do this after Arc changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
 
+Keep the app's own name. Before you give the operator the JSON for an existing app, set `display_information.name` and `features.bot_user.display_name` to what the app is called now: `Player One` for an app made before the product was renamed to Arc, or whatever the operator named it. The workspace knows and mentions the app by that name, so it changes only when the operator asks for the new one.
+
 ## Buttons and agent names
 
 Two things the operator sees in Slack depend on the app and on one Arc setting.
@@ -249,7 +251,7 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 
 | Symptom | Repair |
 | --- | --- |
-| `missing_scope` | Open the app-specific **App Manifest** link, replace it with Arc's current JSON and save it. Use the app-specific **OAuth & Permissions** link to reinstall, then run Slack setup in Arc again so the stopped channel reconnects. Do not retry the same call in a loop. |
+| `missing_scope` | Open the app-specific **App Manifest** link, replace it with Arc's current JSON, keeping the app's own name as **Update an existing app** says, and save it. Use the app-specific **OAuth & Permissions** link to reinstall, then run Slack setup in Arc again so the stopped channel reconnects. Do not retry the same call in a loop. |
 | `not_in_channel` | Invite the Slack app to that channel. |
 | `invalid_auth`, `not_authed` or token mismatch | Use the app-specific **Basic Information** and **OAuth & Permissions** links to confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Arc. |
 | App token rejected | Use the app-specific **Basic Information** link to regenerate an app-level token with `connections:write`. |

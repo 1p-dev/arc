@@ -24,12 +24,20 @@ import {
 
 export const SLACK_CHANNEL = "slack" as const;
 
+/**
+ * The name a NEW Slack app gets. An app made before the product was renamed is
+ * called Player One in its workspace and keeps that name: nothing here pushes a
+ * manifest to Slack, and the existing-app line below says to keep the app's own
+ * name when its manifest is replaced by hand.
+ */
+const DEFAULT_SLACK_APP_NAME = "Arc";
+
 function buildSlackManifest(botName: string) {
-  const safeName = botName.trim() || "Player One";
+  const safeName = botName.trim() || DEFAULT_SLACK_APP_NAME;
   const manifest = {
     display_information: {
       name: safeName,
-      description: "Slack connector for Player One",
+      description: "Slack connector for Arc",
     },
     features: {
       bot_user: {
@@ -43,7 +51,7 @@ function buildSlackManifest(botName: string) {
       slash_commands: [
         {
           command: "/player-one",
-          description: "Send a message to Player One",
+          description: "Send a message to Arc",
           should_escape: false,
         },
       ],
@@ -108,16 +116,16 @@ function buildSlackManifest(botName: string) {
   return JSON.stringify(manifest, null, 2);
 }
 
-export function buildSlackSetupLines(botName = "Player One"): string[] {
+export function buildSlackSetupLines(botName = DEFAULT_SLACK_APP_NAME): string[] {
   return [
     "Slack may offer AI agent, Starter app, From a manifest, or Blank app.",
-    "Choose From a manifest. Player One supplies the complete JSON; the templates are not used, and Blank app means configuring the same settings manually.",
+    "Choose From a manifest. Arc supplies the complete JSON; the templates are not used, and Blank app means configuring the same settings manually.",
     "1) Select your workspace, choose JSON, paste the generated manifest, select Next, review it, then select Create.",
-    "2) In Basic Information -> App-Level Tokens, select Generate Token and Scopes. Name it Player One Socket Mode, add connections:write, select Generate, then copy the xapp- token.",
+    "2) In Basic Information -> App-Level Tokens, select Generate Token and Scopes. Name it Arc Socket Mode, add connections:write, select Generate, then copy the xapp- token.",
     "3) In OAuth & Permissions, select Install to Workspace (or Reinstall to Workspace after a scope change), then select Allow. Copy the xoxb- Bot User OAuth Token.",
-    "4) Leave token rotation off. Return to Player One and enter both tokens. Treat them as passwords.",
+    "4) Leave token rotation off. Return to Arc and enter both tokens. Treat them as passwords.",
     "The xapp- and xoxb- tokens must come from the same Slack app and workspace.",
-    "Existing app: open App Manifest, replace it with the generated JSON, save the changes, then reinstall the app so new events and scopes apply.",
+    "Existing app: open App Manifest, replace it with the generated JSON but keep the app's own name and bot display name (an older app is called Player One), save the changes, then reinstall the app so new events and scopes apply.",
     "Slack manifest guide: https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests/",
     "",
     "Manifest (JSON):",

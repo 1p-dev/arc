@@ -81,17 +81,24 @@ describe("slackConfigAdapter", () => {
 });
 
 describe("buildSlackSetupLines", () => {
-  it("uses Player One for the default and fallback app display name", () => {
+  it("names a new app Arc by default and as the fallback, and keeps the /player-one command", () => {
     for (const manifest of [readGeneratedManifest(), readGeneratedManifest("   ")]) {
-      expect(manifest.display_information?.name).toBe("Player One");
-      expect(manifest.display_information?.description).toBe("Slack connector for Player One");
-      expect(manifest.features?.bot_user?.display_name).toBe("Player One");
+      expect(manifest.display_information?.name).toBe("Arc");
+      expect(manifest.display_information?.description).toBe("Slack connector for Arc");
+      expect(manifest.features?.bot_user?.display_name).toBe("Arc");
       expect(manifest.features?.slash_commands).toContainEqual({
         command: "/player-one",
-        description: "Send a message to Player One",
+        description: "Send a message to Arc",
         should_escape: false,
       });
     }
+  });
+
+  it("tells an existing app to keep its own name when its manifest is replaced", () => {
+    const existingAppLine = buildSlackSetupLines().find((line) => line.startsWith("Existing app:"));
+
+    expect(existingAppLine).toContain("keep the app's own name and bot display name");
+    expect(existingAppLine).toContain("Player One");
   });
 
   it("guides users through Slack's current app creation choices", () => {
