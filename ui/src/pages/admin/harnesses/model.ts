@@ -1,0 +1,190 @@
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { accountDisplayName } from "@/lib/accountName";
+import { formatRelativeInstant, formatTimeUntil } from "@/lib/duration";
+import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { providerDisplayName } from "@/lib/provider-display";
+import { describeCooldownReason } from "@/gateway/jobsApi";
+import type {
+  HarnessOnLimit,
+  HarnessPoolAccount,
+  HarnessPoolSession,
+  HarnessPoolView,
+} from "@/gateway/harnessPool";
+import type { RoutingListRef } from "@/gateway/routing";
+import { catalogueRouteLabel } from "@/gateway/routing";
+
+/**
+ * What Admin > Harnesses says about a harness, a pool and a session, worked out from the one answer
+ * `harnesses.pool.get` gives. Nothing here names a provider: the words come from the runtime's data and the product's
+ * own tables (`providerDisplayName`, `acpHarnessDisplayName`).
+ */
+
+/** The harness the bare `/admin/harnesses` opens. */
+export const DEFAULT_HARNESS = "claude";
+
+/** The harnesses the page always has a tab for; others appear once the routing table has a rule for them. */
+export const ALWAYS_HARNESSES = ["claude", "codex"] as const;
+
+export const HARNESSES_ROUTE = "/admin/harnesses";
+
+/** A harness name the runtime accepts (`harnesses.pool.get`). */
+const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
+export function harnessFromPath(pathname: string): string {
+  const segment = pathname.replace(/^\/admin\/harnesses\/?/, "").split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
+  return HARNESS_NAME.test(segment) ? segment : DEFAULT_HARNESS;
+}
+
+/** A harness's tab address: the default at the bare path, never a query. */
+export function harnessPath(harness: string): string {
+  return harness === DEFAULT_HARNESS ? HARNESSES_ROUTE : `${HARNESSES_ROUTE}/${harness}`;
+}
+
+/** Every tab, in order: the two the page always has, then the harnesses the routing table names, then the open one. */
+export function harnessTabs(inTable: readonly string[], open: string): string[] {
+  const tabs: string[] = [...ALWAYS_HARNESSES];
+  for (const name of [...inTable, open]) if (!tabs.includes(name)) tabs.push(name);
+  return tabs;
+}
+
+export function harnessLabel(harness: string): string {
+  return acpHarnessDisplayName(harness);
+}
+
+export function plural(count: number, one: string, many: string = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+
+/** The account as Admin > Accounts names it: its own name, else the provider's. */
+export function poolAccountName(account: Pick<HarnessPoolAccount, "label">, provider: string): string {
+  return accountDisplayName({ accountName: account.label, providerName: providerDisplayName(provider) });
+}
+
+/** Resting now. A rest whose time has passed is spent: the runtime fires no event at the deadline (ui-design). */
+export function isResting(account: Pick<HarnessPoolAccount, "restingUntil">, now: number): boolean {
+  return typeof account.restingUntil === "number" && account.restingUntil > now;
+}
+
+export function restingCount(view: HarnessPoolView, now: number): number {
+  return view.pools.reduce((total, pool) => total + pool.accounts.filter((account) => isResting(account, now)).length, 0);
+}
+
+export function accountCount(view: HarnessPoolView): number {
+  return view.pools.reduce((total, pool) => total + pool.accounts.length, 0);
+}
+
+/** The chip's words on a resting account: "Resting 2h 44m". */
+export function restChipText(until: number, now: number): string {
+  // Spelled as the Accounts rows spell a cooldown: the time left, or "expiring" for a countdown that has run out.
+  return `Resting ${formatTimeUntil(until, now) || "expiring"}`;
+}
+
+/** Why a resting account rests, as a sentence: "Weekly usage limit reached. Back tomorrow at 10:00." */
+export function restLine(account: HarnessPoolAccount, now: number): string {
+  const reason = account.reason ? describeCooldownReason(account.reason) : "";
+  const why = reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.` : "Resting.";
+  const until = account.restingUntil ?? now;
+  return `${why} Back ${formatRelativeInstant(until, now, { midSentence: true })}.`;
+}
+
+/** The sessions the pool has on one account. */
+export function sessionsOnAccount(view: HarnessPoolView, profileId: string): number {
+  return view.sessions.filter((session) => session.accounts.some((on) => on.profileId === profileId)).length;
+}
+
+/** What a session's account is called, from the pool's own rows; the provider's name when the pool no longer lists it. */
+export function sessionAccountNames(view: HarnessPoolView, session: HarnessPoolSession): string[] {
+  return session.accounts.map((on) => {
+    const row = view.pools.find((pool) => pool.provider === on.provider)?.accounts.find((a) => a.profileId === on.profileId);
+    return poolAccountName(row ?? {}, on.provider);
+  });
+}
+
+// ── The option at a limit ───────────────────────────────────────────────────
+
+export const ON_LIMIT_OPTIONS: ReadonlyArray<{ value: HarnessOnLimit; label: string }> = [
+  { value: "fallover", label: "Switch account" },
+  { value: "wait", label: "Wait" },
+];
+
+export function onLimitHelp(onLimit: HarnessOnLimit, harness: string): string {
+  const name = harnessLabel(harness);
+  return onLimit === "wait"
+    ? `${name} stays on its account and waits for it to come back, even when another account is free.`
+    : `${name} moves to your next account that is free. When every account is resting, it waits for the first to come back.`;
+}
+
+// ── Sessions ────────────────────────────────────────────────────────────────
+
+export type SessionStanding = "waiting" | "error" | "cut-off" | "stopped" | "working" | "idle";
+
+/** One state wins the slot: a wait for an account first, then a fault, then what the session is doing. */
+export function sessionStanding(session: HarnessPoolSession): SessionStanding {
+  if (session.waiting) return "waiting";
+  if (session.state === "error") return "error";
+  if (session.state === "running" && !session.liveTurn) return "cut-off";
+  if (session.halted) return "stopped";
+  if (session.state === "running") return "working";
+  return "idle";
+}
+
+export const STANDING_WORDS: Record<SessionStanding, string> = {
+  waiting: "Waiting for an account",
+  error: "Needs attention",
+  "cut-off": "Cut off",
+  stopped: "Stopped",
+  working: "Working",
+  idle: "Idle",
+};
+
+export const STANDING_TITLES: Record<SessionStanding, string> = {
+  waiting: "Every account it can use is resting. It carries on when the first one comes back.",
+  error: "The last turn ended with an error. Open the chat to see it.",
+  "cut-off": "A turn was running when the runtime stopped, and nothing is running it now.",
+  stopped: "This session was stopped.",
+  working: "A turn is running now.",
+  idle: "Nothing is running. It answers when it is next asked.",
+};
+
+// Opaque tints on the card, so the words never sit on a translucent fill (ui-tokens). A wait or a cut-off arrived on
+// its own, so it wears the automatic tone; a fault the destructive tint, as a signed-out account does.
+export const STANDING_CLASSES: Record<SessionStanding, string> = {
+  waiting: availabilityToneClasses("automatic"),
+  "cut-off": availabilityToneClasses("automatic"),
+  error: "bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] text-destructive",
+  working: "bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]",
+  stopped: "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
+  idle: "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_14%,hsl(var(--card)))] text-muted-foreground",
+};
+
+export function waitingCount(view: HarnessPoolView): number {
+  return view.sessions.filter((session) => session.waiting).length;
+}
+
+/** The earliest moment something on the page changes by the clock: a rest ending, or a wait's end. */
+export function nextDeadline(view: HarnessPoolView, now: number): number | null {
+  let nearest: number | null = null;
+  const consider = (at: number | undefined) => {
+    if (typeof at === "number" && at > now && (nearest === null || at < nearest)) nearest = at;
+  };
+  for (const pool of view.pools) for (const account of pool.accounts) consider(account.restingUntil);
+  for (const session of view.sessions) consider(session.waiting?.until);
+  return nearest;
+}
+
+// ── The model ───────────────────────────────────────────────────────────────
+
+/**
+ * How a rule that names no inline chain picks its model, as a phrase that follows "The rule for <harness>"; null for a
+ * rule of models. The page reads such a rule and leaves its editing to Advanced Routing.
+ */
+export function ruleUseLine(use: RoutingListRef): string | null {
+  if ("models" in use) return null;
+  if ("list" in use) return `takes its models from the list “${use.list}”`;
+  if ("auto" in use) return "chooses its model with Auto pick";
+  if ("role" in use) return `chooses its model by the role “${use.role}”`;
+  return `chooses its model as a ${catalogueRouteLabel(use)?.toLowerCase() ?? "pick by need"}`;
+}

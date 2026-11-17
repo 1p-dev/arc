@@ -148,5 +148,6 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 - The `who-am-i` skill -- reading the account, plan, and subscription fields.
 - The `heal-models-providers` skill -- catalogue / cache / outage and cooldown recovery.
 - The `config-routing` skill -- how provider order produces the default chain, and the `routing` tool for changing model choice directly.
+- The `ui-harnesses` skill -- the Harnesses page, which shows each coding harness's pool of these accounts, which are resting, and what the harness does when one reaches its limit.
 
 Talk to the operator about "which AI services are connected" and "which account is signed in", not credentials and profiles, unless they go technical first.

@@ -3185,7 +3185,7 @@ function cooldownProviderLabel(provider: string): string {
   return COOLDOWN_PROVIDER_LABELS[provider] ?? provider;
 }
 
-function describeCooldownReason(reason: string): string {
+export function describeCooldownReason(reason: string): string {
   if (reason === "rate-limit-burst" || reason === "rate-limit") return "rate limited repeatedly";
   if (reason === "weekly-limit") return "weekly usage limit reached";
   if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;

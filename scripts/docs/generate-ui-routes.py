@@ -69,6 +69,8 @@ DESCRIPTIONS: dict[str, str] = {
     "/admin/usage": "Token and cost usage by provider, model and agent.",
     "/admin/backups": "Export and import projects or selected resources as zip archives.",
     "/admin/accounts": "Your accounts with AI providers, what each is used for, and the order they are tried in.",
+    "/admin/harnesses": "The coding harnesses Arc runs, each on its own tab: the accounts it draws on and where each stands, what it does when one reaches its limit, its model, and its live sessions.",
+    "/admin/harnesses/:harness": "A tab on Admin > AI Providers > Harnesses.",
     "/admin/models": "The model chain agents use when no routing rule matches.",
     "/admin/images": "The model used for image generation, separate from the agent chain.",
     "/admin/voice": "Voice health and the default voice assignments.",

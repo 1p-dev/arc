@@ -52,7 +52,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 ## Admin routes
 
-38 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+39 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -82,6 +82,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
 | `/admin/embedding-models` | Admin > AI Providers > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
 | `/admin/endpoints` | Admin > AI Providers > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
+| `/admin/harnesses` | Admin > AI Providers > Harnesses | none | The coding harnesses Arc runs, Claude Code first and Codex next, each on its own tab: the accounts it draws on and where each stands, what it does when one reaches its limit, its model, and its live sessions. |
 | `/admin/images` | Admin > AI Providers > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
 | `/admin/models` | Admin > AI Providers > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/voice` | Admin > AI Providers > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |
@@ -131,7 +132,7 @@ The Admin menu, its compact rail with each section's quick menu, the Admin Overv
 
 ## Routes with no menu row
 
-56 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+57 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -144,6 +145,7 @@ The Admin menu, its compact rail with each section's quick menu, the Admin Overv
 | `/admin/backups/restore/chosen` | Import chosen items in the Backups "..." menu, and the button on a full restore refused on an instance in use. | Import chosen items: the merge review of a backup into an instance in use, inside the Restore tab. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
+| `/admin/harnesses/:harness` | A tab on Admin > AI Providers > Harnesses. | One harness's tab by its name, such as `codex`; Claude Code is the bare route. Another harness appears as a tab once the routing table has a rule for it. |
 | `/admin/images/vision` | A tab on Admin > AI Providers > Image Models. | Vision: the model that describes images agents are sent. |
 | `/admin/mcp/:tab` | A tab on Admin > Communications > MCP. | One MCP tab: `harnesses` (one prompt or the lines by hand to set up a harness, the Player One skill, clients that run only local servers), `watch`, `permissions` or `signed-connections` (the outside services its agents sign in to). Access is the bare route, and an old link's hash (`#signed-connections`, `#mcp-step-key`, `#mcp-step-harness`, `#mcp-step-watch`) lands on its tab. |
 | `/admin/models/effort` | A tab on Admin > AI Providers > Agent Models. | Thinking effort defaults, global and per model. |

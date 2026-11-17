@@ -77,6 +77,7 @@ const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminBackgroundTasks = lazyWithRetry(() => import("./pages/admin/AdminBackgroundTasks"));
 const AdminAccounts = lazyWithRetry(() => import("./pages/admin/AdminAccounts"));
+const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
 // Embedding Models; the file keeps its old name. /admin/memory-models redirects here (legacy-routes.ts).
@@ -279,6 +280,8 @@ export const appRoutes = (
       <Route path="/admin/usage" element={<Usage />} />
       <Route path="/admin/usage/calls" element={<Usage />} />
       <Route path="/admin/accounts" element={<AdminAccounts />} />
+      <Route path="/admin/harnesses" element={<AdminHarnesses />} />
+      <Route path="/admin/harnesses/:harness" element={<AdminHarnesses />} />
       <Route path="/admin/models" element={<AdminModels />} />
       <Route path="/admin/models/effort" element={<AdminModels />} />
       <Route path="/admin/models/routing" element={<AdminModels />} />
