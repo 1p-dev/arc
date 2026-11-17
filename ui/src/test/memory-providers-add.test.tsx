@@ -123,7 +123,8 @@ describe("the Memory group of the Add an account dialog", () => {
     expect(cardOf("memory:fold-cloud")).toHaveTextContent("Personal access token");
   });
 
-  it("adds Fold with a token sent to the vault, then holds the paying use until the operator says so", async () => {
+  /** Fold chosen and connected with a token: the dialog is on its last step. */
+  async function connectFold() {
     renderAddAccount({ step: "choose", group: "memory" });
     await waitFor(() => expect(hasCard("memory:fold-cloud")).toBe(true));
     fireEvent.click(cardOf("memory:fold-cloud"));
@@ -132,6 +133,10 @@ describe("the Memory group of the Add an account dialog", () => {
     expect(connect).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Personal access token"), { target: { value: "fold-pat-secret" } });
     fireEvent.click(connect);
+  }
+
+  it("adds Fold with a token sent to the vault, then holds the paying use until the operator says so", async () => {
+    await connectFold();
 
     await screen.findByText("Fold is connected");
     expect(mocks.vaultCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: "api-key" }), "fold-pat-secret");
@@ -147,6 +152,19 @@ describe("the Memory group of the Add an account dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use it only when I pick it" }));
     await waitFor(() =>
       expect(calls("memory_accounts.set_place")).toEqual([{ id: "fold-cloud:1", place: "when-picked", confirm: true }]),
+    );
+  });
+
+  it("Use automatically saves Memory as automatic whatever its switch shows", async () => {
+    await connectFold();
+    await screen.findByText("Fold is connected");
+    fireEvent.click(screen.getByRole("switch", { name: /^Memory:/ }));
+    expect(screen.getByRole("switch", { name: /^Memory:/ })).toHaveAttribute("aria-checked", "false");
+    // The button says what it does, and so does the line above it: one use bills.
+    expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use automatically" }));
+    await waitFor(() =>
+      expect(calls("memory_accounts.set_place")).toEqual([{ id: "fold-cloud:1", place: "automatic", confirm: true }]),
     );
   });
 

@@ -17,7 +17,7 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
-import { LAST_STEP_AUTOMATIC, lastStepBillingLine, usedForNote } from "./usedForWords";
+import { LAST_STEP_AUTOMATIC, LAST_STEP_SWITCH_ON_FIRST, lastStepBillingLine, lastStepNothingOn, usedForNote } from "./usedForWords";
 
 /**
  * The last step of adding a provider (routing experience, section 05, frame 2):
@@ -26,8 +26,8 @@ import { LAST_STEP_AUTOMATIC, lastStepBillingLine, usedForNote } from "./usedFor
  *
  * Nothing that can bill is used before the operator confirms: the page
  * connects with `holdBillingUses`, so the runtime holds every such use off
- * until this step is confirmed. "Use automatically" (always its words) writes
- * the switches as they stand; "Use it only when I
+ * until this step is confirmed. "Use automatically" (always its words) makes
+ * the uses switched on automatic, and waits while every use is off; "Use it only when I
  * pick it" writes every use that can bill as only when picked; and a line above
  * the buttons says how many uses will bill. Closing the dialog writes nothing,
  * so the held uses stay off and the account's row offers this step again.
@@ -82,6 +82,9 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
   const perUse = rows.some((row) => row.canBill && row.phrase === "pay_per_use");
   // What the primary button lets bill, said above it where the button used to count it.
   const billingLine = lastStepBillingLine(rows, on);
+  // With every use switched off the button would make nothing automatic: it waits, and says so where the count is.
+  const nothingOn = lastStepNothingOn(rows, on);
+  const noteId = `last-step-note-${profileId}`;
 
   const confirm = async (which: "done" | "picked") => {
     setSaving(which);
@@ -164,9 +167,9 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         ) : null}
       </div>
 
-      {billingLine ? (
-        <p aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
-          {billingLine}
+      {nothingOn || billingLine ? (
+        <p id={noteId} aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
+          {nothingOn ? LAST_STEP_SWITCH_ON_FIRST : billingLine}
         </p>
       ) : null}
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
@@ -175,7 +178,13 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
             {saving === "picked" ? "Saving…" : "Use it only when I pick it"}
           </Button>
         ) : null}
-        <Button type="button" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || answer === undefined} onClick={() => (answer ? void confirm("done") : onFinished())}>
+        <Button
+          type="button"
+          className="[@media(pointer:coarse)]:min-h-11"
+          disabled={saving !== null || answer === undefined || nothingOn}
+          aria-describedby={nothingOn ? noteId : undefined}
+          onClick={() => (answer ? void confirm("done") : onFinished())}
+        >
           {saving === "done" ? "Saving…" : LAST_STEP_AUTOMATIC}
         </Button>
       </DialogFooter>

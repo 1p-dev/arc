@@ -12,7 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
-import { lastStepBillingLine } from "@/components/settings/used-for/usedForWords";
+import { lastStepBillingLine, lastStepNothingOn } from "@/components/settings/used-for/usedForWords";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -127,6 +127,33 @@ describe("the last step for a key added beside two subscriptions", () => {
     expect(places.every((entry) => entry.place === "not_routable")).toBe(true);
   });
 
+  it("waits while every use is off, saying so, and only Use it only when I pick it acts; one use on and it acts again", async () => {
+    const { gateway, onFinished } = renderStep(KEY_ROWS, "OpenAI API key");
+    const automatic = await screen.findByRole("button", { name: "Use automatically" });
+    expect(automatic).toBeEnabled();
+    fireEvent.click(switchFor("Spoken replies"));
+    expect(automatic).toBeEnabled();
+    fireEvent.click(switchFor("Embeddings"));
+    // Nothing is switched on: the button would make nothing automatic, so it waits and the line says what to do.
+    expect(automatic).toBeDisabled();
+    expect(screen.getByText("Switch on a use first.")).toBeInTheDocument();
+    expect(automatic).toHaveAccessibleDescription("Switch on a use first.");
+    expect(screen.queryByText(/bills? per use\./)).toBeNull();
+    expect(screen.getByRole("button", { name: "Use it only when I pick it" })).toBeEnabled();
+    fireEvent.click(switchFor("Chat"));
+    expect(automatic).toBeEnabled();
+    expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
+    expect(screen.queryByText("Switch on a use first.")).toBeNull();
+    // With none on again, the other button still closes the step, writing every use that can bill as only when picked.
+    fireEvent.click(switchFor("Chat"));
+    fireEvent.click(screen.getByRole("button", { name: "Use it only when I pick it" }));
+    await waitFor(() => expect(onFinished).toHaveBeenCalled());
+    const places = (gateway.request.mock.calls.find(([method]) => method === "providers.confirmPlaces")?.[1] as {
+      places: Array<{ place: string }>;
+    }).places;
+    expect(places.every((entry) => entry.place === "not_routable")).toBe(true);
+  });
+
   it("keeps the step and says why when the runtime does not store it", async () => {
     const { onFinished } = renderStep(KEY_ROWS, "OpenAI API key", { ok: false });
     fireEvent.click(await screen.findByRole("button", { name: "Use automatically" }));
@@ -157,6 +184,13 @@ describe("the last step for a sign-in", () => {
 });
 
 describe("the line above the buttons", () => {
+  it("is the one place to say it when every use is off: nothing to count", () => {
+    const key = [row("chat", "pay_per_use", true), row("embedding", "pay_per_use", true)];
+    expect(lastStepNothingOn(key, { chat: false, embedding: false })).toBe(true);
+    expect(lastStepNothingOn(key, { chat: false, embedding: true })).toBe(false);
+    expect(lastStepNothingOn([], {})).toBe(false);
+  });
+
   const row = (kind: UsedForRow["kind"], phrase: UsedForRow["phrase"], canBill: boolean): UsedForRow => ({
     kind,
     place: "not_routable",

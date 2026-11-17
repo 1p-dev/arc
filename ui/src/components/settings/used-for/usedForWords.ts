@@ -119,6 +119,14 @@ export function billingUsesLine(count: number, extra: boolean): string {
  */
 export const LAST_STEP_AUTOMATIC = "Use automatically";
 
+/** In place of the billing line when every use is switched off: "Use automatically" would make nothing automatic. */
+export const LAST_STEP_SWITCH_ON_FIRST = "Switch on a use first.";
+
+/** True when the account has uses and every one is switched off, so "Use automatically" has nothing to switch on. */
+export function lastStepNothingOn(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): boolean {
+  return rows.length > 0 && rows.every((row) => on[row.kind] !== true);
+}
+
 /**
  * The line above the last step's buttons that says what pressing "Use automatically" lets bill ("2 uses bill per
  * use."): the count the button's label carried before it said what it does. Nothing when nothing switched on can bill.
