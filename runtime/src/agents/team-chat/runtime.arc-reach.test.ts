@@ -94,7 +94,12 @@ type Delivered = {
 
 function sendFrom(
   senderKey: string,
-  options: { visibility?: "all" | "tree"; sandboxed?: boolean; chainHop?: number } = {},
+  options: {
+    visibility?: "all" | "tree";
+    sandboxed?: boolean;
+    chainHop?: number;
+    reach?: { allows: (key: string) => boolean; refusal: string };
+  } = {},
 ) {
   const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
     deliveryId: "delivery-1",
@@ -121,6 +126,7 @@ function sendFrom(
       callGateway: gateway as never,
       loadSessionEntry: loadSessionEntry as never,
       ...(options.sandboxed ? { sandboxed: true } : {}),
+      ...(options.reach ? { reach: options.reach } : {}),
       ...(options.chainHop ? { teamChatChain: { id: "chain-1", hop: options.chainHop } } : {}),
     },
     {
@@ -238,6 +244,29 @@ describe("the receiver sees who wrote and where they sit", () => {
     });
 
     expect(delivered()?.input.teamChat.record.fromPlace).toEqual({ label: "a-one", role: "worker", division: "div-a" });
+  });
+});
+
+describe("a sender's own reach, held for a coding harness", () => {
+  const reach = { allows: (key: string) => key === W_A2, refusal: "Not in your tree." };
+
+  it("is asked of the key a label resolves to, so the key checked is the key delivered to", async () => {
+    const { run, deliver } = sendFrom(W_A1, { reach });
+
+    const refused = await run({ action: "send", label: "b-one", message: "hello" });
+    const allowed = await run({ action: "send", label: "a-two", message: "hello" });
+
+    expect(refused.details).toMatchObject({ status: "forbidden", error: "Not in your tree." });
+    expect(allowed.details).toMatchObject({ status: "accepted", sessionKey: W_A2 });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds no agent: a session with none reaches the whole arc as before", async () => {
+    const { run } = sendFrom(W_A1);
+
+    const result = await run({ action: "send", label: "b-one", message: "hello" });
+
+    expect(result.details).toMatchObject({ status: "accepted", sessionKey: W_B1 });
   });
 });
 

@@ -45,7 +45,18 @@ export type AgentChatToolContext = {
   alias: string;
   mainSessionKey: string;
   loadSessionEntry: typeof loadSessionEntry;
+  /** A limit on whom the sender may message, asked of the session a send resolves to. */
+  reach?: AgentChatReach;
 };
+
+/**
+ * A limit on whom a sender may message, held outside the checks every send
+ * meets: asked first of the key a send has resolved to, whatever form named it
+ * (key, label, thread), and answered in its own words. A coding harness's
+ * `teammate_send` holds its credential's reach here: its own tree
+ * (`mcp-server/tools/session-teammate.ts`). No agent has one.
+ */
+export type AgentChatReach = { allows: (targetSessionKey: string) => boolean; refusal: string };
 
 type GatewayCaller = typeof callGateway;
 
@@ -55,6 +66,7 @@ export function resolveAgentChatToolContext(opts?: {
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
+  reach?: AgentChatReach;
 }): AgentChatToolContext {
   const sessionContext = resolveSessionToolContext({
     agentSessionKey: opts?.agentSessionKey,
@@ -79,6 +91,7 @@ export function resolveAgentChatToolContext(opts?: {
     alias: sessionContext.alias,
     mainSessionKey: sessionContext.mainSessionKey,
     loadSessionEntry: opts?.loadSessionEntry ?? loadSessionEntry,
+    ...(opts?.reach ? { reach: opts.reach } : {}),
   };
 }
 
@@ -122,6 +135,12 @@ export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
+  // The sender's own reach comes first, so a session it may not reach is refused in the same words
+  // whether or not it exists, and before anything about it is read.
+  const reach = params.context.reach;
+  if (reach && !reach.allows(params.targetSessionKey)) {
+    return { ok: false, status: "forbidden", error: reach.refusal };
+  }
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
   // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
   // earlier, above any local preparation, which is where the architecture
@@ -361,4 +380,6 @@ export type AgentChatRuntimeOptions = {
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
   callGateway?: GatewayCaller;
+  /** A limit on whom this sender may message (`AgentChatReach`): a coding harness's own tree. */
+  reach?: AgentChatReach;
 };
