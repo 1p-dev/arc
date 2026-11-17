@@ -81,6 +81,45 @@ describe("SidebarChatSelectionControls", () => {
     expect(onCancelSelection).toHaveBeenCalledOnce();
   });
 
+  // Frank, 2026-11-17 (roll 123): the bar cut its count to "5 se..." at the default sidebar width. The widths are
+  // proved in a browser (ui/e2e/selection-bar.spec.ts); this pins the shape that holds them.
+  it("reads the count whole and spends its room on the buttons: Cancel is an icon, and the count cannot shrink", () => {
+    render(
+      <SidebarChatSelectionControls
+        selectedCount={5}
+        busyAction={null}
+        projectsEnabled
+        destinationProjects={[{ id: "project-two", name: "Project two" }]}
+        folders={[]}
+        selectedFolderId={undefined}
+        deleteSelectionOpen={false}
+        deleteProgress={null}
+        onHide={vi.fn()}
+        onMoveToFolder={vi.fn()}
+        onCreateFolder={vi.fn(() => null)}
+        onMoveToProject={vi.fn()}
+        onDeleteSelectionOpenChange={vi.fn()}
+        onConfirmDelete={vi.fn()}
+        onCancelSelection={vi.fn()}
+        onCancelDeleteProgress={vi.fn()}
+      />,
+    );
+
+    const count = screen.getByText("5 selected");
+    expect(count).toHaveClass("shrink-0", "whitespace-nowrap");
+    expect(count).not.toHaveClass("truncate");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.textContent).toBe("");
+    expect(cancel).toHaveAttribute("title", "Cancel selection");
+    // Every action is a 32px icon that can narrow; none keeps a label that would take the count's room.
+    const actions = count.parentElement!.querySelectorAll("button[title]");
+    expect(actions.length).toBeGreaterThanOrEqual(3);
+    for (const button of actions) {
+      expect(button.textContent?.trim()).toBe("");
+      expect(button).toHaveClass("h-8", "shrink");
+    }
+  });
+
   it("omits the folder bulk action when project organisation is disabled", () => {
     render(
       <SidebarChatSelectionControls

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -829,6 +829,38 @@ describe("Trash page", () => {
     expect(row.children).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(screen.getByRole("button", { name: "Delete everything" }).parentElement).toBe(row);
+  });
+
+  // Frank, 2026-11-17: at 820px the three actions wrapped onto two more lines and pushed the list down 60px. The
+  // widths are proved in a browser (ui/e2e/selection-bar.spec.ts); this pins the shape that holds them.
+  it("draws the selection bar as one line of the count and three icon actions, so it never wraps or grows the row", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0), trashedChat(1)],
+      total: 2,
+      projectCounts,
+    });
+
+    const { container } = renderPage();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Alpha chat 0" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 1" }));
+
+    const header = container.querySelector<HTMLElement>("[data-page-shell-sticky-header]")!;
+    const bar = header.querySelector<HTMLElement>("[data-selection-bar=trash]")!;
+    expect(bar).not.toBeNull();
+    expect(within(bar).getByText("2 selected")).toBeInTheDocument();
+    for (const name of ["Restore selection (2)", "Delete selection (2)", "Clear selection"]) {
+      const action = within(bar).getByRole("button", { name });
+      // Icon buttons of the row's own height: none takes the phone's 44px, which grew the row.
+      expect(action).toHaveClass("h-8");
+      expect(action).not.toHaveClass("h-11");
+    }
+    // The row does not wrap, and the bar never shrinks: the title ends in an ellipsis instead.
+    const row = header.firstElementChild!.firstElementChild as HTMLElement;
+    expect(row).not.toHaveClass("flex-wrap");
+    expect(bar).toHaveClass("shrink-0");
+    expect(bar).not.toHaveClass("flex-wrap");
+    expect(row.firstElementChild).toHaveClass("min-w-0", "truncate");
   });
 
   it("disables Delete everything while Trash is empty", async () => {

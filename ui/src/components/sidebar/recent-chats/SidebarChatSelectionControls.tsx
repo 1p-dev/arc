@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { useMinimisedBulkProgressToast } from "@/components/MinimisedBulkProgress";
+import { SelectionAction, SelectionCount } from "@/components/SelectionBar";
 
 export type SidebarSelectionBusyAction = "hide" | "move" | "trash" | "purge" | null;
 
@@ -112,27 +113,23 @@ export function SidebarChatSelectionControls({
   return (
     <>
       <div className="sticky top-0 z-20 h-11 bg-sidebar pl-3 pr-1 py-0.5">
-        <div className="flex h-10 min-w-0 items-center gap-0.5 rounded-l-full border border-sidebar-border bg-sidebar-accent px-1.5 shadow-sm">
-          <span
-            className="min-w-0 flex-1 truncate pl-1 text-[11px] font-medium tabular-nums text-sidebar-foreground"
-            aria-live="polite"
-          >
-            {selectedCount} selected
-          </span>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8 shrink-0"
+        <div
+          className="flex h-10 min-w-0 items-center gap-0.5 rounded-l-full border border-sidebar-border bg-sidebar-accent px-1.5 shadow-sm"
+          data-selection-bar="sidebar"
+        >
+          {/* The count is never cut: the buttons narrow (and Cancel is an icon) to make its room. */}
+          <SelectionCount
+            count={selectedCount}
+            className="mr-auto pl-1 text-[11px] font-medium text-sidebar-foreground"
+          />
+          <SelectionAction
+            icon={Archive}
+            busy={busyAction === "hide"}
             disabled={selectedCount === 0 || busy}
             onClick={onHide}
-            aria-label="Hide selected chats"
+            label="Hide selected chats"
             title="Hide"
-          >
-            {busyAction === "hide"
-              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : <Archive className="h-3.5 w-3.5" />}
-          </Button>
+          />
           {projectOrganisation ? <FolderPicker
             folders={folders}
             value={selectedFolderId}
@@ -140,17 +137,12 @@ export function SidebarChatSelectionControls({
             onCreate={onCreateFolder}
             disabled={selectedCount === 0 || busy}
             trigger={(
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-8 w-8 shrink-0"
+              <SelectionAction
+                icon={Folder}
                 disabled={selectedCount === 0 || busy}
-                aria-label="Move selected chats to a folder"
+                label="Move selected chats to a folder"
                 title="Move to folder"
-              >
-                <Folder className="h-3.5 w-3.5" />
-              </Button>
+              />
             )}
           /> : null}
           <ProjectPicker
@@ -160,46 +152,31 @@ export function SidebarChatSelectionControls({
             disabled={moveDisabled}
             placeholder="Move selected chats to a project"
             trigger={(
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-8 w-8 shrink-0"
+              <SelectionAction
+                icon={FolderInput}
+                busy={busyAction === "move"}
                 disabled={moveDisabled}
-                aria-label="Move selected chats to a project"
+                label="Move selected chats to a project"
                 title="Move to project"
-              >
-                {busyAction === "move"
-                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  : <FolderInput className="h-3.5 w-3.5" />}
-              </Button>
+              />
             )}
           />
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          <SelectionAction
+            icon={Trash2}
+            busy={busyAction === "trash" || busyAction === "purge"}
+            destructive
             disabled={selectedCount === 0 || busy}
             onClick={() => onDeleteSelectionOpenChange(true)}
-            aria-label="Delete selected chats"
+            label="Delete selected chats"
             title="Delete"
-          >
-            {busyAction === "trash" || busyAction === "purge"
-              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : <Trash2 className="h-3.5 w-3.5" />}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-8 shrink-0 gap-1 px-1.5 text-[11px]"
+          />
+          <SelectionAction
+            icon={X}
             disabled={busy}
             onClick={onCancelSelection}
-          >
-            <X className="h-3.5 w-3.5" />
-            Cancel
-          </Button>
+            label="Cancel"
+            title="Cancel selection"
+          />
         </div>
       </div>
 

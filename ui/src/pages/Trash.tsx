@@ -7,11 +7,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Check, CornerDownRight, Eye, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { Check, CornerDownRight, Eye, Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import PageShell from "@/components/PageShell";
+import { SELECTION_BAR_CONTAINER, SelectionAction, SelectionCount } from "@/components/SelectionBar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,6 +47,7 @@ import {
   errorMessage,
   showPersistentTrashError,
 } from "@/lib/trash-notifications";
+import { cn } from "@/lib/utils";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -636,11 +638,18 @@ export default function Trash() {
 
   // The sticky row is the page's first header row, under the status corner at the column's top right: it ends at
   // --page-gutter-end, which clears the search button and the bell (index.css), and is the corner's own height so
-  // the icons centre on it (B49). It holds the title and, while chats are selected, the selection actions.
+  // the icons centre on it (B49). It holds the title and, while chats are selected, the selection bar. It is one
+  // line at every width, never wrapping, so choosing a chat never moves the list (Frank, 2026-11-17: at 820px the
+  // three actions wrapped onto two more lines and pushed it down 60px). The title gives way first and ends in an
+  // ellipsis; the actions are icons, and take their words beside them only once the row is 44rem wide
+  // (SELECTION_BAR_CONTAINER); the count is never cut.
   const stickyHeader = (
     <div className="border-b border-border/50 pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]">
-      <div className="flex min-h-[var(--subtab-height)] w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-[var(--shell-bell-top)]">
-        <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
+      <div className={cn(
+        "flex min-h-[var(--subtab-height)] w-full items-center justify-between gap-x-4 py-[var(--shell-bell-top)]",
+        SELECTION_BAR_CONTAINER,
+      )}>
+        <div className="min-w-0 truncate text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
           <span className="font-medium text-foreground">
             {!projectsEnabled
@@ -652,51 +661,40 @@ export default function Trash() {
           {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
         </div>
         {selectedChats.length > 0 ? (
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-11 px-2.5 text-xs sm:h-8"
+          <div className="flex shrink-0 items-center gap-1" data-selection-bar="trash">
+            <SelectionCount count={selectedChats.length} className="mr-1 text-xs font-medium text-foreground" />
+            <SelectionAction
+              icon={RotateCcw}
+              busy={selectionBusyAction === "restore"}
+              label={`Restore selection (${selectedChats.length})`}
+              text="Restore selection"
               disabled={actionInProgress}
               onClick={() => setSelectionTarget({
                 action: "restore",
                 chats: selectedChats,
                 forceTrashGeneration: false,
               })}
-            >
-              {selectionBusyAction === "restore"
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <RotateCcw className="h-3.5 w-3.5" />}
-              Restore selection ({selectedChats.length})
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
+            />
+            <SelectionAction
+              icon={Trash2}
+              busy={selectionBusyAction === "purge"}
+              destructive
+              label={`Delete selection (${selectedChats.length})`}
+              text="Delete selection"
               disabled={actionInProgress}
               onClick={() => setSelectionTarget({
                 action: "purge",
                 chats: selectedChats,
                 forceTrashGeneration: false,
               })}
-            >
-              {selectionBusyAction === "purge"
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <Trash2 className="h-3.5 w-3.5" />}
-              Delete selection ({selectedChats.length})
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-11 px-2.5 text-xs sm:h-8"
+            />
+            <SelectionAction
+              icon={X}
+              label="Clear selection"
+              text="Clear selection"
               disabled={actionInProgress}
               onClick={clearSelection}
-            >
-              Clear selection
-            </Button>
+            />
           </div>
         ) : null}
       </div>
