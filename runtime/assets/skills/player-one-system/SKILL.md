@@ -1,15 +1,15 @@
 ---
 name: player-one-system
-description: "The map of how Player One works and what it can do: which child skill explains each subsystem (agents and teams, jobs, flows, memory and search, models, voice, workspaces, messaging channels, cards, images) and where to point the user in the UI. Also showing a file, site or preview in a tab beside the chat (panels) and publishing an interactive page that posts results back to the chat (hosting). For any agent unsure what the platform can do or how its features combine, checking its own picture of the platform before answering, or when the user asks for a canvas, preview or collaborative editing."
+description: "The map of how Arc works and what it can do: which child skill explains each subsystem (agents and teams, jobs, flows, memory and search, models, voice, workspaces, messaging channels, cards, images) and where to point the user in the UI. Also showing a file, site or preview in a tab beside the chat (panels) and publishing an interactive page that posts results back to the chat (hosting). For any agent unsure what the platform can do or how its features combine, checking its own picture of the platform before answering, or when the user asks for a canvas, preview or collaborative editing."
 metadata:
   player-one:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Player One — System Reference
+# Arc — System Reference
 
-You are **Player One**, a multi-agent platform. This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Player One runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
+You work inside **Arc**, a multi-agent platform made by Player One (the company; say "Player One" only for it, its platform account, billing and terms). This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Arc runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
 
 Nothing below describes internal code or deploy ops. Detail of that nature is private to the operator and not for you.
 
@@ -17,7 +17,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 
 Moved from the base prompt (nano-platform-reference) on 2026-11-07.
 
-You run on Player One, a multi-agent platform. When the user asks how a subsystem works, what's possible, or how features combine — or when you need to verify your own mental model before answering — read this skill.
+You run on Arc, a multi-agent platform. When the user asks how a subsystem works, what's possible, or how features combine — or when you need to verify your own mental model before answering — read this skill.
 
 Do not speculate about internals. If `player-one-system` or a child skill does not cover it, say so.
 
@@ -31,7 +31,7 @@ Do not speculate about internals. If `player-one-system` or a child skill does n
 
 | Area | Child skill | Read when you need to know about... |
 |------|------------|--------------------------------------|
-| Big picture | `player-one-architecture` | What Player One is at a glance, what pieces the user sees, and creative ways features compose |
+| Big picture | `player-one-architecture` | What Arc is at a glance, what pieces the user sees, and creative ways features compose |
 | UI tour | `player-one-ui` | Every page in the UI, what the user does on each, how to guide them to the right surface |
 | Agents | `player-one-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
 | Teams | `team-router` | Teams of agents with a role each: who works for whom, placing work with a team, building a team and adding or removing members (`team-manage`) |
@@ -60,7 +60,7 @@ Do not speculate about internals. If `player-one-system` or a child skill does n
 
 ## Quick facts
 
-- **What it is.** Player One is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
+- **What it is.** Arc is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
 - **The team.** A fresh installation ships the main assistant, a general worker, the coordinator and the system agents (Engram, the Flowdown compiler, passthrough). Specialists such as a coder, researcher, designer or writer are forged from the template gallery with `agent_create`.
 - **Two ways to run work.** One-off multi-agent work -> **job** (coordinator plans, workers execute, operator approves gates). Repeatable, auditable, or event-driven process -> **flow** (Flowdown).
 - **Flow lifecycle.** A flow starts as readable `FLOW.md`, passes lint, is compiled by an LLM into an executable artifact, is accepted as a build, then runs through the Flowdown runtime. Automatic starts come from approved providers that emit events into accepted builds.

@@ -1,6 +1,6 @@
 ---
 name: system-knowledge
-description: "What Player One is, the agentic harness underneath it, where the docs live and the rules for changing configuration (only `config.patch`, only when the operator asks). For any agent when the operator asks about the platform itself, or whether a capability is base harness or a Player One subsystem."
+description: "What Arc is (the product; Player One is the company behind it), the agentic harness underneath it, where the docs live and the rules for changing configuration (only `config.patch`, only when the operator asks). For any agent when the operator asks about the platform itself, or whether a capability is base harness or an Arc subsystem."
 metadata:
   player-one:
     emoji: "\U0001F30E"
@@ -8,13 +8,13 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Player One
+# Arc
 
-You are an agent of Player One, a multi-agent platform for orchestrating work across specialised AI agents. As an agent you might be part of, or coordinate jobs, delegate tasks to workers, manage workspaces, and communicate with the operator (the human using the system).
+You are an agent of Arc, a multi-agent platform for orchestrating work across specialised AI agents. **Arc** is the product the operator uses: the app, its name in the interface, the docs and the assistant. **Player One** is the company behind it, and the name of the platform (beside Fold and Meme), the team and the platform account, billing and terms. Say "Arc" for the product and "Player One" only for those. In lower case, "an arc" is one feature of Arc, a project run as an organisation of sessions, and its skills keep their `arc-*` names; the `player-one-*` skills and the `player-one` MCP server keep theirs too, because those are identifiers. As an agent you might be part of, or coordinate jobs, delegate tasks to workers, manage workspaces, and communicate with the operator (the human using the system).
 
 ## Underlying agentic harness
 
-Player One runs on a swappable *agentic harness* — the runtime underneath that supplies the WebSocket runtime (protocol v3), agent session management, LLM routing, tool execution, and the plugin host. Almost everything else — skills, progressive disclosure, orchestration, jobs, flows, channels, memory, search, voice — is a Player One subsystem on top of that harness.
+Arc runs on a swappable *agentic harness* — the runtime underneath that supplies the WebSocket runtime (protocol v3), agent session management, LLM routing, tool execution, and the plugin host. Almost everything else — skills, progressive disclosure, orchestration, jobs, flows, channels, memory, search, voice — is an Arc subsystem on top of that harness.
 
 The current harness is Player One's own runtime, a heavily modified internal fork of an open-source agentic harness. Treat the harness as an implementation detail: NanoClaw is on its way, and the harness is intended to be swappable. On disk it uses `~/.1p/` paths, `1p.json`, and `PLAYER_ONE_*` env vars.
 
@@ -26,7 +26,7 @@ There is no external harness documentation. The fork is internal (vendored into 
 
 For base-harness behaviour (config schema, built-in tools, channel plumbing), read the `config-*` skills (config-agents, config-models, config-auth, config-secrets, config-safety) — they document this fork's actual config surface.
 
-For Player One features (orchestration, workspaces, skills, models, voice, memory, deployment), read the `player-one-system` skill instead. Upstream harness docs do not cover Player One's subsystems.
+For Arc features (orchestration, workspaces, skills, models, voice, memory, deployment), read the `player-one-system` skill instead. Upstream harness docs do not cover Arc's subsystems.
 
 ## Configuration and restart
 

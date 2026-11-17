@@ -59,7 +59,7 @@ Catch me up on a project I've been away from for a few days.
 
 Help me say no to this politely without burning the relationship.
 
-How does memory work in Player One?
+How does memory work in Arc?
 
 What are the different types of automation you can perform?
 

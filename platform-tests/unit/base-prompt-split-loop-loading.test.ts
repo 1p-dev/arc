@@ -56,7 +56,7 @@ const moves: Move[] = [
     from: "nano-platform-reference",
     to: "skills/player-one-system",
     sentences: [
-      "You run on Player One, a multi-agent platform. When the user asks how a subsystem works",
+      "You run on Arc, a multi-agent platform. When the user asks how a subsystem works",
       "Do not speculate about internals. If `player-one-system` or a child skill does not cover it, say so.",
     ],
   },

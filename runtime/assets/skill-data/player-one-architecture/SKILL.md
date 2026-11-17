@@ -1,15 +1,15 @@
 ---
 name: player-one-architecture
-description: "High-level picture of Player One for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
+description: "High-level picture of Arc for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
 metadata:
   player-one:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Player One at a glance
+# Arc at a glance
 
-Player One is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, tabs beside the chat, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
+Arc is a multi-agent platform, made by Player One. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, tabs beside the chat, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
 ## The pieces a user sees
 
