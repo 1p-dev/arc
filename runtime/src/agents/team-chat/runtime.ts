@@ -26,7 +26,8 @@ import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { claimLabelFromHolder, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
+import { claimLabelFromHolder } from "./label-claim.js";
+import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
 import { inheritPositionPins, settlePositionTakeOver } from "./position-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {

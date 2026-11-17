@@ -23,12 +23,8 @@ import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-a
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
-import type {
-  claimLabelFromHolder,
-  LabelTakeoverPlan,
-  planLabelTakeover,
-  positionAgentBelow,
-} from "./label-takeover.js";
+import type { claimLabelFromHolder } from "./label-claim.js";
+import type { LabelTakeoverPlan, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
 import type {
   inheritPositionPins,
   PinsInherited,

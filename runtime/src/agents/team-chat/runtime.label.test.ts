@@ -473,7 +473,10 @@ describe("teammate action=start replacing a session in its position", () => {
     });
   });
 
-  it("a start naming an agent other than the holder's starts that agent, as today", async () => {
+  // Frank, 2026-11-17: a replacement may be another agent. The plan, asked for
+  // the named agent's new session, takes the position across the two agents'
+  // stores (label-takeover.test.ts); placement and the holder's agent are not asked.
+  it("a start naming an agent other than the holder's starts that agent, and asks the plan for its session", async () => {
     const { execute, plan, place, positionAgent, created } = takeoverHarness({
       plan: { kind: "none" },
       options: { sandboxed: false, runId: "run-own" },

@@ -9,8 +9,8 @@ import { findSessionEntriesByLabel, getSessionEntry, updateSessionStoreKeys } fr
 import { movedLabel, SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-label.js";
 import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { claimLabelFromHolder } from "./label-claim.js";
 import {
-  claimLabelFromHolder,
   holderHasEnded,
   type LabelTakeoverDeps,
   type PlannedLabelTakeover,
@@ -557,5 +557,252 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     expect(
       findSessionEntriesByLabel([{ agentId: "worker", storePath: storePath() }], LABEL).map((row) => row.sessionKey),
     ).toEqual([NEW_WORKER]);
+  });
+});
+
+// Frank, 2026-11-17: the position is the label, and a manager may put someone
+// else in it. A replacement of another agent takes the position over across
+// the two agents' stores, and makes no second session with the label.
+describe("a replacement of another agent takes the position over across the stores", () => {
+  const WRITER_NEW = "agent:writer:subagent:a2a-writer";
+  const writerStorePath = () => path.join(stateDir, "agents", "writer", "sessions", "sessions.json");
+  const rowIn = (store: string, key: string) => getSessionEntry(store, key);
+  const TODOS = {
+    revision: 2,
+    updatedAt: 1,
+    items: [
+      { id: "t1", text: "Ask the operator about the logo", status: "pending" },
+      { id: "t2", text: "Draft the plan", status: "completed" },
+    ],
+  } as SessionEntry["todos"];
+
+  function seedWriterStore(rows: Record<string, Partial<SessionEntry>>): void {
+    fs.mkdirSync(path.dirname(writerStorePath()), { recursive: true });
+    fs.writeFileSync(writerStorePath(), JSON.stringify(rows), "utf8");
+  }
+
+  async function writeWriterRow(key: string, entry: Partial<SessionEntry>): Promise<void> {
+    await updateSessionStoreKeys({
+      storePath: writerStorePath(),
+      caller: "test",
+      sessionKeys: [key],
+      mutate: (store) => {
+        store[key] = { ...store[key], updatedAt: store[key]?.updatedAt ?? 1, ...entry } as SessionEntry;
+      },
+    });
+  }
+
+  beforeEach(() => {
+    cfg = { ...cfg, agents: { list: [{ id: "main", default: true }, { id: "worker" }, { id: "writer" }] } };
+  });
+
+  const planFor = (newSessionKey: string, callerSessionKey = MANAGER, extra: Partial<LabelTakeoverDeps> = {}) =>
+    planLabelTakeover({ cfg, label: LABEL, newSessionKey, callerSessionKey, reach: "descendants", deps: deps(extra) });
+
+  async function crossPlannedAndCreated(newSessionKey = WRITER_NEW): Promise<PlannedLabelTakeover> {
+    const planned = await planFor(newSessionKey);
+    expect(planned).toMatchObject({ kind: "planned", holderKey: OLD_WORKER, parentKey: MANAGER });
+    const takeover = planned as PlannedLabelTakeover;
+    await writeWriterRow(newSessionKey, {
+      sessionId: `s-${newSessionKey}`,
+      label: takeover.claimLabel,
+      spawnedBy: MANAGER,
+    });
+    return takeover;
+  }
+
+  it("plans to take the position from the holder below in the other agent's store", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({});
+
+    expect(await planFor(WRITER_NEW)).toMatchObject({ kind: "planned", holderKey: OLD_WORKER, agentId: "writer" });
+  });
+
+  it.each([
+    ["the holder is in another manager's tree", SIBLING],
+    ["the caller is the holder's own worker", BELOW_OLD],
+  ])("plans nothing when %s", async (_case, caller) => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({});
+
+    expect(await planFor(WRITER_NEW, caller)).toEqual({ kind: "none" });
+  });
+
+  it("plans nothing when the new agent's own store holds the label: the start is refused as before", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({ "agent:writer:subagent:a2a-elsewhere": { sessionId: "s-else", updatedAt: 1, label: LABEL } });
+
+    expect(await planFor(WRITER_NEW)).toEqual({ kind: "none" });
+  });
+
+  it("passes the label, the open todo items and the halt's wakes across, leaving the holder its history", async () => {
+    const wake = {
+      job: {
+        name: "Timer: the deadline",
+        enabled: true,
+        schedule: { kind: "at" as const, at: "2026-12-01T09:00:00.000Z" },
+        sessionTarget: `session:${OLD_WORKER}` as const,
+        wakeMode: "now" as const,
+        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
+      },
+    };
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, haltedAt: 5, haltedBy: MANAGER, todos: TODOS, haltedWakes: [wake] } });
+    seedWriterStore({});
+    const takeover = await crossPlannedAndCreated();
+
+    expect(
+      await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: WRITER_NEW, deps: deps({ now: () => 50 }) }),
+    ).toEqual({ ok: true, todos: 1, wakes: [wake] });
+    expect(rowIn(writerStorePath(), WRITER_NEW)).toMatchObject({
+      label: LABEL,
+      todos: { items: [{ id: "t1", status: "pending" }] },
+    });
+    const old = rowIn(storePath(), OLD_WORKER);
+    expect(old).toMatchObject({ label: "release-writer~s-old", todos: { items: [{ id: "t2" }] } });
+    expect(old?.haltedWakes).toBeUndefined();
+  });
+
+  it("is refused, moving nothing, when another session of the new agent took the label meanwhile", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+    seedWriterStore({});
+    const takeover = await crossPlannedAndCreated();
+    await writeWriterRow("agent:writer:subagent:a2a-intruder", { sessionId: "s-in", label: LABEL });
+
+    const result = await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: WRITER_NEW, deps: deps() });
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("Another session took it") });
+    expect(rowIn(storePath(), OLD_WORKER)).toMatchObject({ label: LABEL, todos: TODOS });
+    expect(rowIn(writerStorePath(), WRITER_NEW)?.label).toBe(takeover.claimLabel);
+  });
+
+  // Hostile: two starts racing for one label move everything once.
+  it("two replacements of the new agent racing for the label: one takes it all, the other nothing", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+    seedWriterStore({});
+    const SECOND = "agent:writer:subagent:a2a-second";
+    const first = await crossPlannedAndCreated();
+    const second = await crossPlannedAndCreated(SECOND);
+
+    const results = await Promise.all([
+      claimLabelFromHolder({ cfg, plan: first, newSessionKey: WRITER_NEW, deps: deps() }),
+      claimLabelFromHolder({ cfg, plan: second, newSessionKey: SECOND, deps: deps() }),
+    ]);
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    const labels = [rowIn(writerStorePath(), WRITER_NEW)?.label, rowIn(writerStorePath(), SECOND)?.label];
+    expect(labels.filter((label) => label === LABEL)).toHaveLength(1);
+    const todos = [rowIn(writerStorePath(), WRITER_NEW)?.todos, rowIn(writerStorePath(), SECOND)?.todos];
+    expect(todos.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("leaves the holder holding everything when its write fails after the new row was written", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
+    seedWriterStore({});
+    const takeover = await crossPlannedAndCreated();
+    const updateKeys: LabelTakeoverDeps["updateKeys"] = async (params) =>
+      params.storePath === storePath()
+        ? await updateSessionStoreKeys({
+            ...params,
+            mutate: async (store) => {
+              await params.mutate(store);
+              throw new Error("disk full");
+            },
+          })
+        : await updateSessionStoreKeys(params);
+
+    const result = await claimLabelFromHolder({
+      cfg,
+      plan: takeover,
+      newSessionKey: WRITER_NEW,
+      deps: deps({ updateKeys }),
+    });
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("could not be passed on") });
+    // The new row was written first; the start's rollback removes it, and the holder never lost anything.
+    expect(rowIn(writerStorePath(), WRITER_NEW)?.label).toBe(LABEL);
+    expect(rowIn(storePath(), OLD_WORKER)).toMatchObject({ label: LABEL, todos: TODOS });
+  });
+
+  it("is refused when the holder's run starts again while the claim waits for the new store", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({});
+    const takeover = await crossPlannedAndCreated();
+    let reads = 0;
+    // Ended at the first look, under the holder's lock; running by the second, under the new store's.
+    const isRunActive = () => (reads += 1) > 1;
+
+    const result = await claimLabelFromHolder({
+      cfg,
+      plan: takeover,
+      newSessionKey: WRITER_NEW,
+      deps: deps({ isRunActive }),
+    });
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("started again") });
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    expect(rowIn(writerStorePath(), WRITER_NEW)?.label).toBe(takeover.claimLabel);
+  });
+
+  it("two claims across the same two stores in opposite directions both finish", async () => {
+    const WRITER_OLD = "agent:writer:subagent:a2a-writer-old";
+    const WORKER_NEW = "agent:worker:subagent:a2a-worker-new";
+    const OTHER = "editor";
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({ [WRITER_OLD]: { ...ENDED, sessionId: "s-writer-old", label: OTHER } });
+    const everywhere = deps({ isBelow: () => true });
+    const toWriter = (await planFor(WRITER_NEW, MANAGER, { isBelow: () => true })) as PlannedLabelTakeover;
+    const toWorker = (await planLabelTakeover({
+      cfg,
+      label: OTHER,
+      newSessionKey: WORKER_NEW,
+      callerSessionKey: MANAGER,
+      reach: "descendants",
+      deps: everywhere,
+    })) as PlannedLabelTakeover;
+    expect([toWriter.holderKey, toWorker.holderKey]).toEqual([OLD_WORKER, WRITER_OLD]);
+    await writeWriterRow(WRITER_NEW, { sessionId: "s-wn", label: toWriter.claimLabel, spawnedBy: MANAGER });
+    await writeRow(WORKER_NEW, { sessionId: "s-kn", label: toWorker.claimLabel, spawnedBy: MANAGER });
+
+    const results = await Promise.all([
+      claimLabelFromHolder({ cfg, plan: toWriter, newSessionKey: WRITER_NEW, deps: everywhere }),
+      claimLabelFromHolder({ cfg, plan: toWorker, newSessionKey: WORKER_NEW, deps: everywhere }),
+    ]);
+
+    expect(results.map((result) => result.ok)).toEqual([true, true]);
+    expect(rowIn(writerStorePath(), WRITER_NEW)?.label).toBe(LABEL);
+    expect(labelOf(WORKER_NEW)).toBe(OTHER);
+  });
+
+  it("passes the divisions the position led across with it, and only to a new session that leads them", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, arcTeamsLed: ["div-notes"] } });
+    seedWriterStore({});
+    const takeover = await crossPlannedAndCreated();
+
+    expect(await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: WRITER_NEW, deps: deps() })).toMatchObject({
+      ok: false,
+    });
+    await writeWriterRow(WRITER_NEW, { arcTeamsLed: ["div-notes"] });
+    expect(await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: WRITER_NEW, deps: deps() })).toMatchObject({
+      ok: true,
+    });
+    expect(rowIn(storePath(), OLD_WORKER)?.arcTeamsLed).toBeUndefined();
+  });
+
+  it("refuses, naming what to do, when the holder in the other store is idle, not stopped", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, status: "done" } });
+    seedWriterStore({});
+    const result = await planFor(WRITER_NEW);
+
+    expect(result).toMatchObject({ kind: "refused", message: expect.stringContaining("is idle, not stopped") });
+  });
+
+  it("takes the holder below when a third store holds the label outside the caller's tree", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({});
+    const mainStore = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+    fs.mkdirSync(path.dirname(mainStore), { recursive: true });
+    fs.writeFileSync(mainStore, JSON.stringify({ [OTHER_ROOT]: { sessionId: "s-other", updatedAt: 1, label: LABEL } }));
+
+    expect(await planFor(WRITER_NEW)).toMatchObject({ kind: "planned", holderKey: OLD_WORKER });
   });
 });

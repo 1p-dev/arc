@@ -14,7 +14,8 @@ import { getSessionEntry, updateSessionStoreKeys } from "../../config/sessions/s
 import { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
-import { claimLabelFromHolder, type PlannedLabelTakeover, planLabelTakeover } from "./label-takeover.js";
+import { claimLabelFromHolder } from "./label-claim.js";
+import { type PlannedLabelTakeover, planLabelTakeover } from "./label-takeover.js";
 
 /**
  * A replacement by label takes the division its position led with it, and the

@@ -7,7 +7,9 @@
  * below the starter holds the label, and the starter may start that session's
  * agent in this project, the start is for that agent, and the take-over then
  * runs as for a named start (`label-takeover.ts`). Otherwise the start goes on
- * as it would: placed.
+ * as it would: placed. A start that names another agent is not changed here:
+ * the take-over itself finds the holder in the other agent's store and passes
+ * the position across (Frank, 2026-11-17: a manager may put someone else in it).
  */
 
 import { formatErrorMessage } from "../../infra/errors.js";
