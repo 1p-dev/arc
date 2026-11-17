@@ -88,16 +88,16 @@ describe("the agent's call mode", () => {
     expect(screen.getByText(/Default follows the installation's call mode/)).toBeInTheDocument();
   });
 
-  it("cannot be made realtime until OpenAI or xAI (Grok) is connected for voice, and can still listen, think and speak", async () => {
+  it("cannot be made realtime until OpenAI or Grok (xAI) is connected for voice, and can still listen, think and speak", async () => {
     state.connected = ["elevenlabs"];
     const choice = await renderEditor();
 
     expect(choice("Realtime")).toBeDisabled();
     expect(choice("Listen, think, speak")).not.toBeDisabled();
-    expect(screen.getByText("Connect OpenAI or xAI (Grok) for voice to choose Realtime.")).toBeInTheDocument();
+    expect(screen.getByText("Connect OpenAI or Grok (xAI) for voice to choose Realtime.")).toBeInTheDocument();
   });
 
-  it("can be made realtime with xAI (Grok) alone, where the runtime offers its realtime model (ARC, 2026-11-17)", async () => {
+  it("can be made realtime with Grok (xAI) alone, where the runtime offers its realtime model (ARC, 2026-11-17)", async () => {
     state.connected = ["xai"];
     state.realtimeWith = [{ provider: "xai", model: "grok-voice-think-fast-2.0", voices: ["eve", "rex"], defaultVoice: "eve" }];
     const choice = await renderEditor();
@@ -106,12 +106,12 @@ describe("the agent's call mode", () => {
     expect(screen.queryByText(/to choose Realtime/)).not.toBeInTheDocument();
   });
 
-  it("says what Realtime still needs when xAI (Grok) is connected but the voice service does not run it", async () => {
+  it("says what Realtime still needs when Grok (xAI) is connected but the voice service does not run it", async () => {
     state.connected = ["xai"];
     const choice = await renderEditor();
 
     expect(choice("Realtime")).toBeDisabled();
-    expect(screen.getByText(/Realtime on xAI \(Grok\) needs a voice service that runs it/)).toBeInTheDocument();
+    expect(screen.getByText(/Realtime on Grok \(xAI\) needs a voice service that runs it/)).toBeInTheDocument();
   });
 
   it("saves each choice as the agent's own call mode, and Default hands it back to the installation's", async () => {

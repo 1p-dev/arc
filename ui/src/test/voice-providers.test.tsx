@@ -149,7 +149,7 @@ describe("the voice providers' facts", () => {
   it("names the providers as people know them", () => {
     expect(voiceProviderLabel("elevenlabs")).toBe("ElevenLabs");
     expect(voiceProviderLabel("openai")).toBe("OpenAI");
-    expect(voiceProviderLabel("xai")).toBe("xAI (Grok)");
+    expect(voiceProviderLabel("xai")).toBe("Grok (xAI)");
     expect(voiceProviderLabel(THIRD)).toBe("Player One Fixture Voice");
   });
 

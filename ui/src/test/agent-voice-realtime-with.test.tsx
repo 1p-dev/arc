@@ -122,7 +122,7 @@ describe("Realtime with", () => {
       "Eve (default)",
       "Rex",
     ]);
-    expect(list).toHaveTextContent("xAI (Grok) · Grok Voice Think Fast 2.0");
+    expect(list).toHaveTextContent("Grok (xAI) · Grok Voice Think Fast 2.0");
     fireEvent.click(within(list).getByRole("option", { name: "Rex" }));
     await waitFor(() =>
       expect(state.request).toHaveBeenCalledWith("voice.config.set", {
@@ -130,7 +130,7 @@ describe("Realtime with", () => {
         config: { realtimeProvider: "xai", realtimeVoice: "rex" },
       }),
     );
-    await waitFor(() => expect(choice()).toHaveTextContent("xAI (Grok), Rex"));
+    await waitFor(() => expect(choice()).toHaveTextContent("Grok (xAI), Rex"));
 
     fireEvent.click(within(await open()).getByRole("option", { name: "Default" }));
     await waitFor(() =>
@@ -145,11 +145,11 @@ describe("Realtime with", () => {
     state.config = { callMode: "realtime", realtimeProvider: "xai", realtimeVoice: "rex" };
     state.options = [OPENAI];
     await renderEditor();
-    await waitFor(() => expect(choice()).toHaveTextContent("xAI (Grok), Rex"));
+    await waitFor(() => expect(choice()).toHaveTextContent("Grok (xAI), Rex"));
     expect(document.querySelector("[data-realtime-with-setting]")).toHaveTextContent(
-      "xAI (Grok) cannot run realtime calls now, so they run as Default until it can.",
+      "Grok (xAI) cannot run realtime calls now, so they run as Default until it can.",
     );
-    expect(within(await open()).getByRole("option", { name: "xAI (Grok), Rex (cannot serve now)" })).toHaveAttribute(
+    expect(within(await open()).getByRole("option", { name: "Grok (xAI), Rex (cannot serve now)" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -170,10 +170,10 @@ describe("the lines that say what a realtime call uses", () => {
     state.config = { callMode: "realtime", realtimeProvider: "xai", realtimeVoice: "rex" };
     state.conversing = { step: "conversing", provider: "xai", voice: "rex", decidedBy: "agent" };
     await renderEditor();
-    await waitFor(() => expect(callNow()).toHaveTextContent("A call runs realtime now: xAI (Grok), Rex (its Realtime with)."));
+    await waitFor(() => expect(callNow()).toHaveTextContent("A call runs realtime now: Grok (xAI), Rex (its Realtime with)."));
     expect(callNow()).not.toHaveTextContent("installation");
     const answers = document.querySelector("[data-agent-voice-answers]") as HTMLElement;
-    expect(answers.querySelector('[data-voice-use="Realtime calls"]')).toHaveTextContent("xAI (Grok), Rex (its Realtime with)");
+    expect(answers.querySelector('[data-voice-use="Realtime calls"]')).toHaveTextContent("Grok (xAI), Rex (its Realtime with)");
   });
 
   it("point at Realtime with on Default, and say why a provider it names cannot serve", async () => {
@@ -189,7 +189,7 @@ describe("the lines that say what a realtime call uses", () => {
     await renderEditor();
     await waitFor(() =>
       expect(callNow()).toHaveTextContent(
-        "A call runs realtime now: OpenAI, Marin (its call mode, Realtime; Realtime with: Default). Realtime with names xAI (Grok), which cannot serve now: its connection cannot serve voice now.",
+        "A call runs realtime now: OpenAI, Marin (its call mode, Realtime; Realtime with: Default). Realtime with names Grok (xAI), which cannot serve now: its connection cannot serve voice now.",
       ),
     );
     const answers = document.querySelector("[data-agent-voice-answers]") as HTMLElement;

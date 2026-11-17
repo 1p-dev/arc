@@ -49,12 +49,12 @@ export function CallModeSetting({ fastVoice, className }: { fastVoice: AgentVoic
       </p>
       {!fastVoice.available && !fastVoice.realtimeProviderConnected && (
         <p id={noteId} className="text-xs text-muted-foreground">
-          Connect OpenAI or xAI (Grok) for voice to choose Realtime.
+          Connect OpenAI or Grok (xAI) for voice to choose Realtime.
         </p>
       )}
       {!fastVoice.available && !fastVoice.openAiConnected && fastVoice.realtimeProviderConnected && (
         <p id={noteId} className="text-xs text-muted-foreground">
-          Realtime on xAI (Grok) needs a voice service that runs it. Connect OpenAI for voice, or update the voice
+          Realtime on Grok (xAI) needs a voice service that runs it. Connect OpenAI for voice, or update the voice
           service.
         </p>
       )}
