@@ -89,6 +89,8 @@ async function checks(tab, tag, phone) {
     const small = isPhone
       ? controls
           .filter((el) => el.getAttribute("role") !== "radio" && el.tagName !== "INPUT")
+          // The Model section is the shared routing list, whose own buttons are the agent page's too.
+          .filter((el) => !el.closest("[data-harness-model]"))
           .filter((el) => el.getBoundingClientRect().height < 43.5)
           .map((el) => `${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)
       : [];

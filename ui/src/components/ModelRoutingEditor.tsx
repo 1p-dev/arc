@@ -87,6 +87,11 @@ interface ModelRoutingEditorProps {
   onRowDragMove?: (entry: string, pointer: { x: number; y: number } | null) => void;
   /** A drag released: return true when the page took the entry, and the chain is left to the page. */
   onRowDragRelease?: (entry: string, pointer: { x: number; y: number }) => boolean;
+  /**
+   * The standing "no automatic failover" notice under a one-model chain. A page whose chain is not what fails over
+   * (a harness fails over between accounts) turns it off, since the notice would say the turn stops when it does not.
+   */
+  showNoFailoverNotice?: boolean;
 }
 
 
@@ -120,6 +125,7 @@ export function ModelRoutingEditor({
   onSetSwitch,
   onRowDragMove,
   onRowDragRelease,
+  showNoFailoverNotice = true,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Models a change would have put where this chain refuses them, shown with the way on.
@@ -482,7 +488,7 @@ export function ModelRoutingEditor({
           </Notice>
         )}
 
-        {modelList.length === 1 && (
+        {showNoFailoverNotice && modelList.length === 1 && (
           <Notice tone="warning" accent role="alert">
             <TriangleAlert aria-hidden="true" />
             <NoticeTitle>This route has no automatic failover.</NoticeTitle>

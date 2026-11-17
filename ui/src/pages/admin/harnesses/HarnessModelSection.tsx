@@ -88,6 +88,8 @@ export function HarnessModelSection({
         onApply={() => void apply()}
         onDiscard={() => setChain(server ?? [])}
         chainKind="rule"
+        // A harness fails over between accounts (the pool above), so the list's "no automatic failover" would be wrong here.
+        showNoFailoverNotice={false}
         addLabel="Add a model"
         onSetSwitch={async (modelKey, value) => {
           try {

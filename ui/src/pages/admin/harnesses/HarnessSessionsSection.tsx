@@ -77,7 +77,7 @@ function SessionRow({ view, session, now }: { view: HarnessPoolView; session: Ha
   const accounts = sessionAccountNames(view, session);
   const title = session.label?.trim() || `Session ${acpHarnessSessionTag(session.sessionKey)}`;
   const back = session.waiting ? formatTimeUntil(session.waiting.until, now) : "";
-  const last = formatRelativeInstant(session.lastActivityAt, now);
+  const last = formatRelativeInstant(session.lastActivityAt, now, { midSentence: true });
   return (
     <li data-harness-session={session.sessionKey} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 sm:px-5">
       <div className="min-w-0 flex-1 basis-56">
