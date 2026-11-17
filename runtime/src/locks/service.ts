@@ -176,6 +176,37 @@ export async function releaseSessionLocks(sessionKey: string): Promise<string[]>
   return await endSessionClaims(sessionKey, new Set(["held", "waiting"]));
 }
 
+/**
+ * Give up everything the sessions `sessionKeys` name hold or wait for, as
+ * their own releases do: every wait is left first, so a release served one at
+ * a time never grants a lock to another of them, and wakes it. A lock names
+ * its holder by the session's canonical key and a caller names a session as
+ * its own index does, so the match ignores case. A chat moved to the Trash
+ * (`trash/chat-trash-locks.ts`) and a position's last holder when a
+ * replacement takes it over (`agents/team-chat/position-takeover.ts`) give up
+ * their locks this way. Returns the resources whose waits were left and those
+ * whose claims were released.
+ */
+export async function releaseLocksOfSessions(
+  sessionKeys: readonly string[],
+): Promise<{ left: string[]; released: string[] }> {
+  const wanted = new Set(sessionKeys.map((key) => key.trim().toLowerCase()).filter(Boolean));
+  const holders = new Set(
+    listActiveLockRows()
+      .map((row) => row.sessionKey)
+      .filter((key) => wanted.has(key.toLowerCase())),
+  );
+  const left: string[] = [];
+  const released: string[] = [];
+  for (const holder of holders) {
+    left.push(...(await leaveLockQueues(holder)));
+  }
+  for (const holder of holders) {
+    released.push(...(await releaseSessionLocks(holder)));
+  }
+  return { left, released };
+}
+
 /** Ends the session's claims in the given states, one resource at a time, settling each queue behind them. */
 async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow["state"]>): Promise<string[]> {
   const resources = new Set(
@@ -188,22 +219,27 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
   }
   const now = state.deps.now();
   const ended: string[] = [];
-  for (const resource of resources) {
-    const endedIt = await changeResource<boolean>(resource, (rows) => {
-      // Read again under the change: a wait granted since the read is held
-      // now, and stays when only waits are being left.
-      const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
-      if (!own) {
-        return { write: { update: settleResource(rows, now) }, result: false };
+  try {
+    for (const resource of resources) {
+      const endedIt = await changeResource<boolean>(resource, (rows) => {
+        // Read again under the change: a wait granted since the read is held
+        // now, and stays when only waits are being left.
+        const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
+        if (!own) {
+          return { write: { update: settleResource(rows, now) }, result: false };
+        }
+        const rest = rows.filter((row) => row.id !== own.id);
+        return { write: { update: [releaseRow(own, now), ...settleResource(rest, now)] }, result: true };
+      });
+      if (endedIt) {
+        ended.push(resource);
       }
-      const rest = rows.filter((row) => row.id !== own.id);
-      return { write: { update: [releaseRow(own, now), ...settleResource(rest, now)] }, result: true };
-    });
-    if (endedIt) {
-      ended.push(resource);
     }
+  } finally {
+    // A change that failed part way still committed the ones before it, and
+    // the grants they owe go now, not at the next lock change or tick.
+    await afterLockChange();
   }
-  await afterLockChange();
   return ended;
 }
 

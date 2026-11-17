@@ -336,6 +336,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
         ...(details.tookOver !== undefined ? { tookOver: details.tookOver } : {}),
         ...(details.notMoved !== undefined ? { notMoved: details.notMoved } : {}),
+        ...(details.locksReleased !== undefined ? { locksReleased: details.locksReleased } : {}),
+        ...(details.lockWaitsLeft !== undefined ? { lockWaitsLeft: details.lockWaitsLeft } : {}),
         // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
         // action=start on a model outside routing the manager's brief names: it may bill per use.

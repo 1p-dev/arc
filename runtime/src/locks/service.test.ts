@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionInputTargetNotFoundError, type DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
-import { breakLock, claimLock, leaveLockQueues, lockStatus, releaseLock } from "./service.js";
+import { breakLock, claimLock, leaveLockQueues, lockStatus, releaseLock, releaseLocksOfSessions } from "./service.js";
 import { listEndedLockRows } from "./store.js";
 import { lockTimerArmedFor, runLockTick, startLockService, stopLockService } from "./sweeper.js";
 import type { LockHolder } from "./types.js";
@@ -115,6 +115,36 @@ describe("claim and release", () => {
     expect((await releaseLock("agent:main:b", "test-runner")).status).toBe("left");
     expect(delivered).toEqual([]);
     expect((await lockStatus("test-runner")).find((e) => e.sessionKey === "agent:main:c")?.position).toBe(1);
+  });
+});
+
+// A position's last holder, when a replacement takes it over, gives up what it
+// holds and waits for (agents/team-chat/position-takeover.ts), as a chat moved
+// to the Trash does: the replacement cannot know how far that work got.
+describe("releaseLocksOfSessions: everything a session holds or waits for", () => {
+  it("releases its holds and leaves its waits, whatever the case of its key, and serves the queue behind it", async () => {
+    await claimLock(holder("old"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await claimLock(holder("b"), claim({ resource: "deploy-mai" }), { queue: false });
+    await claimLock(holder("old"), claim({ resource: "deploy-mai" }), { queue: true });
+
+    expect(await releaseLocksOfSessions(["Agent:Main:OLD"])).toEqual({
+      left: ["deploy-mai"],
+      released: ["test-runner"],
+    });
+    expect((await lockStatus()).map((e) => [e.resource, e.sessionKey, e.state])).toEqual([
+      ["deploy-mai", "agent:main:b", "held"],
+      ["test-runner", "agent:main:b", "held"],
+    ]);
+    // The next in line is told it holds the lock now; the session that gave it up is told nothing.
+    expect(delivered.map((d) => d.sessionKey)).toEqual(["agent:main:b"]);
+  });
+
+  it("gives up nothing for a session that holds and waits for nothing", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+
+    expect(await releaseLocksOfSessions(["agent:main:old", " "])).toEqual({ left: [], released: [] });
+    expect(delivered).toEqual([]);
   });
 });
 

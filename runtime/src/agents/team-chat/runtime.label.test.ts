@@ -166,6 +166,7 @@ describe("teammate action=start replacing a session in its position", () => {
       return {
         tookOver: { todos: args.todos, pins: args.pins.carried },
         notMoved: { pins: args.pins.notCarried.length },
+        locksReleased: ["deploy-mai"],
       };
     });
     const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
@@ -260,6 +261,7 @@ describe("teammate action=start replacing a session in its position", () => {
       replaced: { sessionKey: "agent:worker:subagent:a2a-old", label: "release-notes-writer~s-old" },
       tookOver: { todos: 2, pins: 3 },
       notMoved: { pins: 1 },
+      locksReleased: ["deploy-mai"],
     });
     const order = ["handOver", "inheritPins", "claim", "settle", "deliver"].map((step) => operations.indexOf(step));
     expect(order).toEqual(order.toSorted((a, b) => a - b));
