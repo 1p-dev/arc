@@ -10,6 +10,7 @@ import { normaliseUsageLog, type UsageLogEvent, type UsageLogResult } from "@/li
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
+import { describeCooldownReason } from "@/lib/cooldown-copy";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -3183,13 +3184,6 @@ const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
 
 function cooldownProviderLabel(provider: string): string {
   return COOLDOWN_PROVIDER_LABELS[provider] ?? provider;
-}
-
-export function describeCooldownReason(reason: string): string {
-  if (reason === "rate-limit-burst" || reason === "rate-limit") return "rate limited repeatedly";
-  if (reason === "weekly-limit") return "weekly usage limit reached";
-  if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;
-  return reason;
 }
 
 /** Lift one account's cooldown (always by profileId -- never provider, which

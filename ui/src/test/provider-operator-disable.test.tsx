@@ -485,6 +485,28 @@ describe("providers: the busy tag carries weight (operator ruling)", () => {
     expect(wrapper?.className).toContain("text-destructive-foreground");
   });
 
+  it("says why an account is cooling in plain words, on the tag and in the menu, never as the runtime's code", async () => {
+    state.cooldowns = {
+      [PROFILE_ID]: {
+        profileId: PROFILE_ID,
+        provider: "openai-codex",
+        label: "default",
+        reason: "weekly-limit",
+        until: Date.now() + 5 * 60 * 60_000,
+      },
+    };
+
+    render(<ProvidersSection />);
+
+    const tag = (await screen.findByText(/^Cooling/)).parentElement as HTMLElement;
+    expect(tag.getAttribute("title")).toMatch(/^Weekly usage limit reached\. Back in \d+ hours\. Routing is skipping this account\.$/);
+    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    const clear = await screen.findByRole("button", { name: "Clear cooldown" });
+    expect(clear.getAttribute("title")).toMatch(/^Weekly usage limit reached\. Back in \d+ hours\.$/);
+    expect(document.body.innerHTML).not.toContain("weekly-limit");
+    expect(document.body.innerHTML).not.toContain("Rate-limited");
+  });
+
   it("leaves the operator's own Off tag exactly as it was", async () => {
     state.disabled = { until: null, setAt: Date.now() };
 

@@ -1,9 +1,9 @@
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { accountDisplayName } from "@/lib/accountName";
-import { formatRelativeInstant, formatTimeUntil } from "@/lib/duration";
+import { cooldownSentence } from "@/lib/cooldown-copy";
+import { formatTimeUntil } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
-import { describeCooldownReason } from "@/gateway/jobsApi";
 import {
   HARNESS_NAME,
   type HarnessOnLimit,
@@ -86,10 +86,7 @@ export function coolingChipText(until: number, now: number): string {
 
 /** Why an account is cooling, as a sentence: "Weekly usage limit reached. Back tomorrow at 10:00." */
 export function coolingLine(account: HarnessPoolAccount, now: number): string {
-  const reason = account.reason ? describeCooldownReason(account.reason) : "";
-  const why = reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.` : "Cooling.";
-  const until = account.restingUntil ?? now;
-  return `${why} Back ${formatRelativeInstant(until, now, { midSentence: true })}.`;
+  return cooldownSentence(account.reason, account.restingUntil ?? now, now);
 }
 
 /** The sessions the pool has on one account. */

@@ -59,6 +59,7 @@ import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links
 import { accountDisplayName } from "@/lib/accountName";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
+import { cooldownSentence } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -1486,9 +1487,7 @@ export function ProvidersSection({
                           className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
                             "intent",
                           )}`}
-                          title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers ${formatLocalInstant(
-                            cooldowns[p.id].until,
-                          )}.`}
+                          title={`${cooldownSentence(cooldowns[p.id].reason, cooldowns[p.id].until, nowMs)} Routing is skipping this account.`}
                         >
                           <Snowflake className="w-3.5 h-3.5 shrink-0" />
                           <span className="hidden sm:inline">
@@ -1652,9 +1651,7 @@ export function ProvidersSection({
                                 <ProviderAccountActionItem
                                   icon={Snowflake}
                                   title={clearingCooldown === p.id ? "Clearing…" : "Clear cooldown"}
-                                  description={`Rate-limited (${cooldowns[p.id].reason}); recovers ${formatLocalInstant(
-                                    cooldowns[p.id].until,
-                                  )}.`}
+                                  description={cooldownSentence(cooldowns[p.id].reason, cooldowns[p.id].until, nowMs)}
                                   onClick={() => {
                                     void handleClearCooldown(p);
                                     setActionsMenuFor(null);
