@@ -17,9 +17,11 @@ const STOPPED_STATUSES: ReadonlySet<SessionEntry["status"]> = new Set(["killed",
  * last run was stopped, failed or timed out, a stop was recorded on a run the
  * gateway never saw end, or a manager's stop halted it, idle or not (arc lane
  * F: a halt is recorded beside the status, which stays `done` for a session
- * that was idle). NOT a finished turn: every normal turn end writes `done`,
- * and an idle session still holds its position and wakes on the next message
- * (review of lane D, must-fix 1). A coding-harness session keeps its own state
+ * that was idle). A kill halts the session it names even when it had finished
+ * its turn (`session-branch-halt.ts`, `endsSelf`), so a killed session has
+ * ended. NOT a finished turn: every normal turn end writes `done`, and an idle
+ * session still holds its position and wakes on the next message (review of
+ * lane D, must-fix 1). A coding-harness session keeps its own state
  * outside this store, so it is never taken from.
  */
 export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean {
@@ -70,7 +72,7 @@ export function holderRefusal(label: string, entry: SessionEntry, runActive: boo
   if (runActive || entry.status === "running") {
     return stillRunning(label);
   }
-  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, or choose another label.`;
+  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, kill it (oc_subagents action=kill) and start again to replace it, or choose another label.`;
 }
 
 export const beingHalted = (label: string) =>

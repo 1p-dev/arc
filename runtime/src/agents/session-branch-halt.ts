@@ -42,6 +42,12 @@ import type { HaltedWake } from "./session-wakes.js";
  * A kill-all walks everything below its caller the same way, so an idle
  * manager waiting on its own timer, with nothing running below it, is halted
  * with the rest (the arc skills review, must-fix 1: run 1's failure again).
+ *
+ * A kill ends the session it names, idle or not (`endsSelf`): a manager that
+ * kills a session that had finished its turn with nothing pending means it to
+ * be over, and the kill's result tells it to replace the session by its label.
+ * Left as it was, it read as idle, still holding its position, and the
+ * replacement was refused (`team-chat/label-holder.ts`).
  */
 
 export const BRANCH_HALT_EVENTS = {
@@ -103,8 +109,12 @@ export type BranchHaltDeps = {
   log?: TaggedLogger;
 };
 
-/** Why a halt marked a session halted: what it had going (`session-pending-work.ts`). */
-export type HaltReason = PendingReason;
+/**
+ * Why a halt marked a session halted: what it had going
+ * (`session-pending-work.ts`), or `idle` for a session a kill named that had
+ * nothing going (`endsSelf`).
+ */
+export type HaltReason = PendingReason | "idle";
 
 /**
  * A session the halt marked, as its kill result names it: arc run 4's main
@@ -328,6 +338,8 @@ export async function haltSessionBranch(params: {
   sessionKey: string;
   /** False when only what is below the session is stopped (a kill of everything below the caller). */
   includeSelf: boolean;
+  /** With `includeSelf`: the session is halted whatever it had going, since a kill named it. */
+  endsSelf?: boolean;
   /** The session that stopped the branch; undefined for the operator's own kill. */
   stopperKey?: string;
   /** The stopped session's own manager (its spawner), when known. */
@@ -433,7 +445,7 @@ export async function haltSessionBranch(params: {
           return [] as string[];
         });
         result.lockWaitsLeft += lockWaitsLeft.length;
-        const why = pendingReasons({
+        const pending: HaltReason[] = pendingReasons({
           running: params.stopped.has(key),
           runBelow: reached.has(key),
           wakes: quieted.wakes.length,
@@ -441,6 +453,8 @@ export async function haltSessionBranch(params: {
           queuedInputs: quieted.queuedInputs,
           lockWaits: lockWaitsLeft.length,
         });
+        const named = params.includeSelf && params.endsSelf === true && key === params.sessionKey;
+        const why: HaltReason[] = pending.length === 0 && named ? ["idle"] : pending;
         if (why.length === 0) {
           // Finished before the stop, with nothing pending: it keeps its status.
           result.left.push(key);

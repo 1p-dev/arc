@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { SessionStore } from "../config/sessions/session-store.js";
 import { getSessionEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createApiKey, listApiKeys, mintApiKeyId } from "../gateway/api-keys-store.js";
@@ -42,6 +43,7 @@ import {
   resetSubagentRegistryForTests,
 } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { planLabelTakeover } from "./team-chat/label-takeover.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents-tree-view.js";
 
@@ -557,7 +559,7 @@ describe("stopping a coding-harness session itself", () => {
     }
   });
 
-  it("is already finished when no turn of it runs", async () => {
+  it("cuts nothing when no turn of it runs", async () => {
     const { stopper, cut } = harnessStopper([]);
     const release = registerSessionStopper(stopper);
     try {
@@ -1449,5 +1451,98 @@ describe("a halt is on the row and in the tree", () => {
     for (const key of [OUTSIDER, MAIN]) {
       expect(readSeatKeyRow(keyOf.get(key) ?? "")?.endedAt, key).toBeUndefined();
     }
+  });
+});
+
+// The replacement lane, 2026-11-17: a kill of a worker that had finished its
+// turn with nothing pending left it idle, so the start by its label that the
+// kill's result suggested was refused. A kill ends the session it names, idle
+// or not, and the take-over by label treats it as ended.
+describe("a killed session is ended, so its label can be taken over", () => {
+  const replaceWorker = () =>
+    planLabelTakeover({
+      cfg,
+      label: "w",
+      newSessionKey: "agent:main:subagent:worker-replacement",
+      callerSessionKey: MANAGER,
+      reach: "descendants",
+    });
+  const killWorker = () =>
+    killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MANAGER, reach: "descendants" }),
+      entry: getSubagentRunByChildSessionKey(WORKER) as SubagentRunRecord,
+    });
+
+  /** The worker and everything below it finished their turns, with nothing pending. */
+  function settleWorkerBranch() {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+  }
+
+  beforeEach(async () => {
+    await SessionStore.update(String(cfg.session?.store), WORKER, async () => ({ label: "w" }));
+  });
+
+  it("takes over an idle worker once it is killed", async () => {
+    settleWorkerBranch();
+    const result = await killWorker();
+
+    expect(result).toMatchObject({ status: "done", halted: [{ label: "w", why: ["idle"] }] });
+    expect(result.text).toContain('had no turn running. Halted "w" (idle).');
+    expect(result.text).toContain("To replace a killed session, start a new one with the same label");
+    expect(rowOf(WORKER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MANAGER });
+    expect(await replaceWorker()).toMatchObject({
+      kind: "planned",
+      mode: "take-over",
+      holderKey: WORKER,
+      endedAs: "halted",
+    });
+  });
+
+  it("takes over a running worker once it is killed", async () => {
+    const result = await killWorker();
+    expect(result.status).toBe("ok");
+    expect(aborts.get(WORKER)).toBe(1);
+    // The stand-in run lets go once aborted, as a real one does.
+    runsTesting.resetActiveEmbeddedRuns();
+
+    expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+  });
+
+  // Its registry run ended and a message woke it: the kill cuts that turn, as
+  // the cascade does below, rather than halting a session whose turn runs on.
+  it("cuts and takes over a worker whose registry run ended and a message woke it", async () => {
+    const worker = getSubagentRunByChildSessionKey(WORKER) as SubagentRunRecord;
+    worker.endedAt = 2;
+    worker.outcome = { status: "ok" };
+
+    const result = await killWorker();
+    expect(result.status).toBe("ok");
+    expect(aborts.get(WORKER)).toBe(1);
+    expect(rowOf(WORKER)).toMatchObject({ abortedLastRun: true, haltedAt: expect.any(Number) });
+    runsTesting.resetActiveEmbeddedRuns();
+
+    expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+  });
+
+  it("takes over an idle worker the operator's admin kill ended", async () => {
+    settleWorkerBranch();
+    expect(await killSubagentRunAdmin({ cfg, sessionKey: WORKER })).toMatchObject({ found: true, killed: false });
+
+    expect(rowOf(WORKER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: "operator" });
+    expect(await replaceWorker()).toMatchObject({ kind: "planned", mode: "take-over", holderKey: WORKER });
+  });
+
+  it("still refuses an idle worker nobody killed: it holds its position", async () => {
+    settleWorkerBranch();
+
+    const plan = await replaceWorker();
+    expect(plan).toMatchObject({ kind: "refused", holderKey: WORKER });
+    expect((plan as { message: string }).message).toContain("is idle, not stopped");
+    expect((plan as { message: string }).message).toContain("kill it (oc_subagents action=kill)");
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
   });
 });

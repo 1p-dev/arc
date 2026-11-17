@@ -433,6 +433,30 @@ describe("a manager's stop halts its branch", () => {
       expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
     });
 
+    // The replacement lane, 2026-11-17: a kill of an idle worker left it as it
+    // was, and the start by its label that the kill's result suggested was
+    // refused. A kill ends what it names; the rest of the branch is as before.
+    it("halts the session a kill names though it had nothing going, and leaves the rest", async () => {
+      const { deps, marked, recorded } = reached();
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        endsSelf: true,
+        stopperKey: MAIN,
+        targetManagerKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+
+      expect(result.haltedSessions).toEqual([
+        { sessionKey: LEAD, label: "notes-lead", why: ["idle"], wakesRemoved: 0 },
+      ]);
+      expect(result.left).toEqual([WORKER, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([LEAD]);
+      expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD]);
+    });
+
     it("halts a finished session whose own wake or queued input the halt removed", async () => {
       pending[DONE] = { wakes: ["repeating-timer"], queuedInputs: 0 };
       pending[FINISHED_UNDER_WORKER] = { wakes: [], queuedInputs: 1 };
