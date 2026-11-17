@@ -292,6 +292,88 @@ describe("a session dies", () => {
   });
 });
 
+describe("a session waits for an account to reset", () => {
+  const waiting = (until: number): SessionEndRow => ({
+    parentSessionKey: LEAD,
+    startedAt: AT - 60_000,
+    acp: { waiting: { until, since: AT - 1_000, reason: "all-accounts-resting" } } as never,
+  });
+
+  it("is not a death: its run was cut off by the limit and the heartbeat sends it on at the reset", async () => {
+    const { woken, written, end } = setup({ rows: { [WORKER]: waiting(AT + 3_600_000) } });
+
+    const decision = await end({ outcome: "died", died: "run-failed" });
+
+    expect(decision).toEqual({ tell: false, skip: "waiting-for-reset" });
+    expect([...woken, ...written]).toEqual([]);
+  });
+
+  it("is a death again once the reset it waited for has passed", async () => {
+    const { woken, end } = setup({ rows: { [WORKER]: waiting(AT - 1) } });
+
+    await end({ outcome: "died", died: "run-failed" });
+
+    expect(woken).toHaveLength(1);
+  });
+});
+
+describe("the heartbeat resumes a session", () => {
+  it("tells the manager in a line that wakes nobody, for a session whose process had gone", async () => {
+    const { woken, written, end } = setup();
+
+    await end({ outcome: "resumed", resumed: "orphan", runId: undefined });
+
+    expect(woken).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      leadKey: LEAD,
+      wake: false,
+      idempotencyKey: `session-end:${WORKER}:resumed:${AT}`,
+      rollupKey: `session-end:${WORKER}`,
+      data: { sessionKey: WORKER, outcome: "resumed", resumed: "orphan" },
+    });
+    expect(written[0]?.text).toBe(
+      `The session "w1" (${WORKER}), below you, was marked as running since 2026-11-16T10:00:00.000Z, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Player One resumed it once, and it carries on from where it stopped.`,
+    );
+  });
+
+  it("tells the manager of a session past the reset it waited for, and says it was sent a continue turn", async () => {
+    const { written, end } = setup();
+
+    await end({ outcome: "resumed", resumed: "reset", runId: undefined });
+
+    expect(written[0]?.text).toContain("waited for an account limit to reset until 2026-11-16T10:00:00.000Z");
+    expect(written[0]?.text).toContain("Player One sent it a continue turn");
+  });
+
+  it("tells one resumption once, however often the heartbeat comes round", async () => {
+    const { written, end } = setup();
+
+    await end({ outcome: "resumed", resumed: "orphan", runId: undefined });
+    await end({ outcome: "resumed", resumed: "orphan", runId: undefined });
+
+    expect(written).toHaveLength(1);
+  });
+
+  it("tells a later orphaning of the same session again: it is another event", async () => {
+    const { written, end } = setup();
+
+    await end({ outcome: "resumed", resumed: "orphan", runId: undefined });
+    await end({ outcome: "resumed", resumed: "orphan", runId: undefined, at: AT + 3_600_000 });
+
+    expect(written).toHaveLength(2);
+  });
+
+  it("tells nobody when the session's manager is halted", async () => {
+    const { written, end } = setup({ rows: { [LEAD]: { spawnedBy: ABOVE, haltedAt: AT - 5 } } });
+
+    const decision = await end({ outcome: "resumed", resumed: "orphan", runId: undefined });
+
+    expect(decision).toEqual({ tell: false, skip: "lead-halted" });
+    expect(written).toEqual([]);
+  });
+});
+
 describe("a session is closed", () => {
   it("is a line that wakes nobody, from the row as it was", async () => {
     const { woken, written, end } = setup();

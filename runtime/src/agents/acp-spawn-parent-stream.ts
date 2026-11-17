@@ -4,6 +4,7 @@ import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { onAgentEvent } from "../infra/agent-events.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
+import { noteManagerTold } from "./session-told.js";
 
 const DEFAULT_STREAM_FLUSH_MS = 2_500;
 const DEFAULT_NO_OUTPUT_NOTICE_MS = 60_000;
@@ -221,6 +222,10 @@ export function startAcpSpawnParentStreamRelay(params: {
       return;
     }
     const terminal = event === "complete" || event === "error" || event === "timeout";
+    if (event === "error") {
+      // The manager end notice does not tell this failure again.
+      noteManagerTold(params.childSessionKey);
+    }
     logEvent("system_event", { contextKey, text: cleaned });
     eventSequence += 1;
     void deliverSessionInput({

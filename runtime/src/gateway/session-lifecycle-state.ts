@@ -7,7 +7,7 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
-import { isTeammateSession, noticeGatewaySessionEnd } from "./session-end-notices.js";
+import { isHarnessSession, isTeammateSession, noticeGatewaySessionEnd } from "./session-end-notices.js";
 import { loadSessionEntry } from "./session-utils.js";
 import type { GatewaySessionRow, SessionRunStatus } from "./session-utils.types.js";
 
@@ -383,8 +383,11 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   // And its manager told that it ended, was stopped or died, from the row as
   // it was at the run's end, with the run's own start, which says which run it
   // reported in: a short run's end can be persisted before its start
-  // (`gateway/session-end-notices.ts`; it never throws either).
-  const ended = teammate ? lifecycleEndOf(params.event) : null;
+  // (`gateway/session-end-notices.ts`; it never throws either). A coding
+  // harness's run is told too, and only its dying is news there: the end of a
+  // turn is the harness's own word, so its end is left to that.
+  const ended =
+    teammate || isHarnessSession(sessionEntry.canonicalKey, sessionEntry.entry) ? lifecycleEndOf(params.event) : null;
   if (ended) {
     const startedAt = resolveLifecycleStartedAt(sessionEntry.entry.startedAt, params.event);
     await noticeGatewaySessionEnd({

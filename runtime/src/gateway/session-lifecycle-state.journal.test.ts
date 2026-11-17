@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(async () => undefined),
   write: vi.fn(async () => undefined),
   teammate: vi.fn(() => true),
+  harness: vi.fn(() => false),
   notice: vi.fn(async (_facts: { outcome: string; stoppedBy?: string; died?: string }) => undefined),
 }));
 
@@ -22,6 +23,7 @@ vi.mock("../journal/lifecycle-events.js", async (importOriginal) => ({
 }));
 vi.mock("./session-end-notices.js", () => ({
   isTeammateSession: mocks.teammate,
+  isHarnessSession: mocks.harness,
   noticeGatewaySessionEnd: mocks.notice,
 }));
 
@@ -124,6 +126,24 @@ describe("persisting a run's lifecycle", () => {
       ["died", undefined, "run-failed"],
       ["died", undefined, "timed-out"],
     ]);
+  });
+
+  it("asks to tell a coding harness's manager of its run too: a harness is not a teammate, and its death is news", async () => {
+    mocks.teammate.mockReturnValue(false);
+    mocks.harness.mockReturnValue(true);
+    const row = { parentSessionKey: "agent:main:subagent:m1", startedAt: 5, acp: { agent: "claude" } };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:claude:acp:h1", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:claude:acp:h1",
+      event: { ts: 9, runId: "run-h", data: { phase: "error", endedAt: 8 } },
+    });
+
+    expect(mocks.notice).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "agent:claude:acp:h1", outcome: "died", died: "run-failed", runId: "run-h" }),
+    );
+    mocks.teammate.mockReturnValue(true);
+    mocks.harness.mockReturnValue(false);
   });
 
   it("tells nothing for a session that is not a teammate's, and still journals what its row allows", async () => {

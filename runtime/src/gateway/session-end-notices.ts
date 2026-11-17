@@ -5,11 +5,13 @@ import {
   type SessionEndFacts,
   type SessionEndNotice,
   type SessionEndNoticeDeps,
+  type SessionEndOutcome,
   type SessionEndRow,
   outcomeWaitsOnWork,
 } from "../agents/session-end-notice.js";
 import { countWaitingSessionInputsForSession } from "../agents/session-input/store.js";
 import { pendingReasons, type PendingReason } from "../agents/session-pending-work.js";
+import { managerToldSince, noteEndSettled, noteManagerTold } from "../agents/session-told.js";
 import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js";
 import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import { listActiveLockRows } from "../locks/store.js";
@@ -107,9 +109,35 @@ async function pendingWorkOf(sessionKey: string, row: SessionEndRow): Promise<re
   });
 }
 
+/** A coding harness: an ACP chat, on whatever machine its CLI runs. */
+export function isHarnessSession(sessionKey: string, row: SessionEndRow | undefined): boolean {
+  return Boolean(row?.acp) || isAcpSessionKey(sessionKey);
+}
+
 /** A `sessions_spawn` run, whose end its announce tells, or a coding harness, whose relay does. */
 function hasItsOwnTelling(sessionKey: string, row: SessionEndRow): boolean {
-  return Boolean(row.acp) || isAcpSessionKey(sessionKey) || getSubagentRunByChildSessionKey(sessionKey) !== null;
+  return isHarnessSession(sessionKey, row) || getSubagentRunByChildSessionKey(sessionKey) !== null;
+}
+
+/**
+ * Is this outcome already told to the manager some other way? A `sessions_spawn`
+ * run's announce tells its end or failure. A coding harness's turn ending is
+ * the harness's own word (`manager_respond`, or the spawn's relay), and not
+ * news: a harness is idle between turns. Its run dying is news, and is told
+ * here, unless the relay already told this run's failure.
+ */
+function toldElsewhere(sessionKey: string, row: SessionEndRow, outcome: SessionEndOutcome): boolean {
+  if (!outcomeWaitsOnWork(outcome)) {
+    return false;
+  }
+  if (!isHarnessSession(sessionKey, row)) {
+    return hasItsOwnTelling(sessionKey, row);
+  }
+  return (
+    outcome === "ended" ||
+    getSubagentRunByChildSessionKey(sessionKey) !== null ||
+    managerToldSince(sessionKey, row.startedAt ?? 0)
+  );
 }
 
 /**
@@ -129,7 +157,7 @@ export function isTeammateSession(sessionKey: string, row: SessionEndRow | undef
 export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
   return {
     readRow: (sessionKey) => loadSessionEntry(sessionKey).entry ?? undefined,
-    toldElsewhere: (sessionKey, row, outcome) => outcomeWaitsOnWork(outcome) && hasItsOwnTelling(sessionKey, row),
+    toldElsewhere,
     pendingWork: pendingWorkOf,
     claimOnce,
     releaseClaim: (key) => {
@@ -187,7 +215,11 @@ export async function noticeGatewaySessionEnd(
 ): Promise<void> {
   try {
     const decision = await noticeSessionEnd(facts, deps);
+    // Settled whether it told or skipped: the heartbeat finds what neither did
+    // (`gateway/harness-heartbeat.ts`), and a write that threw lands in the catch.
+    noteEndSettled(facts.sessionKey);
     if (decision.tell) {
+      noteManagerTold(facts.sessionKey);
       log().info(
         {
           evt: SESSION_END_EVENTS.told,

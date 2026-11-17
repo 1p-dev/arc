@@ -27,10 +27,12 @@ vi.mock("../agents/subagent-registry.js", () => ({
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 
+import { noteManagerTold, resetSessionToldForTest } from "../agents/session-told.js";
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
   noticeGatewaySessionEnd,
+  noticeHaltedSessionStopped,
   noticeSessionsClosed,
 } from "./session-end-notices.js";
 
@@ -45,6 +47,7 @@ const nextRun = () => `run-${(run += 1)}`;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetSessionToldForTest();
   mocks.rows = { [LEAD]: {}, [WORKER]: ROW };
   mocks.append.mockResolvedValue({ ok: true });
 });
@@ -134,5 +137,113 @@ describe("a teammate's session", () => {
     expect(isTeammateSession("agent:main:cron:nightly", { spawnedBy: LEAD })).toBe(false);
     expect(isTeammateSession("agent:main:main", {})).toBe(false);
     expect(isTeammateSession(WORKER, undefined)).toBe(false);
+  });
+});
+
+describe("a coding harness's run that ends without a resume", () => {
+  const HARNESS = "agent:claude:acp:h1";
+  const HARNESS_ROW = {
+    parentSessionKey: LEAD,
+    label: "coder",
+    startedAt: 100,
+    acp: { agent: "claude", state: "error", lastActivityAt: 150 },
+  };
+
+  beforeEach(() => {
+    mocks.rows = { [LEAD]: {}, [HARNESS]: HARNESS_ROW };
+  });
+
+  it.each([
+    ["crashes, is killed or fails in acpx: the run's own failure", { died: "run-failed" as const }],
+    ["is cut short by a gateway restart that nothing resumed after", { died: "restart" as const }],
+  ])("tells its manager when it %s", async (_case, death) => {
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", at: 200, runId: nextRun(), row: HARNESS_ROW, ...death },
+      deps(),
+    );
+
+    expect(mocks.deliver).toHaveBeenCalledTimes(1);
+    expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: LEAD,
+      input: { type: "session-end", data: { sessionKey: HARNESS, outcome: "died" } },
+    });
+  });
+
+  it("tells it in the words every session's end is told in", async () => {
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: HARNESS_ROW },
+      deps(),
+    );
+
+    const text = (mocks.deliver.mock.calls[0]?.[0] as { input: { text: string } }).input.text;
+    expect(text).toBe(
+      `The session "coder" (${HARNESS}), below you, died at ${new Date(200).toISOString()}: its run failed. It sent you no message in that run.`,
+    );
+  });
+
+  it("tells it nothing when a turn merely ends: a harness is idle between turns and speaks for itself", async () => {
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "ended", at: 200, runId: nextRun(), row: HARNESS_ROW },
+      deps(),
+    );
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
+
+  it("tells it a halt, as a line that starts no turn", async () => {
+    await noticeHaltedSessionStopped({ sessionKey: HARNESS, stoppedAtMs: 300 });
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.append).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: LEAD, type: "session-end", data: expect.objectContaining({ outcome: "stopped" }) }),
+    );
+  });
+
+  it("does not tell it again when the spawn's relay already told this failure", async () => {
+    noteManagerTold(HARNESS, 180);
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: HARNESS_ROW },
+      deps(),
+    );
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
+
+  it("tells a failure the relay told about an earlier run", async () => {
+    noteManagerTold(HARNESS, 50);
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: HARNESS_ROW },
+      deps(),
+    );
+
+    expect(mocks.deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells it nothing while the harness waits for an account to reset: it has not died", async () => {
+    const waiting = { ...HARNESS_ROW, acp: { ...HARNESS_ROW.acp, waiting: { until: 9_000, since: 190, reason: "all-accounts-resting" } } };
+    mocks.rows[HARNESS] = waiting;
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: waiting },
+      deps(),
+    );
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
+  });
+
+  it("tells it nothing when it has no manager: the operator's own chat shows its failure", async () => {
+    const lone = { label: "mine", startedAt: 100, acp: { agent: "claude" } };
+    mocks.rows[HARNESS] = lone;
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: lone },
+      deps(),
+    );
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
   });
 });

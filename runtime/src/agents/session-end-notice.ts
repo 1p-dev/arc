@@ -25,12 +25,24 @@ import type { PendingReason } from "./session-pending-work.js";
  * end: while the session still has a timer, a run below, queued input, a
  * running command or a lock wait (`session-pending-work.ts`), nothing is said.
  *
+ * A coding harness is told the same way when its run dies, and not when a turn
+ * of it ends: a harness is idle between turns, and what it has to say it says
+ * with `manager_respond`. A harness whose run ended without a resume (a crash,
+ * a kill, an acpx error, a restart nothing resumed after) is told as `died`,
+ * once; one a halt stopped, as `stopped`. A fifth outcome, `resumed`, is the
+ * heartbeat's own (`gateway/harness-heartbeat.ts`): it found a harness that had
+ * died without anyone knowing, or one past the reset it waited for, and sent it
+ * on again. It wakes nobody; the line is the manager's news.
+ *
  * The journal's lifecycle event stays the record (`journal/lifecycle-events.ts`);
  * this is the telling. Pure decisions here; the gateway's reads and writes are
  * in `gateway/session-end-notices.ts`.
  */
 
-export type SessionEndOutcome = "ended" | "stopped" | "died" | "closed";
+export type SessionEndOutcome = "ended" | "stopped" | "died" | "closed" | "resumed";
+
+/** Why the heartbeat resumed a harness: nothing was running for it, or the reset it waited for had come. */
+export type SessionResumption = "orphan" | "reset";
 
 /** How a run died: it failed, it timed out, or a gateway restart cut it short and recovery gave up. */
 export type SessionDeath = "run-failed" | "timed-out" | "restart";
@@ -68,6 +80,8 @@ export type SessionEndFacts = {
   stoppedBy?: string;
   /** Why it died, for its line. */
   died?: SessionDeath;
+  /** For `resumed`: why. `at` is then when it was orphaned, or when the reset it waited for came. */
+  resumed?: SessionResumption;
   startedBy?: RunStarter;
   /** The row as it was, when the caller has it already or it is gone by now (a close). */
   row?: SessionEndRow;
@@ -84,6 +98,7 @@ export type SessionEndSkip =
   | "lead-gone"
   | "lead-halted"
   | "work-pending"
+  | "waiting-for-reset"
   | "already-told";
 
 export type SessionEndNotice = {
@@ -168,6 +183,11 @@ export function decideSessionEndNotice(input: {
   if (outcomeWaitsOnWork(facts.outcome) && input.pending.length > 0) {
     return { tell: false, skip: "work-pending" };
   }
+  // A harness cut off because every account it may use is resting has not
+  // died: it waits for the reset, and the heartbeat sends it on then.
+  if (facts.outcome === "died" && waitsForReset(row, facts.at)) {
+    return { tell: false, skip: "waiting-for-reset" };
+  }
   const reported = reportedInRun(row);
   return {
     tell: true,
@@ -180,6 +200,7 @@ export function decideSessionEndNotice(input: {
       at: facts.at,
       ...(facts.stoppedBy ? { stopper: describeStopper(facts.stoppedBy, input.stopperLabel) } : {}),
       ...(facts.died ? { died: facts.died } : {}),
+      ...(facts.resumed ? { resumed: facts.resumed } : {}),
       reported,
     }),
     idempotencyKey: sessionEndIdempotencyKey(facts),
@@ -189,9 +210,16 @@ export function decideSessionEndNotice(input: {
       outcome: facts.outcome,
       ...(facts.runId ? { runId: facts.runId } : {}),
       ...(facts.stoppedBy ? { stoppedBy: facts.stoppedBy } : {}),
+      ...(facts.resumed ? { resumed: facts.resumed } : {}),
       reported,
     },
   };
+}
+
+/** Is the session's `acp.waiting` record (`acp/harness-wait.ts`) one the reset has not yet ended at `at`? */
+function waitsForReset(row: SessionEndRow, at: number): boolean {
+  const until = row.acp?.waiting?.until;
+  return typeof until === "number" && until > at;
 }
 
 function describeStopper(stoppedBy: string, label: string | undefined): string {
@@ -216,18 +244,27 @@ export function buildSessionEndText(params: {
   /** Already described: "the operator", or a quoted name. */
   stopper?: string;
   died?: SessionDeath;
+  resumed?: SessionResumption;
   reported: boolean;
 }): string {
   const at = Number.isFinite(params.at) ? new Date(params.at).toISOString() : "an unknown time";
   const label = params.label?.trim();
   const name = label ? `${quoteSessionName(label)} (${params.sessionKey})` : params.sessionKey;
+  const resumed =
+    params.resumed === "reset"
+      ? `waited for an account limit to reset until ${at}. Player One sent it a continue turn, and it carries on from where it stopped.`
+      : `was marked as running since ${at}, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Player One resumed it once, and it carries on from where it stopped.`;
   const what: Record<SessionEndOutcome, string> = {
     ended: `finished its run at ${at}, with nothing left running, queued or scheduled.`,
     stopped: `was stopped${params.stopper ? ` by ${params.stopper}` : ""} at ${at}.`,
     died: `died at ${at}: ${DEATHS[params.died ?? "run-failed"]}.`,
     closed: `was closed at ${at}: it was moved to the Trash.`,
+    resumed,
   };
-  const unreported = params.outcome !== "closed" && !params.reported ? " It sent you no message in that run." : "";
+  const unreported =
+    params.outcome !== "closed" && params.outcome !== "resumed" && !params.reported
+      ? " It sent you no message in that run."
+      : "";
   return `The session ${name}, below you, ${what[params.outcome]}${unreported}`;
 }
 
