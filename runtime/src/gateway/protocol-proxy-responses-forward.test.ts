@@ -832,7 +832,7 @@ describe("what a provider's hook cannot do", () => {
   it("decide the reply's framing by what they claim: the timers and the accept header follow what goes upstream", async () => {
     providers.forward.mockReturnValue({
       ...ACME,
-      prepareBody: ({ body }) => {
+      prepareBody: ({ body }: { body: Record<string, unknown> }) => {
         body.stream = true;
         return undefined;
       },
