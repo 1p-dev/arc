@@ -8,9 +8,12 @@
  * read them as they read any Fold source's.
  *
  * Stored on the source row's config as `memory`; this module is the one
- * reader and writer of that shape. Imports nothing, so the Fold sources store
- * can carry it without reaching the providers.
+ * reader and writer of that shape. Imports only `space-facts.ts`, which
+ * imports nothing, so the Fold sources store can carry it without reaching
+ * the providers.
  */
+
+import { readSpaceHeld, type SpaceHeld } from "../space-facts.js";
 
 export const MEMORY_CONNECTION_ACCESS = ["use", "update"] as const;
 /** "use": searched and read. "update": agents may also save to it. */
@@ -22,6 +25,9 @@ export type MemoryConnection = {
   /** Every project uses it, beside the projects it is linked to. */
   everyProject: boolean;
   access: MemoryConnectionAccess;
+  /** What the account held on the space when it was connected: the level and
+   *  who pays. Absent where the provider says neither. */
+  held?: SpaceHeld;
 };
 
 export function isMemoryConnectionAccess(value: unknown): value is MemoryConnectionAccess {
@@ -38,14 +44,16 @@ export function memoryConnectionOf(config: unknown): MemoryConnection | null {
   if (!memory || typeof memory !== "object") {
     return null;
   }
-  const { account, everyProject, access } = memory as Record<string, unknown>;
+  const { account, everyProject, access, held } = memory as Record<string, unknown>;
   if (typeof account !== "string" || !account) {
     return null;
   }
+  const spaceHeld = readSpaceHeld(held);
   return {
     account,
     everyProject: everyProject === true,
     // A connection that cannot say otherwise only reads.
     access: isMemoryConnectionAccess(access) ? access : "use",
+    ...(spaceHeld ? { held: spaceHeld } : {}),
   };
 }

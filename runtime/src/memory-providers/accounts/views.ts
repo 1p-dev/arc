@@ -6,27 +6,23 @@
  */
 
 import { listSources } from "../../context-sources/service.js";
-import { listInstanceFoldEndpoints } from "../../knowledge/fold-instance-endpoints.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
-import { memoryProvider } from "../registry.js";
+import { addableProvider, addableProviders, ownAccountProviders } from "../registry.js";
 import {
   savesFromAgents,
+  type AddableProvider,
   type MemoryAccountConnect,
   type MemoryAccountFacts,
+  type MemoryProviderDeclares,
   type MemoryProviderId,
 } from "../types.js";
 import { memoryConnectionOf } from "./connection.js";
 import {
   listStoredMemoryAccounts,
   readStoredMemoryAccount,
-  type AddedMemoryProviderId,
   type MemoryAccountPlace,
   type StoredMemoryAccount,
 } from "./store.js";
-
-/** The instance's own accounts, which have no row. */
-export const INSTANCE_CHAT_INDEX_ACCOUNT = "instance:chat-index";
-export const INSTANCE_FOLD_ACCOUNT = "instance:fold-community";
 
 /** One memory account as the Accounts page and the tools show it. */
 export type MemoryAccountView = MemoryAccountFacts & {
@@ -35,6 +31,10 @@ export type MemoryAccountView = MemoryAccountFacts & {
   id: string;
   provider: MemoryProviderId;
   providerName: string;
+  /** What its provider can do at all (section 06), for what a page offers. */
+  declares: MemoryProviderDeclares;
+  /** The server is one the operator runs: "your server at <host>". */
+  selfRun: boolean;
   name: string;
   /** Listed as the instance's own, never added or removed. */
   own: boolean;
@@ -52,10 +52,12 @@ export type MemoryAccountView = MemoryAccountFacts & {
 /** A provider an account can be added for, as the Add an account dialog offers it. */
 export type MemoryProviderChoice = MemoryAccountFacts & {
   savesFromAgents: boolean;
-  id: AddedMemoryProviderId;
+  id: MemoryProviderId;
   name: string;
   description: string;
   connect: MemoryAccountConnect;
+  selfRun: boolean;
+  declares: MemoryProviderDeclares;
 };
 
 export function hostOf(url: string): string {
@@ -77,23 +79,35 @@ export function connectedCounts(): Map<string, number> {
   return counts;
 }
 
-export function addedFacts(provider: AddedMemoryProviderId) {
-  const added = memoryProvider(provider).added;
-  if (!added) {
-    throw new FoldSourcesError("memory_provider_not_addable", "That memory provider is not added as an account.");
+/** The provider an account of this id is added for, or the refusal that names none. */
+export function requireAddableProvider(provider: unknown): AddableProvider {
+  const found = addableProvider(provider);
+  if (!found) {
+    const names = addableProviders()
+      .map((entry) => `"${entry.id}" (${entry.name})`)
+      .join(" or ");
+    throw new FoldSourcesError("memory_provider_invalid", `The memory provider is ${names}.`);
   }
-  return added;
+  return found;
+}
+
+/** An added account's facts, as its provider declares them. */
+function accountFacts(provider: AddableProvider): MemoryAccountFacts {
+  const { runs, bills, takesSaves } = provider.added;
+  return { runs, bills, takesSaves };
 }
 
 export function viewOf(account: StoredMemoryAccount, connected: number): MemoryAccountView {
-  const provider = memoryProvider(account.provider);
-  const { connect: _connect, ...facts } = addedFacts(account.provider);
+  const provider = requireAddableProvider(account.provider);
+  const facts = accountFacts(provider);
   return {
     ...facts,
     savesFromAgents: savesFromAgents(provider, facts),
     id: account.id,
-    provider: account.provider,
+    provider: provider.id,
     providerName: provider.name,
+    declares: provider.declares,
+    selfRun: provider.added.selfRun,
     name: account.name,
     own: false,
     host: hostOf(account.url),
@@ -104,63 +118,59 @@ export function viewOf(account: StoredMemoryAccount, connected: number): MemoryA
   };
 }
 
-/** The instance's own accounts: its chat index always, and its bundled Fold
- *  Community when it has one. */
+/** The instance's own accounts, which have no row: each provider's that it has now. */
 function ownAccounts(): MemoryAccountView[] {
-  const chatIndex = memoryProvider("instance-index");
-  const fold = memoryProvider("fold-community");
-  const own: MemoryAccountView[] = [
-    {
-      ...chatIndex.own!,
-      savesFromAgents: savesFromAgents(chatIndex, chatIndex.own!),
-      id: INSTANCE_CHAT_INDEX_ACCOUNT,
-      provider: chatIndex.id,
-      providerName: chatIndex.name,
-      name: "This instance's chat index",
-      own: true,
-      place: "automatic",
-      stepOpen: false,
-      connected: 0,
-      connectsSpaces: false,
-    },
-  ];
-  if (listInstanceFoldEndpoints().some((endpoint) => endpoint.label === "local")) {
-    own.push({
-      ...fold.own!,
-      savesFromAgents: savesFromAgents(fold, fold.own!),
-      id: INSTANCE_FOLD_ACCOUNT,
-      provider: fold.id,
-      providerName: fold.name,
-      name: "Fold Community on this instance",
-      own: true,
-      place: "automatic",
-      stepOpen: false,
-      connected: 0,
-      // Its spaces are this instance's Memory Spaces, made and connected on the Memories page.
-      connectsSpaces: false,
-    });
-  }
-  return own;
+  return ownAccountProviders().flatMap((provider): MemoryAccountView[] => {
+    const own = provider.own;
+    if (!own?.present()) {
+      return [];
+    }
+    const facts: MemoryAccountFacts = { runs: own.runs, bills: own.bills, takesSaves: own.takesSaves };
+    return [
+      {
+        ...facts,
+        savesFromAgents: savesFromAgents(provider, facts),
+        id: own.id,
+        provider: provider.id,
+        providerName: provider.name,
+        declares: provider.declares,
+        selfRun: false,
+        name: own.name,
+        own: true,
+        place: "automatic",
+        stepOpen: false,
+        connected: 0,
+        // Its spaces are this instance's own (its Memory Spaces, its chats),
+        // made on their pages rather than connected from an account.
+        connectsSpaces: false,
+      },
+    ];
+  });
 }
 
 export function listMemoryAccounts(): MemoryAccountView[] {
   const counts = connectedCounts();
   return [
     ...ownAccounts(),
-    ...listStoredMemoryAccounts().map((account) => viewOf(account, counts.get(account.id) ?? 0)),
+    ...listStoredMemoryAccounts().flatMap((account) =>
+      // A row whose provider is not one an account is added for is left out rather than guessed at.
+      addableProvider(account.provider) ? [viewOf(account, counts.get(account.id) ?? 0)] : [],
+    ),
   ];
 }
 
 export function listMemoryProviderChoices(): MemoryProviderChoice[] {
-  return (["fold-community", "fold-cloud"] as const).map((id) => {
-    const provider = memoryProvider(id);
-    const facts = addedFacts(id);
+  return addableProviders().map((provider) => {
+    const facts = accountFacts(provider);
     return {
       ...facts,
       savesFromAgents: savesFromAgents(provider, facts),
-      id,
+      id: provider.id,
       name: provider.name,
       description: provider.description,
+      connect: provider.added.connect,
+      selfRun: provider.added.selfRun,
+      declares: provider.declares,
     };
   });
 }

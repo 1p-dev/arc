@@ -13,7 +13,13 @@ import { sourceBackendKind } from "../context-sources/source-backend.js";
 import { foldCloudProvider } from "./fold-cloud/index.js";
 import { foldCommunityProvider } from "./fold-community/index.js";
 import { instanceIndexProvider } from "./instance-index/index.js";
-import type { MemoryProvider, MemoryProviderId, SpaceProvider } from "./types.js";
+import {
+  isMemoryProviderId,
+  type AddableProvider,
+  type MemoryProvider,
+  type MemoryProviderId,
+  type SpaceProvider,
+} from "./types.js";
 
 export const MEMORY_PROVIDERS: readonly MemoryProvider[] = [
   instanceIndexProvider,
@@ -22,6 +28,9 @@ export const MEMORY_PROVIDERS: readonly MemoryProvider[] = [
 ];
 
 const SPACE_PROVIDERS: readonly SpaceProvider[] = [foldCommunityProvider, foldCloudProvider];
+
+/** The providers an operator adds an account of, in the order they are offered. */
+const ADDABLE_PROVIDERS: readonly AddableProvider[] = [foldCommunityProvider, foldCloudProvider];
 
 export function memoryProvider(id: MemoryProviderId): MemoryProvider {
   const provider = MEMORY_PROVIDERS.find((entry) => entry.id === id);
@@ -36,4 +45,18 @@ export function memoryProvider(id: MemoryProviderId): MemoryProvider {
 export function providerFor(source: { config: unknown }): SpaceProvider {
   const backend = sourceBackendKind(source);
   return SPACE_PROVIDERS.find((provider) => provider.sourceBackend === backend) ?? foldCommunityProvider;
+}
+
+export function addableProviders(): readonly AddableProvider[] {
+  return ADDABLE_PROVIDERS;
+}
+
+/** The provider an account of this id is added for, or null. */
+export function addableProvider(id: unknown): AddableProvider | null {
+  return isMemoryProviderId(id) ? (ADDABLE_PROVIDERS.find((provider) => provider.id === id) ?? null) : null;
+}
+
+/** The providers with an account of the instance's own, listed without being added. */
+export function ownAccountProviders(): MemoryProvider[] {
+  return MEMORY_PROVIDERS.filter((provider) => provider.own !== undefined);
 }

@@ -7,16 +7,25 @@
 
 import { createFoldSpacesClient } from "../../knowledge/fold-spaces/client.js";
 import { NO_FOLD_CLIENT } from "../fold-community/index.js";
-import type { SpaceProvider } from "../types.js";
+import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldSpacesBackend, foldSpaceSourceConfig } from "./backend.js";
+import { FOLD_CLOUD_ID, foldCloudDeclares } from "./declares.js";
+import { foldCloudSpaces } from "./spaces.js";
 
-export const foldCloudProvider: SpaceProvider = {
-  id: "fold-cloud",
+export const foldCloudProvider: SpaceProvider & AddableProvider = {
+  id: FOLD_CLOUD_ID,
   name: "Fold",
   description: "1p's cloud memory: fold spaces, kept in order by Fold's own sleep.",
-  // Fold cannot yet bound a search by date (fold-spaces plan, section 01).
-  declares: { serves: ["notes", "files"], hitOpens: "file-lines", dateFilter: false },
-  added: { runs: "outside", bills: "pay_per_use", takesSaves: true, connect: "token" },
+  declares: foldCloudDeclares,
+  added: {
+    runs: "outside",
+    bills: "pay_per_use",
+    takesSaves: true,
+    connect: "token",
+    selfRun: false,
+    accountName: () => "Fold",
+  },
+  spaces: foldCloudSpaces,
   sourceBackend: "fold-spaces",
   async open(space) {
     const config = foldSpaceSourceConfig(space.config);

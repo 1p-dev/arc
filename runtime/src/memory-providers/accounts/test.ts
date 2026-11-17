@@ -6,6 +6,7 @@ import {
 import { countWords } from "../../agents/providers/account-test/http.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { addableProvider } from "../registry.js";
 import { listAccountServerSpaces } from "./open.js";
 import { requireStoredMemoryAccount } from "./views.js";
 
@@ -33,11 +34,13 @@ export async function testMemoryAccount(
   now: () => number = Date.now,
 ): Promise<AccountTestResult> {
   const account = requireStoredMemoryAccount(params.id);
-  if (account.provider !== params.provider) {
+  const provider = addableProvider(account.provider);
+  if (!provider || account.provider !== params.provider) {
     throw new FoldSourcesError("memory_account_not_found", "That memory account was not found.");
   }
-  const community = account.provider === "fold-community";
-  const method = community ? "Listed the projects its key can reach" : "Listed the spaces its token can reach";
+  const { noun } = provider.spaces;
+  const key = provider.added.connect === "token" ? "token" : "key";
+  const method = `Listed the ${noun.many} its ${key} can reach`;
   const started = now();
   const base = { provider: account.provider, account: account.id, via: "own" as const, method };
   try {
@@ -49,9 +52,7 @@ export async function testMemoryAccount(
     return {
       ...base,
       ok: true,
-      detail: community
-        ? countWords(spaces.length, "project", "projects")
-        : countWords(spaces.length, "space", "spaces"),
+      detail: countWords(spaces.length, noun.one, noun.many),
       latencyMs: now() - started,
     };
   } catch (error) {

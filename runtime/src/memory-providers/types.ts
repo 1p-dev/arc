@@ -1,19 +1,25 @@
 /**
  * A memory provider: a service that keeps memory and searches it
- * (private-repo/1p/plans/memory-space-providers, sections 01, 02 and 05).
+ * (private-repo/1p/plans/memory-space-providers, sections 01, 05 and 06).
  * One folder and one object each. Search, the read action, the save router,
  * the Accounts page and the Memories page ask the registry (`registry.ts`) and
- * read what a provider declares; none of them tests a provider's name.
+ * read what a provider declares; none of them tests a provider's name, which
+ * `provider-names.guard.test.ts` holds them to.
  *
  * Search is common to every provider; saving is each provider's own, which
  * `save` points to and `save_memory` names (Frank, 15 November 2026: "common
- * search, own saves").
+ * search, own saves"). What else a technology does (its sleep, its spaces,
+ * sharing, copying and billing) is declared the same way (section 06), so a
+ * page or a tool offers an action only when the provider has the part for it.
  */
 
 import type { BillingPhrase } from "../canon/billing-phrase.js";
 import type { ContextSource } from "../context-sources/service.js";
 import type { SourceBackend, SourceBackendKind } from "../context-sources/source-backend.js";
 import type { SaveSystem } from "../memory-save/types.js";
+import type { AccountSpace } from "./space-facts.js";
+
+export type { AccountSpace, SpaceLevel, SpacePayer } from "./space-facts.js";
 
 export const MEMORY_PROVIDER_IDS = ["instance-index", "fold-community", "fold-cloud"] as const;
 export type MemoryProviderId = (typeof MEMORY_PROVIDER_IDS)[number];
@@ -22,7 +28,13 @@ export function isMemoryProviderId(value: unknown): value is MemoryProviderId {
   return typeof value === "string" && (MEMORY_PROVIDER_IDS as readonly string[]).includes(value);
 }
 
-/** What a provider keeps and how its hits open: section 01's table, as data. */
+/** What one counts on a provider's bill, in its own units. */
+export type MemoryMeter = "search" | "read" | "save" | "index" | "sleep" | "storage";
+
+/** Who a provider can give one of its spaces to, itself. */
+export type MemoryShareGrantee = "person" | "team" | "organisation";
+
+/** What a technology can do at all: section 06's capabilities, as data. */
 export type MemoryProviderDeclares = {
   /** Memory notes, chat history, files. */
   serves: ReadonlyArray<"notes" | "chats" | "files">;
@@ -31,6 +43,17 @@ export type MemoryProviderDeclares = {
   /** Whether a search can be bounded by when a memory was written. A space
    *  whose provider cannot is listed as not searched for a dated search. */
   dateFilter: boolean;
+  /** Who keeps a space in order: this instance (Engram), the provider's own
+   *  sleep, or nobody. Engram takes only the first (`sleep.ts`). */
+  sleep: "instance" | "provider" | "none";
+  /** Who the provider itself can give a space to. Empty: it shares nothing. */
+  sharesWith: readonly MemoryShareGrantee[];
+  /** A space's files can be read out whole. */
+  copiesOut: boolean;
+  /** Files can be copied into one of its spaces. */
+  copiesIn: boolean;
+  /** What counts on its bill. Empty: nothing does. */
+  meters: readonly MemoryMeter[];
 };
 
 /** Where an account runs, how it bills (one of the canon's five phrases) and
@@ -45,6 +68,40 @@ export type MemoryAccountFacts = {
  *  key, or a pasted token. */
 export type MemoryAccountConnect = "address-and-key" | "token";
 
+/** An account of it the operator adds. */
+export type AddedAccountFacts = MemoryAccountFacts & {
+  connect: MemoryAccountConnect;
+  /** The server is one the operator runs, not a service: "your server at <host>". */
+  selfRun: boolean;
+  /** What the account is called once added, from its server's host. */
+  accountName(host: string): string;
+};
+
+/** The instance's own account of a provider, listed without being added. */
+export type OwnAccount = MemoryAccountFacts & {
+  id: string;
+  name: string;
+  /** The instance has it now. */
+  present(): boolean;
+};
+
+/** Reads an account's key from the vault for one call, through the account's
+ *  own grant; the key is never kept. */
+export type AccountKey = <T>(use: (credential: string) => Promise<T>) => Promise<T>;
+
+/** An added account as a provider's parts are handed it. */
+export type AccountAccess = { url: string; controlUrl?: string; key: AccountKey };
+
+/** Listing the spaces an account reaches. */
+export type SpacesPart = {
+  /** What one of its spaces is called, and many: "space", "project". */
+  noun: { one: string; many: string };
+  /** Every space the account's key reaches, with the level held and who pays.
+   *  Also how adding an account proves its address and key together: a
+   *  refusal throws, saying what the provider answered. */
+  list(account: AccountAccess): Promise<AccountSpace[]>;
+};
+
 /** One space opened for search and reads, or why it cannot be. */
 export type SpaceOpening = { backend: SourceBackend } | { unavailable: string };
 
@@ -56,9 +113,9 @@ export type MemoryProvider = {
   description: string;
   declares: MemoryProviderDeclares;
   /** The instance's own account of it, listed without being added. */
-  own?: MemoryAccountFacts;
-  /** An account of it the operator adds, and how it is connected. */
-  added?: MemoryAccountFacts & { connect: MemoryAccountConnect };
+  own?: OwnAccount;
+  /** An account of it the operator adds. */
+  added?: AddedAccountFacts;
   /** The `backend` a Fold source row stores for a space this provider keeps.
    *  Absent for a provider whose spaces are not Fold sources. */
   sourceBackend?: SourceBackendKind;
@@ -67,6 +124,8 @@ export type MemoryProvider = {
   /** How agents save to its spaces, as `save_memory`'s answer names it once.
    *  Absent: it takes no saves from agents yet. */
   save?: SaveSystem;
+  /** Listing an added account's spaces. Absent: an account connects none. */
+  spaces?: SpacesPart;
 };
 
 /** Whether agents can save to an account's memories from Player One now:
@@ -82,3 +141,6 @@ export type SpaceProvider = MemoryProvider & {
   sourceBackend: SourceBackendKind;
   open(space: ContextSource): Promise<SpaceOpening>;
 };
+
+/** A provider an account can be added for. */
+export type AddableProvider = MemoryProvider & { added: AddedAccountFacts; spaces: SpacesPart };

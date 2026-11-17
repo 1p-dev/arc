@@ -17,10 +17,13 @@ import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { getProject } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
-import { memoryProvider } from "../registry.js";
+import { heldOf, type SpaceHeld } from "../space-facts.js";
+import type { MemoryProviderId } from "../types.js";
 import { listConnectedMemories, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
-import { requireStoredMemoryAccount } from "./views.js";
+import { listAccountServerSpaces } from "./open.js";
+import type { StoredMemoryAccount } from "./store.js";
+import { requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
 
 export type ConnectMemoryInput = {
   account: unknown;
@@ -49,26 +52,40 @@ function cleanProjects(value: unknown): string[] {
 }
 
 function cleanConnection(
-  account: { id: string; provider: "fold-community" | "fold-cloud" },
+  account: { id: string; provider: MemoryProviderId },
   input: { everyProject?: unknown; access?: unknown },
   projects: readonly string[],
+  held: SpaceHeld | undefined,
 ): MemoryConnection {
   const access = input.access === undefined ? "use" : input.access;
   if (!isMemoryConnectionAccess(access)) {
     throw new FoldSourcesError("memory_access_invalid", 'The access is "use" or "update".');
   }
-  const facts = memoryProvider(account.provider).added;
-  if (access === "update" && !facts?.takesSaves) {
+  const provider = requireAddableProvider(account.provider);
+  if (access === "update" && !provider.added.takesSaves) {
     throw new FoldSourcesError(
       "memory_takes_no_saves",
-      `${memoryProvider(account.provider).name} memories on a server you run are searched and read, not saved to. Connect it as "use".`,
+      `${provider.name} memories added from an account are searched and read, not saved to. Connect it as "use".`,
     );
   }
   const everyProject = input.everyProject === true;
   if (!everyProject && projects.length === 0) {
     throw new FoldSourcesError("projects_required", "Connect it to at least one project, or to every project.");
   }
-  return { account: account.id, everyProject, access };
+  return { account: account.id, everyProject, access, ...(held ? { held } : {}) };
+}
+
+/** What the account holds on the space now, from its provider's listing. A
+ *  listing that fails leaves it unsaid: the connect's own probe of the space
+ *  then refuses with the provider's reason. */
+async function spaceHeld(account: StoredMemoryAccount, space: string): Promise<SpaceHeld | undefined> {
+  const listed = await listAccountServerSpaces(account.id, account).catch(() => []);
+  const found = listed.find((entry) => entry.id === space);
+  if (!found) {
+    return undefined;
+  }
+  const held = heldOf(found);
+  return Object.keys(held).length > 0 ? held : undefined;
 }
 
 async function foldSources() {
@@ -95,11 +112,11 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   const account = requireStoredMemoryAccount(input.account);
   const projects = cleanProjects(input.projects);
   requireKnownProjects(projects);
-  const connection = cleanConnection(account, input, projects);
   const space = typeof input.space === "string" ? input.space.trim() : "";
   if (!space) {
     throw new FoldSourcesError("memory_space_required", "Name the space to connect.");
   }
+  const connection = cleanConnection(account, input, projects, await spaceHeld(account, space));
   const existing = findFoldSourceByIdentity(account.url, space);
   if (existing && memoryConnectionOf(existing.config)?.account !== account.id) {
     throw new FoldSourcesError(
@@ -108,7 +125,7 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     );
   }
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
-  const provider = memoryProvider(account.provider);
+  const provider = requireAddableProvider(account.provider);
   const service = await foldSources();
   // Made with no project link, so nothing searches it until it carries the
   // connection that says which account it is from and where that is used.
@@ -165,6 +182,7 @@ export async function updateMemoryConnection(input: {
       access: input.access === undefined ? current.access : input.access,
     },
     projects,
+    current.held,
   );
   setFoldSourceMemoryConnection(current.sourceId, connection);
   await linkProjects(current.sourceId, projects);

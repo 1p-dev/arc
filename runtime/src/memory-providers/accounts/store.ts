@@ -7,18 +7,16 @@
 
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import type { VaultRef } from "../../vault/types.js";
-import type { MemoryProviderId } from "../types.js";
+import { isMemoryProviderId, type MemoryProviderId } from "../types.js";
 
 /** Where an account's memories are used: on every search of the projects they
  *  are connected to, or only when a search or a save names them. */
 export type MemoryAccountPlace = "automatic" | "when-picked";
 
-/** The providers an operator adds an account of. */
-export type AddedMemoryProviderId = Exclude<MemoryProviderId, "instance-index">;
-
 export type StoredMemoryAccount = {
   id: string;
-  provider: AddedMemoryProviderId;
+  /** Only an addable provider is written (`service.ts`); the views leave out any other. */
+  provider: MemoryProviderId;
   name: string;
   url: string;
   controlUrl?: string;
@@ -60,7 +58,7 @@ function credentialRefOf(raw: string | null): VaultRef | undefined | null {
 
 /** A row as an account, or null when it cannot be read as one. */
 function accountOf(row: Row): StoredMemoryAccount | null {
-  if (row.provider !== "fold-community" && row.provider !== "fold-cloud") {
+  if (!isMemoryProviderId(row.provider)) {
     return null;
   }
   const credentialRef = credentialRefOf(row.credential_ref);
@@ -94,7 +92,7 @@ export function readStoredMemoryAccount(id: string): StoredMemoryAccount | null 
   return row ? accountOf(row) : null;
 }
 
-export function findStoredMemoryAccount(provider: AddedMemoryProviderId, url: string): StoredMemoryAccount | null {
+export function findStoredMemoryAccount(provider: MemoryProviderId, url: string): StoredMemoryAccount | null {
   const row = getPlayerOneDb().prepare(`${SELECT} WHERE provider = ? AND url = ?`).get(provider, url) as
     | Row
     | undefined;

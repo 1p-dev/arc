@@ -212,7 +212,7 @@ describe("a path cannot leave its space", () => {
 });
 
 describe("the list of spaces a token can use", () => {
-  it("reads each space's id, title, summary, level and owner, and leaves out an entry it cannot read", async () => {
+  it("reads each space's id, title, summary, level, owner and how the level was given, and leaves out an entry it cannot read", async () => {
     const { client, calls, base } = clientOver([
       {
         body: {
@@ -241,8 +241,9 @@ describe("the list of spaces a token can use", () => {
         summary: "What the team decided.",
         access: "contribute",
         organization: "Rose Bakery",
+        via: "team",
       },
-      { id: "bare", title: "bare", summary: "", access: "read", organization: "" },
+      { id: "bare", title: "bare", summary: "", access: "read", organization: "", via: "" },
     ]);
     expect(calls[0]).toMatchObject({ url: `${base}/v1/spaces`, method: "GET" });
   });

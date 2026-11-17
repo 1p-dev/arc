@@ -6,9 +6,12 @@
  */
 
 import { getClientForSource, type ContextSource } from "../../context-sources/service.js";
+import { listInstanceFoldEndpoints } from "../../knowledge/fold-instance-endpoints.js";
 import type { SaveSystem } from "../../memory-save/types.js";
-import type { SpaceProvider } from "../types.js";
+import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldBackend } from "./backend.js";
+import { FOLD_COMMUNITY_ID, foldCommunityDeclares } from "./declares.js";
+import { foldCommunitySpaces } from "./spaces.js";
 
 /** This instance's Memory Spaces, as a memory system in `save_memory`'s answer.
  *  A Space's own guide and guarded target are `save-how.ts`'s. */
@@ -37,13 +40,29 @@ export function foldSourceProjectRef(source: ContextSource): string {
   return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
 }
 
-export const foldCommunityProvider: SpaceProvider = {
-  id: "fold-community",
+export const foldCommunityProvider: SpaceProvider & AddableProvider = {
+  id: FOLD_COMMUNITY_ID,
   name: "Fold Community",
   description: "The open-source Fold: the one bundled with this instance, or a server you run.",
-  declares: { serves: ["notes", "files"], hitOpens: "file-lines", dateFilter: true },
-  own: { runs: "instance", bills: "included", takesSaves: true },
-  added: { runs: "outside", bills: "free", takesSaves: false, connect: "address-and-key" },
+  declares: foldCommunityDeclares,
+  own: {
+    runs: "instance",
+    bills: "included",
+    takesSaves: true,
+    id: "instance:fold-community",
+    name: "Fold Community on this instance",
+    // The instance has its own when it runs a Fold beside itself.
+    present: () => listInstanceFoldEndpoints().some((endpoint) => endpoint.label === "local"),
+  },
+  added: {
+    runs: "outside",
+    bills: "free",
+    takesSaves: false,
+    connect: "address-and-key",
+    selfRun: true,
+    accountName: (host) => `Fold Community at ${host}`,
+  },
+  spaces: foldCommunitySpaces,
   // Rows written before Fold had a second backend carry none, and are Fold Community's.
   sourceBackend: "fold",
   async open(space) {

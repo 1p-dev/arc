@@ -10,7 +10,13 @@ import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import type { RouteMemory } from "../../memory-save/types.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { memoryProvider, providerFor } from "../registry.js";
-import { savesFromAgents, type MemoryAccountFacts, type MemoryProviderId } from "../types.js";
+import { SPACE_LEVEL_LABELS, type SpaceHeld } from "../space-facts.js";
+import {
+  savesFromAgents,
+  type MemoryAccountFacts,
+  type MemoryProviderDeclares,
+  type MemoryProviderId,
+} from "../types.js";
 import { memoryConnectionOf, type MemoryConnection } from "./connection.js";
 import type { MemoryAccountPlace } from "./store.js";
 import { requireStoredMemoryAccount } from "./views.js";
@@ -30,6 +36,13 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
   provider: MemoryProviderId;
   providerName: string;
+  /** What its provider can do at all (section 06), for what a page or a tool offers. */
+  declares: MemoryProviderDeclares;
+  /** The server is one the operator runs: "your server at <host>". */
+  selfRun: boolean;
+  /** What the account held on the space when it was connected: its level, as
+   *  people read it too, and who pays. Absent where the provider says neither. */
+  held?: SpaceHeld & { levelLabel?: string };
   host: string;
   projectIds: string[];
   everyProject: boolean;
@@ -56,7 +69,7 @@ function viewOf(
     typeof (source.config as { slug?: unknown }).slug === "string"
       ? (source.config as { slug: string }).slug
       : source.id;
-  const { connect: _connect, ...accountFacts } = facts;
+  const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves: facts.takesSaves };
   let host = account.url;
   try {
     host = new URL(account.url).host;
@@ -73,6 +86,16 @@ function viewOf(
     account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
     provider: provider.id,
     providerName: provider.name,
+    declares: provider.declares,
+    selfRun: facts.selfRun,
+    ...(connection.held
+      ? {
+          held: {
+            ...connection.held,
+            ...(connection.held.level ? { levelLabel: SPACE_LEVEL_LABELS[connection.held.level] } : {}),
+          },
+        }
+      : {}),
     host,
     projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
     everyProject: connection.everyProject,

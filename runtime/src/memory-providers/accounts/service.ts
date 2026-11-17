@@ -20,26 +20,15 @@ import {
   findStoredMemoryAccount,
   saveStoredMemoryAccount,
   setStoredMemoryAccountPlace,
-  type AddedMemoryProviderId,
 } from "./store.js";
 import {
-  addedFacts,
   connectedCounts,
   hostOf,
+  requireAddableProvider,
   requireStoredMemoryAccount,
   viewOf,
   type MemoryAccountView,
 } from "./views.js";
-
-function cleanAddedProvider(value: unknown): AddedMemoryProviderId {
-  if (value === "fold-community" || value === "fold-cloud") {
-    return value;
-  }
-  throw new FoldSourcesError(
-    "memory_provider_invalid",
-    'The memory provider is "fold-community" (a Fold Community server) or "fold-cloud" (Fold).',
-  );
-}
 
 export type AddMemoryAccountInput = {
   provider: unknown;
@@ -57,8 +46,9 @@ export type AddMemoryAccountInput = {
 export async function addMemoryAccount(
   input: AddMemoryAccountInput,
 ): Promise<{ account: MemoryAccountView; spaces: AccountSpace[] }> {
-  const provider = cleanAddedProvider(input.provider);
-  const facts = addedFacts(provider);
+  const addable = requireAddableProvider(input.provider);
+  const provider = addable.id;
+  const facts = addable.added;
   const url = normaliseFoldEndpoint(input.url);
   const controlUrl =
     input.controlUrl === undefined || input.controlUrl === "" ? undefined : normaliseFoldEndpoint(input.controlUrl);
@@ -67,7 +57,7 @@ export async function addMemoryAccount(
   if (facts.connect === "token" && !credentialRef) {
     throw new FoldSourcesError(
       "memory_account_token_required",
-      "Fold needs a token: paste a personal access token with the fold area.",
+      `${addable.name} needs a token: give its reference in the Vault.`,
     );
   }
   const existing = findStoredMemoryAccount(provider, url);
@@ -83,6 +73,7 @@ export async function addMemoryAccount(
     spaces = await listAccountServerSpaces(id, {
       provider,
       url,
+      ...(controlUrl ? { controlUrl } : {}),
       credentialRef: credentialRef ?? existing?.credentialRef,
     });
   } catch (error) {
@@ -95,7 +86,7 @@ export async function addMemoryAccount(
   const saved = await saveStoredMemoryAccount({
     id,
     provider,
-    name: provider === "fold-cloud" ? "Fold" : `Fold Community at ${hostOf(url)}`,
+    name: addable.added.accountName(hostOf(url)),
     url,
     ...(controlUrl ? { controlUrl } : {}),
     ...(credentialRef || existing?.credentialRef ? { credentialRef: credentialRef ?? existing?.credentialRef } : {}),

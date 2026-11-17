@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveSessionFilePath } from "../config/sessions.js";
 import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
+import { keptInOrderHere } from "../memory-providers/sleep.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
   getMemorySpaceProvider,
@@ -262,7 +263,9 @@ export function createGatewayEngramRuntimeAdapter(params: {
   const now = params.now ?? Date.now;
   return {
     async listMemorySpaces() {
-      return (await provider().listSpaces()).map(toLegacyMemorySpace);
+      // Only the spaces this instance keeps in order: a space whose provider
+      // sleeps it itself (Fold) is never slept by Engram too.
+      return (await provider().listSpaces()).filter(keptInOrderHere).map(toLegacyMemorySpace);
     },
 
     async maintainBaseline(slug, expectedIdentity) {

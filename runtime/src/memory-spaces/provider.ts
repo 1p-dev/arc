@@ -1,3 +1,4 @@
+import type { MemoryProviderId } from "../memory-providers/types.js";
 import type { PluginInstanceIdentity } from "../plugins/plugin-instance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -111,6 +112,9 @@ export type MemorySpaceDescriptor = {
   id: string;
   /** Durable registry binding revision. Missing is tolerated from older providers. */
   bindingVersion?: number;
+  /** The memory provider that keeps the space. None recorded: this instance's own,
+   *  Fold Community's (private-repo/1p/plans/memory-space-providers, section 05). */
+  provider?: MemoryProviderId;
   slug: string;
   title: string | null;
   kind: "agent" | "shared";

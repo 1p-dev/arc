@@ -55,6 +55,10 @@ export type FoldSpacesListedSpace = {
   /** The caller's level on it: `read`, `contribute`, `edit` or `admin`. */
   access: string;
   organization: string;
+  /** How that level was given: `owner` (the caller is an Owner of the space's
+   *  organisation, which pays for it), `direct` (a grant to the caller) or
+   *  `team`. Empty when Fold did not say. */
+  via: string;
 };
 
 export type FoldSpacesErrorBody = { error: string; detail: string };
@@ -134,6 +138,7 @@ export function parseFoldSpacesSpaceList(body: unknown): FoldSpacesListedSpace[]
         summary: typeof entry.summary === "string" ? entry.summary : "",
         access: typeof entry.access === "string" ? entry.access : "read",
         organization: organization ? String((entry.organization as Record<string, unknown>).name) : "",
+        via: typeof entry.via === "string" ? entry.via : "",
       },
     ];
   });
