@@ -83,7 +83,7 @@ export function normalizeHarnessPoolRequestChange(
       provider,
       label,
       phrase: raw.phrase,
-      ...(position !== undefined ? { position: position as number } : {}),
+      ...(position !== undefined ? { position } : {}),
       ...(fingerprint !== undefined ? { fingerprint } : {}),
     },
   };

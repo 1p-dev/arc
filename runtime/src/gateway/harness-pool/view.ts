@@ -142,7 +142,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   }));
   // A listed account of a provider no model of the harness names stands as its provider's pool would read it.
   const standing = new Map<string, PoolAccount>();
-  for (const provider of [...new Set(listed.map((account) => account.provider))]) {
+  for (const provider of new Set(listed.map((account) => account.provider))) {
     const pool = pools.find((one) => normalizeProviderIdForAuth(one.provider) === normalizeProviderIdForAuth(provider));
     const accounts =
       pool?.accounts ??

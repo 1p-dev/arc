@@ -74,7 +74,7 @@ export function seedHarnessPools(deps: HarnessPoolSeedDeps): string[] {
   }
   const store = deps.store();
   const seeded: string[] = [];
-  for (const harness of [...new Set([...knownHarnesses(), ...harnessesNamedByRules(deps.table())])]) {
+  for (const harness of new Set([...knownHarnesses(), ...harnessesNamedByRules(deps.table())])) {
     if (deps.read(harness) !== undefined) {
       continue;
     }

@@ -64,7 +64,7 @@ function editOf(method: string, params: Record<string, unknown>): HarnessPoolEdi
   if (position !== undefined && !(typeof position === "number" && Number.isInteger(position) && position >= 0)) {
     return "harnesses.pool.add's position is a place in the list, from 0";
   }
-  return { action: "add", profileId, ...(position !== undefined ? { position: position as number } : {}) };
+  return { action: "add", profileId, ...(position !== undefined ? { position } : {}) };
 }
 
 const editHandler =
