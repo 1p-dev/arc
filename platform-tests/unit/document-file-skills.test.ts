@@ -45,7 +45,7 @@ describe("PDF and presentation skill graph", () => {
     const design = readFileSync(join(root, "runtime/assets/skill-data/document-design/SKILL.md"), "utf8");
     const pdf = readFileSync(join(root, "runtime/assets/skills/pdf/SKILL.md"), "utf8");
     const presentations = readFileSync(join(root, "runtime/assets/skills/presentations/SKILL.md"), "utf8");
-    expect(design).toContain("Player One branding and Player One UI styling are not defaults");
+    expect(design).toContain("Arc branding and Arc UI styling are not defaults");
     expect(design).toContain(
       "Supplied template, brand guide, existing file, assets, and reference examples",
     );

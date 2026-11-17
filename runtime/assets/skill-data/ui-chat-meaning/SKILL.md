@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 In the sidebar: Admin → Memory → Search chats by meaning, after Fold Community. Embedding Models keeps one line about it with **Manage it →**, and the Chat Index's Search tab links here too.
 
-**What it does.** Off by default, one switch for the whole instance. On, Player One embeds each chat's title and its compaction summaries (never the messages themselves, and never a public agent's visitor chats) in the background, newest first, and agents' `context_search` then finds chats by meaning as well as by their words: a chat about "the Lisbon trip" for a question about "where we planned the vacation". A row in a search answer that only meaning found ends with "matched by meaning". The Search page and the `search_query` tool still search by words only. A meaning hit follows the same rules as a word hit: an agent in a project finds only that project's chats, and a jailed agent only its own.
+**What it does.** Off by default, one switch for the whole instance. On, Arc embeds each chat's title and its compaction summaries (never the messages themselves, and never a public agent's visitor chats) in the background, newest first, and agents' `context_search` then finds chats by meaning as well as by their words: a chat about "the Lisbon trip" for a question about "where we planned the vacation". A row in a search answer that only meaning found ends with "matched by meaning". The Search page and the `search_query` tool still search by words only. A meaning hit follows the same rules as a word hit: an agent in a project finds only that project's chats, and a jailed agent only its own.
 
 ## The switch and its progress
 

@@ -18,11 +18,11 @@ A memory provider is a service that keeps memory and searches it. Every search i
 | Chat index | This instance's own index of its chats | The instance's own, listed, never added | Included | No: chats are not saved by agents |
 | Fold Community, bundled | This instance's Fold, which keeps its Memory Spaces with Engram | The instance's own | Included | Yes: `save_memory`, then the space's inbox |
 | Fold Community, a server the operator runs | Its projects, searched and read | Added with the server's address and an API key | Free | No |
-| Fold | 1p's cloud memory: fold spaces, kept in order by Fold's sleep | Added with Fold's query address and a personal access token | Pay per use | Not from Player One yet |
+| Fold | 1p's cloud memory: fold spaces, kept in order by Fold's sleep | Added with Fold's query address and a personal access token | Pay per use | Not from Arc yet |
 
 ## Accounts
 
-Memory accounts are the **Memory** group at the bottom of the Accounts page (`/admin/accounts`). Adding one is the page's Add an account dialog, on its Memory group, or **Add a memory provider** on the Memories page. The key or token goes straight to the vault; Player One lists the account's spaces with it before keeping anything, so a wrong address or key is refused on the spot with Fold's own reason.
+Memory accounts are the **Memory** group at the bottom of the Accounts page (`/admin/accounts`). Adding one is the page's Add an account dialog, on its Memory group, or **Add a memory provider** on the Memories page. The key or token goes straight to the vault; Arc lists the account's spaces with it before keeping anything, so a wrong address or key is refused on the spot with Fold's own reason.
 
 Each account has one use, **Memory**, and one switch:
 
@@ -43,8 +43,8 @@ From an account's row (or the Memories page), the operator connects one of its s
 
 ## What leaves the instance
 
-A memory kept outside the instance receives the text of every search made in the projects it is connected to, and the notes saved to it. Player One adds no other gate: the operator chose the provider. Keep out of it what should not leave, as you would for a public Memory Space.
+A memory kept outside the instance receives the text of every search made in the projects it is connected to, and the notes saved to it. Arc adds no other gate: the operator chose the provider. Keep out of it what should not leave, as you would for a public Memory Space.
 
 ## Saving
 
-`save_memory` lists every place you may save, each under its memory system with how that system is saved to. A connected memory appears there only when it is connected as Use and update, its account is used automatically and its provider takes saves from Player One. A provider's tool reports its own failure (unreachable, over a limit); nothing is queued, so decide what to do next and tell the operator when it matters.
+`save_memory` lists every place you may save, each under its memory system with how that system is saved to. A connected memory appears there only when it is connected as Use and update, its account is used automatically and its provider takes saves from Arc. A provider's tool reports its own failure (unreachable, over a limit); nothing is queued, so decide what to do next and tell the operator when it matters.

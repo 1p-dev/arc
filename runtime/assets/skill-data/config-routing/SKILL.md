@@ -116,7 +116,7 @@ Do not confuse the ordinary `scope=coding` workload lane with a coding harness. 
 ## Coding-harness model selection (`scope = harness:<name>`)
 
 A coding harness (Claude Code, Codex, Gemini CLI, or any future acpx harness)
-runs its OWN turns on its OWN provider's models — it bypasses Player One's router for
+runs its OWN turns on its OWN provider's models — it bypasses Arc's router for
 the LLM call. The runtime still decides which of that provider's models the
 harness uses, and injects it. It picks, in order:
 
@@ -140,7 +140,7 @@ The chosen model is translated into the harness CLI's own ID namespace
 tier (`opus`/`haiku`/`default`, i.e. the capable Opus tier for the recommended
 coding model); others pass through. The translation is best-effort — a model the
 harness rejects falls back to the harness default rather than failing the turn.
-This only applies to the **Player One ACP runtime path** (`oc_sessions_spawn
+This only applies to the **Arc ACP runtime path** (`oc_sessions_spawn
 runtime:"acp"`); direct `acpx` CLI driving picks the model on the command line
 (see `coding-router`).
 
@@ -557,7 +557,7 @@ starts only when picked where a subscription or included account already
 covers the kind, and a new account's uses that can bill stay off until the
 operator confirms the last step of adding it. Only the operator moves an
 account up, kind by kind, in its Used for panel on the Accounts page, which
-asks once. Player One never picks a row used only when picked by itself and
+asks once. Arc never picks a row used only when picked by itself and
 never fails over to it: a subscription at its limit ends the turn with a card
 that names the key that could answer, and never spends the key on its own. A
 row used only when picked still serves when chosen on purpose (a
@@ -616,8 +616,8 @@ embedding model turned off keeps it; no new index is built on it.
 **Agents and models outside routing.** A model used only when picked (its account's switch for the kind is off, or the operator switched the model off) is outside routing. Routing, Auto and fallbacks never choose it by themselves. The operator's own picks always run: a model they pin in the picker, a route they set, a card they approved. An agent may choose one only under the operator's switch "Agents can ask to use models outside routing" (`routing.get` answers `agentsMayAskOutsideRouting`):
 
 - **Off, the default:** every agent is refused, with no card. The operator picks the model themselves. Only the operator turns the switch on; anyone may turn it off, you with `routing(action=agents_may_ask, on=false)`.
-- **On:** when words Player One records as the operator's name the model or its provider, the change goes ahead and the tool's answer carries a warning that it may bill per use. Otherwise the operator is asked on a card, and you are told the answer.
-- **What counts as being told:** the operator's own message in this turn; in the run of a scheduled job the operator made or saved themselves, the job's message (a job that runs in its own session, not one bound to a chat); and inside an arc the operator approved, the brief and directives your manager or the operator pinned to you. Player One reads these itself: leave `instruction` out, or name `message` or `pins`. Anything else gets the card: a job an agent made or changed, a directive outside an approved arc, a note you pinned yourself, `ALL-AGENTS.md` or any workspace file.
+- **On:** when words Arc records as the operator's name the model or its provider, the change goes ahead and the tool's answer carries a warning that it may bill per use. Otherwise the operator is asked on a card, and you are told the answer.
+- **What counts as being told:** the operator's own message in this turn; in the run of a scheduled job the operator made or saved themselves, the job's message (a job that runs in its own session, not one bound to a chat); and inside an arc the operator approved, the brief and directives your manager or the operator pinned to you. Arc reads these itself: leave `instruction` out, or name `message` or `pins`. Anything else gets the card: a job an agent made or changed, a directive outside an approved arc, a note you pinned yourself, `ALL-AGENTS.md` or any workspace file.
 - **An arc's go-ahead** is the operator's alone, given from their own connection (`arc.approve` on the arc's main chat, or **Give this arc the go-ahead** in that chat's information panel, the *i*); no agent can give it. A `teammate` start that names a model outside routing, by a session inside an approved arc, counts that session's own brief and directives the same way: it starts with no card, with the warning, when they name the model or its provider. A spawn (`oc_sessions_spawn`) and a start outside an approved arc ask on a card; or start the session on routing with a brief that names the model, and its own `models(action=switch)` counts that brief.
 
 The switch covers `models` `switch`, `ask_pin` and `allow` (card `model-allow`: the model used by itself for one kind), `routing` `set_chat`, `set_agent` and `set_rule` (a chain with a row outside routing asks with the route card; a yes writes the route as the operator's confirmed choice), `providers` `set_place` up (card `account-place`), the pin writer for spawns, teammates and jobs, and a coding harness's `/model`.

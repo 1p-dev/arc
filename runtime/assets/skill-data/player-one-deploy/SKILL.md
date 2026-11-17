@@ -9,14 +9,14 @@ disable-model-invocation: true
 
 # Deploy & Updates
 
-From the user's perspective Player One is a hosted platform: you log in, you get a runtime, you use it. Internal build, patch, and deploy details are out of scope for what you (the LLM) need to know.
+From the user's perspective Arc is a hosted app: you log in, you get a runtime, you use it. Internal build, patch, and deploy details are out of scope for what you (the LLM) need to know.
 
 ## Topology
 
 The platform runs as a small set of cooperating services behind a single web endpoint:
 
 - **UI** — React app served as a static bundle.
-- **Runtime** — the agentic harness runtime with the Player One plugin loaded. Agents, tools, and runtime RPCs live here.
+- **Runtime** — the agentic harness runtime with the Arc plugin loaded. Agents, tools, and runtime RPCs live here.
 - **Voice Bot** — separate service for real-time voice conversations.
 - **Search Indexer** — full-text search over sessions, jobs, tasks, skills.
 - **Memory Backends** — Engram (markdown-in-workspace) and Fold (semantic vector search).

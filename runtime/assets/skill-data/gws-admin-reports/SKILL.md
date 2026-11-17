@@ -16,7 +16,7 @@ tier: deferred
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
 
-> **Optional on Player One.** Audit logs and usage reports come with the optional Workspace admin service, and Google answers them only for an account with a Workspace admin role. A connection that added Workspace admin before reports were part of it approves them once: if the use check refuses a `gws admin-reports` command, do not retry; ask the operator and follow its remedy. Data transfers (moving a user's Drive or Calendar data to another user) use the same service with a version override: `gws admin-reports:datatransfer_v1 transfers list`.
+> **Optional on Arc.** Audit logs and usage reports come with the optional Workspace admin service, and Google answers them only for an account with a Workspace admin role. A connection that added Workspace admin before reports were part of it approves them once: if the use check refuses a `gws admin-reports` command, do not retry; ask the operator and follow its remedy. Data transfers (moving a user's Drive or Calendar data to another user) use the same service with a version override: `gws admin-reports:datatransfer_v1 transfers list`.
 
 ```bash
 gws admin-reports <resource> <method> [flags]

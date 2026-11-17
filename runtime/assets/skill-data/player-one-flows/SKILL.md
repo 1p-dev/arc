@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 > **Early access.** Flows is still in active development. It works, but it isn't fully proven yet — tell the operator not to depend on it for mission-critical work just yet, and surface that caveat whenever you offer to set a flow up.
 
-Flowdown is how Player One does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. The source is not the program. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
+Flowdown is how Arc does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. The source is not the program. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
 
 For routing between Flowdown sub-workflows, read **`flow-router`**. For step-by-step authoring (keywords, rules, how to write a correct flow), read **`flowdown`**. For the catalogue of flow shapes (what each automates, the reference flow to copy, when to pick it), read **`flow-shapes`**. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
 

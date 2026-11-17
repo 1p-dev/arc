@@ -1,7 +1,7 @@
 ---
 name: ui-sidekick-browser-panel
 parent: sidekick-router
-description: "The Sidekick extension's own panel in a Chromium browser: the strip, the Connection view with its access and ticks, the sites Player One never sees, and the prompt before a page is used. Load when someone chatting from that panel asks what a control does, why Player One will not touch a page, or how to change what it may do."
+description: "The Sidekick extension's own panel in a Chromium browser: the strip, the Connection view with its access and ticks, the sites Arc never sees, and the prompt before a page is used. Load when someone chatting from that panel asks what a control does, why Arc will not touch a page, or how to change what it may do."
 tier: deferred
 tags: [sidekick, extension, browser, chromium, chrome, brave, edge, side-panel, panel, strip, connection, access, observe, change-things, ticks, see-the-page, act-on-the-page, open-and-close-tabs, never-capture, sites, prompt, consent, allow-once, allow-always, stop, pause, banner, debugging, sign-in, sign-out, device, name, rename, remove-connection, hand-back, chat-per-tab, close, on-another-tab, details, subdomains, reload]
 metadata:
@@ -20,8 +20,8 @@ You cannot see the panel, open it, or press anything in it. What you can do is n
 
 One row at the top, always there:
 
-- **The host and the connection's state**, such as `host.example.com  Connected · Observe only`, or `Paused`, with **needs sign in** after the host when its sign in has ended. While Player One is in a tab the state gives way to that tab; the Connection view still shows it. Pressing it opens a menu: their other connections (a row switches to it), the active one again (which opens the **Connection view** below), **Add connection**, and **Pause all access**.
-- **While Player One is working in a page**, the strip names that tab by its title and site, with **Stop**, a cross, at the end of the row. When the tab is not the one they are looking at, it says **On another tab** first, and the tab's name is a button that brings that tab to the front and changes nothing about what Player One may do.
+- **The host and the connection's state**, such as `host.example.com  Connected · Observe only`, or `Paused`, with **needs sign in** after the host when its sign in has ended. While Arc is in a tab the state gives way to that tab; the Connection view still shows it. Pressing it opens a menu: their other connections (a row switches to it), the active one again (which opens the **Connection view** below), **Add connection**, and **Pause all access**.
+- **While Player One is working in a page**, the strip names that tab by its title and site, with **Stop**, a cross, at the end of the row. When the tab is not the one they are looking at, it says **On another tab** first, and the tab's name is a button that brings that tab to the front and changes nothing about what Arc may do.
 - **Stop** lets go of the page at once. The strip then reads **Paused:** with **Hand back**; everything is refused until they press it, and the first thing you do afterwards has to be a fresh look at the page. This cross is not the one at the right of the chat's own header, which closes the side panel.
 
 ## The chat below the strip
@@ -42,11 +42,11 @@ Reached from the strip's menu by pressing the connection that is already active;
 - **Observe only**: reading. Its one tick is **See the page**.
 - **Change things**: acting. **See the page**, **Act on the page** (clicking, typing, keys, navigating; ticking it ticks See the page), and **Open and close tabs**.
 
-Three things to tell them plainly when it comes up. A new connection starts at **Observe only**, and nothing changes it but them. **Open and close tabs** is off unless they tick it, and it grants no reading or acting by itself: it is only opening a tab, closing one, and bringing one to the front; a tab Player One closes is gone and so is anything typed into it. And **Act on the page** turns the masking off: with it ticked Player One reads the page as their browser's own developer tools do, passwords and one-time codes included. The panel says so under that box, and you should say it too rather than let them find out.
+Three things to tell them plainly when it comes up. A new connection starts at **Observe only**, and nothing changes it but them. **Open and close tabs** is off unless they tick it, and it grants no reading or acting by itself: it is only opening a tab, closing one, and bringing one to the front; a tab Arc closes is gone and so is anything typed into it. And **Act on the page** turns the masking off: with it ticked Arc reads the page as their browser's own developer tools do, passwords and one-time codes included. The panel says so under that box, and you should say it too rather than let them find out.
 
 **Allow without asking.** A switch, off by default, and only where the connection may act. On, you are not asked before working in a page. Off, they are asked each time.
 
-**Sites Player One never sees.** A list of sites that are refused before anything attaches, whatever the access says and whatever you ask for. One list for the whole browser rather than one per connection. **Add** names the site of the tab they are on (`Add example.com`), and a site on the list covers its subdomains. This is where a bank or a work mailbox belongs, and it is the right answer whenever somebody is uneasy about a particular site rather than about Player One as a whole. The list is theirs: if a site on it is refused, say only that the site is on their list and do not ask what else is.
+**Sites Player One never sees.** A list of sites that are refused before anything attaches, whatever the access says and whatever you ask for. One list for the whole browser rather than one per connection. **Add** names the site of the tab they are on (`Add example.com`), and a site on the list covers its subdomains. This is where a bank or a work mailbox belongs, and it is the right answer whenever somebody is uneasy about a particular site rather than about Arc as a whole. The list is theirs: if a site on it is refused, say only that the site is on their list and do not ask what else is.
 
 **Remove connection**, at the bottom, with a confirmation naming the instance.
 
@@ -60,13 +60,13 @@ A small window of its own, because the panel may be shut when you ask. It names 
 
 A **Deny** is an answer, not a failure. Say what you wanted the page for and leave it with them.
 
-## What they see while Player One is in a page
+## What they see while Arc is in a page
 
 Their browser's own **"is debugging this browser"** banner, for as long as it is attached, on that tab. It is the browser's, not ours, and its **Cancel** is a Stop. The page is let go two minutes after the last request, and the banner goes with it. A person who asks why the banner appeared is asking about that: it is the visible half of what they allowed, and it cannot be turned off without turning off what it reports.
 
 ## Pause
 
-**Pause all access**, in the strip's menu, stops everything at once without changing what any connection is set to. Turning it off puts back exactly what they chose. It is the right suggestion when somebody wants Player One out of the way for a while rather than changed.
+**Pause all access**, in the strip's menu, stops everything at once without changing what any connection is set to. Turning it off puts back exactly what they chose. It is the right suggestion when somebody wants Arc out of the way for a while rather than changed.
 
 ## When the panel itself fails
 

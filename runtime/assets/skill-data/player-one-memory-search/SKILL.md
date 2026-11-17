@@ -1,6 +1,6 @@
 ---
 name: player-one-memory-search
-description: "How Player One remembers: the Search / Work / Save loop, memory systems (internal vs public), AGENTS.md priming, Fold semantic search, and the unified context_search."
+description: "How Arc remembers: the Search / Work / Save loop, memory systems (internal vs public), AGENTS.md priming, Fold semantic search, and the unified context_search."
 metadata:
   player-one:
     emoji: "🧠"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Memory and search
 
-Player One doesn't start each conversation from scratch. Every agent runs a learning loop — search first, work, save anything worth remembering — and the platform indexes memory across several stores so future agents can recall without effort.
+Arc doesn't start each conversation from scratch. Every agent runs a learning loop — search first, work, save anything worth remembering — and the platform indexes memory across several stores so future agents can recall without effort.
 
 ## The loop
 
@@ -38,18 +38,18 @@ Memory is a routing problem. At save time, predict the recall cue: what question
 
 ## Building a memory system — the guided capture session
 
-Right after you create a memory system, Player One will offer to sit with you and help fill it. This is the `memory-building` skill: a short conversational loop where you paste content, drop files, or answer targeted gap-filling questions, and Player One saves each piece into the right place automatically.
+Right after you create a memory system, Arc will offer to sit with you and help fill it. This is the `memory-building` skill: a short conversational loop where you paste content, drop files, or answer targeted gap-filling questions, and Arc saves each piece into the right place automatically.
 
 The flow:
 
-1. Player One reads the Memory Space's purpose and current contracts, then checks what is already there. A fresh space is expected to have no taxonomy yet.
+1. Arc reads the Memory Space's purpose and current contracts, then checks what is already there. A fresh space is expected to have no taxonomy yet.
 2. It opens with a short orientation: which system you're filling, what's covered, what's thin.
 3. Then small loops — one question or one paste at a time. No 20-item form, no schema lecture.
-4. Player One fetches the Space's filing guide with `save_memory` once, then writes each item through the guarded Workspace target. You never have to know where files land.
+4. Arc fetches the Space's filing guide with `save_memory` once, then writes each item through the guarded Workspace target. You never have to know where files land.
 5. Public-facing systems get a sensitivity check on each save (the tool warns about credentials, PII, internal info before publishing).
-6. When you stop, Player One summarises what landed and (gently) flags any obvious gaps if you want to come back.
+6. When you stop, Arc summarises what landed and (gently) flags any obvious gaps if you want to come back.
 
-Trigger phrasings: "let's build out X", "help me fill the Y knowledge base", "I have a pile of docs for Z", "quiz me about what should be in W", or just accepting Player One's offer right after a create.
+Trigger phrasings: "let's build out X", "help me fill the Y knowledge base", "I have a pile of docs for Z", "quiz me about what should be in W", or just accepting Arc's offer right after a create.
 
 The `memory-building` skill is the orchestrator; it pairs with `memory-system` (create), the direct `save_memory` route for each capture, and the Engram agent's background consolidation.
 

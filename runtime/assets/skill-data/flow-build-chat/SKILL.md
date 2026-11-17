@@ -30,7 +30,7 @@ metadata:
 > >
 > > Defaults you CAN pick yourself: purely technical defaults (a retry count, a timeout, the wording of an error log) where there's a sensible engineering convention. If in doubt — ASK. The operator's business is not your decision to make.
 
-One question belongs to every flow triggered by an incoming message, and it is easy to skip because the default is silent: should Player One still reply to those messages itself, or does this flow answer them instead? Ask it in exactly those words, name the messages it covers ("emails to support@ from your suppliers", not a filter), and record the answer. Picking it yourself is picking whether the operator's customers hear from a person.
+One question belongs to every flow triggered by an incoming message, and it is easy to skip because the default is silent: should Arc still reply to those messages itself, or does this flow answer them instead? Ask it in exactly those words, name the messages it covers ("emails to support@ from your suppliers", not a filter), and record the answer. Picking it yourself is picking whether the operator's customers hear from a person.
 
 The build chat is the ONE moment the operator is in the chat with you AND the
 flow is about to be built. Use it. Everything you can resolve here gets resolved

@@ -12,9 +12,9 @@ disable-model-invocation: true
 
 # Box app for folder sync
 
-The user creates one Box Custom App for this Player One instance. Folder sync then signs in through it. The console lives at the `consoleUrl` from `connections requirements` (adapter `box`). Give one page at a time and wait for the user to say they are done; if they get lost, ask for a cropped screenshot without the client secret in it.
+The user creates one Box Custom App for this Arc instance. Folder sync then signs in through it. The console lives at the `consoleUrl` from `connections requirements` (adapter `box`). Give one page at a time and wait for the user to say they are done; if they get lost, ask for a cropped screenshot without the client secret in it.
 
-1. **Create New App** (or **Create Platform App**), **Custom App**, with authentication method **User Authentication (OAuth 2.0)**. Suggest the name `Player One <organisation> <instance>`.
+1. **Create New App** (or **Create Platform App**), **Custom App**, with authentication method **User Authentication (OAuth 2.0)**. Suggest the name `Arc <organisation> <instance>`.
 2. **Configuration tab.**
    - **OAuth 2.0 Credentials**: the **Client ID** is what the options form asks for; the **Client Secret** goes only into the secure credentials form.
    - **OAuth 2.0 Redirect URIs**: add the `callbackUrl` from `requirements` exactly.

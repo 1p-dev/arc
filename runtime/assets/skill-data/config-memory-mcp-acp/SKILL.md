@@ -16,7 +16,7 @@ disable-model-invocation: true
 memory.citations                          -- "auto" (default) | "on" | "off"
 ```
 
-`memory.citations` is all that is left: it tells a memory plugin's prompt section whether to cite file paths. `memory.backend` and `memory.qmd` went with the per-agent memory index on 15 November 2026; a stored config that still holds them loads, and the boot removes them. Never write them. Player One's memory is the Memory Spaces and Engram, not a backend chosen here.
+`memory.citations` is all that is left: it tells a memory plugin's prompt section whether to cite file paths. `memory.backend` and `memory.qmd` went with the per-agent memory index on 15 November 2026; a stored config that still holds them loads, and the boot removes them. Never write them. Arc's memory is the Memory Spaces and Engram, not a backend chosen here.
 
 ## `mcp.*` -- MCP server definitions
 

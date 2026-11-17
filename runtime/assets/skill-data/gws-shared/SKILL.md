@@ -1,7 +1,7 @@
 ---
 name: gws-shared
 version: 1.2.12
-description: "gws CLI: on-demand installation, Player One-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
+description: "gws CLI: on-demand installation, Arc-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   player-one:
     emoji: "🔗"
@@ -13,7 +13,7 @@ tier: deferred
 
 ## Install on demand (it persists)
 
-`gws` is not pre-installed. Install it only when a Google Workspace API is genuinely needed. The Player One tools area is persistent, so one installation survives restarts and image rolls.
+`gws` is not pre-installed. Install it only when a Google Workspace API is genuinely needed. The Arc tools area is persistent, so one installation survives restarts and image rolls.
 
 ```bash
 command -v gws || npm install -g @googleworkspace/cli
@@ -28,7 +28,7 @@ New connections use the tenant's Google Workspace OAuth app. The encrypted vault
 
 Completing a connection does not alter a standalone `gws` keyring or ordinary shell environment. A bare `gws` command may therefore select stale local state and is never a valid connected operation; every schema or API command must use the structured execution fields below.
 
-Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus a secure `form` card; it does not require a separate Player One settings page.
+Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus a secure `form` card; it does not require a separate Arc settings page.
 
 For every operation:
 
@@ -61,19 +61,19 @@ Then run the direct API command with the same field, for example:
 }
 ```
 
-Player One validates the durable agent/project assignment, selects the connection's private GWS state, derives a Google service and read/write policy, refreshes the access token in trusted memory, opens the destination-scoped proxy and closes its internal session when the process ends. Do not call `oc_vault request` or `release`, pass `vaultBinding`, set `GOOGLE_WORKSPACE_CLI_TOKEN` or set `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
+Arc validates the durable agent/project assignment, selects the connection's private GWS state, derives a Google service and read/write policy, refreshes the access token in trusted memory, opens the destination-scoped proxy and closes its internal session when the process ends. Do not call `oc_vault request` or `release`, pass `vaultBinding`, set `GOOGLE_WORKSPACE_CLI_TOKEN` or set `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
 
 Only one direct `gws` command is accepted. Do not wrap it in a chain, pipeline or generated script. Anything chained, piped or looped is refused with `connectionRef is accepted only for a direct Google Workspace schema or API command.` If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
 
 One command per `exec` means N items are N `exec` calls, so work over many items is written as parallel `exec` blocks rather than as shell iteration. Before writing any iteration at all, ask what the service's own query syntax can settle server-side: a query that already proves the thing you were going to check per item removes the per-item fetch outright instead of parallelising it.
 
-The durable Vault assignment is the only credential approval. Player One still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. Google's public discovery documents (`/discovery/v1/` on `www.googleapis.com` and `discovery.googleapis.com`) are additionally allowed read-only with no credential attached, because `gws` compiles its commands from them. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+The durable Vault assignment is the only credential approval. Arc still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. Google's public discovery documents (`/discovery/v1/` on `www.googleapis.com` and `discovery.googleapis.com`) are additionally allowed read-only with no credential attached, because `gws` compiles its commands from them. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 
 If the command output contains `player-one-vault: the connection policy blocked N request(s)`, the tool reached a host or path outside the connection policy and the platform refused it. That diagnostic lists exactly what was blocked. Do not retry in a loop or reconnect OAuth for it; report the blocked destination once. A destination that `gws` legitimately needs but the policy lacks is a platform gap to report, not something to work around.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 
-Player One checks each command against what the connection was granted before the command starts. When it refuses one because that access was not granted, or Google answers that the request has insufficient authentication scopes, the same command fails the same way on every retry. Stop, and ask the operator for the missing access as `google-workspace` describes under "Adding services or access later". Creating or changing Gmail filters or the vacation reply needs the connection's opt-in Gmail settings option (`gws-gmail` has the detail). `connections` belongs to the owner's main agent; any other agent reports what is missing to the operator.
+Arc checks each command against what the connection was granted before the command starts. When it refuses one because that access was not granted, or Google answers that the request has insufficient authentication scopes, the same command fails the same way on every retry. Stop, and ask the operator for the missing access as `google-workspace` describes under "Adding services or access later". Creating or changing Gmail filters or the vacation reply needs the connection's opt-in Gmail settings option (`gws-gmail` has the detail). `connections` belongs to the owner's main agent; any other agent reports what is missing to the operator.
 
 If an older tenant already uses `/data/state/gws`, `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE`, `GOOGLE_APPLICATION_CREDENTIALS` or a file keyring, leave that source working and load `heal-vault-migration` before changing its consumers.
 
@@ -117,7 +117,7 @@ gws <service> <resource> [sub-resource] <method> [flags]
 
 `-o` takes effect only when Google answers with media bytes, such as Drive `files.get` with `alt=media` or `files.export`; it then prints `{"status":"success","saved_file":...,"bytes":...}`. When the answer is JSON, gws prints it and ignores `-o` without an error, so exit 0 does not mean a file was saved. To keep a JSON answer too large to read in the tool result, such as a file carried as base64 `data`, pass exec's `outputFile` with the command instead: it saves the whole stdout to a file in the workspace, and the result gives its path and size. A relative path lands in the command's working directory, and gws refuses a path outside it. Before you read a saved file or say what is in it, check it exists with its size and type (`ls -l`, `file`) in that directory.
 
-A single `--upload` request through a Player One connection carries up to 256 MiB; above that the proxy answers `413 request too large` before sending anything. gws sends the body in one request whatever `uploadType` says, and a chunked resumable upload through a connection is not supported today. The upload itself is not on a clock: it is bounded by progress, so a body that stops arriving for 30 s is cut off with `408 upload stalled`, and once the body is sent Google has 30 s to start answering.
+A single `--upload` request through an Arc connection carries up to 256 MiB; above that the proxy answers `413 request too large` before sending anything. gws sends the body in one request whatever `uploadType` says, and a chunked resumable upload through a connection is not supported today. The upload itself is not on a clock: it is bounded by progress, so a body that stops arriving for 30 s is cut off with `408 upload stalled`, and once the body is sent Google has 30 s to start answering.
 
 ## Security rules
 

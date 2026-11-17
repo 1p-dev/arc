@@ -12,9 +12,9 @@ disable-model-invocation: true
 
 # Microsoft app registration for OneDrive and SharePoint
 
-The user registers one app in Microsoft Entra for this Player One instance. Folder sync for OneDrive, and the SharePoint document libraries added through it, signs in through that registration. The console lives at the `consoleUrl` from `connections requirements` (adapter `onedrive`). Give one page at a time and wait for the user to say they are done; if they get lost, ask for a cropped screenshot without the secret value in it.
+The user registers one app in Microsoft Entra for this Arc instance. Folder sync for OneDrive, and the SharePoint document libraries added through it, signs in through that registration. The console lives at the `consoleUrl` from `connections requirements` (adapter `onedrive`). Give one page at a time and wait for the user to say they are done; if they get lost, ask for a cropped screenshot without the secret value in it.
 
-1. **App registrations, New registration.** Suggest the name `Player One <organisation> <instance>`. **Supported account types** decides the tenant the options form asks for:
+1. **App registrations, New registration.** Suggest the name `Arc <organisation> <instance>`. **Supported account types** decides the tenant the options form asks for:
    - Work or school accounts in their own organisation only: the form's tenant is the **Directory (tenant) ID**.
    - Any organisation and personal Microsoft accounts (a personal OneDrive needs this): the tenant stays `common`.
 
@@ -23,7 +23,7 @@ The user registers one app in Microsoft Entra for this Player One instance. Fold
 3. **Certificates & secrets, Client secrets, New client secret.** Copy the **Value** column, not the Secret ID, straight into the secure credentials form; Microsoft shows it only once. Tell the user the expiry they chose: when it passes, the connection needs a new secret, captured again.
 4. **API permissions, Add a permission, Microsoft Graph, Delegated permissions.** Add each permission `requirements` lists: `Files.ReadWrite.All`, `Sites.Read.All`, `User.Read`, `offline_access`, `openid`, `email`. Where the organisation stops users consenting to apps, an administrator selects **Grant admin consent for <organisation>** on the same page; otherwise Microsoft's consent screen says the app needs admin approval.
 
-An organisation that already registered an app for Player One's Microsoft 365 email may add this redirect URI and these permissions to that registration instead. It still gets its own secret capture here, since each connection keeps its own Vault item.
+An organisation that already registered an app for Arc's Microsoft 365 email may add this redirect URI and these permissions to that registration instead. It still gets its own secret capture here, since each connection keeps its own Vault item.
 
 Microsoft's own error codes on the consent page name the setting:
 - `AADSTS50011`: the redirect URI differs from the registration's. It must be the Web platform and match `callbackUrl` character for character.

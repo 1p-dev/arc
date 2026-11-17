@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Manage Project (/project)
 
-A project is the box round one initiative's work, with everything that belongs together kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Player One shows just that work instead of the whole instance. It also records one standalone default Workspace with `manage` access. Jobs use that Workspace when no explicit Workspace is chosen. Default Project reuses the original automatic Home Workspace; each other new Project receives its own stable Workspace.
+A project is the box round one initiative's work, with everything that belongs together kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Arc shows just that work instead of the whole instance. It also records one standalone default Workspace with `manage` access. Jobs use that Workspace when no explicit Workspace is chosen. Default Project reuses the original automatic Home Workspace; each other new Project receives its own stable Workspace.
 
 The page header is the project itself: its avatar, name and description, each editable in place (the avatar opens a picker, the name and description have pencils). There is no "Manage Project" label above it any more, and the **Explain more** button beside the name asks about that project by name. On the right of the header, **New project** creates another project, as the selector's footer does.
 

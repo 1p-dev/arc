@@ -52,9 +52,9 @@ Then act on a segment in one call rather than per message. `users.messages.batch
 
 Reading them (`users.settings.filters.list` and `get`, `users.settings.getVacation`) works on any Gmail connection. Creating or deleting a filter and changing the vacation reply need the connection's opt-in **Gmail settings** option, which adds the one Google permission that Gmail read/write lacks. Gmail has no filter update: change a filter by creating the new one, then deleting the old.
 
-Before a filter or vacation change, check `connections` `action:"status"` with the connection reference: its `gmail-settings` row reads `readwrite` when the option is on. When it reads `none`, or Player One refuses the command because Gmail settings is not turned on, do not run or retry it. Ask the operator whether to turn the option on, telling them that filters can archive, delete or relabel incoming mail, and follow "Adding services or access later" in `google-workspace` when they agree. `connections` belongs to the owner's main agent; any other agent reports the needed option to the operator instead.
+Before a filter or vacation change, check `connections` `action:"status"` with the connection reference: its `gmail-settings` row reads `readwrite` when the option is on. When it reads `none`, or Arc refuses the command because Gmail settings is not turned on, do not run or retry it. Ask the operator whether to turn the option on, telling them that filters can archive, delete or relabel incoming mail, and follow "Adding services or access later" in `google-workspace` when they agree. `connections` belongs to the owner's main agent; any other agent reports the needed option to the operator instead.
 
-Forwarding, auto-forwarding, delegates and send-as aliases need a Google permission Player One does not request. An error for one of those is final: tell the operator Player One cannot change it, and do not reconnect.
+Forwarding, auto-forwarding, delegates and send-as aliases need a Google permission Arc does not request. An error for one of those is final: tell the operator Arc cannot change it, and do not reconnect.
 
 ## Attachments
 

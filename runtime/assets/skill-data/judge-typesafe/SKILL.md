@@ -1,6 +1,6 @@
 ---
 name: judge-typesafe
-description: "TypeSafe as a decision model provider: access, connecting a key from chat or from Admin, what leaves the customer's Player One, price, limits, and pinning a Jev version."
+description: "TypeSafe as a decision model provider: access, connecting a key from chat or from Admin, what leaves the customer's Arc, price, limits, and pinning a Jev version."
 parent: judge-router
 tier: deferred
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # TypeSafe
 
-TypeSafe makes Jev, a decision model: it answers typed questions with probabilities and generates no text. In Player One it is a provider with no chat models. It never appears in the chat model picker, it cannot be routed to, and its one job is to answer `decide`.
+TypeSafe makes Jev, a decision model: it answers typed questions with probabilities and generates no text. In Arc it is a provider with no chat models. It never appears in the chat model picker, it cannot be routed to, and its one job is to answer `decide`.
 
 ## Access
 
@@ -19,14 +19,14 @@ Anyone can create a TypeSafe account, with Google or an email code, at `https://
 
 ## Connecting
 
-Either route ends in the same place, and both refuse a bad key on the spot: Player One checks the key with TypeSafe before it saves it, so "connected" means the key works.
+Either route ends in the same place, and both refuse a bad key on the spot: Arc checks the key with TypeSafe before it saves it, so "connected" means the key works.
 
 - **The customer does it**: Admin > Accounts > Add provider > More providers (API key) > TypeSafe. Keys are created at `https://console.typesafe.ai/keys`.
 - **You do it in chat**: collect the key with a `secret` field with `persist` in a `form` card, then `providers` `connect` with provider `typesafe` and the returned vault reference. Load `models-providers` first: it carries the data-terms confirmation every provider connect needs, and the rule that only a clear yes counts.
 
 Once connected, `providers_info` lists `typesafe` and `decide` answers. There is nothing else to configure.
 
-## What leaves the customer's Player One
+## What leaves the customer's Arc
 
 Every `decide` call sends its `state` and its questions to TypeSafe, under the customer's own account and TypeSafe's own terms, not Player One's. For inbox triage that is the content of their mail. Say this plainly when you propose a recipe, and send only the fields the questions need. The customer checks TypeSafe's terms for retention and training; do not state them as fact.
 

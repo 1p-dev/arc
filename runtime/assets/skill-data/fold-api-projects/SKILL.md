@@ -16,7 +16,7 @@ For every protected example below, prefix `curl` with `player-one-vault` and rep
 
 A Fold project is a unit of indexed content: a local folder, or a GitHub/GitLab repo. Each carries a `provider` (`local`|`github`|`gitlab`), a `root_path`, and a stable `slug`. Most work needs only the slug, which you find by listing.
 
-> Attaching or detaching Fold from an **Player One workspace** is different from creating a raw project. It also updates Player One's binding record. Use the `fold-tools` skill for that.
+> Attaching or detaching Fold from an **Arc workspace** is different from creating a raw project. It also updates Arc's binding record. Use the `fold-tools` skill for that.
 
 ## Find the project
 
@@ -30,7 +30,7 @@ For the project record:
 - `GET /projects/$PROJECT/stats` -- counts such as memories and files, plus `files_skipped` and `skipped_by_reason` (files seen but deliberately not indexed, e.g. too small; fold 0.5.50+).
 - `GET /projects/$PROJECT/branches` -- branches Fold knows about (remote projects).
 
-For current health, token usage, pause state or indexing controls, use the `fold-api-runtime` skill. On Player One, prefer the `fold_status` tool and the `fold_indexing` tool.
+For current health, token usage, pause state or indexing controls, use the `fold-api-runtime` skill. On Arc, prefer the `fold_status` tool and the `fold_indexing` tool.
 
 ## Remove a genuinely orphaned project
 
@@ -38,9 +38,9 @@ A Fold heal warning is only a candidate: it checks Workspace and Memory Space bi
 
 When the operator asks for orphan clean-up:
 
-1. Resolve the exact Fold UUID, then inspect current Workspace, Memory Space and standalone-source bindings. Load the `fold-tools` skill and the `context-sources` skill for the Player One side. If any registry read fails, stop rather than treating an unknown owner as absent. If a Workspace owns the project, use the `fold.detach` runtime method so the Fold project and Player One binding are cleared together; use the supported owner path for any other live binding.
+1. Resolve the exact Fold UUID, then inspect current Workspace, Memory Space and standalone-source bindings. Load the `fold-tools` skill and the `context-sources` skill for the Arc side. If any registry read fails, stop rather than treating an unknown owner as absent. If a Workspace owns the project, use the `fold.detach` runtime method so the Fold project and Arc binding are cleared together; use the supported owner path for any other live binding.
 2. Read each candidate's project record, stats, health and active jobs. Present the exact project, root, indexed-content count and anything which may contain unique knowledge.
-3. Get explicit confirmation naming the exact UUIDs to delete. If the project is still an intentional custom source, it is not an orphan; remove that Player One registration separately only when the operator asks.
+3. Get explicit confirmation naming the exact UUIDs to delete. If the project is still an intentional custom source, it is not an orphan; remove that Arc registration separately only when the operator asks.
 4. Delete confirmed candidates one at a time, then verify `GET /projects/$PROJECT` returns `404`:
 
 ```bash
@@ -52,7 +52,7 @@ Never bulk-delete by name, slug pattern, root path or a heal warning. Fold delet
 
 ## Refresh the index
 
-On Player One, use the `fold_indexing` tool. Its `index` action is the ordinary **Index changes** operation: Fold walks the project but skips unchanged files by content hash and index-format version. It processes new, changed or format-outdated files and removes memories for files which no longer exist.
+On Arc, use the `fold_indexing` tool. Its `index` action is the ordinary **Index changes** operation: Fold walks the project but skips unchanged files by content hash and index-format version. It processes new, changed or format-outdated files and removes memories for files which no longer exist.
 
 The `fold_indexing` tool's `full_reindex` action is the expensive exception. It re-summarises every file, so token use scales with the indexed size. The tool reads the scale first and requires `confirm_full_reindex: true` after the operator has seen the warning. It also verifies the effective job mode because Fold may deduplicate a request onto an already-running incremental job.
 
@@ -64,7 +64,7 @@ Direct Fold calls enqueue work and return a job reference:
 - `POST /projects/$PROJECT/sync-commits` refreshes git-history memories.
 - `POST /projects/$PROJECT/notify-changes` reports specific local file changes.
 
-Do not loop indexing calls to repair an empty search. Check the `fold-api-troubleshooting` skill first. For a Player One Memory Space, the `memory_system_rebuild_fold` tool already applies the full-mode verification.
+Do not loop indexing calls to repair an empty search. Check the `fold-api-troubleshooting` skill first. For an Arc Memory Space, the `memory_system_rebuild_fold` tool already applies the full-mode verification.
 
 ## Move a project (relocate -- no re-index)
 
@@ -83,7 +83,7 @@ Default is a **metadata-only** swap: memories are keyed by `slug + relative path
 - **Local provider only.** Remote (github/gitlab) projects own their clone dir -- move them by changing the remote, not here.
 - The `project_relocate` tool (`{ project, new_root_path, reindex? }`) hits the same server path.
 
-For a Player One **memory system**, do not drive this raw. The `fold_relocate` tool relocates the project and updates the Player One registry and binding in one call; see the `fold-tools` skill.
+For an Arc **memory system**, do not drive this raw. The `fold_relocate` tool relocates the project and updates the Arc registry and binding in one call; see the `fold-tools` skill.
 
 ## Watch the job finish
 

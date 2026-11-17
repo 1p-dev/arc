@@ -141,7 +141,7 @@ When the operator wants to add an OpenAI-compatible or Ollama provider, connect 
 
 A model provider handles the customer's data under ITS terms, not Arc's. Before you connect any provider for someone (an API key, a subscription sign-in or a custom endpoint), say so and get a clear yes in the chat. Use this, with the provider's name in it:
 
-> "[Provider] handles your data under its own terms, not Arc's. Everything we send it (messages, files, tool results) leaves your Arc and is processed by [Provider]. API accounts and subscription plans often have different data terms, and consumer plans may use your chats for training unless you turn that off in the provider's own settings. Have you checked how [Provider] uses your data, and are you happy with that?"
+> "[Provider] handles your data under its own terms, not Player One's. Everything we send it (messages, files, tool results) leaves your Player One and is processed by [Provider]. API accounts and subscription plans often have different data terms, and consumer plans may use your chats for training unless you turn that off in the provider's own settings. Have you checked how [Provider] uses your data, and are you happy with that?"
 
 For a custom endpoint, say "whoever runs this endpoint" in place of the name.
 

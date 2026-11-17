@@ -1,6 +1,6 @@
 ---
 name: document-design
-description: "Shared visual-design contract for customer-facing PDFs and presentations. Load when choosing or applying layout, typography, colour, imagery, charts, density, hierarchy, or a supplied brand/template. It is deliberately style-neutral: customer references win and Player One has no default document aesthetic."
+description: "Shared visual-design contract for customer-facing PDFs and presentations. Load when choosing or applying layout, typography, colour, imagery, charts, density, hierarchy, or a supplied brand/template. It is deliberately style-neutral: customer references win and Arc has no default document aesthetic."
 parent: presentations
 tier: deferred
 tags: [document-design, presentation-design, pdf-design, typography, layout, brand, template]
@@ -19,7 +19,7 @@ disable-model-invocation: true
 3. Audience, purpose, medium, and content.
 4. A deliberate design direction created for this document.
 
-Player One branding and Player One UI styling are not defaults. Treat either as an optional customer-selected reference only.
+Arc branding and Arc UI styling are not defaults. Treat either as an optional customer-selected reference only.
 
 ## Establish the system before laying out pages
 

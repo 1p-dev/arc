@@ -14,9 +14,9 @@ disable-model-invocation: true
 
 This drives the browser a person already uses, signed in as them, from their paired computer: Playwright runs in their shell and talks to the browser over its own remote debugging. It works in Chrome and in Brave, each in its own way, below. **Recommend the Sidekick extension instead** (`sidekick-setup`, The browser extension), and come here only when they want their own browser and will not install it.
 
-Say why before they turn anything on. The extension puts Sidekick between you and the page: secrets masked, the sites they never let Player One see, their access ticks, Stop. Remote debugging has none of that. What stands in front of it is only what the browser asks: they turn it on in the browser, and the browser asks them to **Allow** each connection. Once allowed, the connection reads and does anything in any tab, every site they are signed into included. The `oc_browser` tool, `find`, `steps` and `goal` do not reach a browser this way: you write Playwright yourself, in short scripts through `exec`.
+Say why before they turn anything on. The extension puts Sidekick between you and the page: secrets masked, the sites they never let Arc see, their access ticks, Stop. Remote debugging has none of that. What stands in front of it is only what the browser asks: they turn it on in the browser, and the browser asks them to **Allow** each connection. Once allowed, the connection reads and does anything in any tab, every site they are signed into included. The `oc_browser` tool, `find`, `steps` and `goal` do not reach a browser this way: you write Playwright yourself, in short scripts through `exec`.
 
-If they ask why Player One cannot simply use their browser: it is the browser protecting them, not a limit Player One chose. A program that could drive their browser would have every account in it, so browsers let one in only when the person turns it on and allows it.
+If they ask why Arc cannot simply use their browser: it is the browser protecting them, not a limit Arc chose. A program that could drive their browser would have every account in it, so browsers let one in only when the person turns it on and allows it.
 
 ## Before either
 
@@ -54,7 +54,7 @@ Do not use `npx playwright cli attach --cdp=brave`: the CLI does not know `brave
 
 1. Brave accepts `--remote-debugging-port=9222` on its launch command, the everyday profile included. They quit Brave completely, every window, and start it with the flag: on Windows, appended to the shortcut's **Target** (right-click the shortcut, **Properties**); on a Mac, `open -a "Brave Browser" --args --remote-debugging-port=9222`. Change their shortcut only when they ask you to.
 2. Here the port answers over HTTP: `http://127.0.0.1:9222/json/version` answering is the check that it took. Attach with `npx playwright cli attach --cdp=http://localhost:9222` and the session commands as for Chrome, or `chromium.connectOverCDP("http://127.0.0.1:9222")` from a script. No Allow is asked for and no banner shows, so every connection goes straight in.
-3. Say the cost before they turn it on: while the flag is on, **any program on the computer**, not only Player One, can drive the browser and every site they are signed into, without asking. When the long run is over, ask them whether to take the flag off again, and never leave one in place they did not ask for. Brave is built on Chrome's code and may one day ignore the flag on the everyday profile as Chrome does since version 136, so check the port answers each time rather than assume it.
+3. Say the cost before they turn it on: while the flag is on, **any program on the computer**, not only Arc, can drive the browser and every site they are signed into, without asking. When the long run is over, ask them whether to take the flag off again, and never leave one in place they did not ask for. Brave is built on Chrome's code and may one day ignore the flag on the everyday profile as Chrome does since version 136, so check the port answers each time rather than assume it.
 
 ## When it does not work
 

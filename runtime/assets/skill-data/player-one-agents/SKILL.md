@@ -1,6 +1,6 @@
 ---
 name: player-one-agents
-description: "Player One's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
+description: "Arc's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
 metadata:
   player-one:
     emoji: "🤖"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Agents
 
-Player One runs named agents. Trusted internal agents can form teams and work through the coordinator. Sandboxed customer-facing agents are standalone and receive users through their own chats or connected channels. Each agent has a role, a workspace and a deliberately bounded tool surface.
+Arc runs named agents. Trusted internal agents can form teams and work through the coordinator. Sandboxed customer-facing agents are standalone and receive users through their own chats or connected channels. Each agent has a role, a workspace and a deliberately bounded tool surface.
 
 ## The default team
 

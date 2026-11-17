@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 How flow runs receive inbound HTTP from external services.
 
-This is a different concept from the `webhooks` skill (which covers Player One's persistent agent-action hooks at `/hooks/<name>`). Flow webhooks live at `/webhooks/{name}`, are **per-run and one-shot**, and are minted from inside an artifact rather than configured by the operator. Use this skill when a flow needs an external system to call back into it.
+This is a different concept from the `webhooks` skill (which covers Arc's persistent agent-action hooks at `/hooks/<name>`). Flow webhooks live at `/webhooks/{name}`, are **per-run and one-shot**, and are minted from inside an artifact rather than configured by the operator. Use this skill when a flow needs an external system to call back into it.
 
 ## Mental model
 

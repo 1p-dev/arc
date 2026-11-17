@@ -16,7 +16,7 @@ tier: deferred
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
 
-> **Not reachable through the Player One connection.** The installed `gws` (0.22) has no `vault` service, so these commands fail with "Unknown service". Tell the operator; the Google Admin console can make the change. If they want Player One to make it, follow "Admin APIs the connection cannot reach" at the end of `gws-admin`, with their agreement.
+> **Not reachable through the Arc connection.** The installed `gws` (0.22) has no `vault` service, so these commands fail with "Unknown service". Tell the operator; the Google Admin console can make the change. If they want Arc to make it, follow "Admin APIs the connection cannot reach" at the end of `gws-admin`, with their agreement.
 
 ```bash
 gws vault <resource> <method> [flags]

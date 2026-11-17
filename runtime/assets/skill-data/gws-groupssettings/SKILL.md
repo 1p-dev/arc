@@ -16,7 +16,7 @@ tier: deferred
 
 > **PREREQUISITE:** Read `../gws-shared/SKILL.md` for auth, global flags, and security rules. If missing, run `gws generate-skills` to create it.
 
-> **Not reachable through the Player One connection.** The installed `gws` (0.22) has no `groupssettings` service in any spelling, so the commands below fail with "Unknown service". Group membership, names, descriptions and aliases are Directory calls and do work through the connection (`gws-admin`). For the settings themselves (who can join, post to and view a group), follow "Admin APIs the connection cannot reach" at the end of `gws-admin`, with the operator's agreement.
+> **Not reachable through the Arc connection.** The installed `gws` (0.22) has no `groupssettings` service in any spelling, so the commands below fail with "Unknown service". Group membership, names, descriptions and aliases are Directory calls and do work through the connection (`gws-admin`). For the settings themselves (who can join, post to and view a group), follow "Admin APIs the connection cannot reach" at the end of `gws-admin`, with the operator's agreement.
 
 ```bash
 gws groupssettings <resource> <method> [flags]

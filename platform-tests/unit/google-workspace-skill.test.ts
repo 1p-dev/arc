@@ -182,8 +182,8 @@ describe("Google Workspace skill contract", () => {
     expect(router).toContain("only when the connected account has a Google Workspace admin role");
     expect(router).toContain("apiid=admin.googleapis.com");
     expect(router).toContain("consent expansion cannot fix that");
-    expect(admin).toContain("**Optional on Player One.**");
-    expect(reports).toContain("**Optional on Player One.**");
+    expect(admin).toContain("**Optional on Arc.**");
+    expect(reports).toContain("**Optional on Arc.**");
     // gws 0.22 has no `admin` service (seen live on mai, 2026-10-21).
     expect(router).toContain("gws admin-reports:directory_v1 users list");
     expect(router).not.toContain("`gws admin users list");
@@ -198,7 +198,7 @@ describe("Google Workspace skill contract", () => {
     expect(admin).toContain("access_not_configured");
     expect(admin).toContain("lives outside Vault");
     for (const skill of [groupsSettings, ...unreachable]) {
-      expect(skill).toContain("**Not reachable through the Player One connection.**");
+      expect(skill).toContain("**Not reachable through the Arc connection.**");
       expect(skill).toContain("Admin APIs the connection cannot reach");
     }
   });

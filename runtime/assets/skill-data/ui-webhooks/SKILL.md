@@ -25,11 +25,11 @@ One section per kind the instance has, in this order, each saying what a post to
 | **Messages** | `notify` | becomes a message delivered straight to a chat or channel, with no agent turn |
 | **Flow triggers** | a flow's `## Trigger` | starts a new run of the flow; the flow owns it |
 | **One-shot** | made by a running flow | answers one wait; it stops after one post or when it expires |
-| **Internal** | registered by another part of Player One (a consumer) | that part decides how long it lives |
+| **Internal** | registered by another part of Arc (a consumer) | that part decides how long it lives |
 
 ## A row
 
-The webhook's name; **Off** when it is switched off; how it checks a caller: **Signed** (each post carries a signature, the header in its tooltip), **Token** (a token in a header) or **Secret address** (anyone with the address can post, so it must stay private). Then its address with **Copy** and **Open** (a new tab; a GET only answers with a hint), its owner (the flow, the run, the agent or the part of Player One), how many times it has fired and when last, when it was made, when a one-shot expires (highlighted in its last minute), and **Last error** in red when the last delivery failed.
+The webhook's name; **Off** when it is switched off; how it checks a caller: **Signed** (each post carries a signature, the header in its tooltip), **Token** (a token in a header) or **Secret address** (anyone with the address can post, so it must stay private). Then its address with **Copy** and **Open** (a new tab; a GET only answers with a hint), its owner (the flow, the run, the agent or the part of Arc), how many times it has fired and when last, when it was made, when a one-shot expires (highlighted in its last minute), and **Last error** in red when the last delivery failed.
 
 On the right:
 

@@ -16,7 +16,7 @@ For every protected example below, prefix `curl` with `player-one-vault` and rep
 
 The winning pattern is **search to find files, then read the files**. Search gives you summaries and paths; the answer lives in the source you then fetch. Don't try to reason off summaries alone.
 
-> On Player One, `context_search` already covers semantic Fold search alongside memory, full-text and the catalogues, ranked against your brief. Use the HTTP endpoints here when you want full control of the query, score and source, or to read an exact file slice by path.
+> On Arc, `context_search` already covers semantic Fold search alongside memory, full-text and the catalogues, ranked against your brief. Use the HTTP endpoints here when you want full control of the query, score and source, or to read an exact file slice by path.
 
 ## Semantic search
 

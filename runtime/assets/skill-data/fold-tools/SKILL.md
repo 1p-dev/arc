@@ -1,7 +1,7 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Player One's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Player One and the raw Fold API."
+description: "Arc's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Arc and the raw Fold API."
 metadata:
   player-one:
     emoji: "🔧"
@@ -10,11 +10,11 @@ tags: [fold, player-one, runtime, workspace, attach, detach, tools]
 disable-model-invocation: true
 ---
 
-# Fold on Player One: tools, gateway methods, and workspace state
+# Fold on Arc: tools, gateway methods, and workspace state
 
-The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Player One-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the runtime keeps that the raw API knows nothing about.
+The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Arc-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the runtime keeps that the raw API knows nothing about.
 
-## The three ways Fold gets reached on Player One
+## The three ways Fold gets reached on Arc
 
 | Caller | Path | Use it for |
 |---|---|---|
@@ -23,7 +23,7 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Pla
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Player One `runtime_id` and never expose credentials or endpoints. Agents have no tool that attaches or detaches a workspace. Indexing a workspace is the operator's choice: they press **Index this workspace** on the workspace's Knowledge tab (`/workspaces/<id>?tab=knowledge`), which calls `fold.attach` and keeps Player One's binding state in sync. When the operator wants a workspace searchable, send them there; durable knowledge an agent keeps belongs in a Memory Space instead. Detaching has no button: it deletes the index, so it is done with `fold.detach` only on the operator's explicit request.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Arc `runtime_id` and never expose credentials or endpoints. Agents have no tool that attaches or detaches a workspace. Indexing a workspace is the operator's choice: they press **Index this workspace** on the workspace's Knowledge tab (`/workspaces/<id>?tab=knowledge`), which calls `fold.attach` and keeps Arc's binding state in sync. When the operator wants a workspace searchable, send them there; durable knowledge an agent keeps belongs in a Memory Space instead. Detaching has no button: it deletes the index, so it is done with `fold.detach` only on the operator's explicit request.
 
 ## Workspace attachment state (the part the raw API can't see)
 
@@ -87,7 +87,7 @@ These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper
 | `fold.reindex` | workspaceId, force? | Queue indexing. Default is **Index changes** and skips unchanged files. `force: true` is a full re-index and must follow an indexed-scale token warning. Async, returns a job id. |
 | `fold.sync` | workspaceId | Pull new commits for a remote workspace and index the diff. |
 | `fold.status` | -- | Whether Fold is configured and reachable. |
-| `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Player One associations. |
+| `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Arc associations. |
 | `fold.runtime.health` | runtime_ids? | Sanitised health, counts, skipped-file counts by reason, pause phase and current job token amount. |
 | `fold.runtime.usage` | runtime_ids?, range?, from?, until? | Per-item and aggregate persisted usage. |
 | `fold.runtime.pause` | runtime_ids? or all, until?, operation_id? | Durable one-item or bulk pause with itemised results. |

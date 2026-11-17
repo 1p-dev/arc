@@ -40,13 +40,13 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Player One**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Player One version, the size once restored, encrypted or not, whether it is the whole instance). For the whole instance, when nothing blocks the pull (a fresh instance), it also lists which of this instance's built-in items the restore will replace with the backup's (its built-in agents with their settings and files, the core Memory Spaces, the contacts in the Main list, the Default and Memory systems Workspaces), and that Engram stays as it is; while a check blocks, the screen shows the blockers instead. The review after the pull lists them again, narrowed to what the backup holds. **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+Restore tab (`/admin/backups/restore`), **Pull from another Player One**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Arc version, the size once restored, encrypted or not, whether it is the whole instance). For the whole instance, when nothing blocks the pull (a fresh instance), it also lists which of this instance's built-in items the restore will replace with the backup's (its built-in agents with their settings and files, the core Memory Spaces, the contacts in the Main list, the Default and Memory systems Workspaces), and that Engram stays as it is; while a check blocks, the screen shows the blockers instead. The review after the pull lists them again, narrowed to what the backup holds. **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
 
-- `too_new`: the backup is from a newer Player One; update this instance first.
+- `too_new`: the backup is from a newer Arc; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
 - `not_fresh`: a full restore needs a new, empty instance; a new instance, or **Import chosen items**.
 - `passphrase_required`: the backup is encrypted and the passphrase has not been entered yet.
-- `check_failed`: a check could not run at all (`detail.check` says which: `space`, `fresh` or `passphrase`, and `detail.message` why), so Player One cannot say the restore is safe; try again in a moment, and if it persists, restart Player One and pull again. Until the checks have answered, the screen says it is checking and **Start pulling** stays off; Player One refuses to start a pull whose checks failed or did not run.
+- `check_failed`: a check could not run at all (`detail.check` says which: `space`, `fresh` or `passphrase`, and `detail.message` why), so Arc cannot say the restore is safe; try again in a moment, and if it persists, restart Arc and pull again. Until the checks have answered, the screen says it is checking and **Start pulling** stays off; Arc refuses to start a pull whose checks failed or did not run.
 
 Once started, the parts arrive and the page can be closed. **Cancel** ends the pull; a pull that stopped cannot be picked up again, so paste a new code.
 
@@ -76,7 +76,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | `unreachable` | This instance cannot reach the old one | Check the old instance is running and opens in a browser from outside its own network; the pull keeps retrying. If it never gets through, download the backup there and restore from files |
 | `no_public_address` | The old instance has no public HTTPS address | Download the backup there and restore from files |
 | `part_too_large` | One part is larger than a move can carry, usually because of one very large workspace file; the detail names the part and its size | Download the backup there and restore from files |
-| `too_new` | The backup comes from a newer Player One than this instance | Update this instance first (a hosted one: the provider), then pull with a new code |
+| `too_new` | The backup comes from a newer Arc than this instance | Update this instance first (a hosted one: the provider), then pull with a new code |
 
 A pasted string that cannot be read as a code is refused before anything is sent: `not_a_move_code` (it does not start `player-one-move-1.`), `too_long`, `malformed` (cut short or altered while copying), `insecure_origin` (the address inside is not HTTPS), `bad_export_id`, `bad_peer_id` or `bad_secret`. To the operator they all mean one thing: copy the whole code again with the copy button, or ask for a new one.
 

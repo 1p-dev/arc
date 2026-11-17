@@ -70,4 +70,4 @@ Don't re-save what Fold already indexes from the source: the code structure, wha
 
 If this project indexes a real repo, committed files get indexed automatically. Your agent memories are additive on top, they don't replace file indexing, and you don't need to write a memory for something that's already in a tracked file. Reserve writes for the genuinely non-obvious.
 
-> Player One's own per-agent memory (Engram / the Search-Work-Save loop) is a separate system from writing into a Fold *project*. Use Fold writes when you specifically want a note to live alongside an indexed codebase that `context_search` and other agents can retrieve. See `player-one-memory-search` for the agent's own memory.
+> Arc's own per-agent memory (Engram / the Search-Work-Save loop) is a separate system from writing into a Fold *project*. Use Fold writes when you specifically want a note to live alongside an indexed codebase that `context_search` and other agents can retrieve. See `player-one-memory-search` for the agent's own memory.

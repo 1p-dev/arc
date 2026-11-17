@@ -1,6 +1,6 @@
 ---
 name: player-one-voice
-description: "Voice chat on Player One: what the voice experience feels like, how to start a voice session, and how it composes with chat, flows, and memory."
+description: "Voice chat on Arc: what the voice experience feels like, how to start a voice session, and how it composes with chat, flows, and memory."
 metadata:
   player-one:
     emoji: "🎙️"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Voice chat
 
-Every agent on Player One can be spoken to. The voice experience is not a separate product — it's the same agent, same skills, same memory, same tools, reached through a real-time voice channel.
+Every agent on Arc can be spoken to. The voice experience is not a separate product — it's the same agent, same skills, same memory, same tools, reached through a real-time voice channel.
 
 ## What the operator experiences
 

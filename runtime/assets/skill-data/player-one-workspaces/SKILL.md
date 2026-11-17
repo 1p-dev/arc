@@ -83,7 +83,7 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 
 ## Tabs beside the chat
 
-In the web chat, the `panels` tool shows workspace content in tabs beside the conversation. Use it generously: it's what makes Player One feel collaborative rather than transactional. The `panels` skill has the whole contract (kinds, titles, reusing and closing tabs, what the person did with them); what follows is the workspace side.
+In the web chat, the `panels` tool shows workspace content in tabs beside the conversation. Use it generously: it's what makes Arc feel collaborative rather than transactional. The `panels` skill has the whole contract (kinds, titles, reusing and closing tabs, what the person did with them); what follows is the workspace side.
 
 - **A file** (`kind: "file"`, `workspaceId`, `path`): documents, Markdown, PDF, Office files, images, video, code. An HTML file opens with the CSS, JS and pictures it links beside it, and runs sandboxed: what its scripts fetch or import at run time, links between pages, storage, forms and framework routing need `hosting` and a url tab.
 - **A folder** (`kind: "folder"`, `workspaceId`, optional `path`): the workspace file browser, for the operator to look around in.
