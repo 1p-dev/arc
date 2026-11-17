@@ -35,10 +35,13 @@ beforeEach(() => {
 function fakeProcess(pid: number, environment: string): void {
   const base = path.join(emptyProc, String(pid));
   fs.mkdirSync(path.join(base, "fd"), { recursive: true });
-  fs.writeFileSync(path.join(base, "cmdline"), "sleep\0100");
+  fs.writeFileSync(path.join(base, "cmdline"), ["sleep", "100"].join("\0"));
   fs.writeFileSync(path.join(base, "environ"), environment);
   fs.writeFileSync(path.join(base, "maps"), "");
-  fs.writeFileSync(path.join(base, "stat"), `${pid} (sleep) S 0 ${pid} ${pid} 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 1 1 1\n`);
+  fs.writeFileSync(
+    path.join(base, "stat"),
+    `${pid} (sleep) S 0 ${pid} ${pid} 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 1 1 1\n`,
+  );
   fs.symlinkSync("/", path.join(base, "cwd"));
   fs.symlinkSync("/", path.join(base, "root"));
 }
