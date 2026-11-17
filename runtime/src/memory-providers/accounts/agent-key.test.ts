@@ -63,6 +63,11 @@ describe("the key an agent adds a memory account with", () => {
       item({ sourceType: "user-prompt", consumers: ["main"] }, 31 * 60_000),
     ],
     ["typed in another agent's form card", item({ sourceType: "user-prompt", consumers: ["helper"] })],
+    ["shared with another agent too", item({ sourceType: "user-prompt", consumers: ["main", "helper"] })],
+    [
+      "already linked to a model provider",
+      item({ sourceType: "user-prompt", consumers: ["main"], provider: "openai" }),
+    ],
     ["imported from the environment", item({ sourceType: "env-import", provider: "openai" })],
     ["with no provenance at all", item(undefined)],
     [

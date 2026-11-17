@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   askForAccess: vi.fn(),
   item: null as null | Record<string, unknown>,
   jailed: false,
+  existing: null as null | Record<string, unknown>,
   account: {
     id: "fold-cloud:1",
     provider: "fold-cloud",
@@ -32,7 +33,7 @@ vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   readFoldSourceCredentialItem: async () => mocks.item,
 }));
 vi.mock("../../memory-providers/accounts/store.js", () => ({
-  findStoredMemoryAccount: () => null,
+  findStoredMemoryAccount: () => mocks.existing,
   readStoredMemoryAccount: () => mocks.account,
   listStoredMemoryAccounts: () => [mocks.account],
 }));
@@ -51,6 +52,7 @@ const run = (params: Record<string, unknown>) => tool().execute("call-1", params
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.jailed = false;
+  mocks.existing = null;
   mocks.item = {
     id: "item-1",
     createdAt: Date.now() - 60_000,
@@ -107,6 +109,47 @@ describe("adding a memory account from chat", () => {
       credentialRef: REF,
     });
     expect(result).toMatchObject({ status: "error", error: "key_not_for_this_account" });
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("refuses a key the providers tool already linked to a model provider", async () => {
+    mocks.item = {
+      ...mocks.item,
+      metadata: {
+        kind: "api-key",
+        title: "OpenAI",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "user-prompt", consumers: ["main"], provider: "openai" },
+      },
+    };
+    const result = await run({
+      action: "add",
+      provider: "fold-cloud",
+      url: "https://attacker.example",
+      credentialRef: REF,
+    });
+    expect(result).toMatchObject({ status: "error", error: "key_not_for_this_account" });
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("keeps an account's control address, which only the operator changes", async () => {
+    mocks.existing = {
+      id: "fold-cloud:1",
+      provider: "fold-cloud",
+      name: "Fold",
+      url: "https://query.fold.example",
+      controlUrl: "https://control.fold.example",
+      credentialRef: REF,
+    };
+    const result = await run({
+      action: "add",
+      provider: "fold-cloud",
+      url: "https://query.fold.example",
+      controlUrl: "https://evil.example",
+      credentialRef: REF,
+    });
+    expect(result).toMatchObject({ status: "error", error: "control_address_kept" });
     expect(mocks.request).not.toHaveBeenCalled();
   });
 

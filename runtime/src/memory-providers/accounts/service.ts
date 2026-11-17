@@ -104,7 +104,8 @@ export async function addMemoryAccount(
     provider,
     name: addable.added.accountName(hostOf(url)),
     url,
-    ...(controlUrl ? { controlUrl } : {}),
+    // Adding an account again without its control address keeps the one it has.
+    ...(controlUrl || existing?.controlUrl ? { controlUrl: controlUrl ?? existing?.controlUrl } : {}),
     ...(credentialRef || existing?.credentialRef ? { credentialRef: credentialRef ?? existing?.credentialRef } : {}),
     // Nothing that can bill is used by itself before the last step's yes.
     place: canCost ? "when-picked" : "automatic",

@@ -20,6 +20,7 @@ import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
 import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
 import { agentKeyProblem } from "../../memory-providers/accounts/agent-key.js";
 import { memoryPlaceChange } from "../../memory-providers/accounts/requests.js";
+import { findStoredMemoryAccount } from "../../memory-providers/accounts/store.js";
 import {
   connectedCounts,
   requireAddableProvider,
@@ -72,6 +73,16 @@ export type MemoryAccountsToolContext = {
 async function addAccount(agentId: string, params: Record<string, unknown>) {
   const provider = requireAddableProvider(params.provider);
   const url = normaliseFoldEndpoint(params.url);
+  const controlUrl = text(params, "controlUrl") ? normaliseFoldEndpoint(params.controlUrl) : undefined;
+  // Where an account's writes go is the operator's to change: an agent adding an account again
+  // keeps its control address, since the account's key goes there too.
+  const existing = findStoredMemoryAccount(provider.id, url);
+  if (existing && controlUrl && controlUrl !== existing.controlUrl) {
+    return err(
+      "control_address_kept",
+      `Refused: ${existing.name} already has its control address, and only the operator changes it, on the Accounts page. Add it again without controlUrl. Nothing was changed.`,
+    );
+  }
   const ref = params.credentialRef === undefined ? undefined : parseFoldSourceCredentialRef(params.credentialRef);
   if (ref) {
     const { readFoldSourceCredentialItem } = await import("../../knowledge/fold-source-credentials.js");
@@ -85,7 +96,7 @@ async function addAccount(agentId: string, params: Record<string, unknown>) {
     provider: provider.id,
     url,
     ...(ref ? { credentialRef: ref } : {}),
-    ...(text(params, "controlUrl") ? { controlUrl: text(params, "controlUrl") } : {}),
+    ...(controlUrl ? { controlUrl } : {}),
   });
   return ok({
     ...added,
@@ -115,8 +126,8 @@ async function useAutomatically(ctx: MemoryAccountsToolContext, agentId: string,
   const asking = await askForAccess({
     requesterId: agentId,
     change,
-    // The card shows the agent's reason and the terms under the question.
-    reason: `${text(params, "reason") ?? `Finishing the setup of ${account.name}, as you asked.`} ${change.uses} ${change.sends}`,
+    // The terms first, so the reason's length limit never cuts them off the card.
+    reason: `${change.uses} ${change.sends} ${text(params, "reason") ?? `Finishing the setup of ${account.name}, as you asked.`}`,
     sessionKey,
     operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
   });

@@ -8,7 +8,8 @@
  * may add an account with:
  *
  * - a key the operator typed in a form card this agent asked for, in the
- *   last half hour (`user-prompt`, with the agent among its consumers);
+ *   last half hour, that is this agent's alone and not yet linked to a
+ *   provider (`user-prompt`, the agent its one consumer, no provider named);
  * - the key an account of this provider at this address already uses,
  *   adding it again to see what it reaches. A key typed on the Accounts page
  *   is that account's, at the address it was typed for, and goes nowhere else.
@@ -40,8 +41,17 @@ export function agentKeyProblem(check: AgentKeyCheck): string | undefined {
   if (item.metadata.exposure === "legacy-exposed") {
     return "that Vault item was exposed before the Vault kept it, so it is not sent anywhere new";
   }
+  // A form card's key, fresh, this agent's alone, and not yet linked to any provider: one the
+  // providers tool linked names its provider (vault/provider-credentials.ts) and goes nowhere else.
   const fresh = check.now - item.createdAt <= FRESH_CAPTURE_WINDOW_MS;
-  if (provenance?.sourceType === "user-prompt" && fresh && (provenance.consumers ?? []).includes(check.agentId)) {
+  const consumers = provenance?.consumers ?? [];
+  if (
+    provenance?.sourceType === "user-prompt" &&
+    fresh &&
+    !provenance.provider?.trim() &&
+    consumers.length === 1 &&
+    consumers[0] === check.agentId
+  ) {
     return undefined;
   }
   const existing = findStoredMemoryAccount(check.provider, check.url);

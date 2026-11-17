@@ -14,6 +14,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "forge_pack_open",
       "site_admin",
       "providers",
+      "memory_accounts",
       "channel_pairing",
       "channel_inbound",
       "oc_acpx_setup",
