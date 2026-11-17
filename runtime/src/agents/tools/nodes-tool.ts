@@ -152,6 +152,7 @@ const NODES_TOOL_ACTIONS = [
   "describe",
   "devices",
   "forget",
+  "rename",
   "pending",
   "approve",
   "reject",
@@ -1063,6 +1064,13 @@ const NodesToolSchema = Type.Object({
   timeoutMs: Type.Optional(Type.Number()),
   node: Type.Optional(Type.String()),
   requestId: Type.Optional(Type.String()),
+  // rename
+  name: Type.Optional(
+    Type.String({
+      description:
+        'rename: the device\'s new name. A name another paired device already shows is refused; "" gives it its own name back.',
+    }),
+  ),
   // notify
   title: Type.Optional(Type.String()),
   body: Type.Optional(Type.String()),
@@ -1319,7 +1327,7 @@ export function createNodesTool(options?: {
     name: "nodes",
     ownerOnly: true,
     description:
-      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
+      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
@@ -1328,7 +1336,7 @@ export function createNodesTool(options?: {
       "input_drag draws and drags between two points or elements, or along dragPath (2 to 500 points) for a curve or a shape: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
-      "devices lists the paired computers and forget removes one pairing.",
+      "devices lists the paired computers and forget removes one pairing. rename names a paired computer or browser (node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
@@ -1366,6 +1374,7 @@ export function createNodesTool(options?: {
           }
           case "devices":
           case "forget":
+          case "rename":
             return await runNodesDeviceAction(action, {
               gatewayOpts,
               params,

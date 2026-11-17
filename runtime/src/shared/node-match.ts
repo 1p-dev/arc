@@ -1,32 +1,36 @@
+import { deviceNameKey, resolveShownDeviceName } from "./device-name.js";
+
 export type NodeMatchCandidate = {
   nodeId: string;
   displayName?: string;
+  /** The device's name on this instance, when it has one; it wins over `displayName` (`shared/device-name.ts`). */
+  label?: string;
   remoteIp?: string;
   connected?: boolean;
 };
 
-export function normalizeNodeKey(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .replace(/-+$/, "");
-}
-
 function listKnownNodes(nodes: NodeMatchCandidate[]): string {
   return nodes
-    .map((n) => n.displayName || n.remoteIp || n.nodeId)
+    .map((n) => resolveShownDeviceName(n) || n.remoteIp || n.nodeId)
     .filter(Boolean)
     .join(", ");
 }
 
-export function resolveNodeMatches(nodes: NodeMatchCandidate[], query: string): NodeMatchCandidate[] {
+/**
+ * The nodes a query names: by id, remote ip, id prefix, or the name every
+ * surface shows for it.
+ *
+ * The shown name and never the machine's own name behind a label: a second
+ * `Brave on Windows` is shown as `Brave on Windows (2)`, and the machine name
+ * it still reports would otherwise reach it under the first one's name.
+ */
+export function resolveNodeMatches<TNode extends NodeMatchCandidate>(nodes: TNode[], query: string): TNode[] {
   const q = query.trim();
   if (!q) {
     return [];
   }
 
-  const qNorm = normalizeNodeKey(q);
+  const qKey = deviceNameKey(q);
   return nodes.filter((n) => {
     if (n.nodeId === q) {
       return true;
@@ -34,8 +38,8 @@ export function resolveNodeMatches(nodes: NodeMatchCandidate[], query: string): 
     if (typeof n.remoteIp === "string" && n.remoteIp === q) {
       return true;
     }
-    const name = typeof n.displayName === "string" ? n.displayName : "";
-    if (name && normalizeNodeKey(name) === qNorm) {
+    const name = resolveShownDeviceName(n);
+    if (name && deviceNameKey(name) === qKey) {
       return true;
     }
     if (q.length >= 6 && n.nodeId.startsWith(q)) {
@@ -69,6 +73,6 @@ export function resolveNodeIdFromCandidates(nodes: NodeMatchCandidate[], query: 
   }
 
   throw new Error(
-    `ambiguous node: ${q} (matches: ${matches.map((n) => n.displayName || n.remoteIp || n.nodeId).join(", ")})`,
+    `ambiguous node: ${q} (matches: ${matches.map((n) => resolveShownDeviceName(n) || n.remoteIp || n.nodeId).join(", ")})`,
   );
 }

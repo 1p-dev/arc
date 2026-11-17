@@ -93,7 +93,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
+    "description": "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
     "label": null,
     "name": "oc_nodes",
     "parameters": null,

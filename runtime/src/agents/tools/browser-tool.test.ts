@@ -226,7 +226,6 @@ vi.mock("./common.js", async () => {
 
 import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
-import { detachSurface, refreshSurface, SIDEKICK_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
@@ -337,7 +336,7 @@ async function runSnapshotToolCall(params: {
   profile?: string;
 }) {
   const tool = createBrowserTool();
-  await tool.execute?.("call-1", { action: "snapshot", target: "host", ...params });
+  await tool.execute?.("call-1", { action: "snapshot", target: "host", profile: "player-one", ...params });
 }
 
 describe("browser tool managed profiles", () => {
@@ -380,37 +379,40 @@ describe("browser tool managed profiles", () => {
     expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
-  // A model reads this every turn, so what it says about a person's own browser
-  // has to be the truth and nothing longer: page work goes there by itself when
-  // they are working from it, it starts in the tab in front of them, and they
-  // may refuse. The two incantations it used to teach (`target="node"`, `relay`)
-  // are gone, and the description must not grow them back. Since 2026-09-20 it
-  // also has to say that a result names its browser, because an agent that
-  // cannot tell which browser it worked in will say the wrong one in good faith.
-  it("says a person's own browser is used when they are working from it, and asks for no incantation", () => {
+  // A model reads this every turn, so what it says about choosing a browser has
+  // to be the rule and nothing longer: name it on every page call, the standing
+  // line names the person's browser, and the refusal lists the rest
+  // (1p-dev/1p#101). What it used to teach -- that page work lands in the
+  // person's browser by itself, or auto-routes to a node -- must not come back.
+  it("tells a model to name the browser on every page call, and teaches no automatic choice", () => {
     const description = createBrowserTool().description;
 
-    expect(description).toContain("When the person is talking to you from their own browser");
-    expect(description).toContain("the tab in front of them");
-    expect(description).toContain("browser=<its name>");
+    expect(description).toContain("Name the browser on every call that touches a page or a tab");
+    expect(description).toContain("node=<name> for the person's own browser");
+    expect(description).toContain("[Sidekick in <name>: ...]");
+    expect(description).toContain("the refusal lists every browser you can name");
     expect(description).toContain("They are asked before it is touched, may refuse");
     expect(description).toContain("Load sidekick-use before working there");
 
-    expect(description).not.toContain("never auto-routed");
+    expect(description).not.toContain("on its own");
+    expect(description).not.toContain("auto-route");
+    expect(description).not.toContain("Omit profile");
     expect(description).not.toContain("relay=true");
-    // `target` keeps its own one-line parameter note; nothing in the browser's
-    // paragraph tells a model to type it.
-    expect(description).not.toContain('reach it with target="node"');
+    expect(description).not.toContain('target="node"');
+    expect(description, "a sandbox is offered only to an agent that has one").not.toContain('target="sandbox"');
+    expect(createBrowserTool({ sandboxBridgeUrl: "http://127.0.0.1:9999" }).description).toContain(
+      'target="sandbox" for your own sandbox browser',
+    );
   });
 
-  it("uses the current Project's default profile when profile is omitted", async () => {
+  it("uses the current Project's default profile for a status that names none", async () => {
     projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
     const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });
 
-    await tool.execute?.("call-1", { action: "snapshot", snapshotFormat: "ai" });
+    await tool.execute?.("call-1", { action: "status" });
 
     expect(projectStoreMocks.getSessionProjectId).toHaveBeenCalledWith("agent:main:aa:test");
-    expect(browserClientMocks.browserSnapshot).toHaveBeenCalledWith(
+    expect(browserClientMocks.browserStatus).toHaveBeenCalledWith(
       undefined,
       expect.objectContaining({ profile: "client-one" }),
     );
@@ -535,6 +537,7 @@ describe("browser tool snapshot maxChars", () => {
     const override = 2_000;
     await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "ai",
       maxChars: override,
@@ -562,6 +565,7 @@ describe("browser tool snapshot maxChars", () => {
 
     const result = await createBrowserTool().execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "ai",
     });
@@ -579,7 +583,11 @@ describe("browser tool snapshot maxChars", () => {
       browserRelaunched: notice,
     });
 
-    const result = await createBrowserTool().execute?.("call-1", { action: "start", target: "host" });
+    const result = await createBrowserTool().execute?.("call-1", {
+      action: "start",
+      profile: "player-one",
+      target: "host",
+    });
 
     expect(result?.details).toEqual(expect.objectContaining({ running: true, browserRelaunched: notice }));
   });
@@ -588,6 +596,7 @@ describe("browser tool snapshot maxChars", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "ai",
       maxChars: 0,
@@ -839,7 +848,7 @@ describe("browser tool snapshot maxChars", () => {
   it("leaves a profile name bound for a node as it was given, since a node keeps its own names", async () => {
     mockSingleBrowserProxyNode();
     const tool = createBrowserTool();
-    await tool.execute?.("call-1", { action: "status", target: "node", profile: "openclaw" });
+    await tool.execute?.("call-1", { action: "status", node: "Browser Node", profile: "openclaw" });
 
     const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
     const sent = calls
@@ -895,6 +904,7 @@ describe("browser tool snapshot maxChars", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "ai",
       refs: "aria",
@@ -913,6 +923,7 @@ describe("browser tool snapshot maxChars", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "aria",
       refs: "aria",
@@ -948,6 +959,7 @@ describe("browser tool snapshot maxChars", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       target: "host",
       snapshotFormat: "aria",
     });
@@ -1030,10 +1042,10 @@ describe("browser tool snapshot maxChars", () => {
     expect(Object.hasOwn(opts ?? {}, "maxChars")).toBe(false);
   });
 
-  it("routes to node proxy when target=node", async () => {
+  it("routes to the node proxy when the call names the node", async () => {
     mockSingleBrowserProxyNode();
     const tool = createBrowserTool();
-    await tool.execute?.("call-1", { action: "status", target: "node" });
+    await tool.execute?.("call-1", { action: "status", node: "Browser Node" });
 
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
       "node.invoke",
@@ -1067,7 +1079,7 @@ describe("browser tool snapshot maxChars", () => {
     mockSingleBrowserProxyNode();
     await createBrowserTool({ agentSessionKey: "agent:main:aa:chat-one" }).execute?.("call-1", {
       action: "status",
-      target: "node",
+      node: "Browser Node",
     });
     const sent = sentBrowserProxy();
     expect(sent.params.chat).toMatch(/^[0-9a-f]{16}$/);
@@ -1076,7 +1088,7 @@ describe("browser tool snapshot maxChars", () => {
 
   it("sends no chat for a call with no chat behind it", async () => {
     mockSingleBrowserProxyNode();
-    await createBrowserTool().execute?.("call-1", { action: "status", target: "node" });
+    await createBrowserTool().execute?.("call-1", { action: "status", node: "Browser Node" });
     const sent = sentBrowserProxy();
     expect(Object.hasOwn(sent.params, "chat")).toBe(false);
   });
@@ -1092,7 +1104,7 @@ describe("browser tool snapshot maxChars", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "dialog",
-      target: "node",
+      node: "Browser Node",
       accept: true,
     });
 
@@ -1107,7 +1119,7 @@ describe("browser tool snapshot maxChars", () => {
     );
   });
 
-  it("keeps sandbox bridge url when node proxy is available", async () => {
+  it("keeps a status that names nothing on the sandbox bridge when a node proxy is available", async () => {
     mockSingleBrowserProxyNode();
     const tool = createBrowserTool({ sandboxBridgeUrl: "http://127.0.0.1:9999" });
     await tool.execute?.("call-1", { action: "status" });
@@ -1140,12 +1152,12 @@ describe("browser tool url alias support", () => {
 
   it("accepts url alias for open", async () => {
     const tool = createBrowserTool();
-    await tool.execute?.("call-1", { action: "open", url: "https://example.com" });
+    await tool.execute?.("call-1", { action: "open", profile: "player-one", url: "https://example.com" });
 
     expect(browserClientMocks.browserOpenTab).toHaveBeenCalledWith(
       undefined,
       "https://example.com",
-      expect.objectContaining({ profile: undefined }),
+      expect.objectContaining({ profile: "player-one" }),
     );
   });
 
@@ -1156,13 +1168,13 @@ describe("browser tool url alias support", () => {
       url: "https://example.com",
     });
     const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
-    await tool.execute?.("call-1", { action: "open", url: "https://example.com" });
+    await tool.execute?.("call-1", { action: "open", profile: "player-one", url: "https://example.com" });
 
     expect(sessionTabRegistryMocks.trackSessionBrowserTab).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
       targetId: "tab-123",
       baseUrl: undefined,
-      profile: undefined,
+      profile: "player-one",
     });
   });
 
@@ -1170,6 +1182,7 @@ describe("browser tool url alias support", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "navigate",
+      profile: "player-one",
       url: "https://example.com",
       targetId: "tab-1",
     });
@@ -1179,7 +1192,7 @@ describe("browser tool url alias support", () => {
       expect.objectContaining({
         url: "https://example.com",
         targetId: "tab-1",
-        profile: undefined,
+        profile: "player-one",
       }),
     );
   });
@@ -1187,26 +1200,29 @@ describe("browser tool url alias support", () => {
   it("keeps targetUrl required error label when both params are missing", async () => {
     const tool = createBrowserTool();
 
-    await expect(tool.execute?.("call-1", { action: "open" })).rejects.toThrow("targetUrl required");
+    await expect(tool.execute?.("call-1", { action: "open", profile: "player-one" })).rejects.toThrow(
+      "targetUrl required",
+    );
   });
 
   it("untracks explicit tab close for tracked sessions", async () => {
     const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
     await tool.execute?.("call-1", {
       action: "close",
+      profile: "player-one",
       targetId: "tab-xyz",
     });
 
     expect(browserClientMocks.browserCloseTab).toHaveBeenCalledWith(
       undefined,
       "tab-xyz",
-      expect.objectContaining({ profile: undefined }),
+      expect.objectContaining({ profile: "player-one" }),
     );
     expect(sessionTabRegistryMocks.untrackSessionBrowserTab).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
       targetId: "tab-xyz",
       baseUrl: undefined,
-      profile: undefined,
+      profile: "player-one",
     });
   });
 });
@@ -1218,6 +1234,7 @@ describe("browser tool act compatibility", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "act",
+      profile: "player-one",
       kind: "type",
       ref: "f1e3",
       text: "Test Title",
@@ -1234,7 +1251,7 @@ describe("browser tool act compatibility", () => {
         targetId: "tab-1",
         timeoutMs: 5000,
       }),
-      expect.objectContaining({ profile: undefined }),
+      expect.objectContaining({ profile: "player-one" }),
     );
   });
 
@@ -1242,6 +1259,7 @@ describe("browser tool act compatibility", () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
       action: "act",
+      profile: "player-one",
       kind: "click",
       ref: "legacy-ref",
       request: {
@@ -1258,7 +1276,7 @@ describe("browser tool act compatibility", () => {
         key: "Enter",
         targetId: "tab-2",
       },
-      expect.objectContaining({ profile: undefined }),
+      expect.objectContaining({ profile: "player-one" }),
     );
   });
 });
@@ -1288,6 +1306,7 @@ describe("browser tool snapshot labels", () => {
 
     const result = await tool.execute?.("call-1", {
       action: "snapshot",
+      profile: "player-one",
       snapshotFormat: "ai",
       labels: true,
     });
@@ -1325,7 +1344,11 @@ describe("browser tool external content wrapping", () => {
     });
 
     const tool = createBrowserTool();
-    const result = await tool.execute?.("call-1", { action: "snapshot", snapshotFormat: "aria" });
+    const result = await tool.execute?.("call-1", {
+      action: "snapshot",
+      profile: "player-one",
+      snapshotFormat: "aria",
+    });
     expect(result?.content?.[0]).toMatchObject({
       type: "text",
       text: expect.stringContaining("<<<EXTERNAL_UNTRUSTED_CONTENT"),
@@ -1359,7 +1382,7 @@ describe("browser tool external content wrapping", () => {
     ]);
 
     const tool = createBrowserTool();
-    const result = await tool.execute?.("call-1", { action: "tabs" });
+    const result = await tool.execute?.("call-1", { action: "tabs", profile: "player-one" });
     expect(result?.content?.[0]).toMatchObject({
       type: "text",
       text: expect.stringContaining("<<<EXTERNAL_UNTRUSTED_CONTENT"),
@@ -1390,7 +1413,7 @@ describe("browser tool external content wrapping", () => {
     });
 
     const tool = createBrowserTool();
-    const result = await tool.execute?.("call-1", { action: "console" });
+    const result = await tool.execute?.("call-1", { action: "console", profile: "player-one" });
     expect(result?.content?.[0]).toMatchObject({
       type: "text",
       text: expect.stringContaining("<<<EXTERNAL_UNTRUSTED_CONTENT"),
@@ -1481,6 +1504,7 @@ describe("browser tool act stale target recovery", () => {
     const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
     const result = await tool.execute?.("call-1", {
       action: "claim",
+      profile: "player-one",
       targetId: "tab-xyz",
     });
 
@@ -1488,7 +1512,7 @@ describe("browser tool act stale target recovery", () => {
       sessionKey: "agent:main:main",
       targetId: "tab-xyz",
       baseUrl: undefined,
-      profile: undefined,
+      profile: "player-one",
     });
     expect(result?.details).toMatchObject({
       ok: true,
@@ -1503,7 +1527,9 @@ describe("browser tool act stale target recovery", () => {
     ]);
     const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
 
-    await expect(tool.execute?.("call-1", { action: "claim", targetId: "tab-gone" })).rejects.toThrow(
+    await expect(
+      tool.execute?.("call-1", { action: "claim", profile: "player-one", targetId: "tab-gone" }),
+    ).rejects.toThrow(
       /^tab not found: "tab-gone" is not an open tab in this profile\. Open tabs: tab-xyz https:\/\/example\.com\/\.$/,
     );
     expect(sessionTabRegistryMocks.claimTrackedTargetForSession).not.toHaveBeenCalled();
@@ -1512,7 +1538,9 @@ describe("browser tool act stale target recovery", () => {
   it("refuses to claim without a chat to hand the tab to", async () => {
     const tool = createBrowserTool();
 
-    await expect(tool.execute?.("call-1", { action: "claim", targetId: "tab-xyz" })).rejects.toThrow(/needs a chat/i);
+    await expect(
+      tool.execute?.("call-1", { action: "claim", profile: "player-one", targetId: "tab-xyz" }),
+    ).rejects.toThrow(/needs a chat/i);
   });
 });
 
@@ -1540,7 +1568,7 @@ const EXTENSION_NODE = {
   commands: ["browser.proxy"],
 };
 
-describe("browser tool node selection skips a person's own browser", () => {
+describe("a node is reached only by its name", () => {
   registerBrowserToolAfterEachReset();
 
   function withNodes(nodes: Array<Record<string, unknown>>, browserPolicy?: Record<string, unknown>) {
@@ -1551,261 +1579,265 @@ describe("browser tool node selection skips a person's own browser", () => {
     });
   }
 
-  it("does not choose the extension for an untargeted call", async () => {
-    withNodes([EXTENSION_NODE]);
+  it("lands a call that names no node on no node, whatever is connected", async () => {
+    withNodes([EXTENSION_NODE, HEADLESS_NODE]);
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "host" })).resolves.toBeNull();
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "sandbox" })).resolves.toBeNull();
   });
 
-  it("chooses the extension when the call asks for a node", async () => {
-    withNodes([EXTENSION_NODE]);
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).resolves.toEqual({
-      nodeId: "sidekick-browser-1",
-      label: "Brave on Windows",
-    });
-  });
-
-  it("chooses the extension when it is named", async () => {
-    withNodes([EXTENSION_NODE]);
+  it("reaches the person's own browser and a node-hosted one by name, and says which is which", async () => {
+    withNodes([EXTENSION_NODE, HEADLESS_NODE]);
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).resolves.toEqual({
       nodeId: "sidekick-browser-1",
       label: "Brave on Windows",
+      personal: true,
+    });
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "headless host" })).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Headless Host",
+      personal: false,
     });
   });
 
-  it("chooses the extension when the config names it", async () => {
+  // The configured default is not the caller naming a browser (1p-dev/1p#101).
+  it("does not let gateway.nodes.browser.node stand in for a name", async () => {
     withNodes([EXTENSION_NODE], { mode: "auto", node: "sidekick-browser-1" });
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
-      nodeId: "sidekick-browser-1",
-      label: "Brave on Windows",
-    });
-  });
-
-  it("still chooses a headless node host for an untargeted call, exactly as before", async () => {
-    withNodes([HEADLESS_NODE]);
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
-      nodeId: "node-host-1",
-      label: "Headless Host",
-    });
-  });
-
-  it("takes the headless host over the extension, with no ambiguity refusal", async () => {
-    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
-      nodeId: "node-host-1",
-      label: "Headless Host",
-    });
-    // `target="node"` reads the same way: asking for "a node" is not asking for
-    // the person's browser while something impersonal can serve the call.
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).resolves.toEqual({
-      nodeId: "node-host-1",
-      label: "Headless Host",
-    });
-  });
-
-  it("keeps the two-host refusal, and counts only the nodes it would have chosen", async () => {
-    withNodes([HEADLESS_NODE, { ...HEADLESS_NODE, nodeId: "node-host-2", displayName: "Other Host" }]);
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
-      "Multiple browser-capable nodes connected (2).",
-    );
     await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
-
-    // The same two hosts with an extension beside them: the extension is not in
-    // the count, so the refusal does not send anybody looking for a third node.
-    withNodes([HEADLESS_NODE, { ...HEADLESS_NODE, nodeId: "node-host-2", displayName: "Other Host" }, EXTENSION_NODE]);
     await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
-      "Multiple browser-capable nodes connected (2).",
+      'target="node" names no browser',
     );
   });
 
-  it("leaves mode=off alone", async () => {
+  // A second "Brave on Windows" is shown, and named, as "Brave on Windows (2)".
+  // The machine name it still reports must not reach it under the first one's
+  // name, even while the first is away.
+  it("reaches a numbered browser by its own name, and never under the first one's", async () => {
+    const first = { ...EXTENSION_NODE, connected: false, caps: [], commands: [] };
+    const second = { ...EXTENSION_NODE, nodeId: "sidekick-browser-2", label: "Brave on Windows (2)" };
+    withNodes([first, second]);
+
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows (2)" }),
+    ).resolves.toMatchObject({ nodeId: "sidekick-browser-2", label: "Brave on Windows (2)" });
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
+      '"Brave on Windows" is paired but not connected right now.',
+    );
+  });
+
+  it("says a named node is not a browser rather than sending it browser calls", async () => {
+    withNodes([{ nodeId: "pc-1", displayName: "Studio PC", connected: true, caps: ["screen"], commands: [] }]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Studio PC" })).rejects.toThrow(
+      '"Studio PC" is not a browser',
+    );
+  });
+
+  it("leaves mode=off alone: a named node is refused", async () => {
     withNodes([EXTENSION_NODE], { mode: "off" });
 
     await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
       "Node browser proxy is disabled",
     );
   });
 
-  it("decides from the capability, not from the browser's name", async () => {
-    // A headless host somebody called "Brave on Windows" is still a headless
-    // host: the name is a label and the capability is the fact.
-    withNodes([{ ...HEADLESS_NODE, displayName: "Brave on Windows" }]);
+  it("treats mode=manual as auto: only the name decides", async () => {
+    withNodes([HEADLESS_NODE], { mode: "manual" });
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
-      nodeId: "node-host-1",
-      label: "Brave on Windows",
-    });
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Headless Host" }),
+    ).resolves.toMatchObject({ nodeId: "node-host-1" });
   });
 });
 
 /**
- * The one exception to that rule: the chat the person is talking to us FROM.
- *
- * Nobody types `target="node"` for this. The signal is the chat's own surface
- * presence -- the extension's side panel reporting itself on the session it has
- * open -- and the tie to a node is exactly one connected browser, which is all
- * this runtime honestly holds (`browser/sidekick-browser-choice.ts`). The cases
- * that must NOT route are the point of the block, so they are named.
+ * A call that touches a page or a tab and names no browser is refused before
+ * anything runs, and the refusal lists every browser the caller could name, by
+ * the name each takes (1p-dev/1p#101). The automatic choice it replaces landed
+ * in the wrong browser on 2026-09-20, 2026-09-21 and 2026-11-16.
  */
-describe("a chat the person is talking to us from, in their own browser", () => {
+describe("a call that names no browser", () => {
   registerBrowserToolAfterEachReset();
 
-  // The presence registry is anchored on globalThis, so every case needs a
-  // session key nothing else in this run has used.
-  let presenceSeq = 0;
-  const chatKey = (shape = "agent:main:aa") => `${shape}:browser-choice-${(presenceSeq += 1)}`;
+  const PAGE_ACTIONS = [
+    "start",
+    "stop",
+    "tabs",
+    "open",
+    "focus",
+    "close",
+    "claim",
+    "snapshot",
+    "screenshot",
+    "navigate",
+    "console",
+    "pdf",
+    "upload",
+    "dialog",
+    "act",
+    "observe",
+    "start_login",
+  ] as const;
 
-  function panelOpenOn(sessionKey: string) {
-    refreshSurface(sessionKey, { surface: SIDEKICK_BROWSER_SURFACE, instanceId: "panel-1" });
-    return sessionKey;
-  }
-
-  function withNodes(nodes: Array<Record<string, unknown>>, browserPolicy?: Record<string, unknown>) {
-    nodesUtilsMocks.listNodes.mockResolvedValue(nodes);
-    configMocks.loadConfig.mockReturnValue({
-      browser: {},
-      ...(browserPolicy ? { gateway: { nodes: { browser: browserPolicy } } } : {}),
-    });
-  }
-
-  it("sends its page work to their browser with nothing named", async () => {
-    withNodes([EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "sidekick-browser-1",
-      label: "Brave on Windows",
-    });
-  });
-
-  it("takes their browser over a headless host", async () => {
-    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "sidekick-browser-1",
-      label: "Brave on Windows",
-    });
-  });
-
-  // Live on mai, 2026-09-21. The panel follows the person's tabs, so presence
-  // on a chat goes when they look at another tab. A run that began on X in the
-  // operator's Brave had its NEXT call land in the instance's managed browser,
-  // on a page nobody had open, and with a project default profile it fell
-  // there without a word.
-  it("goes on in their browser when the panel moves to another chat mid-run", async () => {
-    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
-    await browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey });
-
-    detachSurface(sessionKey, SIDEKICK_BROWSER_SURFACE, "panel-1");
-
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
-      nodeId: "sidekick-browser-1",
-      label: "Brave on Windows",
-    });
-  });
-
-  it("does not let a project's default profile pull that run into a managed browser", async () => {
-    withNodes([EXTENSION_NODE]);
-    projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
-    const sessionKey = panelOpenOn(chatKey());
-    const tool = createBrowserTool({ agentSessionKey: sessionKey });
-    const sentTo = () =>
-      (gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][])
-        .map((call) => call[2] as { command?: string; nodeId?: string } | undefined)
-        .filter((body) => body?.command === "browser.proxy")
-        .map((body) => body?.nodeId);
-
-    await tool.execute?.("call-1", { action: "status" });
-    detachSurface(sessionKey, SIDEKICK_BROWSER_SURFACE, "panel-1");
-    const second = await tool.execute?.("call-2", { action: "status" });
-
-    expect(sentTo()).toEqual(["sidekick-browser-1", "sidekick-browser-1"]);
+  function nothingRan() {
+    expect(browserClientMocks.browserSnapshot).not.toHaveBeenCalled();
     expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
-    // And it says so, because they may no longer be watching.
-    expect(JSON.stringify(second?.content)).toContain("no longer the one open");
+    expect(browserClientMocks.browserTabs).not.toHaveBeenCalled();
+    expect(browserClientMocks.browserOpenTab).not.toHaveBeenCalled();
+    expect(browserClientMocks.browserStart).not.toHaveBeenCalled();
+    expect(browserActionsMocks.browserAct).not.toHaveBeenCalled();
+    expect(browserActionsMocks.browserNavigate).not.toHaveBeenCalled();
+    expect(browserLoginMocks.startBrowserLogin).not.toHaveBeenCalled();
+    expect(browserLoginMocks.startBrowserObserve).not.toHaveBeenCalled();
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  }
+
+  async function refusal(call: Record<string, unknown>, opts?: Parameters<typeof createBrowserTool>[0]) {
+    const error = await Promise.resolve(createBrowserTool(opts).execute?.("call-1", call)).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error, `${JSON.stringify(call)} is refused`).toBeInstanceOf(Error);
+    expect((error as Error).name).toBe("PlatformRefusalError");
+    return (error as Error).message;
+  }
+
+  it.each(PAGE_ACTIONS)("refuses %s before anything runs, even with a Project default profile", async (action) => {
+    projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
+
+    const message = await refusal({ action, url: "https://example.test", targetId: "t1", kind: "click", ref: "e1" });
+
+    expect(message.startsWith(`${action} runs only in a browser the call names, and this call names none.`)).toBe(true);
+    nothingRan();
   });
 
-  it("keeps a scheduled job out: it runs in a session of its own", async () => {
-    withNodes([EXTENSION_NODE]);
-    panelOpenOn(chatKey());
-    // A cron run's agent session key is `agent:<id>:cron:<jobId>[:run:<runId>]`.
-    const job = chatKey("agent:main:cron:nightly");
+  it("lists every browser the caller could name, by the name each takes, the Project default first", async () => {
+    projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
+    projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValue([
+      { profileName: "client-one", isDefault: true },
+    ] as never);
+    setResolvedBrowserProfiles({ user: { driver: "existing-session", attachOnly: true } });
+    nodesUtilsMocks.listNodes.mockResolvedValue([
+      EXTENSION_NODE,
+      HEADLESS_NODE,
+      // Paired but away, so a call naming it could not reach it.
+      { ...EXTENSION_NODE, nodeId: "sidekick-browser-2", displayName: "Chrome on macOS", connected: false },
+    ]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: job })).resolves.toBeNull();
+    const message = await refusal({ action: "snapshot" }, { agentSessionKey: "agent:main:aa:test" });
+
+    expect(message).toBe(
+      [
+        "snapshot runs only in a browser the call names, and this call names none. Name one of these:",
+        '- node: "Brave on Windows" (the person\'s own browser, connected, Change things: page, act)',
+        '- node: "Headless Host" (a node-hosted browser, connected)',
+        '- profile: "client-one" (a managed browser on this instance, this Project\'s default)',
+        '- profile: "player-one" (a managed browser on this instance)',
+        '- profile: "user" (attaches to a browser already open on this instance\'s machine)',
+        "A paired browser is listed only while it is connected.",
+      ].join("\n"),
+    );
   });
 
-  it("keeps a sub-agent out: it runs under its own key, carrying no panel", async () => {
-    withNodes([EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
+  it("lists a sandboxed agent's own browser, and only its Project's profiles", async () => {
+    projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValue([{ profileName: "shared" }] as never);
+    setResolvedBrowserProfiles({ shared: {}, elsewhere: {} });
 
-    await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: `${sessionKey}:subagent:job-1-run-1` }),
-    ).resolves.toBeNull();
+    const message = await refusal(
+      { action: "tabs" },
+      { sandboxBridgeUrl: "http://127.0.0.1:9999", allowHostControl: false, agentSessionKey: "agent:main:aa:jail" },
+    );
+
+    expect(message).toContain('- target: "sandbox" (this agent\'s own sandbox browser)');
+    expect(message).toContain('- profile: "player-one"');
+    expect(message).toContain('- profile: "shared"');
+    expect(message).not.toContain("elsewhere");
   });
 
-  it("keeps another machine's chat out, and still serves it a headless host", async () => {
-    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
-    panelOpenOn(chatKey());
-    const elsewhere = chatKey();
-    refreshSurface(elsewhere, { surface: "webchat", instanceId: "tab-1" });
+  it("shows a turn that may not reach the operator's devices none of them", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: elsewhere })).resolves.toEqual({
-      nodeId: "node-host-1",
-      label: "Headless Host",
-    });
+    const message = await refusal(
+      { action: "snapshot" },
+      { operatorDeviceTurn: { sessionKey: "agent:main:aa:outside", origin: { origin: "remote", passedOn: false } } },
+    );
+
+    expect(message).not.toContain("Brave on Windows");
+    expect(message).not.toContain("A paired browser is listed");
+    expect(nodesUtilsMocks.listNodes).not.toHaveBeenCalled();
   });
 
-  it("will not guess whose browser it is when two are connected", async () => {
-    const otherBrowser = { ...EXTENSION_NODE, nodeId: "sidekick-browser-2", displayName: "Chrome on macOS" };
-    withNodes([EXTENSION_NODE, otherBrowser]);
-    const sessionKey = panelOpenOn(chatKey());
+  it("shows no node while node browsers are switched off", async () => {
+    withNodeBrowsersOff();
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
 
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
-    // Naming one still reaches it, exactly as it always did.
-    await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, requestedNode: "Chrome on macOS" }),
-    ).resolves.toEqual({ nodeId: "sidekick-browser-2", label: "Chrome on macOS" });
+    const message = await refusal({ action: "snapshot" });
+
+    expect(message).not.toContain("node:");
   });
 
-  it("leaves an explicit sandbox or host target exactly where it was", async () => {
-    withNodes([EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
+  it("offers only managed profiles where only they serve the action", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
 
-    await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, target: "host" }),
-    ).resolves.toBeNull();
-    await expect(
-      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, target: "sandbox" }),
-    ).resolves.toBeNull();
+    const message = await refusal(
+      { action: "start_login", startUrl: "https://example.test" },
+      {
+        sandboxBridgeUrl: "http://127.0.0.1:9999",
+      },
+    );
+
+    expect(message).toContain('- profile: "player-one"');
+    expect(message).not.toContain("node:");
+    expect(message).not.toContain("sandbox");
   });
 
-  it("obeys the operator's own switches: mode=off admits nothing, mode=manual auto-chooses nothing", async () => {
-    withNodes([EXTENSION_NODE], { mode: "off" });
-    const sessionKey = panelOpenOn(chatKey());
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
+  it('reads target="host" and target="node" as naming nothing', async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
 
-    withNodes([EXTENSION_NODE], { mode: "manual" });
-    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
+    await refusal({ action: "snapshot", target: "host" });
+    await refusal({ action: "snapshot", target: "node" });
+    // Even an inventory read is refused when it asks for a node and names none.
+    await refusal({ action: "status", target: "node" });
+    nothingRan();
   });
 
-  it("gives a sandboxed agent its own browser, as it did before", async () => {
-    withNodes([EXTENSION_NODE]);
-    const sessionKey = panelOpenOn(chatKey());
+  it("runs a call that names its browser, and an inventory read that names none", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE]);
+    const tool = createBrowserTool({ sandboxBridgeUrl: "http://127.0.0.1:9999" });
 
-    await expect(
-      browserToolTesting.resolveBrowserNodeTarget({
-        agentSessionKey: sessionKey,
-        sandboxBridgeUrl: "http://127.0.0.1:19222",
-      }),
-    ).resolves.toBeNull();
+    await tool.execute?.("call-1", { action: "snapshot", profile: "player-one" });
+    await tool.execute?.("call-2", { action: "snapshot", target: "sandbox" });
+    await tool.execute?.("call-3", { action: "status" });
+    await tool.execute?.("call-4", { action: "profiles" });
+
+    expect(browserClientMocks.browserSnapshot).toHaveBeenCalledTimes(2);
+    expect(browserClientMocks.browserStatus).toHaveBeenCalledTimes(1);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("ends a result from a node with the browser it ran in, the person's own or a node-hosted one", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const tool = createBrowserTool();
+    const said = (result: Awaited<ReturnType<NonNullable<typeof tool.execute>>> | undefined) =>
+      result?.content?.map((part) => ("text" in part ? part.text : "")).join("") ?? "";
+
+    const theirs = await tool.execute?.("call-1", { action: "status", node: "Brave on Windows" });
+    const hosted = await tool.execute?.("call-2", { action: "status", node: "Headless Host" });
+    const managed = await tool.execute?.("call-3", { action: "status", profile: "player-one" });
+
+    expect(said(theirs)).toContain("This ran in Brave on Windows, the person's own browser.");
+    expect(theirs?.details).toMatchObject({ browser: "Brave on Windows" });
+    expect(said(hosted)).toContain("This ran in Headless Host, a node-hosted browser.");
+    expect(said(managed)).not.toContain("This ran in");
   });
 });
+
+function withNodeBrowsersOff() {
+  configMocks.loadConfig.mockReturnValue({ browser: {}, gateway: { nodes: { browser: { mode: "off" } } } } as never);
+}

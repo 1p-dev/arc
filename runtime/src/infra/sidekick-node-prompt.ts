@@ -1,5 +1,5 @@
 import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalization.js";
-import { resolveShownDeviceName } from "../shared/device-name.js";
+import { DEVICE_LABEL_MAX_CHARS, resolveShownDeviceName } from "../shared/device-name.js";
 import {
   isSidekickBrowserSurfaceNode,
   SIDEKICK_ACCOUNT_CAP_PREFIX,
@@ -288,12 +288,13 @@ export function describeSidekickAccessFromCaps(caps: readonly string[] | undefin
  *
  * Anything that names a computer to the model reads it from here, so a mode
  * change notice and the standing line cannot disagree about what a computer is
- * called. The operator's label wins over the machine's own name
- * (`shared/device-name.ts`), which is what makes two `host.example.com`s tellable
- * apart in a prompt as well as in the Devices list.
+ * called. The label wins over the machine's own name (`shared/device-name.ts`),
+ * which is what makes two `host.example.com`s tellable apart in a prompt as well as
+ * in the Devices list, and a label is never cut short here, so the name the line
+ * shows is the name `node` resolves.
  */
 export function sidekickComputerName(node: SidekickPromptNode): string {
-  return oneLine(resolveShownDeviceName(node), 60) || node.nodeId;
+  return oneLine(resolveShownDeviceName(node), DEVICE_LABEL_MAX_CHARS) || node.nodeId;
 }
 
 /**

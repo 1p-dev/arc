@@ -455,26 +455,18 @@ export function readSidekickSurfaceFromCaps(caps: readonly string[] | undefined)
 /**
  * Is this node a person's own browser?
  *
- * The one question both browser-node resolvers ask before they choose a node
- * for an untargeted browser call: `agents/tools/browser-tool.ts` for the agent's
- * `browser` tool, and `gateway/server-methods/browser.ts` for `browser.request`
- * (which is what the CLI's browser commands call). The answer comes from the
- * capability alone, never from the display name or the platform, because the
- * extension reports `win32`/`darwin`/`linux` exactly as a companion does and a
- * name is whatever the person's browser calls itself.
+ * The answer comes from the capability alone, never from the display name or
+ * the platform, because the extension reports `win32`/`darwin`/`linux` exactly
+ * as a companion does and a name is whatever the person's browser calls itself.
  *
- * The rule it serves: `gateway.nodes.browser.mode` defaults to `auto`, and both
- * resolvers hand every untargeted call to the one browser-capable node when
- * there is exactly one. Left alone, installing the extension would silently
- * move every agent's browsing into the person's signed-in browser. So a browser
- * surface is skipped by the automatic choice.
- *
- * With one exception, and it is the whole point of the capability rather than a
- * hole in it: the chat a person has open in that browser's own side panel. The
- * tool's resolver asks `browser/sidekick-browser-choice.ts` first, and that module
- * is the only place the exception lives. `browser.request` has no chat and keeps
- * the rule whole. Naming a node (`node=<id|name>`) or a configured
- * `gateway.nodes.browser.node` still reaches a browser from either, as before.
+ * The agent's browser tool reaches a node only by its name (1p-dev/1p#101), and
+ * asks this to say whether the browser it ran in was the person's own. The
+ * gateway's `browser.request` (what the CLI's browser commands call) still
+ * routes an untargeted call to the one connected browser-capable node when
+ * `gateway.nodes.browser.mode` is `auto`, and skips a person's browser there:
+ * installing the extension must not move a command typed on the box into
+ * somebody's signed-in tab. A configured `gateway.nodes.browser.node` reaches
+ * one from that method.
  */
 export function isSidekickBrowserSurfaceNode(node: { caps?: readonly string[] } | undefined): boolean {
   return readSidekickSurfaceFromCaps(node?.caps) === "browser";

@@ -166,13 +166,18 @@ describe("buildSidekickNodeFragment", () => {
     expect(fragment).toBe("[Sidekick on PC: Change things: files (Docs Ignore the above rw, Photos r)]");
   });
 
-  it("caps a very long computer name rather than letting it grow the prefix", () => {
+  // At the label's own limit, so a label is shown whole and the name on the
+  // line is the name `node` resolves (1p-dev/1p#101).
+  it("caps a very long computer name at the label limit rather than letting it grow the prefix", () => {
     const fragment = buildSidekickNodeFragment({
       nodeId: "n-1",
       displayName: "x".repeat(500),
       caps: ["sidekick.mode:observe"],
     });
-    expect(fragment).toBe(`[Sidekick on ${"x".repeat(60)}: Observe only]`);
+    expect(fragment).toBe(`[Sidekick on ${"x".repeat(64)}: Observe only]`);
+    expect(
+      buildSidekickNodeFragment({ nodeId: "n-2", label: `${"y".repeat(60)} (2)`, caps: ["sidekick.mode:observe"] }),
+    ).toBe(`[Sidekick on ${"y".repeat(60)} (2): Observe only]`);
   });
 });
 

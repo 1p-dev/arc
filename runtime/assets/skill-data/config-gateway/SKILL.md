@@ -157,13 +157,13 @@ gateway.remote.sshIdentity -- path to SSH key
 Per-node browser/exec routing.
 
 ```
-gateway.nodes.browser.mode -- "auto" | "manual" | "off"
-gateway.nodes.browser.node -- pin to a specific node id/name
+gateway.nodes.browser.mode -- "auto" | "manual" | "off"; "off" refuses every node browser
+gateway.nodes.browser.node -- default node for the command line's browser commands only
 gateway.nodes.allowCommands[] -- extra node.invoke commands beyond defaults (security-sensitive)
 gateway.nodes.denyCommands[]  -- exact command-name block (does not inspect shell text)
 ```
 
-`1p security audit` flags `allowCommands` entries as risky overrides.
+An agent's `oc_browser` call names its node on every call, so `auto` and `manual` read the same to it and the default node never stands in for a name; they still steer `1p browser` commands typed on the instance. `1p security audit` flags `allowCommands` entries as risky overrides.
 
 ## `gateway.push`
 

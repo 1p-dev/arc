@@ -34,7 +34,7 @@ Under the strip is the same chat panel the Sidekick app shows, and the `ui-sidek
 
 Reached from the strip's menu by pressing the connection that is already active; **Back to the panel** at its top returns to the chat. Four parts, in order.
 
-**Status.** Whether it is connected and who is signed in, with **Sign in** or **Sign out**. Behind the small chevron, **Details**: the last error in full, the device id, and **What this browser is called**. That name is worth knowing about, because it is also the word you use to reach this browser rather than another one when they have two (`node: "the laptop"`). Changing it reconnects, which is how their instance is told. Leaving it empty puts the automatic name back, which is something like "Brave on Windows" and is the same for every Brave on every Windows.
+**Status.** Whether it is connected and who is signed in, with **Sign in** or **Sign out**. Behind the small chevron, **Details**: the last error in full, the device id, and **What this browser is called**. That name is worth knowing about, because it is also the word you use to reach this browser rather than another one when they have two (`node: "the laptop"`). Changing it reconnects, which is how their instance is told. Leaving it empty puts the automatic name back, which is something like "Brave on Windows" and is the same for every Brave on every Windows: a second one paired to the same instance is shown and reached there as "Brave on Windows (2)".
 
 **What this connection may do.** Three choices, and the tick boxes under the two that allow anything:
 

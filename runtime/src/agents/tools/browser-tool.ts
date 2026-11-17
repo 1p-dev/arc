@@ -50,19 +50,13 @@ import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
-import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
+import { cdpRelayProfileName, isCdpRelayProfileName } from "../../browser/relay-profiles.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
-import {
-  chatBelongsInPersonsBrowser,
-  chatIsLiveInPersonsBrowser,
-  chooseSidekickBrowserNodeForChat,
-  noteChatWorkedInPersonsBrowser,
-} from "../../browser/sidekick-browser-choice.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { normalizeLegacyBrowserProfileName, normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
 import { resolvePlayerOneManagedBrowserRoots } from "../../canon/paths.js";
@@ -95,9 +89,17 @@ import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
+import {
+  BROWSER_ACTIONS_ON_MANAGED_PROFILES_ONLY,
+  BROWSER_ACTIONS_THAT_NAME_THEIR_BROWSER,
+  type BrowserTargetChoices,
+  browserNodeName,
+  callNamesItsBrowser,
+  describeUnnamedBrowserCall,
+} from "./browser-tool.targets.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
-import { listNodes, resolveNodeIdFromList, selectDefaultNodeFromList, type NodeListNode } from "./nodes-utils.js";
+import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceRefusal } from "./policy/operator-devices.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -293,10 +295,9 @@ export const __testing = {
     browserToolDeps.fetchBrowserJson = overrides?.fetchBrowserJson ?? fetchBrowserJson;
   },
   /**
-   * Which node an untargeted or targeted browser call lands on. Exposed so the
-   * rule that a person's own browser is never the automatic choice can be held
-   * against the same table as the gateway's copy of this resolver, rather than
-   * inferred from whichever action happens to route through it.
+   * Which node a call that names one lands on. Exposed so the rule that a node
+   * is reached only by its name is held directly, rather than inferred from
+   * whichever action happens to route through it.
    */
   resolveBrowserNodeTarget: (params: Parameters<typeof resolveBrowserNodeTarget>[0]) =>
     resolveBrowserNodeTarget(params),
@@ -384,7 +385,10 @@ const BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS = 5_000;
 
 type BrowserNodeTarget = {
   nodeId: string;
-  label?: string;
+  /** Its name, as the standing line and `node` both have it. */
+  label: string;
+  /** The person's own browser through Sidekick, rather than a node-hosted one. */
+  personal: boolean;
 };
 
 function isBrowserNode(node: NodeListNode) {
@@ -393,11 +397,20 @@ function isBrowserNode(node: NodeListNode) {
   return caps.includes("browser") || commands.includes("browser.proxy");
 }
 
+/**
+ * The node a call names, or null for a call that names none.
+ *
+ * Only a name reaches a node (1p-dev/1p#101): no presence, no configured
+ * default and no "the one connected browser" stand in for it, so a call never
+ * runs in a browser it did not name. The name resolves against every node this
+ * instance knows, connected or not, so a name whose browser has gone answers
+ * that it has gone instead of finding another device that calls itself the
+ * same thing.
+ */
 async function resolveBrowserNodeTarget(params: {
   requestedNode?: string;
   target?: "sandbox" | "host" | "node";
-  sandboxBridgeUrl?: string;
-  /** Which chat is asking, which is how the rule below knows whose browser. */
+  /** Which chat is asking, for whether it may reach the operator's devices. */
   agentSessionKey?: string;
   /**
    * Who the turn is, for whether it may work in the operator's own browser.
@@ -405,184 +418,78 @@ async function resolveBrowserNodeTarget(params: {
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
 }): Promise<BrowserNodeTarget | null> {
+  const requested = params.requestedNode?.trim();
+  if (params.target !== "node" && !requested) {
+    return null;
+  }
   // Every node here is a browser on one of the operator's paired devices. A
-  // turn that is not theirs never gets one: naming one is refused, and the
-  // automatic choice stays on this instance's managed browsers.
+  // turn that is not theirs never gets one, and naming one is refused.
   const deviceRefusal = resolveOperatorDeviceRefusal(
     params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey },
     "browser",
   );
   if (deviceRefusal) {
-    if (params.target === "node" || params.requestedNode) {
-      throw new PlatformRefusalError(deviceRefusal);
-    }
-    return null;
+    throw new PlatformRefusalError(deviceRefusal);
   }
-  const cfg = browserToolDeps.loadConfig();
-  const policy = cfg.gateway?.nodes?.browser;
-  const mode = policy?.mode ?? "auto";
-  if (mode === "off") {
-    if (params.target === "node" || params.requestedNode) {
-      throw new Error("Node browser proxy is disabled (gateway.nodes.browser.mode=off).");
-    }
-    return null;
+  if ((browserToolDeps.loadConfig().gateway?.nodes?.browser?.mode ?? "auto") === "off") {
+    throw new Error("Node browser proxy is disabled (gateway.nodes.browser.mode=off).");
   }
-  if (params.sandboxBridgeUrl?.trim() && params.target !== "node" && !params.requestedNode) {
-    return null;
+  if (!requested) {
+    throw new Error('target="node" names no browser: pass node=<name>.');
   }
-  if (params.target && params.target !== "node") {
-    // Somebody asked for a managed browser by name. That is a legitimate
-    // choice, but if the person is sitting in their own browser it is worth
-    // saying which one this went to rather than letting them assume.
-    if (chatIsLiveInPersonsBrowser(params.agentSessionKey)) {
-      const store = ranInStore.getStore();
-      if (store) {
-        store.note =
-          `This did NOT run in the person's own browser: the call asked for target="${params.target}", which is ` +
-          "a managed browser on this instance. Leave target out to work in the browser they are sitting in front of.";
-      }
-    }
-    return null;
-  }
-  if (mode === "manual" && params.target !== "node" && !params.requestedNode) {
-    return null;
-  }
-
   const nodes = await browserToolDeps.listNodes({});
-  const browserNodes = nodes.filter((node) => node.connected && isBrowserNode(node));
-  if (browserNodes.length === 0) {
-    if (params.target === "node" || params.requestedNode) {
-      throw new Error("No connected browser-capable nodes.");
-    }
-    // Nothing is connected -- but the panel may have opened a moment ago and
-    // its extension may still be on its way. Live on mai, 2026-09-20: the
-    // first call after opening the panel answered with a managed browser's
-    // empty tab list and said nothing about why, and an empty answer that does
-    // not explain itself is how an agent comes to tell somebody they have no
-    // tabs open. This used to return before the question was even asked.
-    if (chatIsLiveInPersonsBrowser(params.agentSessionKey)) {
-      const store = ranInStore.getStore();
-      if (store) {
-        store.note =
-          "This did NOT run in the person's own browser: this chat is open in its Sidekick panel, but that " +
-          "browser's extension is not connected to this instance yet. It usually arrives within a few seconds of " +
-          "the panel opening. Say what you were going to do and try once more rather than treating this answer " +
-          "as theirs.";
-      }
-    }
-    return null;
+  const nodeId = resolveNodeIdFromList(nodes, requested, false);
+  const node = nodes.find((entry) => entry.nodeId === nodeId) ?? { nodeId };
+  const label = browserNodeName(node);
+  if (!node.connected) {
+    throw new Error(`${JSON.stringify(label)} is paired but not connected right now.`);
   }
-
-  // Naming a node reaches it whatever surface it is, so the whole set answers
-  // here: a person who writes `node=brave-on-windows`, or an operator who sets
-  // `gateway.nodes.browser.node` to it, has asked for their own browser.
-  const requested = params.requestedNode?.trim() || policy?.node?.trim();
-  if (requested) {
-    const nodeId = resolveNodeIdFromList(browserNodes, requested, false);
-    const node = browserNodes.find((entry) => entry.nodeId === nodeId);
-    return { nodeId, label: node?.displayName ?? node?.remoteIp ?? nodeId };
+  if (!isBrowserNode(node)) {
+    throw new Error(`${JSON.stringify(label)} is not a browser: it serves no browser calls.`);
   }
+  return { nodeId, label, personal: isSidekickBrowserSurfaceNode(node) };
+}
 
-  // Nobody named a node, so this is the automatic choice -- and the first
-  // question it asks is whether the person is talking to us FROM a browser we
-  // can reach. If they are, that browser is where their page work belongs: it
-  // is the tab in front of them, already signed in as them, and they are there
-  // to be asked. `browser/sidekick-browser-choice.ts` holds the rule, what ties a
-  // panel to a node, and what it refuses to guess.
-  const theirBrowser = chooseSidekickBrowserNodeForChat({
-    sessionKey: params.agentSessionKey,
-    browserNodes,
-  });
-  if (theirBrowser.node) {
-    const node = theirBrowser.node;
-    // Remembered, so the conversation goes on here when the panel moves to
-    // another chat, and refreshed by each call so a long run is one run.
-    noteChatWorkedInPersonsBrowser(params.agentSessionKey, node.nodeId);
-    if (theirBrowser.continued) {
-      const store = ranInStore.getStore();
-      if (store) {
-        store.note =
-          "This chat is no longer the one open in that browser's Sidekick panel, so they may not be watching it: " +
-          "the call went there because this conversation was already working in it.";
-      }
-    }
-    return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId };
-  }
-
-  // It declined, and WHY is worth saying out loud whenever a person's browser
-  // was paired and did not get the work. Discarding it is how an agent came to
-  // snapshot a managed browser on 2026-09-20 and only notice because the pages
-  // in it were somebody else's. The rule is not changed by this; what changes
-  // is that the caller can tell what happened and say so, or name the browser.
-  const theirs = browserNodes.filter((node) => isSidekickBrowserSurfaceNode(node));
-  if (theirs.length === 0 && theirBrowser.reason === "none-connected") {
-    // They ARE in their browser -- the panel is open on this chat -- and its
-    // extension has not finished connecting. Live on mai, 2026-09-20: the
-    // first call after opening the panel went to a managed browser, answered
-    // with an empty tab list, and said nothing about why. An empty answer that
-    // explains itself is the difference between waiting a moment and
-    // concluding the person has no tabs open.
-    const store = ranInStore.getStore();
-    if (store) {
-      store.note =
-        "This did NOT run in the person's own browser: this chat is open in its Sidekick panel, but that browser's " +
-        "extension is not connected to this instance yet. It usually arrives within a few seconds of the panel " +
-        "opening. Say what you were going to do and try once more rather than treating this answer as theirs.";
-    }
-  }
-  if (theirs.length > 0) {
-    const named = theirs.map((node) => node.displayName ?? node.nodeId).join(", ");
-    const store = ranInStore.getStore();
-    if (store) {
-      store.note =
-        theirBrowser.reason === "several-connected"
-          ? `This did NOT run in the person's own browser: ${theirs.length} of their browsers are paired (${named}), ` +
-            "so Arc did not guess which one they are sitting at. Name one with node=<id|name> to work in it."
-          : `This did NOT run in the person's own browser, although ${named} is paired: this chat is not open in its ` +
-            "Sidekick side panel, which is the only thing that says the person is in front of it. Ask them to open " +
-            "this chat in the panel, or name the browser with node=<id|name>.";
-    }
-  }
-
-  // They are not, so a person's own browser is not the automatic choice and
-  // never was (`infra/sidekick-contract.ts`). `target="node"` still reaches one,
-  // but only when no headless browser node could serve the call instead: an
-  // instance that had a node host yesterday must keep being routed to it the
-  // day somebody installs the extension.
-  const candidates = browserNodes.filter((node) => !isSidekickBrowserSurfaceNode(node));
-  const pool = candidates.length > 0 ? candidates : params.target === "node" ? browserNodes : [];
-
-  const selected = selectDefaultNodeFromList(pool, {
-    preferLocalMac: false,
-    fallback: "none",
-  });
-
-  if (params.target === "node") {
-    if (selected) {
-      return {
-        nodeId: selected.nodeId,
-        label: selected.displayName ?? selected.remoteIp ?? selected.nodeId,
-      };
-    }
-    // The count is the pool's, not every browser-capable node's: a refusal that
-    // counted the browsers it would never have chosen would send the caller
-    // looking for an ambiguity that is not there.
-    throw new Error(
-      `Multiple browser-capable nodes connected (${pool.length}). Set gateway.nodes.browser.node or pass node=<id>.`,
-    );
-  }
-
-  if (mode === "manual") {
-    return null;
-  }
-
-  if (selected) {
-    return {
-      nodeId: selected.nodeId,
-      label: selected.displayName ?? selected.remoteIp ?? selected.nodeId,
-    };
-  }
-  return null;
+/**
+ * Every browser this turn may name, for the refusal an unnamed call gets.
+ *
+ * Read when that refusal is written and never otherwise, so an ordinary named
+ * call costs no node listing. A turn that may not reach the operator's devices
+ * is shown none of them, and a sandboxed one only its Project's profiles.
+ */
+async function listBrowserTargets(params: {
+  operatorDeviceTurn: OperatorDeviceTurn;
+  sandboxBridgeUrl?: string;
+  allowHostControl?: boolean;
+  projectDefaultProfile?: string;
+  projectProfileNames: readonly string[];
+  isProjectProfile: (name: string) => boolean;
+  managedOnly: boolean;
+}): Promise<BrowserTargetChoices> {
+  const cfg = browserToolDeps.loadConfig();
+  const nodesConsidered =
+    !params.managedOnly &&
+    !resolveOperatorDeviceRefusal(params.operatorDeviceTurn, "browser") &&
+    (cfg.gateway?.nodes?.browser?.mode ?? "auto") !== "off";
+  const nodes = nodesConsidered
+    ? (await browserToolDeps.listNodes({}).catch(() => [])).filter((node) => node.connected && isBrowserNode(node))
+    : [];
+  const configured = resolveBrowserConfig(cfg.browser, cfg).profiles;
+  const names = new Set(
+    [DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME, ...Object.keys(configured), ...params.projectProfileNames].filter(
+      (name) => !isCdpRelayProfileName(name),
+    ),
+  );
+  const profiles = [...names]
+    .filter((name) => params.allowHostControl !== false || params.isProjectProfile(name))
+    .map((name) => ({ name, attachesToRunningBrowser: configured[name]?.driver === "existing-session" }));
+  return {
+    nodes,
+    nodesConsidered,
+    profiles,
+    ...(params.projectDefaultProfile ? { projectDefaultProfile: params.projectDefaultProfile } : {}),
+    sandbox: !params.managedOnly && Boolean(params.sandboxBridgeUrl?.trim()),
+  };
 }
 
 async function callBrowserProxy(params: {
@@ -645,45 +552,39 @@ async function callBrowserProxy(params: {
 const SIDEKICK_UNKNOWN_COMMAND = "SIDEKICK_UNKNOWN_COMMAND";
 
 /**
- * Which browser this call went to, carried from where that is decided to the
- * one place every result passes through.
+ * Which node this call ran in, carried from where that is decided to the one
+ * place every result passes through.
  *
  * On 2026-09-20 a transcript could not be read afterwards: the only thing
  * separating a run in the operator's own browser from one in this instance's
  * managed browser was the SHAPE of the targetId -- a tab id written out, or
- * thirty-two hex digits -- and reading it wrong turned a run that never
- * touched their machine into a claim that it had. An agent has no better way
- * of knowing than a reader does, so it can say in good faith that it worked in
- * their browser when it did not.
+ * thirty-two hex digits. Every call names its browser now, and the line is the
+ * confirmation that it ran where it was named, in words a reader of the
+ * transcript can check.
  *
  * `AsyncLocalStorage` rather than a variable in scope, because two tool calls
  * in one turn interleave and a shared variable would hand one call's answer to
- * the other. The label is the node's display name, which is what the standing
- * line and every refusal already call it, so all three agree.
+ * the other. The label is the node's shown name, which is what the standing
+ * line and `node` already call it, so all three agree.
  */
-type RanIn = { label: string | null; note: string | null };
+type RanIn = { label: string | null; personal: boolean };
 const ranInStore = new AsyncLocalStorage<RanIn>();
 
 /** The trusted half of the answer: a line of ours, outside anything a page wrote. */
 function sayWhichBrowser(result: AgentToolResult<unknown>, where: RanIn): AgentToolResult<unknown> {
-  const lines = [
-    ...(where.label ? [`This ran in ${where.label}, the person's own browser.`] : []),
-    ...(where.note ? [where.note] : []),
-  ];
-  if (lines.length === 0) {
+  if (!where.label) {
     return result;
   }
+  const line = where.personal
+    ? `This ran in ${where.label}, the person's own browser.`
+    : `This ran in ${where.label}, a node-hosted browser.`;
   const details =
     result.details && typeof result.details === "object" && !Array.isArray(result.details)
-      ? {
-          ...(result.details as Record<string, unknown>),
-          ...(where.label ? { browser: where.label } : {}),
-          ...(where.note ? { routing: where.note } : {}),
-        }
+      ? { ...(result.details as Record<string, unknown>), browser: where.label }
       : result.details;
   return {
     ...result,
-    content: [...(result.content ?? []), { type: "text" as const, text: lines.join(" ") }],
+    content: [...(result.content ?? []), { type: "text" as const, text: line }],
     details,
   };
 }
@@ -820,8 +721,7 @@ async function openBrowserRelay(params: {
   /** The person's tab the request names, as their extension's tab id; the node picks when absent. */
   tabId?: number;
 }): Promise<BrowserRelaySession> {
-  const { nodeId } = params.nodeTarget;
-  const label = params.nodeTarget.label ?? nodeId;
+  const { nodeId, label } = params.nodeTarget;
   if (!getCdpRelayEndpointForNode(nodeId)) {
     await assertNodeRelaysCdp(nodeId, label);
   }
@@ -1106,7 +1006,6 @@ export function createBrowserTool(opts?: {
     provider: opts?.locate?.modelProvider,
     id: opts?.locate?.modelId,
   });
-  const targetDefault = opts?.sandboxBridgeUrl ? "sandbox" : "host";
   const hostHint =
     opts?.allowHostControl === false
       ? "Host access is limited to this Project's managed profiles."
@@ -1116,7 +1015,7 @@ export function createBrowserTool(opts?: {
     name: "browser",
     description: [
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
-      "Omit profile to use this Project's default browser profile, falling back to `player-one`.",
+      `Name the browser on every call that touches a page or a tab, and on start and stop: profile=<name> for a managed browser on this instance, or node=<name> for the person's own browser (the name on its standing line, [Sidekick in <name>: ...]) or a node-hosted one${opts?.sandboxBridgeUrl ? ', or target="sandbox" for your own sandbox browser' : ""}. A call that names none is refused, and the refusal lists every browser you can name with this Project's default profile marked. status, profiles, sessions, login_status and finish_login need no name.`,
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser window, though not each other's tabs.",
       "Tabs belong to the chat that opened them, and to the sub-agents it spawned: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
       "Use claim with a targetId to take a tab over from another chat when the operator wants this chat to continue on that page. Ask them before claiming and say which page it is: the other chat loses the tab, and if it is mid-task there it will find its page gone. Claiming a tab nobody owns needs no permission. A tab your own chat or one of its sub-agents already holds is yours already, so claiming it changes nothing and takenFromAnotherChat comes back false.",
@@ -1129,12 +1028,10 @@ export function createBrowserTool(opts?: {
       'For a new human-input handoff, load the browser-login skill before calling start_login. In Arc webchat, make panels available first (tools_load({ tools: ["panels"] }) if needed); after a new start_login returns, call panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" }) before saying the browser is ready. A text reply or ordinary link does not open a tab. Exception: when a browser-control-request asks you to upgrade an already-open View only browser tab, call only start_login and do not open another tab; the existing tab upgrades automatically.',
       "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
-      'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
-      "When the person is talking to you from their own browser (Sidekick in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
+      "The person's own browser (Sidekick in their Chrome, Brave or Edge) is the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. A result from a node says which browser it ran in. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. Pick the mode by what you know: one obvious target, so act find with no snapshot first; a known flow or form, so steps with find, or steps with a ref for each when you already hold the refs (they run as one batch: never take a snapshot and then send single ref acts); an unfamiliar flow over several pages, so act goal and doneWhen (a decision model does a short task on one site in one call, at most 16 actions, never presses pay, order, send, delete or publish, hands those back with the snapshot, and reports every step). A click refused as covered means a pop-up or a prompt from the browser itself sits on it: dismiss what covers it (find and steps already try its dismiss control once) and click again; never get past it with evaluate. To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. To read one thing from a page, ask it: {action:"snapshot", read:"the item total"} returns the passage that answers it, copied from the page, instead of the whole page. Take a full snapshot to read widely, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
-      `target selects browser location (sandbox|host|node). Default: ${targetDefault}.`,
       hostHint,
     ].join(" "),
     parameters: BrowserToolSchema,
@@ -1181,33 +1078,41 @@ export function createBrowserTool(opts?: {
           },
         });
       }
-      /**
-       * Is the person sitting in a browser we can reach, for this chat?
-       *
-       * Asked HERE, before a profile is chosen, because a project's default
-       * browser profile used to decide the question by accident: it set
-       * `target = "host"`, and `resolveBrowserNodeTarget` returns at the first
-       * sight of a target that is not "node" -- before it ever asks whose
-       * browser this is. So on any project with a default profile, page work
-       * went silently to a managed browser while the person sat in front of
-       * their own, and the only way out was the `node=` nobody should have to
-       * type. Found on mai, 2026-09-20, from an agent that had worked it out
-       * for itself: "an oc_browser call with no node does not land on the
-       * Sidekick-paired browser even when the standing line shows Sidekick".
-       *
-       * A profile the caller ASKED for still wins -- that is somebody naming a
-       * managed browser on purpose. It is only the default, which nobody typed,
-       * that yields to the person who is actually there.
-       */
-      // "Here" includes a conversation that was working in their browser a
-      // moment ago: the panel follows their tabs, so presence on this chat
-      // comes and goes, and a project default must not send a run that began
-      // in their browser to a managed one halfway through (2026-09-21).
-      const theirBrowserIsHere = chatBelongsInPersonsBrowser(opts?.agentSessionKey);
+      // Before anything runs, and before a Project default can stand in for a
+      // name: a call that touches a page names its browser (1p-dev/1p#101).
+      // `target="node"` with no node names none either, whatever the action.
+      if (
+        (BROWSER_ACTIONS_THAT_NAME_THEIR_BROWSER.has(action) &&
+          !callNamesItsBrowser({ node: requestedNode, profile: explicitProfile, target })) ||
+        (target === "node" && !requestedNode)
+      ) {
+        // A turn that may not reach the operator's devices hears that first,
+        // when it asked for one.
+        const deviceRefusal =
+          target === "node" ? resolveOperatorDeviceRefusal(operatorDeviceTurn, "browser") : undefined;
+        throw new PlatformRefusalError(
+          deviceRefusal ??
+            describeUnnamedBrowserCall(
+              action,
+              await listBrowserTargets({
+                operatorDeviceTurn,
+                sandboxBridgeUrl: opts?.sandboxBridgeUrl,
+                allowHostControl: opts?.allowHostControl,
+                projectDefaultProfile,
+                projectProfileNames: projectProfileBindings.map((entry) => entry.profileName),
+                isProjectProfile,
+                managedOnly: BROWSER_ACTIONS_ON_MANAGED_PROFILES_ONLY.has(action),
+              }),
+            ),
+        );
+      }
+
+      // What remains unnamed reads an inventory, or follows a login handoff,
+      // and the Project's default profile answers for it.
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;
-        if (profile && !target && !theirBrowserIsHere) {
+        if (profile && !target) {
           target = "host";
         }
       }
@@ -1349,9 +1254,7 @@ export function createBrowserTool(opts?: {
         if (!target && !requestedNode) {
           target = "host";
         }
-      } else if (profile && !target && !requestedNode && !(theirBrowserIsHere && !explicitProfile)) {
-        // Same rule as above: a profile nobody typed does not get to decide
-        // that the person in front of their own browser is not there.
+      } else if (profile && !target && !requestedNode) {
         target = "host";
       }
 
@@ -1365,32 +1268,14 @@ export function createBrowserTool(opts?: {
         throw new Error(`browser profile "${effectiveHostProfile}" is not linked to this Project`);
       }
 
+      // A named node never carries the Project's default profile, which is a
+      // managed browser's idea (the default above applies only without a node).
       const nodeTarget = await resolveBrowserNodeTarget({
         requestedNode: requestedNode ?? undefined,
         target,
-        sandboxBridgeUrl: opts?.sandboxBridgeUrl,
         agentSessionKey: opts?.agentSessionKey,
         operatorDeviceTurn,
       });
-
-      /**
-       * A managed browser's profile is not a thing a person's browser has.
-       *
-       * The project default was still riding along after the routing picked
-       * their browser, and the extension refused it by name:
-       * `SIDEKICK_INVALID_PARAMS: This browser has one profile, "sidekick-browser"`.
-       * The agent then did as that message said, passed `sidekick-browser`, and
-       * got a MANAGED browser's error listing profiles that were not theirs --
-       * two confusing messages for one wrong argument. Live on mai,
-       * 2026-09-20, immediately after the routing itself was fixed.
-       *
-       * A profile the caller ASKED for is left alone, so naming one still
-       * fails loudly rather than being silently dropped; it is only the
-       * default, which nobody typed, that does not travel.
-       */
-      if (nodeTarget && !explicitProfile) {
-        profile = undefined;
-      }
 
       // Which path a call to a person's browser takes is decided per request,
       // not per caller. The extension answers what it serves in one round trip,
@@ -1407,7 +1292,7 @@ export function createBrowserTool(opts?: {
       if (wantsRelay && !nodeTarget) {
         throw new Error(
           "relay drives a person's own browser (Sidekick in their Chrome, Brave or Edge), " +
-            "and this chat is not reaching one. Name it with node=<id|name>.",
+            "and this call names none. Name it with node=<name>.",
         );
       }
       if (wantsRelay && relayRefusal) {
@@ -1426,7 +1311,7 @@ export function createBrowserTool(opts?: {
         return jsonResult({
           ok: true,
           nodeId: nodeTarget.nodeId,
-          browser: nodeTarget.label ?? nodeTarget.nodeId,
+          browser: nodeTarget.label,
           attached: Boolean(attached),
           ...(attached
             ? {
@@ -1540,7 +1425,8 @@ export function createBrowserTool(opts?: {
       // which is the one place every action's result passes through.
       const whereItRan = ranInStore.getStore();
       if (whereItRan && nodeTarget) {
-        whereItRan.label = nodeTarget.label ?? nodeTarget.nodeId;
+        whereItRan.label = nodeTarget.label;
+        whereItRan.personal = nodeTarget.personal;
       }
 
       const proxyRequest = nodeTarget
@@ -2044,7 +1930,7 @@ export function createBrowserTool(opts?: {
   const execute = tool.execute;
   tool.execute = async (...args) =>
     await withAgentBrowserExecution(opts?.agentSessionKey, async () => {
-      const where: RanIn = { label: null, note: null };
+      const where: RanIn = { label: null, personal: false };
       const result = await ranInStore.run(where, async () => await execute(...args));
       return sayWhichBrowser(result, where);
     });

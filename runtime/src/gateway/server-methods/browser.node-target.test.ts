@@ -4,7 +4,6 @@ const appendSystemEntry = vi.hoisted(() => vi.fn((_params: Record<string, unknow
 vi.mock("../system-entry.js", () => ({ appendSystemEntry }));
 
 import type { PlayerOneConfig } from "../../config/config.js";
-import { refreshSurface, SIDEKICK_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import type { NodeSession } from "../node-registry.js";
 import { __testing } from "./browser.js";
 
@@ -13,10 +12,9 @@ import { __testing } from "./browser.js";
  *
  * `browser.request` is what the CLI's browser commands call, and it has no
  * per-call target: the only way to reach a node here is to be the automatic
- * choice or to be named in `gateway.nodes.browser.node`. The agent tool's copy
- * of this resolver is held against the same table in
- * `agents/tools/browser-tool.test.ts`; they share one predicate
- * (`infra/sidekick-contract.ts`) precisely so the two tables cannot drift.
+ * choice or to be named in `gateway.nodes.browser.node`. The agent's browser
+ * tool makes no automatic choice at all and reaches a node only by its name
+ * (`agents/tools/browser-tool.test.ts`, 1p-dev/1p#101).
  */
 
 const { resolveBrowserNodeTarget } = __testing;
@@ -112,14 +110,16 @@ describe("browser.request node selection skips a person's own browser", () => {
     expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [misnamed] })).toBe(misnamed);
   });
 
-  // The agent tool's resolver now DOES choose a person's browser, for the one
-  // chat their side panel has open. That exception stops at the tool: this
-  // method has no session key, so it cannot know whose browser anything is, and
-  // a `browser` command typed on the box must not walk into somebody's tab.
-  it("is unmoved by a chat that is live in somebody's own browser", () => {
-    refreshSurface("agent:main:aa:panel-open", { surface: SIDEKICK_BROWSER_SURFACE, instanceId: "panel-1" });
+  // A second "Brave on Windows" is shown as "Brave on Windows (2)": a configured
+  // name resolves the way a tool's `node` does, by the name a device shows.
+  it("reaches a numbered browser by the name it shows, not by the machine name behind it", () => {
+    const second = node({ ...EXTENSION_NODE, nodeId: "sidekick-browser-2", label: "Brave on Windows (2)" });
 
-    expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [EXTENSION_NODE] })).toBeNull();
-    expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [HEADLESS_NODE, EXTENSION_NODE] })).toBe(HEADLESS_NODE);
+    expect(
+      resolveBrowserNodeTarget({ cfg: cfg({ node: "Brave on Windows (2)" }), nodes: [EXTENSION_NODE, second] }),
+    ).toBe(second);
+    expect(resolveBrowserNodeTarget({ cfg: cfg({ node: "Brave on Windows" }), nodes: [EXTENSION_NODE, second] })).toBe(
+      EXTENSION_NODE,
+    );
   });
 });

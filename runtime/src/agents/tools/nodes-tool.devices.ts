@@ -11,15 +11,18 @@ import { callGatewayTool, type GatewayCallOptions } from "./gateway.js";
 import { listNodes, resolveNode } from "./nodes-utils.js";
 
 /**
- * The two device-management actions of the `nodes` tool: `devices` lists the
- * user's paired computers, `forget` removes one pairing.
+ * The device-management actions of the `nodes` tool: `devices` lists the
+ * user's paired computers, `forget` removes one pairing, `rename` names one.
  *
  * They live beside the tool rather than inside it because they are about the
  * PAIRING rather than about driving a computer, and because forgetting one is
  * the only nodes action that destroys state on the user's behalf: it carries
  * its own approval step and its own rule about when the agent may offer it.
+ * Renaming is the Devices page's Rename (`device.pair.rename`) and needs no
+ * approval: it changes what a device is called here, which the operator can
+ * change back, and nothing it reaches.
  */
-export const NODES_DEVICE_ACTIONS = ["devices", "forget"] as const;
+export const NODES_DEVICE_ACTIONS = ["devices", "forget", "rename"] as const;
 
 export type NodesDeviceAction = (typeof NODES_DEVICE_ACTIONS)[number];
 
@@ -317,12 +320,47 @@ async function forgetSidekickDevice(ctx: NodesDeviceActionContext): Promise<Agen
   });
 }
 
+/**
+ * Give a paired computer or browser a name, or take its name off again.
+ *
+ * The page's Rename, through the same method, so it answers the same: a name
+ * another paired device already shows is refused with that device's name, and
+ * an empty `name` clears the label, which may come back numbered when another
+ * device shows the machine's own name ("Brave on Windows (2)"). The answer is
+ * the name the device now has, which is the name its standing line and `node`
+ * use from here on.
+ */
+async function renameSidekickDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
+  const query =
+    readStringParam(ctx.params, "device") ??
+    readStringParam(ctx.params, "node", { required: true, label: "node (the computer or browser to rename)" });
+  // Read whole, not through readStringParam, which reads "" as absent: an
+  // empty name is how the label comes off.
+  if (typeof ctx.params.name !== "string") {
+    throw new Error('name required: the new name, or "" to give the device its own name back');
+  }
+  const node = await resolveNode(ctx.gatewayOpts, query);
+  const renamed = await callGatewayTool<{ label?: unknown }>("device.pair.rename", ctx.gatewayOpts, {
+    deviceId: node.nodeId,
+    label: ctx.params.name,
+  });
+  const label = asString(renamed?.label);
+  return jsonResult({
+    renamed: node.nodeId,
+    name: resolveShownDeviceName({ label, displayName: node.displayName }) ?? node.nodeId,
+    ...(label ? {} : { labelCleared: true }),
+  });
+}
+
 export async function runNodesDeviceAction(
   action: NodesDeviceAction,
   ctx: NodesDeviceActionContext,
 ): Promise<AgentToolResult<unknown>> {
   if (action === "devices") {
     return jsonResult(await listSidekickDevices(ctx.gatewayOpts));
+  }
+  if (action === "rename") {
+    return await renameSidekickDevice(ctx);
   }
   return await forgetSidekickDevice(ctx);
 }

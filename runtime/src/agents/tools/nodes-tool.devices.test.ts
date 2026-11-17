@@ -495,6 +495,107 @@ describe("nodes forget", () => {
   });
 });
 
+/**
+ * The Devices page's Rename, for an agent (operator rule 2026-11-17: every UI
+ * function has an agent equivalent). Same method, same answers: the name the
+ * device now has, or the refusal naming the device that already shows it.
+ */
+describe("nodes rename", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function respondTo(handlers: Record<string, unknown>) {
+    mocks.callGatewayTool.mockImplementation(async (method: string) => {
+      const handler = handlers[method];
+      if (handler === undefined) {
+        throw new Error(`unexpected gateway call: ${method}`);
+      }
+      if (handler instanceof Error) {
+        throw handler;
+      }
+      return handler;
+    });
+  }
+
+  const browser = {
+    nodeId: "browser-2",
+    displayName: "Brave on Windows",
+    label: "Brave on Windows (2)",
+    connected: true,
+  };
+
+  it("names the device and answers with the name it now has", async () => {
+    respondTo({
+      "node.list": { nodes: [browser] },
+      "device.pair.rename": { deviceId: "browser-2", label: "Work Brave" },
+    });
+
+    const result = await runNodesDeviceAction("rename", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { node: "Brave on Windows (2)", name: "Work Brave" },
+    });
+
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.rename", GATEWAY_OPTS, {
+      deviceId: "browser-2",
+      label: "Work Brave",
+    });
+    expect(payloadOf(result)).toEqual({ renamed: "browser-2", name: "Work Brave" });
+  });
+
+  it("passes on the refusal of a name another device already shows, as the page does", async () => {
+    respondTo({
+      "node.list": { nodes: [browser] },
+      "device.pair.rename": new Error('Another device is already called "Brave on Windows". Choose a name of its own.'),
+    });
+
+    await expect(
+      runNodesDeviceAction("rename", {
+        gatewayOpts: GATEWAY_OPTS,
+        params: { node: "browser-2", name: "brave on windows" },
+      }),
+    ).rejects.toThrow('Another device is already called "Brave on Windows". Choose a name of its own.');
+  });
+
+  it("clears the label on an empty name, and says the name the device has after it", async () => {
+    respondTo({
+      "node.list": { nodes: [{ ...browser, label: "Work Brave" }] },
+      "device.pair.rename": { deviceId: "browser-2", label: "Brave on Windows (2)" },
+    });
+
+    const numbered = await runNodesDeviceAction("rename", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { node: "Work Brave", name: "" },
+    });
+
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.rename", GATEWAY_OPTS, {
+      deviceId: "browser-2",
+      label: "",
+    });
+    // Another device shows the machine's own name, so the store numbered it.
+    expect(payloadOf(numbered)).toEqual({ renamed: "browser-2", name: "Brave on Windows (2)" });
+
+    respondTo({
+      "node.list": { nodes: [{ ...browser, label: "Work Brave" }] },
+      "device.pair.rename": { deviceId: "browser-2" },
+    });
+    const cleared = await runNodesDeviceAction("rename", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { node: "Work Brave", name: "" },
+    });
+    expect(payloadOf(cleared)).toEqual({ renamed: "browser-2", name: "Brave on Windows", labelCleared: true });
+  });
+
+  it("asks for a name rather than reading a missing one as a clear", async () => {
+    respondTo({ "node.list": { nodes: [browser] } });
+
+    await expect(
+      runNodesDeviceAction("rename", { gatewayOpts: GATEWAY_OPTS, params: { node: "browser-2" } }),
+    ).rejects.toThrow(/name required/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.rename", expect.anything(), expect.anything());
+  });
+});
+
 describe("the devices action end to end", () => {
   beforeEach(() => {
     vi.clearAllMocks();

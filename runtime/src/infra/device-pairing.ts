@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
+import {
+  DEVICE_LABEL_MAX_CHARS,
+  deviceNameKey,
+  deviceNameTakenBy,
+  resolveShownDeviceName,
+  uniqueDeviceLabel,
+} from "../shared/device-name.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
 import {
@@ -120,20 +127,31 @@ export type PairedDevice = {
    */
   machineId?: string;
   /**
-   * What the operator calls this computer, when they have said.
+   * What this device is called here, when that is not the machine's own name.
    *
    * `displayName` is the machine's own answer -- the hostname a companion
    * reports, which is `host.example.com` on two different PCs and `MacBook Air` on
-   * half the Macs in the world. The label is the person's answer, and it wins
-   * everywhere a name is shown to a person or to the agent, so a row can be
-   * told apart from its twin without reading device ids (operator ruling
-   * 2026-09-12).
+   * half the Macs in the world, or `Brave on Windows` on every Brave the
+   * extension pairs. The label wins everywhere a name is shown to a person or to
+   * the agent, and it is what `node` resolves (operator ruling 2026-09-12). It
+   * is the operator's own name for the device, or the numbered one this store
+   * gave a device whose name another paired device already showed
+   * (`Brave on Windows (2)`, operator ruling 2026-11-17), so no two paired
+   * devices ever show the same name.
    *
    * One to `DEVICE_LABEL_MAX_CHARS` characters after trimming. Absent rather
-   * than empty: clearing the label restores the machine's own name rather than
-   * leaving a blank one.
+   * than empty: clearing the label restores the machine's own name, numbered
+   * when another device shows it.
    */
   label?: string;
+  /**
+   * The label is the machine's own name with a number this store gave it, not
+   * a name the operator chose. It follows the machine's name: when the device
+   * reports a new one (a person renaming their browser in the extension), the
+   * number is worked out again from that, where an operator's label would
+   * stand. Absent for an operator's label and for no label.
+   */
+  labelNumbered?: boolean;
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -180,10 +198,41 @@ export const STALE_AFTER_DAYS = 14;
 
 const STALE_AFTER_MS = STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
 
-/** The longest operator-given device label, in characters after trimming. */
-export const DEVICE_LABEL_MAX_CHARS = 64;
+export { DEVICE_LABEL_MAX_CHARS };
 
 export type NormalizeDeviceLabelResult = { ok: true; label?: string } | { ok: false; reason: string };
+
+/**
+ * The device as it must be stored so that no other paired device shows its
+ * name (operator ruling 2026-11-17).
+ *
+ * A name already its own is kept, which is what makes a name stable: a device
+ * is numbered only when it would clash, and forgetting the device whose name it
+ * would have clashed with renumbers nothing. A numbered name is worked out
+ * again only when the machine's own name changed since `previousDisplayName`,
+ * so a person who renames their browser is shown under the new name.
+ */
+function withUniqueName(
+  device: PairedDevice,
+  previousDisplayName: string | undefined,
+  others: readonly PairedDevice[],
+): PairedDevice {
+  const base =
+    device.labelNumbered && previousDisplayName !== device.displayName
+      ? { ...device, label: undefined, labelNumbered: undefined }
+      : device;
+  const label = uniqueDeviceLabel(base, others, DEVICE_LABEL_MAX_CHARS);
+  return label === base.label ? base : { ...base, label, labelNumbered: numbersMachineName(base) };
+}
+
+/**
+ * Whether a number given to this device's shown name numbers the machine's own
+ * name, and so follows it. A number given to an operator's label ("Kitchen (2)")
+ * is still their name, and stands as theirs did.
+ */
+function numbersMachineName(device: PairedDevice): true | undefined {
+  return device.label && !device.labelNumbered ? undefined : true;
+}
 
 /**
  * Read an operator-supplied label, or say why it is not one.
@@ -905,9 +954,9 @@ function replaceSameMachineDevices(params: {
   targets: readonly string[];
   connectedDeviceIds?: ReadonlySet<string>;
   forget?: boolean;
-}): { replaced: string[]; carriedLabel?: string } {
+}): { replaced: string[]; carried?: PairedDevice } {
   const replaced: string[] = [];
-  let carriedLabel: string | undefined;
+  let carried: PairedDevice | undefined;
   for (const candidate of params.targets) {
     const targetId = normalizeDeviceId(candidate);
     if (!targetId || targetId === normalizeDeviceId(params.device.deviceId)) {
@@ -923,8 +972,8 @@ function replaceSameMachineDevices(params: {
     }
     // The name the operator gave the computer belongs to the computer, not to
     // the keypair that died with the reinstall, when it is the same computer.
-    if (carriesNameTo(target, params.device)) {
-      carriedLabel ??= target.label;
+    if (carriesNameTo(target, params.device) && target.label) {
+      carried ??= target;
     }
     delete params.state.pairedByDeviceId[targetId];
     for (const [pendingId, pending] of Object.entries(params.state.pendingById)) {
@@ -937,7 +986,7 @@ function replaceSameMachineDevices(params: {
     }
     replaced.push(targetId);
   }
-  return { replaced, carriedLabel };
+  return { replaced, carried };
 }
 
 export async function approveDevicePairing(
@@ -1021,15 +1070,16 @@ export async function approveDevicePairing(
       remoteIp: pending.remoteIp,
       tokens,
       label: existing?.label,
+      labelNumbered: existing?.labelNumbered,
       lastConnectedAtMs: existing?.lastConnectedAtMs,
       lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
     delete state.pendingById[requestId];
-    const { replaced, carriedLabel } =
+    const { replaced, carried } =
       options?.replace === false || !pending.sameMachineAs?.length
-        ? { replaced: [] as string[], carriedLabel: undefined }
+        ? { replaced: [] as string[], carried: undefined }
         : replaceSameMachineDevices({
             state,
             device,
@@ -1037,10 +1087,19 @@ export async function approveDevicePairing(
             connectedDeviceIds: options?.connectedDeviceIds,
             forget: options?.forgetReplaced === true,
           });
-    device.label ??= carriedLabel;
-    state.pairedByDeviceId[device.deviceId] = device;
+    if (!device.label && carried) {
+      device.label = carried.label;
+      device.labelNumbered = carried.labelNumbered;
+    }
+    // After the replaced rows have gone, so a reinstall keeps the name its old row showed.
+    const named = withUniqueName(
+      device,
+      existing ? existing.displayName : carried?.displayName,
+      Object.values(state.pairedByDeviceId),
+    );
+    state.pairedByDeviceId[named.deviceId] = named;
     await persistState(state, baseDir);
-    return { status: "approved", requestId, device, replaced };
+    return { status: "approved", requestId, device: named, replaced };
   });
 }
 
@@ -1099,18 +1158,28 @@ export async function removePairedDevice(
   });
 }
 
+export type SetPairedDeviceLabelResult =
+  /** `label` is the name the device now carries, which a cleared label may still number. */
+  | { status: "renamed"; deviceId: string; label?: string }
+  /** Another paired device already shows this name, as `takenBy`. */
+  | { status: "name-taken"; takenBy: string }
+  | null;
+
 /**
  * Set or clear the operator's name for a paired device.
  *
  * Returns null for a device that is not paired, so the caller can say "unknown
- * deviceId" in the same words every other device method uses. Passing no label
- * clears it, which is how the machine's own name comes back.
+ * deviceId" in the same words every other device method uses. A name another
+ * paired device already shows is refused rather than numbered: the operator
+ * typed it and would not recognise "Kitchen (2)" as what they asked for.
+ * Passing no label clears it, which is how the machine's own name comes back,
+ * numbered when another device shows that name.
  */
 export async function setPairedDeviceLabel(
   deviceId: string,
   label: string | undefined,
   baseDir?: string,
-): Promise<{ deviceId: string; label?: string } | null> {
+): Promise<SetPairedDeviceLabelResult> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
@@ -1118,9 +1187,66 @@ export async function setPairedDeviceLabel(
     if (!existing) {
       return null;
     }
-    state.pairedByDeviceId[normalized] = { ...existing, label };
+    const others = Object.values(state.pairedByDeviceId);
+    const takenBy = label ? deviceNameTakenBy(label, others, normalized) : undefined;
+    if (takenBy) {
+      return { status: "name-taken", takenBy };
+    }
+    const named = withUniqueName({ ...existing, label, labelNumbered: undefined }, existing.displayName, others);
+    state.pairedByDeviceId[normalized] = named;
     await persistState(state, baseDir);
-    return { deviceId: normalized, label };
+    return { status: "renamed", deviceId: normalized, label: named.label };
+  });
+}
+
+/**
+ * Give every paired device a name of its own, once, for the rows an older
+ * build paired under the same name.
+ *
+ * An idempotent boot reconciliation, like the reserved identity's: it writes
+ * only when two devices show the same name, and then renames only the newer of
+ * them (by when it was paired), so the device that held the name first keeps
+ * it and an operator's own label on a device that clashes with nothing is
+ * never touched. The protected devices (the runtime's own identity) are never
+ * renamed, but count as holding their names.
+ */
+export async function ensureUniquePairedDeviceNames(
+  params: { protectedDeviceIds?: Iterable<string>; baseDir?: string } = {},
+): Promise<{ renamed: string[] }> {
+  const protectedIds = new Set([...(params.protectedDeviceIds ?? [])].map((id) => normalizeDeviceId(id)));
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    const devices = Object.values(state.pairedByDeviceId).toSorted(
+      (a, b) =>
+        Number(protectedIds.has(b.deviceId)) - Number(protectedIds.has(a.deviceId)) ||
+        a.createdAtMs - b.createdAtMs ||
+        a.approvedAtMs - b.approvedAtMs ||
+        a.deviceId.localeCompare(b.deviceId),
+    );
+    const renamed: string[] = [];
+    for (const [index, device] of devices.entries()) {
+      const shown = resolveShownDeviceName(device);
+      if (!shown || protectedIds.has(device.deviceId)) {
+        continue;
+      }
+      const key = deviceNameKey(shown);
+      const older = devices.slice(0, index).some((other) => {
+        const name = resolveShownDeviceName(other);
+        return name !== undefined && deviceNameKey(name) === key;
+      });
+      if (!older) {
+        continue;
+      }
+      const label = uniqueDeviceLabel(device, devices, DEVICE_LABEL_MAX_CHARS);
+      const next: PairedDevice = { ...device, label, labelNumbered: numbersMachineName(device) };
+      devices[index] = next;
+      state.pairedByDeviceId[device.deviceId] = next;
+      renamed.push(device.deviceId);
+    }
+    if (renamed.length > 0) {
+      await persistState(state, params.baseDir);
+    }
+    return { renamed };
   });
 }
 
@@ -1235,7 +1361,7 @@ export async function updatePairedDeviceMetadata(
     }
     const roles = mergeRoles(existing.roles, existing.role, patch.role);
     const scopes = mergeScopes(existing.scopes, patch.scopes);
-    state.pairedByDeviceId[deviceId] = {
+    const device: PairedDevice = {
       ...existing,
       ...patch,
       deviceId: existing.deviceId,
@@ -1246,6 +1372,14 @@ export async function updatePairedDeviceMetadata(
       roles,
       scopes,
     };
+    // A reconnect may report a new machine name, and that one may be another
+    // device's: it is numbered here, before the connect hands the record to the
+    // node registry that names the computer on the standing line.
+    state.pairedByDeviceId[deviceId] = withUniqueName(
+      device,
+      existing.displayName,
+      Object.values(state.pairedByDeviceId),
+    );
     await persistState(state, baseDir);
   });
 }

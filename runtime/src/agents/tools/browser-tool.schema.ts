@@ -157,15 +157,27 @@ const BrowserActSchema = Type.Object({
 // which OpenAI rejects ("Invalid schema ... type: None"). Keep this schema an object.
 export const BrowserToolSchema = Type.Object({
   action: stringEnum(BROWSER_TOOL_ACTIONS),
-  target: optionalStringEnum(BROWSER_TARGETS),
-  node: Type.Optional(Type.String()),
+  target: optionalStringEnum(BROWSER_TARGETS, {
+    description:
+      '"sandbox" names a sandboxed agent\'s own browser. "host" and "node" name no browser on their own: profile and node do.',
+  }),
+  node: Type.Optional(
+    Type.String({
+      description:
+        "The browser to work in by its name: the person's own browser as its standing line names it ([Sidekick in <name>: ...]), or a node-hosted one. A call that names no browser is refused with the names you can use.",
+    }),
+  ),
   relay: Type.Optional(
     Type.Boolean({
       description:
         "Debugging override for a person's own browser; omit it and each call takes the path it needs. true drives their tab over the whole DevTools protocol from the first call; false holds to their extension's own routes and lets its refusal through.",
     }),
   ),
-  profile: Type.Optional(Type.String()),
+  profile: Type.Optional(
+    Type.String({
+      description: "A managed browser on this instance, by its profile name. With node, that browser's own profile.",
+    }),
+  ),
   color: Type.Optional(Type.String()),
   cdpUrl: Type.Optional(Type.String()),
   userDataDir: Type.Optional(Type.String()),

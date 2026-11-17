@@ -1,12 +1,13 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { issueDeviceBootstrapToken, verifyDeviceBootstrapToken } from "./device-bootstrap.js";
 import {
   approveDevicePairing,
   DEVICE_LABEL_MAX_CHARS,
   ensureDeviceToken,
+  ensureUniquePairedDeviceNames,
   forgetStaleDevices,
   getPairedDevice,
   getPendingDevicePairing,
@@ -23,6 +24,7 @@ import {
   rotateDeviceToken,
   setPairedDeviceLabel,
   STALE_AFTER_DAYS,
+  updatePairedDeviceMetadata,
   verifyDeviceToken,
   type PairedDevice,
   type RotateDeviceTokenResult,
@@ -934,6 +936,7 @@ describe("device labels", () => {
     await setupPairedNodeDevice(baseDir);
 
     await expect(setPairedDeviceLabel("device-1", "Studio PC", baseDir)).resolves.toEqual({
+      status: "renamed",
       deviceId: "device-1",
       label: "Studio PC",
     });
@@ -1439,5 +1442,274 @@ describe("a forgotten device that comes back", () => {
     // The connect path reads this and answers DEVICE_REVOKED rather than
     // opening a pairing request (gateway/server/ws-connection/message-handler.ts).
     await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(true);
+  });
+});
+
+/**
+ * No two paired devices show one name, so the name on a standing line is always
+ * enough to name a browser with `node` (operator ruling 2026-11-17): a second
+ * "Brave on Windows" is "Brave on Windows (2)", a name once given stays, and an
+ * installation an older build paired twice under one name is numbered at boot.
+ */
+describe("paired devices have names of their own", () => {
+  async function pairBrowser(baseDir: string, deviceId: string, displayName = "Brave on Windows") {
+    const request = await requestDevicePairing(
+      { deviceId, publicKey: `${deviceId}-public-key`, displayName, platform: "win32", role: "node", scopes: [] },
+      baseDir,
+    );
+    const approved = await approveDevicePairing(request.request.requestId, baseDir);
+    if (!approved) {
+      throw new Error("expected the browser to be approved");
+    }
+    return approved.device;
+  }
+
+  async function shownNames(baseDir: string) {
+    const list = await listDevicePairing(baseDir);
+    return Object.fromEntries(list.paired.map((device) => [device.deviceId, device.label ?? device.displayName]));
+  }
+
+  test("numbers a second device of the same name, and leaves the first alone", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    const second = await pairBrowser(baseDir, "brave-2");
+    const third = await pairBrowser(baseDir, "brave-3", "brave on windows");
+
+    expect(second).toMatchObject({ label: "Brave on Windows (2)", labelNumbered: true });
+    expect(third.label).toBe("brave on windows (3)");
+    expect(await shownNames(baseDir)).toEqual({
+      "brave-1": "Brave on Windows",
+      "brave-2": "Brave on Windows (2)",
+      "brave-3": "brave on windows (3)",
+    });
+  });
+
+  test("keeps a name once given: forgetting the first renames nobody", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "brave-2");
+
+    await removePairedDevice("brave-1", baseDir, { revoke: false });
+
+    expect(await shownNames(baseDir)).toEqual({ "brave-2": "Brave on Windows (2)" });
+    // And a reconnect of the second, still calling itself "Brave on Windows",
+    // does not take the first one's name back either.
+    await updatePairedDeviceMetadata("brave-2", { displayName: "Brave on Windows" }, baseDir);
+    expect(await shownNames(baseDir)).toEqual({ "brave-2": "Brave on Windows (2)" });
+  });
+
+  test("a re-approval of the first keeps its plain name", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "brave-2");
+
+    const again = await pairBrowser(baseDir, "brave-1");
+
+    expect(again.label).toBeUndefined();
+    expect((await shownNames(baseDir))["brave-1"]).toBe("Brave on Windows");
+  });
+
+  test("numbers a device whose reconnect reports a name another device shows", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "chrome-1", "Chrome on Windows");
+
+    await updatePairedDeviceMetadata("chrome-1", { displayName: "Brave on Windows" }, baseDir);
+
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows", "chrome-1": "Brave on Windows (2)" });
+  });
+
+  // The extension lets a person say what their browser is called, and a number
+  // this store gave must not stand over that the way an operator's label does.
+  test("works a numbered name out again when the person renames the browser, and keeps an operator's label", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "brave-2");
+    await pairBrowser(baseDir, "brave-3");
+    await setPairedDeviceLabel("brave-3", "Kitchen", baseDir);
+
+    await updatePairedDeviceMetadata("brave-2", { displayName: "Work Brave" }, baseDir);
+    await updatePairedDeviceMetadata("brave-3", { displayName: "Home Brave" }, baseDir);
+
+    expect(await shownNames(baseDir)).toEqual({
+      "brave-1": "Brave on Windows",
+      "brave-2": "Work Brave",
+      "brave-3": "Kitchen",
+    });
+    expect((await getPairedDevice("brave-2", baseDir))?.labelNumbered).toBeUndefined();
+  });
+
+  test("refuses an operator's name another device already shows, and changes nothing", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "chrome-1", "Chrome on Windows");
+
+    await expect(setPairedDeviceLabel("chrome-1", "BRAVE on windows", baseDir)).resolves.toEqual({
+      status: "name-taken",
+      takenBy: "Brave on Windows",
+    });
+    expect((await getPairedDevice("chrome-1", baseDir))?.label).toBeUndefined();
+    // Its own name, in another case, is its own to take.
+    await expect(setPairedDeviceLabel("chrome-1", "chrome ON windows", baseDir)).resolves.toMatchObject({
+      status: "renamed",
+      label: "chrome ON windows",
+    });
+  });
+
+  test("numbers the machine's name again when the operator clears a label it would clash under", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "brave-2");
+    await setPairedDeviceLabel("brave-2", "Work Brave", baseDir);
+
+    await expect(setPairedDeviceLabel("brave-2", undefined, baseDir)).resolves.toEqual({
+      status: "renamed",
+      deviceId: "brave-2",
+      label: "Brave on Windows (2)",
+    });
+  });
+
+  test("a reinstall that retires its old row takes that row's name back, unnumbered", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const MACHINE_ID = "e".repeat(64);
+    const first = await requestDevicePairing(
+      {
+        deviceId: "pc-old",
+        publicKey: "pc-old-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(first.request.requestId, baseDir);
+    const reinstall = await requestDevicePairing(
+      {
+        deviceId: "pc-new",
+        publicKey: "pc-new-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+
+    const approved = await approveDevicePairing(reinstall.request.requestId, {}, baseDir);
+
+    expect(approved?.status === "approved" ? approved.device.label : "unexpected").toBeUndefined();
+    expect(await shownNames(baseDir)).toEqual({ "pc-new": "host.example.com" });
+  });
+
+  test("gives an installation's existing twins names of their own at boot, the newer one numbered", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const { pairedPath } = resolvePairingPaths(baseDir, "devices");
+    await mkdir(dirname(pairedPath), { recursive: true });
+    const row = (deviceId: string, createdAtMs: number, extra: Partial<PairedDevice> = {}): PairedDevice => ({
+      deviceId,
+      publicKey: `${deviceId}-key`,
+      displayName: "Brave on Windows",
+      role: "node",
+      createdAtMs,
+      approvedAtMs: createdAtMs,
+      ...extra,
+    });
+    // As an older build left it: three rows showing one name, one of them
+    // labelled by the operator with a name nobody else has, and the runtime's
+    // own identity, which is never renamed.
+    await writeFile(
+      pairedPath,
+      JSON.stringify({
+        "brave-new": row("brave-new", 3_000),
+        "brave-old": row("brave-old", 1_000),
+        "brave-mid": row("brave-mid", 2_000),
+        kitchen: row("kitchen", 500, { label: "Kitchen" }),
+        reserved: row("reserved", 4_000, { displayName: "Brave on Windows" }),
+      }),
+    );
+
+    const first = await ensureUniquePairedDeviceNames({ protectedDeviceIds: ["reserved"], baseDir });
+
+    expect(first.renamed.toSorted()).toEqual(["brave-mid", "brave-new", "brave-old"]);
+    expect(await shownNames(baseDir)).toEqual({
+      reserved: "Brave on Windows",
+      "brave-old": "Brave on Windows (2)",
+      "brave-mid": "Brave on Windows (3)",
+      "brave-new": "Brave on Windows (4)",
+      kitchen: "Kitchen",
+    });
+    expect((await getPairedDevice("brave-new", baseDir))?.labelNumbered).toBe(true);
+    // Once is enough: a second boot finds nothing to do and writes nothing.
+    const before = await readFile(pairedPath, "utf8");
+    await expect(ensureUniquePairedDeviceNames({ protectedDeviceIds: ["reserved"], baseDir })).resolves.toEqual({
+      renamed: [],
+    });
+    expect(await readFile(pairedPath, "utf8")).toBe(before);
+  });
+
+  // An operator who called two devices "Kitchen" under an older build keeps
+  // "Kitchen (2)" as their own name: it does not follow the machine's name the
+  // way a number the store gave the machine's name does.
+  test("at boot, a numbered operator's label stays theirs when the machine renames itself", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const { pairedPath } = resolvePairingPaths(baseDir, "devices");
+    await mkdir(dirname(pairedPath), { recursive: true });
+    const named = (deviceId: string, createdAtMs: number) => ({
+      deviceId,
+      publicKey: `${deviceId}-key`,
+      displayName: `${deviceId} machine`,
+      label: "Kitchen",
+      createdAtMs,
+      approvedAtMs: createdAtMs,
+    });
+    await writeFile(pairedPath, JSON.stringify({ a: named("a", 1_000), b: named("b", 2_000) }));
+
+    await ensureUniquePairedDeviceNames({ baseDir });
+    await updatePairedDeviceMetadata("b", { displayName: "a new machine name" }, baseDir);
+
+    expect(await shownNames(baseDir)).toEqual({ a: "Kitchen", b: "Kitchen (2)" });
+  });
+
+  test("at boot, the device that held the name first keeps it", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const { pairedPath } = resolvePairingPaths(baseDir, "devices");
+    await mkdir(dirname(pairedPath), { recursive: true });
+    await writeFile(
+      pairedPath,
+      JSON.stringify({
+        newer: {
+          deviceId: "newer",
+          publicKey: "k1",
+          displayName: "host.example.com",
+          createdAtMs: 2_000,
+          approvedAtMs: 2_000,
+        },
+        older: {
+          deviceId: "older",
+          publicKey: "k2",
+          displayName: "host.example.com",
+          createdAtMs: 1_000,
+          approvedAtMs: 1_000,
+        },
+        // An operator's own label that the numbering would otherwise reach for.
+        labelled: {
+          deviceId: "labelled",
+          publicKey: "k3",
+          displayName: "x",
+          label: "host.example.com (2)",
+          createdAtMs: 3_000,
+          approvedAtMs: 3_000,
+        },
+      }),
+    );
+
+    await ensureUniquePairedDeviceNames({ baseDir });
+
+    expect(await shownNames(baseDir)).toEqual({
+      older: "host.example.com",
+      newer: "host.example.com (3)",
+      labelled: "host.example.com (2)",
+    });
   });
 });

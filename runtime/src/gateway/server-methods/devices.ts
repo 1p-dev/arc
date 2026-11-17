@@ -20,7 +20,7 @@ import {
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
-import { findClashingDeviceNames, resolveShownDeviceName } from "../../shared/device-name.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
 import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import {
@@ -53,15 +53,13 @@ function isReservedGatewayDevice(deviceId: string, reservedDeviceId: string): bo
 /**
  * What a Devices row says beyond what the record stores.
  *
- * All three are read at request time rather than persisted, because all three
- * are about the moment somebody looked: whether the computer is here now,
- * whether it has been away long enough to be worth forgetting, and whether the
- * row beside it is showing the same name.
+ * Both are read at request time rather than persisted, because both are about
+ * the moment somebody looked: whether the computer is here now, and whether it
+ * has been away long enough to be worth forgetting.
  */
 type PairedDeviceLiveFlags = {
   connected: boolean;
   stale: boolean;
-  nameClash: boolean;
 };
 
 function redactPairedDevice(
@@ -101,8 +99,7 @@ function redactPairedDevice(
  * The shown name of every paired device, by device id.
  *
  * Built once per listing so a pending request can name the computers it shares
- * a machine with, and so a row can be told it shares its name with another,
- * without either walking the paired list again.
+ * a machine with without walking the paired list again.
  */
 function buildShownNameIndex(paired: readonly PairedDevice[], reservedDeviceId: string): Map<string, string> {
   const names = new Map<string, string>();
@@ -147,9 +144,6 @@ export const deviceHandlers: GatewayRequestHandlers = {
     const reservedDeviceId = resolveReservedGatewayDeviceId();
     const connectedDeviceIds = context.listConnectedDeviceIds();
     const shownNames = buildShownNameIndex(list.paired, reservedDeviceId);
-    const clashingNames = findClashingDeviceNames(
-      list.paired.map((device) => ({ displayName: shownNames.get(device.deviceId) })),
-    );
     const now = Date.now();
     respond(
       true,
@@ -170,11 +164,9 @@ export const deviceHandlers: GatewayRequestHandlers = {
         ),
         paired: list.paired.map((device) => {
           const connected = connectedDeviceIds.has(device.deviceId);
-          const shown = shownNames.get(device.deviceId);
           return redactPairedDevice(device, reservedDeviceId, {
             connected,
             stale: isPairedDeviceStale({ device, connected, now }),
-            nameClash: Boolean(shown && clashingNames.has(shown.toLowerCase())),
           });
         }),
       },
@@ -393,8 +385,10 @@ export const deviceHandlers: GatewayRequestHandlers = {
    * Name a computer, or take the name off again.
    *
    * The label wins over the machine's own `displayName` everywhere a computer is
-   * shown, so this is how two rows both calling themselves `host.example.com` stop
-   * being a guessing game.
+   * shown and is the name `node` resolves, so a name another paired device
+   * already shows is refused: two devices showing one name would leave one of
+   * them unreachable by it. A cleared label may come back numbered, and the
+   * answer carries the name the device now has.
    */
   "device.pair.rename": async ({ params, respond, context }) => {
     if (!validateDevicePairRenameParams(params)) {
@@ -421,6 +415,17 @@ export const deviceHandlers: GatewayRequestHandlers = {
     const renamed = await setPairedDeviceLabel(deviceId, normalized.label);
     if (!renamed) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
+      return;
+    }
+    if (renamed.status === "name-taken") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `Another device is already called "${renamed.takenBy}". Choose a name of its own.`,
+        ),
+      );
       return;
     }
     // A computer that is connected right now is already named in the standing

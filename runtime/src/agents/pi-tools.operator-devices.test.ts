@@ -180,7 +180,7 @@ describe("route: browser tool on a person's own browser", () => {
       "oc_browser",
     );
     await expect(browser.execute("own-browser", { action: "tabs", node: "Brave on Windows" })).rejects.toThrow(
-      /No connected browser-capable nodes/,
+      /unknown node: Brave on Windows/,
     );
     expect(listNodes).toHaveBeenCalled();
   });

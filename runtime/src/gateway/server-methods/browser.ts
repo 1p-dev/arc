@@ -5,6 +5,8 @@ import { isPersistentBrowserProfileMutation, resolveRequestedBrowserProfile } fr
 import { createBrowserRouteDispatcher } from "../../browser/routes/dispatcher.js";
 import { loadConfig } from "../../config/config.js";
 import { isSidekickBrowserSurfaceNode } from "../../infra/sidekick-contract.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
+import { resolveNodeMatches } from "../../shared/node-match.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
 import type { NodeSession } from "../node-registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -36,35 +38,17 @@ function isBrowserNode(node: NodeSession) {
   return caps.includes("browser") || commands.includes("browser.proxy");
 }
 
-function normalizeNodeKey(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
-}
-
+/**
+ * The node a configured `gateway.nodes.browser.node` names, by the same rule a
+ * tool's `node` resolves by (`shared/node-match.ts`): id, remote ip, id prefix,
+ * or the shown name, so a numbered device is reached by its own name.
+ */
 function resolveBrowserNode(nodes: NodeSession[], query: string): NodeSession | null {
   const q = query.trim();
   if (!q) {
     return null;
   }
-  const qNorm = normalizeNodeKey(q);
-  const matches = nodes.filter((node) => {
-    if (node.nodeId === q) {
-      return true;
-    }
-    if (typeof node.remoteIp === "string" && node.remoteIp === q) {
-      return true;
-    }
-    const name = typeof node.displayName === "string" ? node.displayName : "";
-    if (name && normalizeNodeKey(name) === qNorm) {
-      return true;
-    }
-    if (q.length >= 6 && node.nodeId.startsWith(q)) {
-      return true;
-    }
-    return false;
-  });
+  const matches = resolveNodeMatches(nodes, q);
   if (matches.length === 1) {
     return matches[0] ?? null;
   }
@@ -73,7 +57,7 @@ function resolveBrowserNode(nodes: NodeSession[], query: string): NodeSession | 
   }
   throw new Error(
     `ambiguous node: ${q} (matches: ${matches
-      .map((node) => node.displayName || node.remoteIp || node.nodeId)
+      .map((node) => resolveShownDeviceName(node) || node.remoteIp || node.nodeId)
       .join(", ")})`,
   );
 }
@@ -109,16 +93,10 @@ function resolveBrowserNodeTarget(params: {
   }
   // Nobody named a node, so this is the automatic choice, and a person's own
   // browser is never it (`infra/sidekick-contract.ts`). `browser.request` has no
-  // per-call target, so there is nothing here that can ask for a node the way
-  // the agent tool's `target="node"` does: an extension is reachable from this
-  // method only by being configured above.
-  //
-  // The agent tool's resolver now DOES choose a person's browser, when the chat
-  // asking is the one open in its side panel (`browser/sidekick-browser-choice.ts`).
-  // That rule stops at the tool on purpose. This method is what the CLI's
-  // browser commands call, and it carries no chat: there is no session key here
-  // to hold a surface record, so there is nothing that could say whose browser
-  // this is, and a command typed on the box must not walk into somebody's tab.
+  // per-call target, so an extension is reachable from this method only by
+  // being configured above. This method is what the CLI's browser commands
+  // call; the agent's browser tool makes no automatic choice at all and reaches
+  // a node only by its name (1p-dev/1p#101).
   const candidates = browserNodes.filter((node) => !isSidekickBrowserSurfaceNode(node));
   if (candidates.length === 1) {
     return candidates[0] ?? null;

@@ -66,6 +66,7 @@ vi.mock("@/components/RowActionsMenu", () => ({
   ),
 }));
 
+import { toast } from "sonner";
 import Devices from "@/pages/Devices";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -108,7 +109,7 @@ function callParams(method: string): unknown {
 }
 
 describe("Devices page: what the assistant is told", () => {
-  it("covers the page as partial: an agent lists Sidekick computers and forgets a pairing with the nodes tool", async () => {
+  it("covers the page as partial: an agent lists, renames and forgets Sidekick devices with the nodes tool", async () => {
     state.list = { paired: [], pending: [] };
     state.request.mockReset();
     state.request.mockResolvedValue({ ok: true, payload: state.list });
@@ -116,6 +117,7 @@ describe("Devices page: what the assistant is told", () => {
     const definition = vi.mocked(useAssistDefinition).mock.calls[0]?.[0];
     expect(definition?.coverage.level).toBe("partial");
     expect(definition?.coverage.notes).toContain("`oc_nodes`");
+    expect(definition?.coverage.notes).toContain("rename");
     expect(definition?.coverage.notes).not.toContain("no agent action");
     cleanup();
   });
@@ -301,22 +303,8 @@ describe("Devices page", () => {
     });
   });
 
-  describe("namesakes", () => {
-    it("tells two devices with the same name apart", async () => {
-      state.list = {
-        paired: [
-          pairedDevice({ nameClash: true, hardware: "MacBook Pro 14-inch" }),
-          pairedDevice({ deviceId: "laptop-zzzzzzzzzz", nameClash: true, hardware: "Dell XPS 13" }),
-        ],
-        pending: [],
-      };
-      await renderPage();
-
-      expect(screen.getByText("MacBook Pro 14-inch · laptop-1")).toBeInTheDocument();
-      expect(screen.getByText("Dell XPS 13 · laptop-z")).toBeInTheDocument();
-    });
-
-    it("shows the operator's own label in place of the machine name", async () => {
+  describe("names", () => {
+    it("shows the device's label in place of the machine name", async () => {
       state.list = { paired: [pairedDevice({ label: "Kitchen iMac" })], pending: [] };
       await renderPage();
 
@@ -355,6 +343,26 @@ describe("Devices page", () => {
           label: "",
         }),
       );
+    });
+
+    // Another device may show the machine's own name, and then the runtime
+    // numbers it: the toast says the name the device ended up with.
+    it("says the name a cleared device now has when the runtime numbered it", async () => {
+      state.list = { paired: [pairedDevice({ label: "Kitchen iMac" })], pending: [] };
+      const listing = state.request.getMockImplementation();
+      state.request.mockImplementation(async (method: string, params?: unknown) =>
+        method === "device.pair.rename"
+          ? { ok: true, payload: { deviceId: "laptop-1234567890", label: "Work laptop (2)" } }
+          : listing?.(method, params),
+      );
+      await renderPage();
+
+      fireEvent.click(screen.getByTestId("row-action-rename"));
+      const input = screen.getByLabelText("Name for Kitchen iMac");
+      fireEvent.change(input, { target: { value: "" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Renamed to Work laptop (2)"));
     });
   });
 

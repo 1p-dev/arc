@@ -52,7 +52,11 @@ interface DeviceTokenSummary {
 interface PairedDevice {
   deviceId: string;
   displayName?: string;
-  /** Operator-given name. When set it wins over the machine's own name. */
+  /**
+   * The device's name here: the operator's own, or the numbered one the
+   * runtime gave a device whose name another paired device already shows
+   * ("Brave on Windows (2)"). When set it wins over the machine's own name.
+   */
   label?: string;
   platform?: string;
   hardware?: string;
@@ -65,8 +69,6 @@ interface PairedDevice {
   lastDisconnectedAtMs?: number;
   connected?: boolean;
   stale?: boolean;
-  /** Another paired device shows the same name, so this row needs telling apart. */
-  nameClash?: boolean;
   tokens?: Record<string, DeviceTokenSummary>;
   reserved?: boolean;
 }
@@ -141,8 +143,9 @@ const DEVICES_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Approving, revoking and renaming a device, and anything about browsers, is the operator's. An agent " +
-      "can list the Sidekick computers and forget a pairing with the `oc_nodes` tool.",
+      "Approving and revoking a device, and anything about a browser someone only signed in from, are the " +
+      "operator's. An agent can list, rename and forget the Sidekick computers and browsers with the " +
+      "`oc_nodes` tool.",
   },
   summary:
     "The Devices page: the devices paired to this installation -- what is connected, which ones are " +
@@ -473,7 +476,10 @@ export default function Devices() {
           label,
         });
         if (!res.ok) throw new Error(res.error?.message ?? "Could not rename device");
-        toast.success(label ? `Renamed to ${label}` : "Name cleared");
+        // A cleared name can come back numbered when another device shows the
+        // machine's own name, so say the name the device now has.
+        const named = (res.payload as { label?: string } | undefined)?.label;
+        toast.success(named ? `Renamed to ${named}` : "Name cleared");
         await load({ quiet: true });
       } catch (e) {
         toast.error(`Rename failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -833,12 +839,6 @@ export default function Devices() {
                               </span>
                             )}
                           </div>
-                          {/* Two machines sharing a name are told apart here. */}
-                          {d.nameClash && (
-                            <div className="text-[11px] text-muted-foreground truncate">
-                              {[d.hardware, d.deviceId.slice(0, 8)].filter(Boolean).join(" · ")}
-                            </div>
-                          )}
                           <div className="text-[11px] text-muted-foreground truncate">
                             <span title={absTime(d.createdAtMs ?? d.approvedAtMs)}>
                               Added {relTime(d.createdAtMs ?? d.approvedAtMs)}

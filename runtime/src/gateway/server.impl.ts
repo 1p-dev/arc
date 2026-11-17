@@ -65,6 +65,7 @@ import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import { resolveControlUiRootOverrideSync } from "../infra/control-ui-assets.js";
+import { ensureUniquePairedDeviceNames } from "../infra/device-pairing.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { isExecApprovalChatOperatorSender } from "../infra/exec-approval-chat-approver.js";
 import { configureExecApprovalChat } from "../infra/exec-approval-chat.js";
@@ -1031,6 +1032,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     log.info(
       `gateway: reconciled Player One Internal Network pairing (created=${canonicalGatewayPairing.created} revocationCleared=${canonicalGatewayPairing.revocationCleared} pendingCleared=${canonicalGatewayPairing.pendingRequestsCleared})`,
     );
+  }
+  // Two paired devices never show one name, so the name on the standing line is
+  // always enough to name a browser; an older build paired some under the same
+  // name, and the newer of each pair is numbered here, before any connects.
+  const uniqueDeviceNames = await ensureUniquePairedDeviceNames({
+    protectedDeviceIds: [canonicalGatewayPairing.device.deviceId],
+  });
+  if (uniqueDeviceNames.renamed.length > 0) {
+    log.info(`evt=paired-device-names-numbered count=${uniqueDeviceNames.renamed.length}`);
   }
 
   // OOM-aware boot classification (#138 Phase 4). MUST run (a) before

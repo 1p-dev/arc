@@ -1,8 +1,8 @@
 /**
  * The Devices page's own RPCs (operator ruling 2026-09-12).
  *
- * What a row says beyond what it stores -- connected, stale, a name that clashes
- * with the row below -- is decided here, at request time, and so is what an
+ * What a row says beyond what it stores -- connected, stale -- is decided here,
+ * at request time, and so is what an
  * approval does to the keys the same computer lost to a reinstall. The store's
  * rules are tested against the real files in `infra/device-pairing.test.ts`;
  * these are the handler's own: the shapes the UI reads, and the side effects a
@@ -122,13 +122,13 @@ beforeEach(() => {
 });
 
 describe("device.pair.list rows", () => {
-  it("says which computers are here now, which are stale and which share a name", async () => {
+  it("says which computers are here now and which are stale", async () => {
     const now = Date.now();
     mocks.listDevicePairing.mockResolvedValue({
       pending: [],
       paired: [
         pairedRow({ deviceId: "live-device", displayName: "host.example.com", lastConnectedAtMs: now - 60_000 }),
-        pairedRow({ deviceId: "twin-device", displayName: "host.example.com", lastConnectedAtMs: now - DAY_MS }),
+        pairedRow({ deviceId: "twin-device", displayName: "WORKSTATION2", lastConnectedAtMs: now - DAY_MS }),
         pairedRow({
           deviceId: "old-device",
           displayName: "Frank's MacBook",
@@ -141,9 +141,9 @@ describe("device.pair.list rows", () => {
     const rows = respondedPayload(respond).paired as Array<Record<string, unknown>>;
     const byId = new Map(rows.map((row) => [row.deviceId, row]));
 
-    expect(byId.get("live-device")).toMatchObject({ connected: true, stale: false, nameClash: true });
-    expect(byId.get("twin-device")).toMatchObject({ connected: false, stale: false, nameClash: true });
-    expect(byId.get("old-device")).toMatchObject({ connected: false, stale: true, nameClash: false });
+    expect(byId.get("live-device")).toMatchObject({ connected: true, stale: false });
+    expect(byId.get("twin-device")).toMatchObject({ connected: false, stale: false });
+    expect(byId.get("old-device")).toMatchObject({ connected: false, stale: true });
   });
 
   it("carries the stamps and the label the record stores", async () => {
@@ -170,20 +170,6 @@ describe("device.pair.list rows", () => {
       lastConnectedAtMs: 1_000,
       lastDisconnectedAtMs: 2_000,
     });
-  });
-
-  it("a label resolves a name clash rather than deepening it", async () => {
-    mocks.listDevicePairing.mockResolvedValue({
-      pending: [],
-      paired: [
-        pairedRow({ deviceId: "one", displayName: "host.example.com", label: "Studio PC" }),
-        pairedRow({ deviceId: "two", displayName: "host.example.com" }),
-      ],
-    });
-
-    const { respond } = await callDeviceHandler("device.pair.list", {});
-    const rows = respondedPayload(respond).paired as Array<Record<string, unknown>>;
-    expect(rows.every((row) => row.nameClash === false)).toBe(true);
   });
 
   it("never calls the reserved identity stale", async () => {
@@ -283,7 +269,11 @@ describe("device.pair.approve replace", () => {
 
 describe("device.pair.rename", () => {
   it("sets the operator's name and tells a connected computer at once", async () => {
-    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "sidekick-device", label: "Studio PC" });
+    mocks.setPairedDeviceLabel.mockResolvedValue({
+      status: "renamed",
+      deviceId: "sidekick-device",
+      label: "Studio PC",
+    });
 
     const { context, respond } = await callDeviceHandler("device.pair.rename", {
       deviceId: "sidekick-device",
@@ -296,7 +286,7 @@ describe("device.pair.rename", () => {
   });
 
   it("clears the name when the label is blank", async () => {
-    mocks.setPairedDeviceLabel.mockResolvedValue({ deviceId: "sidekick-device", label: undefined });
+    mocks.setPairedDeviceLabel.mockResolvedValue({ status: "renamed", deviceId: "sidekick-device", label: undefined });
 
     const { context, respond } = await callDeviceHandler("device.pair.rename", {
       deviceId: "sidekick-device",
@@ -306,6 +296,46 @@ describe("device.pair.rename", () => {
     expect(mocks.setPairedDeviceLabel).toHaveBeenCalledWith("sidekick-device", undefined);
     expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("sidekick-device", undefined);
     expect(respond).toHaveBeenCalledWith(true, { deviceId: "sidekick-device", label: undefined }, undefined);
+  });
+
+  // A cleared label can come back numbered, when another device shows the
+  // machine's own name: the answer and the live registry carry what the device
+  // is now called, not what was typed.
+  it("answers with the name the device now has after a clear", async () => {
+    mocks.setPairedDeviceLabel.mockResolvedValue({
+      status: "renamed",
+      deviceId: "sidekick-device",
+      label: "Brave on Windows (2)",
+    });
+
+    const { context, respond } = await callDeviceHandler("device.pair.rename", {
+      deviceId: "sidekick-device",
+      label: "",
+    });
+
+    expect(context.nodeRegistry.setNodeLabel).toHaveBeenCalledWith("sidekick-device", "Brave on Windows (2)");
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      { deviceId: "sidekick-device", label: "Brave on Windows (2)" },
+      undefined,
+    );
+  });
+
+  // Two devices showing one name would leave one of them unreachable by `node`
+  // (operator ruling 2026-11-17).
+  it("refuses a name another device already shows, and names that device", async () => {
+    mocks.setPairedDeviceLabel.mockResolvedValue({ status: "name-taken", takenBy: "Studio PC" });
+
+    const { context, respond } = await callDeviceHandler("device.pair.rename", {
+      deviceId: "sidekick-device",
+      label: "studio pc",
+    });
+
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(String(respond.mock.calls[0]?.[2]?.message)).toBe(
+      'Another device is already called "Studio PC". Choose a name of its own.',
+    );
+    expect(context.nodeRegistry.setNodeLabel).not.toHaveBeenCalled();
   });
 
   it("refuses a label longer than the limit, without touching the store", async () => {

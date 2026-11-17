@@ -24,11 +24,11 @@ A device asking to pair sits at the top, with the name and hardware it claims an
 
 ## The list
 
-One row per device: its name (the operator's own label wins over the machine's name everywhere on the page, and a device with neither is named by its platform), when it was added and when it was last used. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected** while it holds a live connection; a row not connected and not seen for fourteen days is marked stale, with how long it has been away or "never connected".
+One row per device: its name (the operator's own label wins over the machine's name everywhere on the page, and a device with neither is named by its platform), when it was added and when it was last used. No two devices show the same name: one paired under a name another device already shows is numbered, "Brave on Windows (2)", and keeps that name when the first is forgotten. It is the name on the device's standing line in a chat, and the name an agent passes as `node` to work in that browser or computer. A row is marked **Connected** while it holds a live connection; a row not connected and not seen for fourteen days is marked stale, with how long it has been away or "never connected".
 
 Each row has **Forget** beside it and a "..." menu (also on right-click) with **Rename**, **Forget** and **Revoke**:
 
-- **Rename** gives the device a label of the operator's own; Enter keeps it, Escape cancels, and a cleared name goes back to the machine's.
+- **Rename** gives the device a label of the operator's own; Enter keeps it, Escape cancels. A name another device already has is refused ("Another device is already called ..."), and a cleared name goes back to the machine's, numbered when another device shows it.
 - **Forget** drops the pairing. "This computer can pair again with the same identity; use this for housekeeping." That is the verb for a stale row, a duplicate after a reinstall, or a computer that is simply gone.
 - **Revoke** bans the device identity for good. "Use this if the computer is lost or not yours." It cannot pair again as the same device; a stolen laptop is the case.
 
@@ -40,7 +40,8 @@ Above the list of other devices: **Forget stale devices** forgets every stale ro
 
 - The `oc_nodes` tool's `devices` action lists the Sidekick computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Sidekick extension paired. It does not list a browser someone only signed in from.
 - The `oc_nodes` tool's `forget` action removes one Sidekick pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
-- No tool approves a request, revokes a device, renames one, or signs a browser out. Name the control and wait.
+- The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
+- No tool approves a request, revokes a device, or signs a browser out. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
 
 ## Related places
@@ -52,4 +53,4 @@ Common destinations from here, with the routes to build links from -- the route 
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one. The Sidekick app's own side of a pairing (sign in, sign out, remove connection) is the `ui-sidekick-app` skill.
 
-Coverage is partial: you list and forget Sidekick computers with the `oc_nodes` tool; approving, revoking, renaming and everything about browsers is the operator's, on the page.
+Coverage is partial: you list, rename and forget Sidekick computers and browsers with the `oc_nodes` tool; approving, revoking and anything about a browser someone only signed in from are the operator's, on the page.

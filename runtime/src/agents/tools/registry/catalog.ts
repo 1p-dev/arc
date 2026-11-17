@@ -129,7 +129,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_nodes",
     description:
-      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
+      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/notify/camera/photos/location/notifications). On a Sidekick computer, shell commands go through the exec tool with host node, not run or invoke.",
   },
   { name: "oc_pdf", description: "Analyze PDF documents with a model (single or batch up to 10)" },
   {

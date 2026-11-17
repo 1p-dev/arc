@@ -126,11 +126,10 @@ type SurfaceDescriptor = {
 /**
  * The surface the Sidekick extension's side panel reports itself under.
  *
- * Named here, where the descriptor lives, because it is no longer only a label:
- * a live record of this surface is what tells the browser tool that the chat is
- * open in the panel of somebody's own browser, and page work may go there
- * (`browser/sidekick-browser-choice.ts`). Two readers of one string is exactly how
- * a routing rule ends up keyed on a typo.
+ * Named here, where the descriptor lives, because more than the descriptor
+ * reads it: the presence RPC admits it and the reading surfaces below count it.
+ * Two readers of one string is exactly how a rule ends up keyed on a typo. It
+ * routes no browser call: a call names its browser (1p-dev/1p#101).
  */
 export const SIDEKICK_BROWSER_SURFACE = "sidekick-browser";
 

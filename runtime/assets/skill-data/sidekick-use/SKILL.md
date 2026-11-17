@@ -241,30 +241,21 @@ The Sidekick extension pairs the browser a person is using, and its standing lin
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
 
-**Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Arc's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+**Page work goes here first** while that line is in this chat: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Arc's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
 
-**Every answer says which browser it came from. Read that line.** A result from their browser ends `This ran in <name>, the person's own browser.` A result that does not end that way did NOT come from their browser: it came from one of this instance's own managed browsers, whose pages are not theirs and may be days old. If you see a site they never mentioned, that is what happened; say so and do not act on it. A conversation that has been working in their browser goes on there even when they look at another tab or another chat, and the line then adds that they may not be watching.
-
-**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet. There is nothing to pass and nothing to name:
+**Name their browser on every call**, with `node` and the name on its line, whether they are writing to you from that browser, from their phone or from the web app on another machine. Two paired browsers never share a name (a second Brave is "Brave on Windows (2)"), so the line's name is always enough. A call that names no browser is refused before anything runs, and the refusal lists every browser you can name, so a missed name costs one call and never lands in a managed browser. A call that names no tab works in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet:
 
 ```
-oc_browser { action: "act", kind: "click", find: "the Save button" }
-oc_browser { action: "snapshot" }
-oc_browser { action: "act", kind: "click", ref: "e13" }
+oc_browser { action: "act", node: "Brave on Windows", kind: "click", find: "the Save button" }
+oc_browser { action: "snapshot", node: "Brave on Windows" }
+oc_browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
 ```
+
+Every answer from their browser ends `This ran in <name>, the person's own browser.`
 
 Choose the mode by what you know, as in a managed browser: one obvious target is `find`, with no snapshot first; a known flow or form is `steps` (with a `ref` for each when you hold the refs, never a snapshot and then single ref acts); an unfamiliar flow over several pages is `goal`. A click refused as covered (only ever a real overlay: a link clipped to a pixel or moved off screen reads as hidden) gets one dismissal of what covers it and a retry from `find` and `steps`; never get past it with `evaluate`. `find` names the element in words and needs no snapshot first, the same as in a managed browser; `steps` does a login or a form in one call, and `expect` says what the page should then show, so the result confirms it without a snapshot. A snapshot with `read` asks one question and returns the passage that answers it, not the page. A tab you have just opened may not be attached yet, and a ref can go stale when the extension attaches to the tab again: locate looks again and retries once for both. Read the page with a snapshot.
-
-Two cases still take a name, and both are `node` with the browser's own:
-
-- **That line is in this chat but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
-- **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
-
-```
-oc_browser { action: "snapshot", node: "Brave on Windows" }
-```
 
 ### What is different here
 
@@ -345,15 +336,17 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under the name it calls itself ("Brave on Windows") and with no machine, since an extension cannot read one.
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under its name on this instance ("Brave on Windows", or "Brave on Windows (2)" for a second one) and with no machine, since an extension cannot read one.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
+
+`oc_nodes rename` with `node` and `name` names a computer or browser when the person asks: the answer is the name its standing line and `node` use from then on, a name another device already shows is refused, and an empty `name` gives it its own name back.
 
 Offer to clean up entries that have not been seen for a long time, since a re-install or a new sign-in can leave a second row for the same machine. Never forget a connected computer unless the user asks for that computer by name.
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify`, the five `input_` actions and `input_steps`, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify`, the five `input_` actions and `input_steps`, the four `fs_` actions above, and `devices`, `forget` and `rename` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 
