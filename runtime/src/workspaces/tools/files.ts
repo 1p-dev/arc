@@ -59,6 +59,7 @@ import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
+import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
   callerIsJailed,
   flowdownCompilePlanLockMessage,
@@ -163,6 +164,8 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
     description:
       "Read a file from a workspace. Text comes back as text, an image comes back as an image you can see, and any other binary as base64.",
     parameters: WorkspaceReadFileInput,
+    // A line range is no parameter here (the whole file comes back): say so, and where a section is found.
+    prepareArguments: refuseReadFileRange,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
         workspaceId,
