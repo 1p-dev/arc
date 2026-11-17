@@ -1,6 +1,10 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ALL } from "@/lib/memory-spaces-list";
+import { cn } from "@/lib/utils";
+
+/** A touch screen gets a 44px reach from a pseudo-element, without growing the 32px control. */
+const TOUCH_REACH = "relative [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-x-0 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']";
 
 /**
  * The Memories page's filters for its one list of spaces: the kind each is kept as (a segmented control, as the
@@ -31,12 +35,12 @@ export function MemorySpaceFilters({
     <div className="-mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5" data-space-filters>
       {byKind ? (
         <Tabs value={kind} onValueChange={onKind} className="shrink-0">
-          <TabsList className="h-8 p-0.5 [@media(pointer:coarse)]:h-12" aria-label="Kind of memory space">
-            <TabsTrigger value={ALL} className="px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-11">
+          <TabsList className="h-8 p-0.5 " aria-label="Kind of memory space">
+            <TabsTrigger value={ALL} className={cn(TOUCH_REACH, "px-2 py-1 text-xs sm:px-3")}>
               All <span className="ml-1 tabular-nums text-muted-foreground">{allCount}</span>
             </TabsTrigger>
             {kinds.map((option) => (
-              <TabsTrigger key={option.kind} value={option.kind} className="whitespace-nowrap px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-11">
+              <TabsTrigger key={option.kind} value={option.kind} className={cn(TOUCH_REACH, "whitespace-nowrap px-2 py-1 text-xs sm:px-3")}>
                 {option.kind} <span className="ml-1 tabular-nums text-muted-foreground">{option.count}</span>
               </TabsTrigger>
             ))}
@@ -45,7 +49,7 @@ export function MemorySpaceFilters({
       ) : null}
       {tags.length > 0 ? (
         <Select value={tag} onValueChange={onTag}>
-          <SelectTrigger aria-label="Tag" className="h-8 w-auto shrink-0 gap-2 text-xs [@media(pointer:coarse)]:h-11">
+          <SelectTrigger aria-label="Tag" className={cn(TOUCH_REACH, "h-8 w-auto shrink-0 gap-2 text-xs")}>
             <SelectValue placeholder="Tag" />
           </SelectTrigger>
           <SelectContent>

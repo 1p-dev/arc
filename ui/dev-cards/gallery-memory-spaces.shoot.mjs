@@ -42,11 +42,12 @@ async function measure(page, touch, scope) {
         for (const el of roots.flatMap((root) => [...root.querySelectorAll('button, a[href], input, [role="tab"], [role="combobox"], [role="checkbox"], [role="radio"]')])) {
           const box = el.getBoundingClientRect();
           if (box.width === 0 || box.height === 0) continue;
-          // A tag chip is 18px with a 44px reach drawn by its ::before, which a box does not measure.
-          if (el.closest("[data-memory-tag-chip]") || el.hasAttribute("data-memory-tag-chip")) continue;
           // A tick or radio is one control inside a 44px label.
           const reach = el.closest("label")?.getBoundingClientRect();
-          const h = Math.max(box.height, reach?.height ?? 0);
+          // A control may draw a 44px reach with a ::before, which its own box does not measure.
+          const before = getComputedStyle(el, "::before");
+          const beforeHeight = before.position === "absolute" ? parseFloat(before.height) || 0 : 0;
+          const h = Math.max(box.height, reach?.height ?? 0, beforeHeight);
           if (h < 43.5) small.push(`${el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40)}: ${Math.round(box.width)}x${Math.round(h)}`);
         }
       }
@@ -76,8 +77,11 @@ for (const theme of ["light", "dark"]) {
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     const tag = `${name}-${theme}`;
     const shoot = async (label, scope = "[data-space-filters], [data-connected-memory], [data-connected-memory-card]", full = false) => {
+      // The page scrolls inside itself, so a whole-page shot is the viewport made tall enough for it.
+      if (full) await page.setViewportSize({ width, height: 2600 });
       await settle(page);
-      await page.screenshot({ path: path.join(out, `${tag}-${label}.png`), fullPage: full });
+      await page.screenshot({ path: path.join(out, `${tag}-${label}.png`) });
+      if (full) await page.setViewportSize({ width, height });
       const facts = await measure(page, touch, scope);
       if (facts.pageOverflow > 0 || facts.small.length > 0 || errors.length > 0) failures += 1;
       console.log(JSON.stringify({ shot: `${tag}-${label}`, ...facts, errors: errors.splice(0) }));
