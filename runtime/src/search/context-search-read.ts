@@ -261,12 +261,21 @@ async function readWithoutSource(
     if (!range) {
       return formatError('`lines` is a line range such as "120-160", or a line to start from.');
     }
-    const local = await findReachableCopy(chatSearchableFoldSources(agentId, projectId).roots, (root) => {
+    const { roots } = chatSearchableFoldSources(agentId, projectId);
+    const local = await findReachableCopy(roots, (root) => {
       const relative = relativeToRoot(root, absolutePath);
       return relative ? [relative] : [];
     });
     if (local) {
       return renderFoldRead({ source: local.sourceId, path: local.path, text: local.text, range });
+    }
+    // Under one of those roots with nothing readable on this host (gone since
+    // the search, or a link out): Fold may still hold it, under that source.
+    const holder = [...roots].find(([, root]) => root.kind === "local" && relativeToRoot(root.path, absolutePath));
+    if (holder) {
+      return formatError(
+        `${absolutePath} is in ${holder[0]}, and no readable file is there on this host. To read Fold's copy, call again with source: "${holder[0]}".`,
+      );
     }
   }
   return formatError(

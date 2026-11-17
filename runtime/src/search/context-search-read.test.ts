@@ -252,25 +252,40 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(stubs.reads).toEqual([]);
   });
 
-  it("still needs a source for a relative path, a path no reachable root holds, or a link out of one", async () => {
+  it("still needs a source for a relative path or a path no reachable root holds", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const nodePath = await import("node:path");
     const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
     fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
-    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "linked.md"));
     const needsSource =
       'context_search: error | read needs `source`, the "fold:<slug>" a row names, and `path`. A row that shows a local path and no source opens with the read tool.';
     for (const path of [
       "concepts/people/frank.md",
       nodePath.join(outside, "secret.md"),
-      `${root}/linked.md`,
       `${root}/../${nodePath.basename(outside)}/secret.md`,
       "/etc/passwd",
     ]) {
       expect(await read({ path })).toBe(needsSource);
     }
     expect(await read({})).toBe(needsSource);
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("names the source that holds a path it cannot read on this host, and never follows a link out", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
+    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "linked.md"));
+    for (const path of [`${root}/linked.md`, `${root}/concepts/people/gone.md`]) {
+      const out = await read({ path });
+      expect(out).toBe(
+        `context_search: error | ${path} is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
+      );
+      expect(out).not.toContain("secret\n");
+    }
     expect(stubs.reads).toEqual([]);
   });
 
