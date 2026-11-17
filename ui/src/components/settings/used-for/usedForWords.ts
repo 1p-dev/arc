@@ -100,13 +100,33 @@ export function usedForCounts(rows: readonly UsedForRow[]): string {
   return `${on} on, ${rows.length - on} off${bill > 0 ? `, ${bill} can bill` : ""}`;
 }
 
-/** The last step's Done: "Done: 2 uses will bill per use", or "Done" when nothing switched on can bill. */
-export function lastStepDoneLabel(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): string {
+/** The uses switched on that can bill: how many, and whether every one only "can cost extra". */
+function billingUsesOn(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>) {
   const billing = rows.filter((row) => row.canBill && on[row.kind]);
-  if (billing.length === 0) return "Done";
-  const uses = billing.length === 1 ? "1 use" : `${billing.length} uses`;
-  const extra = billing.every((row) => row.phrase === "plan_can_cost_extra");
-  return `Done: ${uses} ${extra ? "can cost extra" : "will bill per use"}`;
+  return { count: billing.length, extra: billing.every((row) => row.phrase === "plan_can_cost_extra") };
+}
+
+/** "1 use bills per use.", "2 uses bill per use.", or "1 use can cost extra." where a plan covers the rest. */
+export function billingUsesLine(count: number, extra: boolean): string {
+  const uses = count === 1 ? "1 use" : `${count} uses`;
+  if (extra) return `${uses} can cost extra.`;
+  return `${uses} ${count === 1 ? "bills" : "bill"} per use.`;
+}
+
+/** The last step's primary button: it switches the uses on, so it says so; "Done" when nothing switched on can bill. */
+export const LAST_STEP_AUTOMATIC = "Use automatically";
+
+export function lastStepButtonLabel(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): string {
+  return billingUsesOn(rows, on).count === 0 ? "Done" : LAST_STEP_AUTOMATIC;
+}
+
+/**
+ * The line above the last step's buttons that says what pressing "Use automatically" lets bill ("2 uses bill per
+ * use."): the count the button's label carried before it said what it does. Nothing when nothing switched on can bill.
+ */
+export function lastStepBillingLine(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): string | undefined {
+  const { count, extra } = billingUsesOn(rows, on);
+  return count === 0 ? undefined : billingUsesLine(count, extra);
 }
 
 /** What one answer says, as a string two answers can be compared by: each kind, whether it is on, and how it bills. */

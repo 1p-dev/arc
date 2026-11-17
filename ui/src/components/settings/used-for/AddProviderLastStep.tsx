@@ -17,19 +17,20 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
-import { lastStepDoneLabel, usedForNote } from "./usedForWords";
+import { lastStepBillingLine, lastStepButtonLabel, usedForNote } from "./usedForWords";
 
 /**
  * The last step of adding a provider (routing experience, section 05, frame 2):
  * once the key or the sign-in is accepted, what the account will be used for,
  * kind by kind, each with how it bills and a switch set by the default.
  *
- * Nothing that can bill is used before Done: the page connects with
- * `holdBillingUses`, so the runtime holds every such use off until this step
- * is confirmed. Done writes the switches as they stand; "Use it only when I
- * pick it" writes every use that can bill as only when picked. Closing the
- * dialog writes nothing, so the held uses stay off and the account's row
- * offers this step again.
+ * Nothing that can bill is used before the operator confirms: the page
+ * connects with `holdBillingUses`, so the runtime holds every such use off
+ * until this step is confirmed. "Use automatically" (plain "Done" when nothing
+ * switched on can bill) writes the switches as they stand; "Use it only when I
+ * pick it" writes every use that can bill as only when picked; and a line above
+ * the buttons says how many uses will bill. Closing the dialog writes nothing,
+ * so the held uses stay off and the account's row offers this step again.
  */
 
 type Switches = Partial<Record<RoutingKind, boolean>>;
@@ -79,6 +80,8 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
   const rows = useMemo(() => rowsWithKindsFirst(answer?.rows ?? [], firstKinds), [answer, firstKinds]);
   const canBill = rows.some((row) => row.canBill);
   const perUse = rows.some((row) => row.canBill && row.phrase === "pay_per_use");
+  // What the primary button lets bill, said above it where the button used to count it.
+  const billingLine = lastStepBillingLine(rows, on);
 
   const confirm = async (which: "done" | "picked") => {
     setSaving(which);
@@ -107,7 +110,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
                   Player One only uses by itself what you already pay for.{" "}
                   {perUse
                     ? "This key bills per use, so it is on only where nothing in your plans can do the job."
-                    : "Nothing here that can add to a bill is used until you press Done."}
+                    : "Nothing here that can add to a bill is used until you choose below."}
                 </p>
               ) : canBill ? (
                 // An account added before (the same key again): its uses are where they stood, and those on are in use now.
@@ -161,6 +164,11 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         ) : null}
       </div>
 
+      {billingLine ? (
+        <p aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
+          {billingLine}
+        </p>
+      ) : null}
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
         {canBill ? (
           <Button type="button" variant="outline" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || !answer} onClick={() => void confirm("picked")}>
@@ -168,7 +176,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
           </Button>
         ) : null}
         <Button type="button" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || answer === undefined} onClick={() => (answer ? void confirm("done") : onFinished())}>
-          {saving === "done" ? "Saving…" : lastStepDoneLabel(rows, on)}
+          {saving === "done" ? "Saving…" : lastStepButtonLabel(rows, on)}
         </Button>
       </DialogFooter>
     </div>

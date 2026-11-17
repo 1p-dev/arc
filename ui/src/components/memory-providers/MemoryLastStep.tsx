@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
+import { billingUsesLine, LAST_STEP_AUTOMATIC } from "@/components/settings/used-for/usedForWords";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
@@ -12,10 +13,12 @@ import { memoryKeptAt, memoryLeavesLine, memoryUseLine } from "@/lib/memory-prov
  * The last step of adding a memory account, the same step every account has
  * (routing experience, section 05): what it will be used for, how it bills,
  * and a switch. A memory account has one use, Memory. One that can bill was
- * added as "only when you pick it", so nothing is used by itself before Done;
- * "Use it only when I pick it" keeps it there, and closing early writes
- * nothing, so the account's row offers this step again. One that bills nothing
- * is used automatically already and has only Done.
+ * added as "only when you pick it", so nothing is used by itself until the
+ * operator chooses: "Use automatically" switches it on, with a line above the
+ * buttons saying that one use bills per use, and "Use it only when I pick it"
+ * keeps it where it is. Closing early writes nothing, so the account's row
+ * offers this step again. One that bills nothing is used automatically already
+ * and has only Done.
  */
 export function MemoryLastStep({
   account,
@@ -64,7 +67,7 @@ export function MemoryLastStep({
               {canBill ? (
                 <p>
                   Player One only uses by itself what you already pay for. {account.providerName} bills per use, so
-                  nothing here is used until you press Done.
+                  nothing here is used until you choose below.
                 </p>
               ) : null}
             </div>
@@ -94,6 +97,11 @@ export function MemoryLastStep({
           </p>
         ) : null}
       </div>
+      {canBill && on ? (
+        <p aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
+          {billingUsesLine(1, false)}
+        </p>
+      ) : null}
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
         {canBill ? (
           <Button
@@ -112,7 +120,7 @@ export function MemoryLastStep({
           disabled={saving !== null}
           onClick={() => (canBill ? void confirm("done") : onFinished())}
         >
-          {saving === "done" ? "Saving…" : canBill && on ? "Done: 1 use will bill per use" : "Done"}
+          {saving === "done" ? "Saving…" : canBill && on ? LAST_STEP_AUTOMATIC : "Done"}
         </Button>
       </DialogFooter>
     </div>

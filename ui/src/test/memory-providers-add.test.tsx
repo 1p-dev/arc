@@ -11,7 +11,7 @@ import { cardOf, hasCard, renderAddAccount } from "@/test/helpers/add-account";
  * Memory providers in the Add an account dialog and connecting a memory
  * (memory-space-providers, section 03): the Memory group shows once the
  * runtime offers a memory provider; Fold is added with a token that goes to
- * the vault, and its last step holds the paying use until Done; a memory is
+ * the vault, and its last step holds the paying use until the operator chooses; a memory is
  * connected to projects as Use, or as Use and update where the account takes
  * saves.
  */
@@ -140,7 +140,8 @@ describe("the Memory group of the Add an account dialog", () => {
     ]);
     // The token never travels to the runtime method itself.
     expect(JSON.stringify(calls("memory_accounts.add"))).not.toContain("fold-pat-secret");
-    expect(screen.getByRole("button", { name: "Done: 1 use will bill per use" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use automatically" })).toBeInTheDocument();
+    expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
     // Fold takes no saves from Player One yet, and the step says so rather than offering it as a place to save.
     expect(screen.getByText(/Saving to it from Player One is still to come/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use it only when I pick it" }));

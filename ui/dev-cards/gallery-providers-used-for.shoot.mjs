@@ -102,8 +102,8 @@ for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: path.join(out, `${tag}-5-last-step-chat-on.png`) });
     await page.getByRole("dialog").getByRole("switch", { name: /^Chat:/ }).click();
 
-    // Done: the page reads the runtime back, as frame 1.
-    await page.getByRole("button", { name: "Done: 2 uses will bill per use" }).click();
+    // Use automatically: the page reads the runtime back, as frame 1.
+    await page.getByRole("button", { name: "Use automatically" }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${tag}-6-after-done.png`), fullPage: true });
