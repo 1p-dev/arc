@@ -9,11 +9,11 @@
  * not text a person typed. The objects are closed, so a misspelt key
  * (`agent_id`) is refused rather than silently ignored.
  *
- * `reportsTo` is the one key read and dropped: a team has no reporting lines
- * any more, and the Teams page still sends it from its member sheet's Reports
- * to until that page is rebuilt without it (private-repo
- * 1p/tasks/teams-without-reporting-lines.md). Take it out with the page's
- * field; the runtime and the UI deploy together.
+ * `reportsTo` is refused like any unknown key, with the reason in the error:
+ * a team has no reporting lines (private-repo
+ * 1p/tasks/teams-without-reporting-lines.md), and the Teams page no longer
+ * sends it. The retired `team_members.reports_to` column stays for rollback
+ * images (`store.ts`).
  */
 
 import { Type } from "@sinclair/typebox";
@@ -29,9 +29,12 @@ const memberFields = {
   title: Type.Optional(Text),
   summary: Type.Optional(Text),
   description: Type.Optional(Text),
-  /** Read and dropped (above): the page's old Reports to. */
-  reportsTo: Type.Optional(Type.Union([Id, Type.Null()])),
   position: Type.Optional(Type.Number()),
+};
+
+/** Keys these methods once took, with why a frame that still sends one is refused. */
+export const RETIRED_TEAMS_RPC_KEYS: Readonly<Record<string, string>> = {
+  reportsTo: "a team has no reporting lines, so reportsTo is no longer taken",
 };
 
 export const TEAMS_RPC_PARAMS = {

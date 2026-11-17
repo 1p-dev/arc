@@ -4,24 +4,44 @@
  * classified READ (`teams.list`, `teams.get`) and WRITE (the rest) in
  * `gateway/method-scopes.ts`, as `project.*` is.
  *
- * A malformed frame is an `INVALID_REQUEST` error frame; every other answer,
- * refusals included, is a value: `{ ok: true, ... }` with the contract's
- * fields, or `{ ok: false, code, message }` with a sentence the caller can act
- * on, the shape `shares.*` answers in (`sharing/rpc.ts`). Adding a team to a
- * project and removing it are `project.link` and `project.unlink` with
- * `entityType: "team"`; there is no method of their own.
+ * A malformed frame is an `INVALID_REQUEST` error frame that names its first
+ * fault and where it is (and, for a retired key such as `reportsTo`, why it
+ * went); every other answer, refusals included, is a value: `{ ok: true, ... }`
+ * with the contract's fields, or `{ ok: false, code, message }` with a
+ * sentence the caller can act on, the shape `shares.*` answers in
+ * (`sharing/rpc.ts`). Adding a team to a project and removing it are
+ * `project.link` and `project.unlink` with `entityType: "team"`; there is no
+ * method of their own.
  */
 
 import type { Static, TSchema } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import { Value, ValueErrorType } from "@sinclair/typebox/value";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { getTeam, listTeams } from "./read.js";
-import { TEAMS_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
+import { TEAMS_RPC_PARAMS as PARAMS, RETIRED_TEAMS_RPC_KEYS } from "./rpc-schema.js";
 import { TEAMS_RPC_METHODS, type TeamsRpcMethod } from "./types.js";
 import { createTeam, deleteTeam, duplicateTeam, removeTeamMember, setTeamMember, updateTeam } from "./write.js";
 
 type Respond = Parameters<GatewayRequestHandlers[string]>[0]["respond"];
+
+/** The longest path an error echoes: the caller's own keys, cut so a flood of them is not sent back. */
+const MAX_ERROR_PATH = 120;
+
+/** What is wrong with a malformed frame: its first fault and where, and for a retired key why it went. */
+function invalidParamsMessage(method: TeamsRpcMethod, schema: TSchema, params: unknown): string {
+  const fault = Value.Errors(schema, params).First();
+  if (!fault) {
+    return `invalid ${method} params`;
+  }
+  const path = (fault.path || "/").slice(0, MAX_ERROR_PATH);
+  const key = fault.path.slice(fault.path.lastIndexOf("/") + 1);
+  const retired = Object.hasOwn(RETIRED_TEAMS_RPC_KEYS, key) ? RETIRED_TEAMS_RPC_KEYS[key] : undefined;
+  if (fault.type === ValueErrorType.ObjectAdditionalProperties && retired) {
+    return `invalid ${method} params: ${path}: ${retired}.`;
+  }
+  return `invalid ${method} params: ${path}: ${fault.message.toLowerCase()}`;
+}
 
 /** Check the params (an error frame when malformed), then answer whatever the body returns. */
 function handler<S extends TSchema>(
@@ -32,7 +52,7 @@ function handler<S extends TSchema>(
   return async ({ params: raw, respond }: { params: unknown; respond: Respond }) => {
     const params = raw ?? {};
     if (!Value.Check(schema, params)) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `invalid ${method} params`));
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, invalidParamsMessage(method, schema, params)));
       return;
     }
     try {

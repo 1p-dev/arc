@@ -301,7 +301,6 @@ describe("the teams.* gateway methods", () => {
     ["teams.update", (id: string) => ({ id, name: 7 })],
     ["teams.delete", (id: string) => ({ id, force: true })],
     ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", position: "1" })],
-    ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", reportsTo: 3 })],
     ["teams.member.set", (id: string) => ({ teamId: id, agentId: "scout", role: null })],
     ["teams.member.remove", (id: string) => ({ teamId: id })],
     ["teams.member.remove", (id: string) => ({ teamId: id, agentId: "scout", cascade: true })],
@@ -377,20 +376,33 @@ describe("the teams.* gateway methods", () => {
     },
   );
 
-  it("take the reportsTo an older page still sends and drop it: a team has no reporting lines", async () => {
+  it.each([
+    ["teams.member.set", "/reportsTo", (id: string) => ({ teamId: id, agentId: "main", reportsTo: "scout" })],
+    ["teams.member.set", "/reportsTo", (id: string) => ({ teamId: id, agentId: "main", reportsTo: null })],
+    ["teams.create", "/members/0/reportsTo", (_id: string) => ({ name: "Ops", members: [{ agentId: "main", reportsTo: "scout" }] })],
+  ])(
+    "refuse a reportsTo on %s at %s with an error that says a team has no reporting lines, and write nothing",
+    async (method, path, params) => {
+      const id = await legal();
+      const before = rows();
+      const answer = await call(method, params(id));
+      expect(answer.ok).toBe(false);
+      expect(answer.error).toMatchObject({
+        code: ErrorCodes.INVALID_REQUEST,
+        message: `invalid ${method} params: ${path}: a team has no reporting lines, so reportsTo is no longer taken.`,
+      });
+      expect(rows()).toEqual(before);
+      expect(announced).toEqual([]);
+    },
+  );
+
+  it("name where any other malformed frame is wrong", async () => {
     const id = await legal();
-    const set = await call("teams.member.set", { teamId: id, agentId: "main", reportsTo: "scout", title: "Clerk" });
-    expect(set.result).toMatchObject({
-      ok: true,
-      team: { members: [{ agentId: "scout" }, { agentId: "main", title: "Clerk" }] },
+    expect((await call("teams.update", { id, colour: "red" })).error).toMatchObject({
+      message: "invalid teams.update params: /colour: unexpected property",
     });
-    const created = await call("teams.create", { name: "Ops", members: [{ agentId: "main", reportsTo: null }] });
-    expect(created.result).toMatchObject({ ok: true, team: { members: [{ agentId: "main" }] } });
-    for (const answer of [set, created]) {
-      const { members } = (answer.result as { team: { members: Array<Record<string, unknown>> } }).team;
-      expect(members.every((member) => !("reportsTo" in member))).toBe(true);
-    }
-    const stored = getPlayerOneDb().prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all();
-    expect(stored.every((row) => (row as { reports_to: unknown }).reports_to === null)).toBe(true);
+    expect((await call("teams.member.set", { teamId: id, agentId: "scout", position: "1" })).error).toMatchObject({
+      message: expect.stringMatching(/^invalid teams\.member\.set params: \/position: /),
+    });
   });
 });

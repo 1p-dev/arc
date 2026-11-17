@@ -7,7 +7,7 @@ import {
   checkRoster,
   type RosterMember,
 } from "./roster.js";
-import { TEAM_LIMITS, type TeamMemberInput } from "./types.js";
+import { TEAM_LIMITS } from "./types.js";
 
 function member(agentId: string, position = 0, role = "worker"): RosterMember {
   return { agentId, role, title: "", summary: "", description: "", position };
@@ -51,11 +51,6 @@ describe("a member's input is checked where it comes in", () => {
       ok: true,
       value: { agentId: "scout", role: "worker" },
     });
-  });
-
-  it("drops a reporting line an older page still sends: a team has none", () => {
-    const fromOldPage = { agentId: "scout", reportsTo: "lead" } as TeamMemberInput;
-    expect(checkMemberInput(fromOldPage)).toEqual({ ok: true, value: { agentId: "scout" } });
   });
 
   it.each([
