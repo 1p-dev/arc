@@ -73,18 +73,25 @@ vi.mock("../agents/model-auth.js", () => ({
   },
 }));
 vi.mock("./harness-pool/caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
-// The harness's own list holds every account of the store, each with the operator's yes (the list's rules are
-// `harness-pool/list.test.ts`'s, and the strict endpoint's pool test runs them end to end).
+// The harness's own list holds every account of the store, in the store's order for the provider, each with the
+// operator's yes (the list's rules are `harness-pool/list.test.ts`'s, and the strict endpoint's pool test runs them
+// end to end).
 vi.mock("./harness-pool/list-store.js", () => ({
+  pluginFamilyReader: () => () => [],
   readHarnessPoolList: () =>
-    Object.entries(world.store.profiles).map(([profileId, credential]) => ({
-      profileId,
-      provider: credential.provider,
-      phrase: "pay_per_use",
-      canBill: true,
-      family: false,
-      yes: { at: 0, via: "page", phrase: "pay_per_use" },
-    })),
+    Object.entries(world.store.profiles)
+      .toSorted(([a], [b]) => {
+        const order = world.store.order?.acme ?? [];
+        return (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99);
+      })
+      .map(([profileId, credential]) => ({
+        profileId,
+        provider: credential.provider,
+        phrase: "pay_per_use",
+        canBill: true,
+        family: false,
+        yes: { at: 0, via: "page", phrase: "pay_per_use" },
+      })),
 }));
 vi.mock("./harness-pool/limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
 vi.mock("./harness-pool/waiting.js", () => ({

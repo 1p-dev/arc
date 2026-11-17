@@ -3,8 +3,7 @@
  * as its list, so an account that served a harness still serves it.
  *
  * Before, a harness's pool was the accounts routing offered for chat for each provider its rule's models name (else
- * its own provider), in the operator's order, less those parked or signed out for good. Kept, in that order: those
- * that cannot bill. Not kept: keys that bill, which reached a harness only while no plan account could serve it; from
+ * its own provider), in the operator's order. Kept, in that order: those that cannot bill. Not kept: keys that bill, which reached a harness only while no plan account could serve it; from
  * now on such a key is in a pool only when someone puts it there with the operator's yes (Frank, 2026-11-17: "they
  * have to be put there by users"). The plan accounts of a harness's own family would join by themselves anyway:
  * keeping them keeps their order, and keeps a plan account of another provider the rule names (where Codex's rule names an Anthropic model, so its Claude sign-ins served Codex).
@@ -19,11 +18,9 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { storedProfileCanBill } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { knownHarnesses } from "../../agents/harness-model.js";
 import { HARNESS_SCOPE_PREFIX } from "../../agents/harness-scope.js";
 import { markHarnessPoolsSeeded, readHarnessPoolsSeededAt, readRoutingTable } from "../../agents/routing/store.js";
-import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
@@ -61,21 +58,13 @@ function harnessesNamedByRules(table: ModelRoutingConfig): string[] {
   );
 }
 
-/** One provider's pool as the build before lists read it (frozen). */
-function poolBeforeLists(
-  store: AuthProfileStore,
-  provider: string,
-  cfg: PlayerOneConfig | undefined,
-  now: number,
-): string[] {
-  return resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" }).filter(
-    (profileId) =>
-      !isOperatorDisableActive(store.operatorDisabled?.[profileId], now) &&
-      !(
-        isProfileInCooldown(store, profileId, now) &&
-        hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure)
-      ),
-  );
+/**
+ * One provider's pool as the build before lists offered it (frozen): the accounts routing offered for chat, in the
+ * operator's order. One parked or signed out for good is kept too: the pool skips it while it is (`standing.ts`), and
+ * it serves again once it is back, as it did before.
+ */
+function poolBeforeLists(store: AuthProfileStore, provider: string, cfg: PlayerOneConfig | undefined): string[] {
+  return resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
 }
 
 /** Give each harness with no list its pool as it stood. Returns the harnesses given one. */
@@ -90,7 +79,7 @@ export function seedHarnessPools(deps: HarnessPoolSeedDeps): string[] {
       continue;
     }
     const accounts = [
-      ...new Set(deps.providers(harness).flatMap((provider) => poolBeforeLists(store, provider, deps.cfg, deps.now))),
+      ...new Set(deps.providers(harness).flatMap((provider) => poolBeforeLists(store, provider, deps.cfg))),
     ].filter((profileId) => !storedProfileCanBill(store, profileId));
     if (accounts.length === 0) {
       continue;

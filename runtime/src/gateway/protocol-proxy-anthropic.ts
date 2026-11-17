@@ -13,6 +13,7 @@ import {
   renderAnthropicMessage,
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
+import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import type { ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -233,6 +234,8 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
+    // A harness's key is served from its harness's own list of accounts, as on every route.
+    resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
     assertRequestOpen(abort.signal);
     const parsed = parseAnthropicMessagesRequest(body, resolved.model);
     const dropped = withRowRefusals(resolved.model, parsed);

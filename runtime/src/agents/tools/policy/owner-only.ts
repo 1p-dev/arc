@@ -52,6 +52,9 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   // Links a Vault key to a memory account's address and raises billing cards:
   // the operator's own setup, from a turn the operator is driving.
   "memory_accounts",
+  // Which accounts a coding harness may use, and the billing card to add one that
+  // bills: the operator's own setup, from a turn the operator is driving.
+  "harness_pools",
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(

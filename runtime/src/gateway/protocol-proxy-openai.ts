@@ -23,6 +23,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { logHarnessModelMapped, qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
+import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -709,6 +710,8 @@ export async function handleProtocolProxyChatRequest(
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
+    // A harness's key is served from its harness's own list of accounts, as on every route.
+    resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
     assertRequestOpen(abort.signal);
     const parsed = parseChatRequest(body, resolved);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
@@ -1051,6 +1054,13 @@ export async function handleProtocolProxyResponsesRequest(
       });
       return;
     }
+    // Translated: a harness's key is served from its harness's own list of accounts all the same.
+    resolved = await servedFromHarnessList({
+      resolved,
+      apiKeyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      ...(pool && requested?.provider === resolved.model.provider ? { pool } : {}),
+    });
     const parsed = parseResponsesRequest(body, resolved);
     announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);

@@ -14,6 +14,7 @@ import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routabi
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { credentialIdentity } from "./credential-identity.js";
 import { pluginFamilyReader, readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
 import {
   harnessPoolList,
@@ -41,8 +42,11 @@ export type HarnessPoolEditOutcome =
   | { ok: true; changed: boolean; list: HarnessListedAccount[] }
   | HarnessPoolEditRefusal;
 
-/** The operator's yes that comes with an add: from the page, or the card (with how the card said the account bills). */
-export type HarnessPoolYesSource = { via: HarnessPoolYes["via"]; phrase?: BillingPhrase };
+/**
+ * The operator's yes that comes with an add: from the page, or the card, with how the account billed and which
+ * credential it held when they were shown it; one that bills another way now, or holds another key, is refused.
+ */
+export type HarnessPoolYesSource = { via: HarnessPoolYes["via"]; phrase?: BillingPhrase; fingerprint?: string };
 
 export type HarnessPoolEditDeps = {
   store: () => AuthProfileStore;
@@ -79,7 +83,7 @@ function apply(
   const out = new Set(record?.out ?? []);
   if (edit.action === "remove") {
     if (!entries.some((entry) => entry.profileId === edit.profileId)) {
-      return record ?? { accounts: entries };
+      return { accounts: entries, out: [...out] };
     }
     out.add(edit.profileId);
     return { accounts: entries.filter((entry) => entry.profileId !== edit.profileId), out: [...out] };
@@ -139,9 +143,18 @@ export function editHarnessPool(params: {
       return refuse("unknown_account", `There is no account ${edit.profileId}.`);
     }
     const phrase = billingPhraseOfStoredProfile(store, edit.profileId);
-    const listedYes = list.find((account) => account.profileId === edit.profileId && account.yes?.phrase === phrase);
-    if (params.yes?.phrase && params.yes.phrase !== phrase) {
-      return refuse("changed", `${edit.profileId} bills another way than when this was asked. Ask again.`, phrase);
+    const fingerprint = phraseCanBill(phrase) ? credentialIdentity(store, edit.profileId) : undefined;
+    // Listed with a yes that still holds: moving it needs no new one.
+    const listedYes = list.find((account) => account.profileId === edit.profileId && account.yes && !account.needsOk);
+    if (
+      (params.yes?.phrase && params.yes.phrase !== phrase) ||
+      (params.yes && "fingerprint" in params.yes && params.yes.fingerprint !== fingerprint)
+    ) {
+      return refuse(
+        "changed",
+        `${edit.profileId} bills another way, or holds another key, than when this was asked. Ask again.`,
+        phrase,
+      );
     }
     if (phraseCanBill(phrase) && !params.yes && !listedYes) {
       return refuse(
@@ -150,7 +163,10 @@ export function editHarnessPool(params: {
         phrase,
       );
     }
-    yes = phraseCanBill(phrase) && params.yes ? { at: deps.now(), via: params.yes.via, phrase } : undefined;
+    yes =
+      phraseCanBill(phrase) && params.yes
+        ? { at: deps.now(), via: params.yes.via, phrase, ...(fingerprint ? { fingerprint } : {}) }
+        : undefined;
   }
   const next = apply(list, record, edit, yes);
   if ("ok" in next) {

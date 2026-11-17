@@ -108,4 +108,23 @@ describe("a harness's list of accounts", () => {
     ).toEqual({ accounts: [{ profileId: "a" }, { profileId: "c" }], out: ["d"] });
     expect(parseHarnessPoolRecord(undefined)).toBeUndefined();
   });
+
+  it("asks again for another key connected under the same id: the yes was for the key it was given to", () => {
+    const vaultKey = (id: string) => ({
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id },
+    });
+    const given = store({ "openai:default": vaultKey("item-1") });
+    const [account] = list("claude", given, { accounts: [{ profileId: "openai:default" }] });
+    const yes = { at: NOW, via: "card" as const, phrase: "pay_per_use" as const, fingerprint: account?.fingerprint };
+    const record = { accounts: [{ profileId: "openai:default", yes }] };
+
+    expect(account?.fingerprint).toMatch(/^ref:[0-9a-f]{16}$/);
+    expect(usableListedAccounts(list("claude", given, record), "openai")).toEqual(["openai:default"]);
+    // Removed and connected again: a new Vault item under the old id.
+    const again = store({ "openai:default": vaultKey("item-2") });
+    expect(list("claude", again, record)[0]?.needsOk).toBe(true);
+    expect(usableListedAccounts(list("claude", again, record), "openai")).toEqual([]);
+  });
 });

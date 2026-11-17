@@ -1,5 +1,7 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
+import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
+import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
@@ -21,9 +23,6 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
  * recorded as their yes, or their Allow on the `harness-pool` card an agent raises (applied in the gateway, not here).
  */
 
-/** A harness's name as the `harness:<name>` scope spells it (`claude`, `codex`, `gemini`, ...). */
-const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
 function isTrashed(sessionKey: string, sessionId: string): boolean {
   try {
     return isChatGenerationTrashed(sessionKey, sessionId);
@@ -38,7 +37,7 @@ const PROFILE_ID = /^[^\s]{1,200}$/u;
 
 function harnessOf(params: Record<string, unknown>): string | undefined {
   const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
-  return HARNESS_NAME.test(harness) ? harness : undefined;
+  return HARNESS_NAME_PATTERN.test(harness) ? harness : undefined;
 }
 
 function profileOf(params: Record<string, unknown>): string | undefined {
@@ -89,9 +88,11 @@ const editHandler =
       const outcome = editHarnessPool({
         harness,
         edit,
-        // The operator's own add is their yes; anyone else's add of an account that can bill is refused here, and an
-        // agent asks on a card instead.
-        ...(operator && edit.action === "add" ? { yes: { via: "page" as const } } : {}),
+        // The operator's own add is their yes, for how the page showed the account billing (`phrase`, when it sends it);
+        // anyone else's add of an account that can bill is refused here, and an agent asks on a card instead.
+        ...(operator && edit.action === "add"
+          ? { yes: { via: "page" as const, ...(isBillingPhrase(params.phrase) ? { phrase: params.phrase } : {}) } }
+          : {}),
         deps: defaultHarnessPoolEditDeps(loadConfig()),
       });
       if (!outcome.ok) {
@@ -119,7 +120,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
   "harnesses.pool.get": async ({ params, respond }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
-    if (!HARNESS_NAME.test(harness)) {
+    if (!HARNESS_NAME_PATTERN.test(harness)) {
       respond(
         false,
         undefined,

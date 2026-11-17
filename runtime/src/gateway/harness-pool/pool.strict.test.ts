@@ -52,7 +52,12 @@ vi.mock("../../logging/subsystem.js", () => ({
 vi.mock("./caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
 vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/routing/store.js")>()),
-  readHarnessPoolValue: () => world.list,
+  readHarnessPoolValue: () => {
+    if (world.list === "unreadable") {
+      throw new Error("routing store fault");
+    }
+    return world.list;
+  },
 }));
 vi.mock("./limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
 vi.mock("./waiting.js", () => ({
@@ -547,5 +552,22 @@ describe("a harness's pool on the strict endpoint", () => {
     const res = await call();
     expect(upstream.accounts).toEqual(["anthropic-key"]);
     expect(res.statusCode).toBe(200);
+  });
+
+  it("holds a harness's key to its family's plan accounts when its list cannot be read, never a key that bills", async () => {
+    world.store = makeStore({
+      profiles: {
+        ...makeStore().profiles,
+        "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: test fixture
+      },
+      // The operator's chat order puts the key first.
+      order: { anthropic: ["anthropic-key", "anthropic-a", "anthropic-b"] },
+    } as never);
+    world.list = "unreadable";
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR), "anthropic-b": planLimit(3 * HOUR) });
+
+    await call();
+
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
   });
 });

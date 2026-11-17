@@ -20,7 +20,8 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
       profileId: change.profileId,
       ...(change.position !== undefined ? { position: change.position } : {}),
     },
-    yes: { via: "card", phrase: change.phrase },
+    // The card's account as it was shown: billing another way, or holding another key under the same id, it is asked again.
+    yes: { via: "card", phrase: change.phrase, fingerprint: change.fingerprint },
     deps: deps ?? defaultHarnessPoolEditDeps(loadConfig()),
   });
   if (!outcome.ok) {
@@ -28,7 +29,7 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
       outcome.code === "unknown_account"
         ? `Nothing was changed: the account ${change.label} is no longer connected.`
         : outcome.code === "changed"
-          ? `Nothing was changed: ${change.label} bills another way since this was asked. Ask again.`
+          ? `Nothing was changed: ${change.label} bills another way, or holds another key, since this was asked. Ask again.`
           : `Nothing was changed: ${outcome.message}`,
     );
   }

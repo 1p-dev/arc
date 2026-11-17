@@ -94,12 +94,12 @@ describe("the upgrade to harness lists", () => {
     expect(seedHarnessPools(w.deps)).toContain("kimi");
   });
 
-  it("leaves out an account the operator parked", () => {
+  it("keeps a plan account the operator parked, which serves again once they turn it back on", () => {
     const w = world();
     w.deps.store().operatorDisabled = { "anthropic:home": { at: NOW - 1000 } } as never;
 
     seedHarnessPools(w.deps);
-    expect(ids(w.records.get("claude"))).toEqual(["anthropic:work"]);
+    expect(ids(w.records.get("claude"))).toEqual(["anthropic:work", "anthropic:home"]);
   });
 
   it("never writes over a list already there, and runs once", () => {

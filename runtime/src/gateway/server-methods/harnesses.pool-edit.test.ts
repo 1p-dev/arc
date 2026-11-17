@@ -80,8 +80,23 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     expect(ok).toBe(true);
     expect(listed()).toEqual([
       { profileId: "anthropic:work" },
-      { profileId: "openai:key", yes: { at: NOW, via: "page", phrase: "pay_per_use" } },
+      {
+        profileId: "openai:key",
+        yes: { at: NOW, via: "page", phrase: "pay_per_use", fingerprint: expect.stringMatching(/^key:[0-9a-f]{16}$/) },
+      },
     ]);
+  });
+
+  it("refuses the operator's add when the account bills another way than the page showed them", async () => {
+    const [ok, payload] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "openai:key",
+      phrase: "plan_can_cost_extra",
+    });
+
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ code: "changed" });
+    expect(world.records.has("claude")).toBe(false);
   });
 
   it("lets an agent add an account that cannot bill, take one out and set the order", async () => {

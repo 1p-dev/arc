@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { credentialIdentity } from "./credential-identity.js";
 import { editHarnessPool, type HarnessPoolEdit, type HarnessPoolEditDeps, type HarnessPoolYesSource } from "./edits.js";
 import type { HarnessPoolRecord } from "./list.js";
 import { applyHarnessPoolRequest } from "./request.js";
@@ -104,7 +105,7 @@ describe("editing a harness's list", () => {
     ]);
     expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
       profileId: "openai:key",
-      yes: { at: NOW, via: "page", phrase: "pay_per_use" },
+      yes: { at: NOW, via: "page", phrase: "pay_per_use", fingerprint: expect.stringMatching(/^key:/) },
     });
     // Moving it later needs no new yes: the one it has still holds.
     expect(w.ids(w.edit({ action: "add", profileId: "openai:key", position: 0 }))[0]).toBe("openai:key");
@@ -119,6 +120,7 @@ describe("editing a harness's list", () => {
 });
 
 describe("the operator's Allow on a harness-pool card", () => {
+  // The card as the tool raises it: with the fingerprint of the key the account held then.
   const card = {
     kind: "harness-pool" as const,
     harness: "claude",
@@ -127,6 +129,7 @@ describe("the operator's Allow on a harness-pool card", () => {
     provider: "openai",
     label: "OpenAI",
     phrase: "pay_per_use" as const,
+    fingerprint: credentialIdentity(world().store, "openai:key"),
   };
 
   it("adds the account with the card as their yes", () => {
@@ -135,7 +138,7 @@ describe("the operator's Allow on a harness-pool card", () => {
     applyHarnessPoolRequest(card, w.deps);
     expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
       profileId: "openai:key",
-      yes: { at: NOW, via: "card", phrase: "pay_per_use" },
+      yes: { at: NOW, via: "card", phrase: "pay_per_use", fingerprint: expect.stringMatching(/^key:/) },
     });
   });
 
@@ -146,6 +149,13 @@ describe("the operator's Allow on a harness-pool card", () => {
       /bills another way/,
     );
     expect(() => applyHarnessPoolRequest({ ...card, profileId: "openai:gone" }, w.deps)).toThrow(/no longer connected/);
+    expect(w.records.has("claude")).toBe(false);
+  });
+
+  it("changes nothing when another key was connected under the same id after the card was raised", () => {
+    const w = world({ "openai:key": { type: "api_key", provider: "openai", key: "sk-other" } }); // secret-scan-ok: a test fixture
+
+    expect(() => applyHarnessPoolRequest(card, w.deps)).toThrow(/holds another key/);
     expect(w.records.has("claude")).toBe(false);
   });
 });

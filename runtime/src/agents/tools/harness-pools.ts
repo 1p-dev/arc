@@ -10,14 +10,12 @@
 
 import { BILLING_PHRASE_LABELS, isBillingPhrase, type BillingPhrase } from "../../canon/billing-phrase.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { harnessDisplayName } from "../harness-scope.js";
+import { HARNESS_NAME_PATTERN, harnessDisplayName } from "../harness-scope.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 const ACTIONS = ["list", "add", "remove", "order"] as const;
 type Action = (typeof ACTIONS)[number];
-
-const HARNESS = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 
 type ListEntry = {
   profileId: string;
@@ -30,6 +28,7 @@ type ListEntry = {
   state: string;
   restingUntil?: number;
   reason?: string;
+  fingerprint?: string;
 };
 type Addable = {
   profileId: string;
@@ -38,6 +37,7 @@ type Addable = {
   phrase: BillingPhrase;
   canBill: boolean;
   served: boolean;
+  fingerprint?: string;
 };
 type View = { harness: string; list?: ListEntry[]; addable?: Addable[]; pools?: Array<{ provider: string }> };
 
@@ -133,6 +133,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         label,
         phrase: account.phrase,
         ...(position !== undefined ? { position } : {}),
+        // The key it holds now: another one under the same id by the time of Allow is asked again.
+        ...(account.fingerprint ? { fingerprint: account.fingerprint } : {}),
       },
       reason,
       sessionKey,
@@ -219,6 +221,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
   return {
     name: "harness_pools",
     label: "Harness account pools",
+    ownerOnly: true,
     description:
       "The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, claude (Claude Code) or codex (Codex). " +
       "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. " +
@@ -226,7 +229,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
       "action=order (harness, order: account ids in the order to try them; those left out follow in their order). A cooling account is tried last while it cools, whatever the order. " +
-      "Say what changed, and that it applies from the harness's next request. What the harness does at a limit (switch account or wait) is the routing rule's, not this list's.",
+      "Say what changed, and that it applies from the harness's next request. What the harness does at a limit (switch account or wait) is the routing rule's, not this list's. Main and owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -256,7 +259,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
         return err("invalid_action", `action is one of ${ACTIONS.join(", ")}.`);
       }
       const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
-      if (!HARNESS.test(harness)) {
+      if (!HARNESS_NAME_PATTERN.test(harness)) {
         return err("invalid_params", "harness is the harness's routing name: claude (Claude Code) or codex (Codex).");
       }
       try {

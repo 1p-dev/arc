@@ -94,6 +94,16 @@ describe("resolving a request's harness from its key", () => {
     expect(resolveHarnessCaller(undefined, deps([seat()], {}))).toBeUndefined();
   });
 
+  it("still names the harness of a harness session's key whose session row cannot be read, from its seat", () => {
+    const caller = resolveHarnessCaller("ak_seat1", {
+      seatOf: () => seat({ resource: "harness:claude" }),
+      entryOf: () => {
+        throw new Error("sessions store fault");
+      },
+    });
+    expect(caller).toMatchObject({ keyId: "ak_seat1", harness: "claude" });
+  });
+
   it("fails open: a read that throws resolves nothing, and the request is served plainly", () => {
     expect(
       resolveHarnessCaller("ak_seat1", {

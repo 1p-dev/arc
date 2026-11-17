@@ -10,6 +10,7 @@
  * the question carries them: the account, how it bills, and that the harness then uses it by itself.
  */
 
+import { HARNESS_NAME_PATTERN } from "../agents/harness-scope.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase, phraseCanBill, type BillingPhrase } from "./billing-phrase.js";
 
 export type HarnessPoolRequestChange = {
@@ -25,9 +26,11 @@ export type HarnessPoolRequestChange = {
   phrase: BillingPhrase;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
+  /** Which credential the account held when the card was raised (a fingerprint, never the key): another one under the same id changes nothing. */
+  fingerprint?: string;
 };
 
-const HARNESS = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
+const FINGERPRINT = /^[a-z]+:[0-9a-f]{16}$/u;
 const ID = /^[^\s]{1,200}$/u;
 
 function line(raw: unknown, max: number): string | undefined {
@@ -42,7 +45,7 @@ export function normalizeHarnessPoolRequestChange(
   const harness = typeof raw.harness === "string" ? raw.harness.trim() : "";
   const profileId = typeof raw.profileId === "string" ? raw.profileId.trim() : "";
   const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
-  if (!HARNESS.test(harness) || !ID.test(profileId) || !ID.test(provider)) {
+  if (!HARNESS_NAME_PATTERN.test(harness) || !ID.test(profileId) || !ID.test(provider)) {
     return {
       ok: false,
       reason: "harness is a harness's routing name, profileId an account id and provider its provider",
@@ -66,6 +69,10 @@ export function normalizeHarnessPoolRequestChange(
   ) {
     return { ok: false, reason: "position is a place in the list, from 0" };
   }
+  const fingerprint = raw.fingerprint;
+  if (fingerprint !== undefined && !(typeof fingerprint === "string" && FINGERPRINT.test(fingerprint))) {
+    return { ok: false, reason: "fingerprint is the fingerprint harnesses.pool.get gives" };
+  }
   return {
     ok: true,
     change: {
@@ -77,6 +84,7 @@ export function normalizeHarnessPoolRequestChange(
       label,
       phrase: raw.phrase,
       ...(position !== undefined ? { position: position as number } : {}),
+      ...(fingerprint !== undefined ? { fingerprint } : {}),
     },
   };
 }

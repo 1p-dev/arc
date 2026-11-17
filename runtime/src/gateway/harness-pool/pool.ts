@@ -12,8 +12,9 @@
  *    waiting (`waiting.ts`) for the heartbeat that resumes it.
  *
  * A request whose key is not a harness's (an ordinary completions key) gets the inactive pool: no preference, no
- * answer of its own, the endpoint as it was. So does a harness whose pool cannot be read: the pool refines a request,
- * and never turns one away.
+ * answer of its own, the endpoint as it was. A harness's key is held to its harness's list whatever goes wrong: a list
+ * that cannot be read is its family's plan accounts alone, and a pool that cannot be opened at all offers no account,
+ * since a key that bills reaches a harness only with the operator's yes.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
@@ -26,8 +27,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { readHarnessOnLimit } from "./limit-option.js";
-import { readHarnessPoolList } from "./list-store.js";
-import { usableListedAccounts } from "./list.js";
+import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
+import { harnessPoolList, usableListedAccounts } from "./list.js";
 import type { AccountRest } from "./resting.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
@@ -113,9 +114,7 @@ export function openHarnessPool(params: {
   try {
     const store = params.store ? params.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
     // A harness session's pool is its harness's own list, read once for the request.
-    const listed = caller.harness
-      ? usableListedAccounts(readHarnessPoolList({ harness: caller.harness, store, ...(cfg ? { cfg } : {}) }), provider)
-      : undefined;
+    const listed = caller.harness ? readListed(caller.harness, store, provider, cfg) : undefined;
     const standing = (): PoolStanding | undefined => {
       try {
         return readPoolStanding({ store, provider, cfg, now: Date.now(), ...(listed ? { listed } : {}) });
@@ -202,6 +201,32 @@ export function openHarnessPool(params: {
     };
   } catch (error) {
     log.warn(`evt=harness-pool-unopened provider=${provider} session=${caller.sessionKey} error=${String(error)}`);
-    return INACTIVE;
+    // A harness's key is never handed the plain walk, which offers keys that bill placed for chat.
+    return caller.harness ? { ...INACTIVE, caller, walkOptions: { probeStatedRest: false, listed: [] } } : INACTIVE;
+  }
+}
+
+/** The harness's list's accounts of this provider; a list that cannot be read is its family's plan accounts alone. */
+function readListed(
+  harness: string,
+  store: AuthProfileStore,
+  provider: string,
+  cfg: PlayerOneConfig | undefined,
+): string[] {
+  try {
+    return usableListedAccounts(readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) }), provider);
+  } catch (error) {
+    log.warn(`evt=harness-pool-list-unread harness=${harness} error=${String(error)}`);
+    const defaults = harnessPoolList({
+      harness,
+      record: undefined,
+      store,
+      ...(cfg ? { cfg } : {}),
+      familyHarnessesOf: pluginFamilyReader(cfg),
+    });
+    return usableListedAccounts(
+      defaults.filter((account) => !account.canBill),
+      provider,
+    );
   }
 }

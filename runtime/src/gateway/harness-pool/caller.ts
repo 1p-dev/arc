@@ -13,6 +13,7 @@
  */
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
+import { HARNESS_SCOPE_PREFIX } from "../../agents/harness-scope.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
@@ -61,8 +62,21 @@ export function resolveHarnessCaller(
     if (!seat || seat.endedAt !== undefined) {
       return undefined;
     }
-    const entry = deps.entryOf(seat.sessionKey);
-    const harness = entry?.acp?.agent?.trim().toLowerCase();
+    // The seat a harness session's key is recorded on names the harness too (`harness:<name>`), so a session row that
+    // cannot be read still leaves the key held to its harness's list.
+    const seatHarness = seat.resource.startsWith(HARNESS_SCOPE_PREFIX)
+      ? seat.resource.slice(HARNESS_SCOPE_PREFIX.length).trim().toLowerCase() || undefined
+      : undefined;
+    let entry: SessionEntry | undefined;
+    try {
+      entry = deps.entryOf(seat.sessionKey);
+    } catch (error) {
+      if (!seatHarness) {
+        throw error;
+      }
+      log.warn(`evt=harness-caller-session-unread key=${keyId} error=${String(error)}`);
+    }
+    const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),

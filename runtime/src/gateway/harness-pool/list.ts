@@ -28,9 +28,13 @@ import {
 } from "../../agents/provider-id.js";
 import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { credentialIdentity } from "./credential-identity.js";
 
-/** The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then. */
-export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: BillingPhrase };
+/**
+ * The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then, and the
+ * credential it was given for (`credential-identity.ts`).
+ */
+export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: BillingPhrase; fingerprint?: string };
 
 export type HarnessPoolEntry = { profileId: string; yes?: HarnessPoolYes };
 
@@ -48,8 +52,10 @@ export type HarnessListedAccount = {
   family: boolean;
   /** The operator's yes, kept with an account that can bill. */
   yes?: HarnessPoolYes;
-  /** It can bill and no yes holds for how it bills now: listed, and never used until the operator says yes. */
+  /** It can bill and no yes holds for how it bills now, or for the credential it holds now: listed, and never used until the operator says yes. */
   needsOk?: true;
+  /** What tells its credential from another under the same id, for an account that can bill. */
+  fingerprint?: string;
 };
 
 /** The harnesses whose pools a provider's plan accounts join by themselves (its plugin's `familyHarnesses`). */
@@ -60,7 +66,11 @@ function readYes(raw: unknown): HarnessPoolYes | undefined {
   if (!yes || typeof yes.at !== "number" || !Number.isFinite(yes.at) || !isBillingPhrase(yes.phrase)) {
     return undefined;
   }
-  return yes.via === "page" || yes.via === "card" ? { at: yes.at, via: yes.via, phrase: yes.phrase } : undefined;
+  if (yes.via !== "page" && yes.via !== "card") {
+    return undefined;
+  }
+  const fingerprint = typeof yes.fingerprint === "string" && yes.fingerprint ? yes.fingerprint : undefined;
+  return { at: yes.at, via: yes.via, phrase: yes.phrase, ...(fingerprint ? { fingerprint } : {}) };
 }
 
 /** A stored list, read leniently: an entry that is not one is left out, never the whole list. */
@@ -123,6 +133,7 @@ export function harnessPoolList(params: {
     const provider = normalizeProviderId(store.profiles[profileId]?.provider ?? "");
     const phrase = billingPhraseOfStoredProfile(store, profileId);
     const canBill = phraseCanBill(phrase);
+    const fingerprint = canBill ? credentialIdentity(store, profileId) : undefined;
     return {
       profileId,
       provider,
@@ -130,8 +141,10 @@ export function harnessPoolList(params: {
       canBill,
       family: !canBill && inFamily(provider),
       ...(yes ? { yes } : {}),
-      // A yes is for how the account billed when it was given: billing another way now, it is asked again.
-      ...(canBill && yes?.phrase !== phrase ? { needsOk: true as const } : {}),
+      // A yes is for how the account billed when it was given, and for the credential it held: billing another way
+      // now, or holding another key under the same id, it is asked again.
+      ...(canBill && (yes?.phrase !== phrase || yes.fingerprint !== fingerprint) ? { needsOk: true as const } : {}),
+      ...(fingerprint ? { fingerprint } : {}),
     };
   };
   const stored = (record?.accounts ?? [])

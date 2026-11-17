@@ -215,7 +215,15 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     });
     expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b", "anthropic-a"]);
     expect(view.addable).toEqual([
-      { profileId: "openai:key", provider: "openai", phrase: "pay_per_use", canBill: true, served: false },
+      {
+        profileId: "openai:key",
+        provider: "openai",
+        phrase: "pay_per_use",
+        canBill: true,
+        served: false,
+        // Which key it holds, as a fingerprint the card carries, so another key under the same id is asked again.
+        fingerprint: expect.stringMatching(/^key:[0-9a-f]{16}$/),
+      },
     ]);
   });
 

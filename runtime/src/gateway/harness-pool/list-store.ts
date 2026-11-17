@@ -37,7 +37,11 @@ export function pluginFamilyReader(cfg: PlayerOneConfig | undefined): HarnessFam
   };
 }
 
-/** The harness's list as it reads now. Throws when the routing store cannot be read; the caller decides what that means. */
+/**
+ * The harness's list as it reads now. A routing store that cannot be opened reads as no list stored, so the harness
+ * has its defaults (its family's plan accounts, one taken out among them); a read of it that fails throws, and the
+ * caller decides what that means.
+ */
 export function readHarnessPoolList(params: {
   harness: string;
   store: AuthProfileStore;
