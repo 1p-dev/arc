@@ -380,7 +380,7 @@ export function harnessHeartbeatJob(deps?: HarnessHeartbeatDeps): MaintenanceJob
     name: HARNESS_HEARTBEAT_JOB,
     label: "Coding harness check",
     description:
-      "Every 15 minutes, finds a coding harness that died without anyone knowing, or waited for an account limit to reset, sends it on again once and tells its manager. A turn that is running is never touched, and one cut off more than a day ago is told, not resumed.",
+      "Every 15 minutes, finds a coding harness that died without anyone knowing, or waited for an account limit to reset, sends it on again once and tells its manager. A turn that is running is never touched. One cut off more than a day ago is told, not resumed.",
     intervalMs: HARNESS_HEARTBEAT_INTERVAL_MS,
     run: () => runHarnessHeartbeat(deps ?? gatewayHeartbeatDeps()),
   };
