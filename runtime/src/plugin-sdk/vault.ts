@@ -61,12 +61,10 @@ export {
 } from "../infra/exec-runtime.js";
 export {
   findVaultCommandRefs,
-  prepareAgentExecHarnessKeyFiles,
   prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
-  releaseAgentExecHarnessKeyFiles,
   releaseAgentExecVaultUse,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
@@ -74,8 +72,6 @@ export {
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
-  type AgentExecHarnessKeyFiles,
-  type AgentExecHarnessKeyFilesInput,
   type AgentExecVaultConnection,
   type AgentExecVaultConnectionHandler,
   type AgentExecVaultConnectionInput,

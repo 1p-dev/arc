@@ -30,7 +30,7 @@ export type VaultPrincipalType =
    * the harness works in. It is never an agent, so an agent an operator named
    * `claude` does not share its grants, and no agent tool can present it. Only
    * the gateway's own delivery of a harness's key files does
-   * (`harness-key-delivery.ts`).
+   * (`harness-key-files.ts`).
    */
   | "harness";
 

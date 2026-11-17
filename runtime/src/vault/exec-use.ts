@@ -8,7 +8,6 @@ import {
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
   registerAgentExecVaultReleaseHandler,
-  registerAgentExecHarnessKeyFilesHandler,
   registerAgentExecVaultReferenceSecretsHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
@@ -27,7 +26,6 @@ import {
 } from "./agent-exec-use.js";
 import { getVaultBrokerControl } from "./broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./capture.js";
-import { prepareHarnessKeyFiles, releaseHarnessKeyFiles } from "./harness-key-delivery.js";
 import { getVaultService } from "./runtime.js";
 import { VaultAccessDeniedError } from "./service.js";
 import { PROCESS_INSPECTION_CAPABILITY, VAULT_CAPABILITY_LABELS } from "./types.js";
@@ -570,5 +568,4 @@ export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
   registerAgentExecVaultImportHandler(prepareVaultExecImport);
   registerAgentExecVaultReleaseHandler(releaseVaultExecUse);
-  registerAgentExecHarnessKeyFilesHandler(prepareHarnessKeyFiles, releaseHarnessKeyFiles);
 }

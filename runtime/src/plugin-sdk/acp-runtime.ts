@@ -27,3 +27,7 @@ export type { AcpSessionStoreEntry } from "../acp/runtime/session-meta.js";
 // for the session it spawns for, and hands it to the process environment only.
 export { readHarnessSessionMcpAccess } from "../mcp-server/harness-session/credential.js";
 export type { HarnessSessionMcpAccess } from "../mcp-server/harness-session/credential.js";
+// The variables that name a harness session's key files, written for the
+// session by the gateway (`vault/harness-key-files.ts`): a backend adds them to
+// the environment of the processes it spawns for the session. Paths, never values.
+export { readHarnessKeyFileEnvironment } from "../vault/harness-key-file-registry.js";

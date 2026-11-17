@@ -63,7 +63,7 @@ export type VaultApprovalEntryData = {
   canBill?: true;
   /**
    * Set when the recipient is a coding harness: what is asked is a file the
-   * harness reads for one turn at a time, not commands an agent runs. The card
+   * harness reads for as long as its session lasts, not commands an agent runs. The card
    * says "a file for <harness> in project <P>" and that the harness, and what
    * it runs, can read it. The harness is `recipientLabel`'s id.
    */

@@ -2289,12 +2289,30 @@ export class VaultService {
   }
 
   /**
+   * Whether a harness still holds `use` on an item, as the periodic check of a
+   * live key file asks: the same answer as `checkItemAccess`, with no audit
+   * row, since it runs every minute for as long as a session lasts. A missing,
+   * disabled or expired item is no.
+   */
+  async harnessHoldsUse(context: VaultAuthorizationContext, itemId: string): Promise<boolean> {
+    if (context.principalType !== "harness") {
+      return false;
+    }
+    const item = await this.#store.getItem(itemId);
+    if (!item || item.status !== "active" || (item.expiresAt !== undefined && item.expiresAt <= Date.now())) {
+      return false;
+    }
+    const grants = this.#store.listGrants(item.id);
+    return authorizeVaultAction(grants, "discover", context) && authorizeVaultAction(grants, "use", context);
+  }
+
+  /**
    * One audit row for a key a coding harness is handed as a file, with the
    * folder it works in: the last part of the path, the one place the folder is
    * recorded (it is not on the grant or the card, since one grant covers every
    * folder the harness is started in). With `startedBy` it is the durable row
    * for a harness started with the key, naming the agent that started it; without,
-   * it is the row for a turn that received the file, a read kept for 72 hours.
+   * it is the row for a file written for a session, a read kept for 72 hours.
    * Never a value and never a session key.
    */
   recordHarnessKeyFile(

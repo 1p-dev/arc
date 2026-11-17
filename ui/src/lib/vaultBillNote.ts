@@ -15,7 +15,7 @@ export const VAULT_BILL_NOTE_REST = "commands that use it spend on the provider 
  * get, which is the key.
  */
 export function vaultHarnessFileNote(harnessName: string): string {
-  return `${harnessName} can read the file, and so can anything it runs. The file exists only while one of its turns runs, and the agent that asked never gets the key.`;
+  return `${harnessName} can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and the agent that asked never gets the key.`;
 }
 
 /** "a file for Claude Code in project Site": what a request for a harness's file asks for. */

@@ -13,8 +13,8 @@ import { VaultAccessDeniedError } from "../../vault/service.js";
  * is the harness's: each item must be granted to this harness, in the project
  * it will work in, as a file (`oc_vault` `access_request`, `access: "file"`).
  * An item that is not says so in the words that ask for it, and nothing starts.
- * The harness is checked again at every turn, so a grant revoked later stops
- * the file with the next turn.
+ * The harness is checked again at every turn, and while its session sits
+ * idle, so a grant revoked later removes the file.
  */
 
 export type HarnessStartKeys = (params: {

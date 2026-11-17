@@ -267,7 +267,7 @@ describe("SystemNoticeCard vault approval", () => {
         "worker-a asks for a file for Claude Code in project Mai development testing: Deploy token",
       );
       expect(fileLine()).toBe(
-        "Claude Code can read the file, and so can anything it runs. The file exists only while one of its turns runs, and the agent that asked never gets the key.",
+        "Claude Code can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and the agent that asked never gets the key.",
       );
       expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     });

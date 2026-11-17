@@ -232,7 +232,7 @@ describe("a request for a file for a coding harness", () => {
     reason: "the release publishes with it",
   };
   const NOTE =
-    "Claude Code can read the file, and so can anything it runs. The file exists only while one of its turns runs, and the agent that asked never gets the key.";
+    "Claude Code can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and the agent that asked never gets the key.";
   const row = (id: string): HTMLElement => {
     const found = document.querySelector<HTMLElement>(`[data-vault-request="${id}"]`);
     if (!found) throw new Error(`no row for ${id}`);

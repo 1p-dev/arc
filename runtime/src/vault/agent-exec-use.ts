@@ -107,40 +107,6 @@ export type AgentExecVaultReleaseInput = {
 export type AgentExecVaultReleaseHandler = (input: AgentExecVaultReleaseInput) => Promise<void>;
 
 /**
- * The key files of one coding-harness turn: the Vault items the harness was
- * started with (`teammate` start, `keys`), each written by the launcher to a
- * file that exists for the turn. The harness is the Vault recipient, and the
- * starter never holds the value (`vault/harness-key-delivery.ts`).
- */
-export type AgentExecHarnessKeyFilesInput = {
-  /** The harness session (`agent:claude:acp:<uuid>`). */
-  sessionKey: string;
-  /** The harness (`claude`, `codex`). */
-  harness: string;
-  /** The folder the turn works in, for the audit row only. */
-  workdir: string;
-};
-
-export type AgentExecHarnessKeyFiles = {
-  /** One `NAME=vault:{id}` argument of the launcher's file mode for each key still granted, in order. */
-  bindings: string[];
-  /** The broker capabilities the launcher resolves the files with; it removes them from its child's environment. */
-  environment: Record<string, string>;
-  /** Open broker sessions, released once the turn's process has settled. */
-  sessionIds: string[];
-  /** One plain line for the harness about keys it was started with and has no file for this turn, when there are any. */
-  notice?: string;
-};
-
-export type AgentExecHarnessKeyFilesHandler = (
-  input: AgentExecHarnessKeyFilesInput,
-) => Promise<AgentExecHarnessKeyFiles | undefined>;
-
-export type AgentExecHarnessKeyReleaseInput = { sessionIds: string[] };
-
-export type AgentExecHarnessKeyReleaseHandler = (input: AgentExecHarnessKeyReleaseInput) => Promise<void>;
-
-/**
  * One agent's request to run a command the process-inspection guard caught.
  *
  * Carries no command text on purpose: the gateway logs the command, and the
@@ -174,8 +140,6 @@ type AgentExecVaultBridges = {
   connection?: AgentExecVaultConnectionHandler;
   import?: AgentExecVaultImportHandler;
   release?: AgentExecVaultReleaseHandler;
-  harnessKeyFiles?: AgentExecHarnessKeyFilesHandler;
-  harnessKeyRelease?: AgentExecHarnessKeyReleaseHandler;
 };
 
 /**
@@ -356,35 +320,6 @@ export async function prepareAgentExecVaultImport(input: AgentExecVaultImportInp
   return await bridges.import(input);
 }
 
-export function registerAgentExecHarnessKeyFilesHandler(
-  next: AgentExecHarnessKeyFilesHandler,
-  release: AgentExecHarnessKeyReleaseHandler,
-): () => void {
-  const unregisterFiles = registerBridge("harnessKeyFiles", next);
-  const unregisterRelease = registerBridge("harnessKeyRelease", release);
-  return () => {
-    unregisterFiles();
-    unregisterRelease();
-  };
-}
-
-/**
- * Prepare the key files of one harness turn: undefined when the session was
- * started with none. The gateway registers the bridge at boot, before any
- * turn runs; a process without one has no Vault (a test fixture, a provider
- * fork) and so no key to deliver, and the turn runs without a file.
- */
-export async function prepareAgentExecHarnessKeyFiles(
-  input: AgentExecHarnessKeyFilesInput,
-): Promise<AgentExecHarnessKeyFiles | undefined> {
-  return await bridges.harnessKeyFiles?.(input);
-}
-
-/** Close the broker sessions of a harness turn once its process has settled. */
-export async function releaseAgentExecHarnessKeyFiles(input: AgentExecHarnessKeyReleaseInput): Promise<void> {
-  await bridges.harnessKeyRelease?.(input);
-}
-
 /** Close broker sessions after their owning process has actually settled. */
 export async function releaseAgentExecVaultUse(input: AgentExecVaultReleaseInput): Promise<void> {
   if (!bridges.release) {
@@ -409,6 +344,4 @@ export function resetAgentExecVaultUseHandlerForTests(): void {
   bridges.connection = undefined;
   bridges.import = undefined;
   bridges.release = undefined;
-  bridges.harnessKeyFiles = undefined;
-  bridges.harnessKeyRelease = undefined;
 }

@@ -50,6 +50,20 @@ vi.mock("../runtime/session-meta.js", () => ({
   },
 }));
 
+// A harness's key files are written by the gateway before a turn and removed when its runtime goes
+// (`vault/harness-key-files.ts`); the manager's part is when it asks, which is what is recorded here.
+const keyFiles = vi.hoisted(() => ({
+  ensure: vi.fn(
+    async (_input: { sessionKey: string; harness: string; workdir: string }) =>
+      undefined as { notice?: string } | undefined,
+  ),
+  release: vi.fn(async (_sessionKey: string, _why?: string) => {}),
+}));
+vi.mock("../../vault/harness-key-files.js", () => ({
+  ensureHarnessKeyFiles: (input: { sessionKey: string; harness: string; workdir: string }) => keyFiles.ensure(input),
+  releaseHarnessKeyFiles: (sessionKey: string, why?: string) => keyFiles.release(sessionKey, why),
+}));
+
 vi.mock("../runtime/registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runtime/registry.js")>()),
   requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
@@ -69,6 +83,7 @@ function createRuntime(connected: (agent: string) => boolean = (agent) => agent 
   const seenAtEnsure: Array<string | undefined> = [];
   const seenAtTurn: Array<string | undefined> = [];
   let ensured = 0;
+  const getStatus = vi.fn(async () => ({ summary: "status=alive", details: { status: "alive" } }));
   const runtime: AcpRuntime = {
     ensureSession: vi.fn(async (input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> => {
       ensured += 1;
@@ -87,7 +102,7 @@ function createRuntime(connected: (agent: string) => boolean = (agent) => agent 
         yield { type: "done" };
       })();
     }),
-    getStatus: vi.fn(async () => ({ summary: "status=alive", details: { status: "alive" } })),
+    getStatus,
     getCapabilities: async () => ({ controls: ["session/set_mode", "session/set_config_option", "session/status"] }),
     connectsPlayerOneMcp: ({ agent }) => connected(agent),
     setMode: async () => {},
@@ -96,7 +111,7 @@ function createRuntime(connected: (agent: string) => boolean = (agent) => agent 
     close: async () => {},
   };
   hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime });
-  return { runtime, sent, seenAtEnsure, seenAtTurn };
+  return { runtime, sent, seenAtEnsure, seenAtTurn, getStatus };
 }
 
 async function turn(manager: InstanceType<typeof AcpSessionManager>, text: string, sessionKey = KEY) {
@@ -115,6 +130,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();
+    keyFiles.ensure.mockReset().mockResolvedValue(undefined);
+    keyFiles.release.mockReset().mockResolvedValue(undefined);
     resetHarnessSessionCredentialsForTests();
   });
 
@@ -241,6 +258,76 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN")).toBeLessThan(text.indexOf(MANAGER_RESPOND_BRIEF));
     expect(text).not.toContain("item-1");
     expect(sent[1]).toBe("now the docs");
+  });
+
+  it("asks for the session's key files before every turn, and adds what the gateway says about a withdrawn key to that turn only", async () => {
+    keyFiles.ensure.mockResolvedValueOnce({
+      notice: "Player One: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+    });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    expect(keyFiles.ensure).toHaveBeenCalledTimes(2);
+    expect(keyFiles.ensure).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: KEY, harness: "claude" }));
+    expect(
+      sent[0]?.endsWith(
+        "fix the test\n\nPlayer One: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+      ),
+    ).toBe(true);
+    expect(sent[1]).toBe("now the docs");
+  });
+
+  it("fails the turn in the gateway's words, before the harness runs, when a key file cannot be prepared", async () => {
+    keyFiles.ensure.mockRejectedValueOnce(
+      new Error("A key file for this session could not be prepared (x), so the turn was not started."),
+    );
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+
+    await expect(turn(manager, "fix the test")).rejects.toThrow(/could not be prepared/u);
+    expect(sent).toEqual([]);
+  });
+
+  it("takes the key files with the runtime, and with a stop or a halt, between turns as well as during one", async () => {
+    createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+    expect(keyFiles.release).not.toHaveBeenCalled();
+
+    // No turn is running: the files of an idle session go on a stop as well.
+    expect(manager.cancelTurnForStop(KEY)).toBe(false);
+    expect(keyFiles.release).toHaveBeenCalledWith(KEY, "stopped");
+
+    keyFiles.release.mockClear();
+    await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
+    expect(keyFiles.release).toHaveBeenCalledWith(KEY, "closed");
+  });
+
+  it("keeps the key files when only the runtime's handle is replaced, so agents the harness left running keep them", async () => {
+    const { getStatus } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "one");
+    // The next turn's status probe finds the harness's session record gone: a new handle, the same session.
+    getStatus.mockResolvedValue({ summary: "no session", details: { status: "no-session" } });
+    await turn(manager, "two");
+
+    expect(keyFiles.ensure).toHaveBeenCalledTimes(2);
+    expect(keyFiles.release).not.toHaveBeenCalled();
+  });
+
+  it("takes a one-shot session's files with its turn, which is its whole session", async () => {
+    createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "oneshot" });
+    await turn(manager, "first");
+
+    expect(keyFiles.release).toHaveBeenCalledWith(KEY, "oneshot-complete");
   });
 
   it("tells a session that is not connected who its manager is, and nothing about manager_respond", async () => {

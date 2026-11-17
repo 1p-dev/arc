@@ -12,11 +12,13 @@ import { prependHostRules } from "../../plugins/operator-extensions/first-prompt
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessManagerName } from "../harness-manager.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntimeBackend } from "../runtime/registry.js";
+import { resolveAcpSessionCwd } from "../runtime/session-identifiers.js";
 import {
   applySessionIdentityReconcile,
   createIdentityFromEnsure,
@@ -35,7 +37,12 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
-import { connectHarnessSessionMcp, disconnectHarnessSessionMcp, withHarnessFirstPromptBrief } from "./harness-mcp.js";
+import {
+  connectHarnessSessionMcp,
+  disconnectHarnessSessionMcp,
+  withHarnessFirstPromptBrief,
+  withKeyFileNotice,
+} from "./harness-mcp.js";
 import {
   ACP_IDENTITY_RECONCILE_SUMMARY_KEY_LIMIT,
   type AcpIdentityReconcileFailureGroup,
@@ -185,6 +192,8 @@ export class AcpSessionManager {
    * turn was running.
    */
   cancelTurnForStop(sessionKey: string): boolean {
+    // A stop or a halt ends the work, so the harness's key files go with it, between turns as well; its manager's next message writes them again.
+    this.releaseKeyFiles(sessionKey, "stopped");
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
       return false;
@@ -909,6 +918,7 @@ export class AcpSessionManager {
       const operatorPackages = getOperatorExtensions().packages;
       let carriesOperatorPrompt = false;
       let connectedToPlayerOneMcp = false;
+      let keyFileNotice: string | undefined;
       let runtime: AcpRuntime | undefined;
       let handle: AcpRuntimeHandle | undefined;
       let meta: SessionAcpMeta | undefined;
@@ -937,12 +947,15 @@ export class AcpSessionManager {
         carriesOperatorPrompt = meta.operatorPromptPending === true;
         // A connected session's first turn is also told how to report to
         // whoever started it (`harness-mcp.ts`).
-        connectedToPlayerOneMcp = this.connectPlayerOneMcp({
+        const credentials = await this.beginHarnessSessionCredentials({
           cfg: input.cfg,
           sessionKey,
-          agent: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
+          harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
           runtime,
+          cwd: resolveAcpSessionCwd(meta),
         });
+        connectedToPlayerOneMcp = credentials.connected;
+        keyFileNotice = credentials.keyFileNotice;
         const { modelNotice, currentModel } = await this.applyRuntimeControls({
           cfg: input.cfg,
           sessionKey,
@@ -997,14 +1010,14 @@ export class AcpSessionManager {
             handle,
             text: carriesOperatorPrompt
               ? prependHostRules(
-                  withHarnessFirstPromptBrief(input.text, {
+                  withHarnessFirstPromptBrief(withKeyFileNotice(input.text, keyFileNotice), {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
                   }),
                   operatorPackages,
                 )
-              : input.text,
+              : withKeyFileNotice(input.text, keyFileNotice),
             attachments: input.attachments,
             mode: input.mode,
             requestId: input.requestId,
@@ -1217,6 +1230,8 @@ export class AcpSessionManager {
             logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
           } finally {
             this.clearCachedRuntimeState(sessionKey);
+            // A one-shot session's turn is its whole session.
+            this.releaseKeyFiles(sessionKey, "oneshot-complete");
           }
         }
       }
@@ -1494,6 +1509,8 @@ export class AcpSessionManager {
         };
       }
       const meta = requireReadySessionMeta(resolution);
+      // The session ends here, whether or not its runtime closes cleanly: its key files go first.
+      this.releaseKeyFiles(sessionKey, "closed");
 
       let runtimeClosed = false;
       let runtimeNotice: string | undefined;
@@ -1940,7 +1957,7 @@ export class AcpSessionManager {
           return;
         }
         this.runtimeCache.clear(candidate.actorKey);
-        disconnectHarnessSessionMcp(cached.handle.sessionKey);
+        this.endHarnessSessionCredentials(cached.handle.sessionKey, "idle-evicted");
         this.evictedRuntimeCount += 1;
         this.lastEvictedAt = Date.now();
         try {
@@ -2165,7 +2182,79 @@ export class AcpSessionManager {
    */
   private clearCachedRuntimeState(sessionKey: string): void {
     this.runtimeCache.clear(normalizeActorKey(sessionKey));
+    // The runtime's handle goes (a probe failed, the folder changed, a retry
+    // starts a fresh one) and the next turn starts another: the Player One MCP
+    // credential goes with the handle, but the key files belong to the session
+    // and stay where they are, so agents the harness left running keep them.
     disconnectHarnessSessionMcp(sessionKey);
+  }
+
+  /**
+   * What a harness session is handed before a turn: its Player One MCP
+   * credential and its key files. The session's credentials are set up here
+   * and ended in `endHarnessSessionCredentials`, so a change of the harness's
+   * account (a login the gateway swaps in) finds them in one place.
+   */
+  private async beginHarnessSessionCredentials(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    harness: string;
+    runtime: AcpRuntime;
+    cwd: string | undefined;
+  }): Promise<{ connected: boolean; keyFileNotice: string | undefined }> {
+    const connected = this.connectPlayerOneMcp({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      agent: params.harness,
+      runtime: params.runtime,
+    });
+    // The keys it was started with are files for the whole session: written now
+    // when it has none yet, kept as they are, removed for a withdrawn one. A key
+    // it cannot be given fails the turn here, before the harness runs.
+    const keyFileNotice = await this.ensureKeyFiles({
+      sessionKey: params.sessionKey,
+      harness: params.harness,
+      cwd: params.cwd,
+    });
+    return { connected, keyFileNotice };
+  }
+
+  /** The end of a harness session's runtime for good (it closed, was let go for idleness, finished a one-shot turn): its credentials go. */
+  private endHarnessSessionCredentials(sessionKey: string, why: string): void {
+    disconnectHarnessSessionMcp(sessionKey);
+    this.releaseKeyFiles(sessionKey, why);
+  }
+
+  /** The session's key files, for the turn about to start; the harness's notice about one it no longer has. */
+  private async ensureKeyFiles(params: {
+    sessionKey: string;
+    harness: string;
+    cwd: string | undefined;
+  }): Promise<string | undefined> {
+    try {
+      const files = await ensureHarnessKeyFiles({
+        sessionKey: params.sessionKey,
+        harness: params.harness,
+        workdir: params.cwd ?? "",
+      });
+      return files?.notice;
+    } catch (error) {
+      throw new AcpRuntimeError(
+        "ACP_TURN_FAILED",
+        error instanceof Error ? error.message : "A key file could not be prepared.",
+        {
+          cause: error,
+        },
+      );
+    }
+  }
+
+  private releaseKeyFiles(sessionKey: string, why: string): void {
+    void releaseHarnessKeyFiles(sessionKey, why).catch((error: unknown) => {
+      log.warn(
+        `evt=harness_key_file_release_failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   /** The name of the session that started this one, which a harness is told is its manager; none for a session nobody started. */

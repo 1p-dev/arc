@@ -115,20 +115,27 @@ export function harnessManagerBrief(managerName: string): string {
 /**
  * The keys a harness was started with, said once on its first prompt: each is
  * a file, named by the environment variable that holds its path, never by its
- * value, which the prompt does not have. The path changes every turn, so the
- * variable is read each time. The harness is told to hand the path to the tool
- * that needs the key and to put what is inside nowhere, to anyone, its manager
- * included: a manager that asked to be sent the value would be the one route
- * the Vault's redaction does not see (`manager_respond`).
+ * value, which the prompt does not have. The files last for the whole session
+ * and keep their paths, so agents the harness leaves running keep them too. The
+ * harness is told to hand the path to the tool that needs the key and to put
+ * what is inside nowhere, to anyone, its manager included: a manager that asked
+ * to be sent the value would be the one route nothing watches (`manager_respond`).
  */
 export function harnessKeysBrief(keys: readonly HarnessKeyRef[]): string {
+  const one = keys.length === 1;
   const named = keys.map((key) => `${key.env} (${key.label})`).join(", ");
   return (
-    `You were started with ${keys.length === 1 ? "a key" : "keys"} you need, kept as ${keys.length === 1 ? "a file" : "files"}. ` +
-    `The environment variable${keys.length === 1 ? "" : "s"} below ${keys.length === 1 ? "holds" : "hold"} the path of each file, and the path changes every turn, so read the variable each time you need it: ${named}. ` +
-    "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included. " +
-    `A file exists only while a turn of yours runs${keys.length === 1 ? "" : ", and a key you no longer have is said so in that turn's prompt"}.`
+    `You were started with ${one ? "a key" : "keys"} you need, kept as ${one ? "a file" : "files"}. ` +
+    `The environment variable${one ? "" : "s"} below ${one ? "holds" : "hold"} the path of each file: ${named}. ` +
+    `${one ? "The file stays" : "The files stay"} where ${one ? "it is" : "they are"} for as long as your session lasts, so an agent you leave running keeps ${one ? "it" : "them"}; ` +
+    "they are removed when your session ends or is stopped, or when the operator withdraws a key, and a key you no longer have is said so in that turn's prompt. " +
+    "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included."
   );
+}
+
+/** What the gateway has to say to a harness about its key files at this turn (a key withdrawn), after the message. */
+export function withKeyFileNotice(text: string, notice: string | undefined): string {
+  return notice ? `${text}\n\n${notice}` : text;
 }
 
 /**

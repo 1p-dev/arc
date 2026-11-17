@@ -1056,7 +1056,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ["Requested by", requester.id || "unknown"],
     ["Access for", isFile ? `${harnessName} (coding harness)` : recipient.id || "unknown"],
     ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
-    ["Permissions", isFile ? "A file, for one turn at a time" : grants],
+    ["Permissions", isFile ? "A file, for as long as the harness's session lasts" : grants],
     ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
     ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
   ];

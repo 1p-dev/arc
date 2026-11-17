@@ -592,7 +592,7 @@ export type SessionEntry = {
    * session that started it (`teammate` start, `keys`): each with the
    * environment variable that holds its file's path. Never a value. Written
    * once when the harness is started and read at each turn, which re-checks
-   * the harness's grant before delivering (`vault/harness-key-delivery.ts`).
+   * the harness's grant before delivering (`vault/harness-key-files.ts`).
    */
   harnessKeys?: HarnessKeyRef[];
   /**

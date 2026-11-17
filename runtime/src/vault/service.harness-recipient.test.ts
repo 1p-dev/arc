@@ -240,6 +240,32 @@ describe("a harness recipient in the Vault service", () => {
     expect(authorized.material.toString("utf8")).toBe("harness-file-secret");
   });
 
+  it("answers whether the harness still holds use, for the check of a live file, without writing an audit row", async () => {
+    const item = await newItem();
+    const before = store.listAudit(1000).length;
+    await expect(service.harnessHoldsUse(harnessContext(), item.id)).resolves.toBe(false);
+
+    const granted = await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      ...harnessTarget,
+      actions: ["discover", "use"],
+    });
+    const afterGrant = store.listAudit(1000).length;
+    await expect(service.harnessHoldsUse(harnessContext(), item.id)).resolves.toBe(true);
+    // Another harness, another project, an agent of the same name and a missing item hold nothing.
+    await expect(service.harnessHoldsUse(harnessContext({ harnessId: "codex" }), item.id)).resolves.toBe(false);
+    await expect(service.harnessHoldsUse(harnessContext({ projectId: "project-b" }), item.id)).resolves.toBe(false);
+    await expect(
+      service.harnessHoldsUse(workerContext({ principalId: "claude", agentId: "claude" }), item.id),
+    ).resolves.toBe(false);
+    await expect(service.harnessHoldsUse(harnessContext(), "no-such-item")).resolves.toBe(false);
+    expect(store.listAudit(1000).length).toBe(afterGrant);
+    expect(afterGrant).toBeGreaterThanOrEqual(before);
+
+    await service.revokeGrant(operatorContext(), granted.id);
+    await expect(service.harnessHoldsUse(harnessContext(), item.id)).resolves.toBe(false);
+  });
+
   it("stops serving the file once the grant is revoked", async () => {
     const item = await newItem();
     const granted = await service.grantItem(operatorContext(), {
@@ -308,16 +334,16 @@ describe("the audit of a harness's key file", () => {
       detailCode: "folder:parser by:main",
     });
     // The trim removes reads only: the row of a start stays.
-    expect(isVaultReadAudit(row!.action, row!.outcome)).toBe(false);
+    expect(isVaultReadAudit(row.action, row.outcome)).toBe(false);
     expect(JSON.stringify(row)).not.toMatch(/audit-test-material|agent:claude:acp|\/home\/user/u);
   });
 
-  it("keeps a row for each turn that received the file, a read the trim may remove", () => {
+  it("keeps a row for each file written for a session, a read the trim may remove", () => {
     service.recordHarnessKeyFile(harnessContext(), { itemId, folder: "/work/docs/" });
 
     const [row] = rows("harness_key_file");
     expect(row).toMatchObject({ principalType: "harness", principalId: "claude", detailCode: "folder:docs" });
-    expect(isVaultReadAudit(row!.action, row!.outcome)).toBe(true);
+    expect(isVaultReadAudit(row.action, row.outcome)).toBe(true);
   });
 
   it("records the folder as one plain token, however odd the path", () => {
