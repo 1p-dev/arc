@@ -20,9 +20,9 @@ const SIDEBAR_WIDTHS = [220, 272, 340];
 const SIDEBAR_CHATS = [
   "Pottery studio timetable",
   "Trip to Lisbon in March",
-  "Notes from the Tuesday call",
   "Quarterly numbers",
   "Reading list for the holiday",
+  "Garden plan",
 ];
 
 async function open(page: Page, width: number, sidebarWidth?: number) {
