@@ -241,9 +241,10 @@ describe("the list of spaces a token can use", () => {
         summary: "What the team decided.",
         access: "contribute",
         organization: "Rose Bakery",
+        organizationId: "org-1",
         via: "team",
       },
-      { id: "bare", title: "bare", summary: "", access: "read", organization: "", via: "" },
+      { id: "bare", title: "bare", summary: "", access: "read", organization: "", organizationId: "", via: "" },
     ]);
     expect(calls[0]).toMatchObject({ url: `${base}/v1/spaces`, method: "GET" });
   });

@@ -10,6 +10,7 @@ import { listInstanceFoldEndpoints } from "../../knowledge/fold-instance-endpoin
 import type { SaveSystem } from "../../memory-save/types.js";
 import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldBackend } from "./backend.js";
+import { foldCommunityCopyOut } from "./copy-out.js";
 import { FOLD_COMMUNITY_ID, foldCommunityDeclares } from "./declares.js";
 import { foldCommunitySpaces } from "./spaces.js";
 
@@ -64,6 +65,7 @@ export const foldCommunityProvider: SpaceProvider & AddableProvider = {
     accountName: (host) => `Fold Community at ${host}`,
   },
   spaces: foldCommunitySpaces,
+  copyOut: foldCommunityCopyOut,
   // Rows written before Fold had a second backend carry none, and are Fold Community's.
   sourceBackend: "fold",
   async open(space) {

@@ -28,7 +28,15 @@ vi.mock("../../knowledge/fold-spaces/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../knowledge/fold-spaces/client.js")>()),
   createFoldSpacesClient: () => ({
     listSpaces: async () => [
-      { id: "docs-vgeipx2t", title: "Docs", summary: "", access: "admin", organization: "", via: "owner" },
+      {
+        id: "docs-vgeipx2t",
+        title: "Docs",
+        summary: "",
+        access: "admin",
+        organization: "",
+        organizationId: "",
+        via: "owner",
+      },
     ],
     getSpace: async (space: string) => ({ id: space, title: "Docs" }),
     search: async () => ({ results: [], indexing: false }),

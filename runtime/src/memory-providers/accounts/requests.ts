@@ -7,11 +7,13 @@
  */
 
 import type {
+  MemoryCopyChange,
   MemoryMemberChange,
   MemoryPlaceChange,
   MemoryRequestChange,
 } from "../../canon/permission-requests-memory.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import type { CopyPlan } from "../copy.js";
 import { describeMemberTarget, type MemberTarget } from "../member-facts.js";
 import { addableProvider } from "../registry.js";
 import type { SpaceHeld, SpaceLevel } from "../space-facts.js";
@@ -91,6 +93,36 @@ export function memoryMemberChange(input: {
   };
 }
 
+/** The card for copying a Memory Space to a provider: the files, their size, what leaves and what is counted. */
+export function memoryCopyChange(input: {
+  account: StoredMemoryAccount;
+  provider: AddableProvider;
+  plan: CopyPlan;
+  target?: string;
+  projects: string[];
+  everyProject: boolean;
+}): MemoryCopyChange {
+  const counts = input.provider.declares.meters.map((meter) => METER_WORDS[meter]);
+  const counted =
+    counts.length > 0
+      ? ` ${input.provider.name} counts the indexing of each file now, and ${list(counts)} afterwards.`
+      : "";
+  return {
+    kind: "memory",
+    action: "copy",
+    account: input.account.id,
+    space: input.plan.space,
+    spaceLabel: input.plan.title,
+    to: input.provider.name,
+    ...(input.target ? { target: input.target } : {}),
+    files: input.plan.files,
+    bytes: input.plan.bytes,
+    sends: `The files leave this instance for ${keptAt(input.provider, input.account)}, each with stored secrets masked; the original stays as it is.${counted}`,
+    projects: input.projects,
+    everyProject: input.everyProject,
+  };
+}
+
 /** The account's provider's member operations, or the refusal that says it shares nothing itself. */
 export function membersOf(account: StoredMemoryAccount): { provider: AddableProvider; members: MembersPart } {
   const provider = addableProvider(account.provider);
@@ -109,6 +141,18 @@ export async function applyMemoryRequest(change: MemoryRequestChange): Promise<v
   const provider = account ? addableProvider(account.provider) : null;
   if (!account || !provider) {
     throw new Error(`Nothing was changed: the memory account ${change.account} is no longer connected.`);
+  }
+  if (change.action === "copy") {
+    // Started, not awaited: the operator's Allow returns while the copy runs, and copy_status follows it.
+    const { startCopy } = await import("../copy.js");
+    startCopy({
+      space: change.space,
+      account,
+      ...(change.target ? { target: change.target } : {}),
+      projects: change.projects,
+      everyProject: change.everyProject,
+    });
+    return;
   }
   if (change.action === "member") {
     // The provider's own operation, with the account's key: it checks the holder may share the space.

@@ -15,6 +15,11 @@
  *   07, "What Player One does"). The space's owner pays for what they do in
  *   it. Approving calls the provider's own member operation; lowering a
  *   level or removing a member needs no card.
+ * - `copy`: migrate one of this instance's Memory Spaces to a space at a
+ *   provider by copying its files (section 07, "Migrating a space to Fold").
+ *   The card names the files and their size, what leaves the instance and
+ *   what the provider counts for them; nothing leaves before Allow, and the
+ *   new space is used by itself from then on, since the card was its yes.
  *
  * The card names what it is used for, how it bills and what leaves the
  * instance, in quantities and never money. A provider's facts are worked out
@@ -59,7 +64,27 @@ export type MemoryMemberChange = {
   pays: string;
 };
 
-export type MemoryRequestChange = MemoryPlaceChange | MemoryMemberChange;
+export type MemoryCopyChange = {
+  kind: "memory";
+  action: "copy";
+  /** The memory account the files go to. */
+  account: string;
+  /** The Memory Space copied, by slug, and its name. */
+  space: string;
+  spaceLabel: string;
+  /** The provider's name, and a space there the operator named; a new one when absent. */
+  to: string;
+  target?: string;
+  files: number;
+  bytes: number;
+  /** What leaves and what the provider counts for it, one or two sentences. */
+  sends: string;
+  /** Where the new space is then used. */
+  projects: string[];
+  everyProject: boolean;
+};
+
+export type MemoryRequestChange = MemoryPlaceChange | MemoryMemberChange | MemoryCopyChange;
 
 /** A memory account's id as the store makes it: `<provider>:<uuid>`. */
 const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
@@ -117,6 +142,57 @@ function normalizeMemberChange(
   };
 }
 
+const COUNT_MAX = 1_000_000_000_000;
+
+function normalizeCopyChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: MemoryRequestChange } | { ok: false; reason: string } {
+  const account = typeof raw.account === "string" ? raw.account.trim() : "";
+  const space = typeof raw.space === "string" ? raw.space.trim() : "";
+  const target = typeof raw.target === "string" && raw.target.trim() ? raw.target.trim() : undefined;
+  if (!ACCOUNT_ID.test(account) || !ACCOUNT_ID.test(space) || (target !== undefined && !ACCOUNT_ID.test(target))) {
+    return { ok: false, reason: "account, space and target are ids" };
+  }
+  const spaceLabel = line(raw.spaceLabel, 120);
+  const to = line(raw.to, 80);
+  const sends = line(raw.sends, 400);
+  if (!spaceLabel || !to || !sends) {
+    return { ok: false, reason: "a copy card names the space, the provider and what leaves, each in one line" };
+  }
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= COUNT_MAX ? value : undefined;
+  const files = count(raw.files);
+  const bytes = count(raw.bytes);
+  if (files === undefined || bytes === undefined) {
+    return { ok: false, reason: "files and bytes are counts" };
+  }
+  const projects = Array.isArray(raw.projects) ? raw.projects : [];
+  if (projects.length > 100 || !projects.every((id) => typeof id === "string" && ACCOUNT_ID.test(id))) {
+    return { ok: false, reason: "projects is a list of project ids" };
+  }
+  const everyProject = raw.everyProject === true;
+  if (!everyProject && projects.length === 0) {
+    return { ok: false, reason: "the new space is used in some projects, or in every project" };
+  }
+  return {
+    ok: true,
+    change: {
+      kind: "memory",
+      action: "copy",
+      account,
+      space,
+      spaceLabel,
+      to,
+      ...(target ? { target } : {}),
+      files,
+      bytes,
+      sends,
+      projects: projects as string[],
+      everyProject,
+    },
+  };
+}
+
 /** A `memory` change as the tool raises it, or the reason it is refused. */
 export function normalizeMemoryRequestChange(
   raw: Record<string, unknown>,
@@ -124,8 +200,11 @@ export function normalizeMemoryRequestChange(
   if (raw.action === "member") {
     return normalizeMemberChange(raw);
   }
+  if (raw.action === "copy") {
+    return normalizeCopyChange(raw);
+  }
   if (raw.action !== "place") {
-    return { ok: false, reason: 'a memory request\'s action is "place" or "member"' };
+    return { ok: false, reason: 'a memory request\'s action is "place", "member" or "copy"' };
   }
   const account = typeof raw.account === "string" ? raw.account.trim() : "";
   if (!ACCOUNT_ID.test(account)) {
@@ -152,7 +231,20 @@ function billingWords(phrase: BillingPhrase): string {
 }
 
 /** What the change does, as the end of "Nova asks to <this>". */
+/** A size as people read it. */
+function sizeWords(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} bytes`;
+  }
+  const kib = bytes / 1024;
+  return kib < 1024 ? `${Math.round(kib)} KB` : `${(kib / 1024).toFixed(1)} MB`;
+}
+
 export function describeMemoryChangeAsked(change: MemoryRequestChange): string {
+  if (change.action === "copy") {
+    const where = change.target ? `the space ${change.target} at ${change.to}` : `a new space at ${change.to}`;
+    return `copy the memory space ${change.spaceLabel} to ${where}: ${change.files} files, ${sizeWords(change.bytes)}`;
+  }
   if (change.action === "member") {
     return `give ${change.who} ${SPACE_LEVEL_LABELS[change.level]} on the memory space ${change.spaceLabel}`;
   }
@@ -164,6 +256,16 @@ export function describeMemoryRequestOutcome(
   change: MemoryRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
+  if (change.action === "copy") {
+    switch (status) {
+      case "approved":
+        return `The operator approved the copy of ${change.spaceLabel} to ${change.to}, and it has started. Follow it with memory_accounts action=copy_status space=${change.space}, and tell them when it is done. The original is unchanged. Continue the task.`;
+      case "denied":
+        return `The operator said no to copying ${change.spaceLabel} to ${change.to}. Nothing left the instance. Continue the task without it.`;
+      case "expired":
+        return `Nobody answered the request to copy ${change.spaceLabel} to ${change.to} in time, so nothing left the instance. Ask again only if it is still wanted.`;
+    }
+  }
   if (change.action === "member") {
     const what = `${change.who} ${SPACE_LEVEL_LABELS[change.level]} on ${change.spaceLabel}`;
     switch (status) {

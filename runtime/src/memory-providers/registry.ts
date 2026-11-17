@@ -60,3 +60,8 @@ export function addableProvider(id: unknown): AddableProvider | null {
 export function ownAccountProviders(): MemoryProvider[] {
   return MEMORY_PROVIDERS.filter((provider) => provider.own !== undefined);
 }
+
+/** The provider that keeps this instance's own Memory Spaces: a space's row that records none is its. */
+export function instanceSpaceProvider(): SpaceProvider {
+  return foldCommunityProvider;
+}

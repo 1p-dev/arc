@@ -117,6 +117,36 @@ export type MembersPart = {
   remove(account: AccountAccess, space: string, target: MemberTarget): Promise<void>;
 };
 
+/** One file of a space, as a copy carries it: its path in the space and its text. */
+export type CopyFile = { path: string; text: string };
+
+/** A provider whose spaces' files can be read out whole (`declares.copiesOut`). */
+export type CopyOutPart = {
+  /** The space's files, each as text, and the paths left out with why. */
+  read(space: string): Promise<{ files: CopyFile[]; left: Array<{ path: string; why: string }> }>;
+  /** The space's name and purpose, for the space the copy makes. */
+  describe(space: string): Promise<{ title: string; purpose: string }>;
+};
+
+/** A provider whose spaces take copied files (`declares.copiesIn`). */
+export type CopyInPart = {
+  /** Where each file goes in one of its spaces, the guidance a new space starts with, and what stays behind. */
+  plan(files: readonly CopyFile[]): {
+    writes: CopyFile[];
+    guidance: { overview?: string; saving?: string };
+    left: Array<{ path: string; why: string }>;
+  };
+  /** Makes a space in the account's organisation; its id. */
+  make(
+    account: AccountAccess,
+    space: { title: string; purpose: string; overview?: string; saving?: string },
+  ): Promise<string>;
+  /** The files already there, by path, with their SHA-256: a copy that stopped picks up from them. */
+  present(account: AccountAccess, space: string): Promise<Map<string, string>>;
+  /** Writes one file whole, or says why the provider would not take it. */
+  write(account: AccountAccess, space: string, file: CopyFile): Promise<{ written: true } | { refused: string }>;
+};
+
 /** One space opened for search and reads, or why it cannot be. */
 export type SpaceOpening = { backend: SourceBackend } | { unavailable: string };
 
@@ -143,6 +173,10 @@ export type MemoryProvider = {
   spaces?: SpacesPart;
   /** The provider's own member operations. Absent: it shares nothing itself. */
   members?: MembersPart;
+  /** Reading a space's files out whole, for a copy to another provider. */
+  copyOut?: CopyOutPart;
+  /** Copying files into one of its spaces. */
+  copyIn?: CopyInPart;
 };
 
 /** Whether agents can save to an account's memories from Player One now:

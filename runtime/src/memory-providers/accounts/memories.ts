@@ -238,3 +238,35 @@ export async function disconnectMemory(sourceId: unknown): Promise<{ disconnecte
   );
   return { disconnected: current.sourceId };
 }
+
+/**
+ * Connects a space a copy made, with the migration's yes: its card was the
+ * yes for this space, so it is used by itself on an account still only when
+ * picked (decision 15). As Use and update where the level allows, else Use.
+ */
+export async function connectMigratedSpace(input: {
+  account: StoredMemoryAccount;
+  space: string;
+  title: string;
+  projects: string[];
+  everyProject: boolean;
+}): Promise<string> {
+  const base = {
+    account: input.account.id,
+    space: input.space,
+    title: input.title,
+    projects: input.projects,
+    everyProject: input.everyProject,
+  };
+  const memory = await connectMemory({ ...base, access: "update" }).catch((error: unknown) => {
+    if (error instanceof FoldSourcesError && error.code === "memory_level_too_low") {
+      return connectMemory({ ...base, access: "use" });
+    }
+    throw error;
+  });
+  const stored = memoryConnectionOf(listSources().find((source) => source.id === memory.sourceId)?.config);
+  if (stored) {
+    setFoldSourceMemoryConnection(memory.sourceId, { ...stored, yes: "migrated" });
+  }
+  return memory.sourceId;
+}
