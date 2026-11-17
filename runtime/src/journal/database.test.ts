@@ -19,6 +19,7 @@ const JOURNAL_INDEXES = [
   "idx_journal_entries_project",
   "idx_journal_entries_root",
   "idx_journal_entries_root_status",
+  "idx_journal_entries_runtime",
   "idx_journal_entries_session",
   "idx_journal_entries_status",
   "idx_journal_entries_task",
