@@ -552,8 +552,12 @@ describe("Trash page", () => {
 
     renderPage();
 
-    const row = (index: number) => screen.getByRole("checkbox", { name: `Select Alpha chat ${index}` });
     await screen.findByRole("checkbox", { name: "Select Alpha chat 0" });
+    // A checked row is named "Deselect ...", so hold each checkbox from the start.
+    const boxes = Array.from({ length: 6 }, (_, index) => (
+      screen.getByRole("checkbox", { name: `Select Alpha chat ${index}` })
+    ));
+    const row = (index: number) => boxes[index];
     // Chats 0 and 1 are picked one by one, so the anchor is 1; Shift-click 4.
     fireEvent.click(row(0), { ctrlKey: true });
     fireEvent.click(row(1), { ctrlKey: true });
