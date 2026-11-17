@@ -13,7 +13,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}/search-indexer
+  # Pinned, not github.repository: the platform, Helm and k8s manifests pull this exact path, so a repository rename must not move it.
+  IMAGE_NAME: 1p-dev/1p/search-indexer
 
 jobs:
   build-and-push:
