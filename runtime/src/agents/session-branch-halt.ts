@@ -7,6 +7,7 @@ import {
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
+import { liftHaltFence } from "./halt-fence.js";
 import type { HaltedInput } from "./halted-inputs.js";
 import { pendingReasons, type PendingReason } from "./session-pending-work.js";
 import type { HaltedWake } from "./session-wakes.js";
@@ -420,6 +421,7 @@ export async function haltSessionBranch(params: {
   // A take-over waits until the halt is done with these sessions, so the wakes
   // it removes are on each row before the position can pass on.
   const halting = [...managers.keys()];
+  const beganAtMs = Date.now();
   markBeingHalted(halting, 1);
   try {
     const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
@@ -580,5 +582,10 @@ export async function haltSessionBranch(params: {
     return result;
   } finally {
     markBeingHalted(halting, -1);
+    // The halt is written (`haltedAt`) or left nothing to halt: the fence a stop
+    // put up when it cut the turn has done its work (`halt-fence.ts`).
+    for (const key of new Set([...halting, params.sessionKey])) {
+      liftHaltFence(key, beganAtMs);
+    }
   }
 }

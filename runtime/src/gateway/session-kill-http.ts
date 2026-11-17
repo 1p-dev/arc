@@ -3,6 +3,7 @@ import {
   killControlledSubagentRun,
   killSubagentRunAdmin,
   resolveSubagentController,
+  sessionRunViewForKey,
 } from "../agents/subagent-control.js";
 import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js";
 import { REQUESTER_SESSION_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
@@ -124,7 +125,10 @@ export async function handleSessionKillHttpRequest(
   // Whether the session was ended though no turn of it was running: a kill of an idle one.
   let ended: boolean | undefined;
   if (!allowAdminKill && requesterSessionKey) {
-    const runEntry = getSubagentRunByChildSessionKey(canonicalKey);
+    // A teammate's start is not in the registry: its own row stands for the run,
+    // and the controller's reach decides, as for a registry run.
+    const runEntry =
+      getSubagentRunByChildSessionKey(canonicalKey) ?? sessionRunViewForKey({ cfg, sessionKey: canonicalKey });
     if (runEntry) {
       const result = await killControlledSubagentRun({
         cfg,

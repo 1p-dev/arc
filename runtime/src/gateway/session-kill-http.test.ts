@@ -12,6 +12,7 @@ const getSubagentRunByChildSessionKeyMock = vi.fn();
 const resolveSubagentControllerMock = vi.fn();
 const killControlledSubagentRunMock = vi.fn();
 const killSubagentRunAdminMock = vi.fn();
+const sessionRunViewForKeyMock = vi.fn();
 
 vi.mock("../config/config.js", () => ({
   loadConfig: () => cfg,
@@ -34,8 +35,10 @@ vi.mock("../agents/subagent-control.js", () => ({
   killControlledSubagentRun: killControlledSubagentRunMock,
   killSubagentRunAdmin: killSubagentRunAdminMock,
   resolveSubagentController: resolveSubagentControllerMock,
+  sessionRunViewForKey: sessionRunViewForKeyMock,
 }));
 
+const { REQUESTER_SESSION_KEY_HEADER } = await import("../canon/wire-headers.js");
 const { handleSessionKillHttpRequest } = await import("./session-kill-http.js");
 
 let port = 0;
@@ -85,6 +88,7 @@ beforeEach(() => {
   resolveSubagentControllerMock.mockReturnValue({ controllerSessionKey: "agent:main:main" });
   killControlledSubagentRunMock.mockReset();
   killSubagentRunAdminMock.mockReset();
+  sessionRunViewForKeyMock.mockReset();
 });
 
 async function post(pathname: string, token = TEST_GATEWAY_TOKEN, extraHeaders?: Record<string, string>) {
@@ -195,6 +199,69 @@ describe("POST /sessions/:sessionKey/kill", () => {
     expect(killSubagentRunAdminMock).toHaveBeenCalledWith({
       cfg,
       sessionKey: "agent:main:subagent:worker",
+    });
+  });
+
+  // The requester-owned route, for a caller with neither local access nor an operator token: it may kill what is
+  // below it, a teammate's start included, which the registry never held (roll 103).
+  describe("a kill by a requester session, with no admin right", () => {
+    const view = { runId: "agent:main:subagent:worker", childSessionKey: "agent:main:subagent:worker" };
+    const asRequester = () =>
+      post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill", "", {
+        [REQUESTER_SESSION_KEY_HEADER]: "agent:main:main",
+      });
+
+    beforeEach(() => {
+      isLocalDirectRequestMock.mockReturnValue(false);
+      loadSessionEntryMock.mockReturnValue({
+        entry: { sessionId: "sess-worker", updatedAt: Date.now() },
+        canonicalKey: "agent:main:subagent:worker",
+      });
+    });
+
+    it("kills a session the registry never held through its own row, as the requester's reach allows", async () => {
+      getSubagentRunByChildSessionKeyMock.mockReturnValue(undefined);
+      sessionRunViewForKeyMock.mockReturnValue(view);
+      killControlledSubagentRunMock.mockResolvedValue({ status: "ok" });
+
+      const response = await asRequester();
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ ok: true, killed: true });
+      expect(killControlledSubagentRunMock).toHaveBeenCalledWith(expect.objectContaining({ entry: view }));
+      expect(sessionRunViewForKeyMock).toHaveBeenCalledWith({ cfg, sessionKey: "agent:main:subagent:worker" });
+    });
+
+    it("prefers the registry's run when it holds one", async () => {
+      const registryRun = { runId: "run-1", childSessionKey: "agent:main:subagent:worker" };
+      getSubagentRunByChildSessionKeyMock.mockReturnValue(registryRun);
+      killControlledSubagentRunMock.mockResolvedValue({ status: "ok" });
+
+      await asRequester();
+
+      expect(killControlledSubagentRunMock).toHaveBeenCalledWith(expect.objectContaining({ entry: registryRun }));
+      expect(sessionRunViewForKeyMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a session that is not below the requester, with the reason", async () => {
+      getSubagentRunByChildSessionKeyMock.mockReturnValue(undefined);
+      sessionRunViewForKeyMock.mockReturnValue(view);
+      killControlledSubagentRunMock.mockResolvedValue({ status: "forbidden", error: "Not below you." });
+
+      const response = await asRequester();
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({ error: { type: "forbidden", message: "Not below you." } });
+    });
+
+    it("kills nothing for a session with no lead, which no one is above", async () => {
+      getSubagentRunByChildSessionKeyMock.mockReturnValue(undefined);
+      sessionRunViewForKeyMock.mockReturnValue(undefined);
+
+      const response = await asRequester();
+
+      await expect(response.json()).resolves.toEqual({ ok: true, killed: false });
+      expect(killControlledSubagentRunMock).not.toHaveBeenCalled();
     });
   });
 

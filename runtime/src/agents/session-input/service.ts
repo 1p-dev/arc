@@ -75,6 +75,19 @@ export type SessionInputSteerCallbacks = {
   onExpired?: () => void;
 };
 
+/**
+ * What the drain and the interrupt worker ask before they run a row of a
+ * session a manager is halting or has halted.
+ */
+export type SessionInputPreHaltGuard = {
+  /** The sessions a stop is cutting the turn of or a halt is at work on: nothing is claimed for them meanwhile. */
+  heldSessions: () => readonly string[];
+  /** The session is halted and the row was queued before its halt: it is never run. */
+  shouldDrop: (item: QueuedSessionInput) => boolean;
+  /** Called before such a row is dropped, so what a person or a teammate wrote can go to the position's next holder. */
+  keep?: (item: QueuedSessionInput) => void | Promise<void>;
+};
+
 export type SessionInputDeliveryDeps = {
   store: SessionInputQueueStore;
   /** Return true only after the input has entered the durable transcript. */
@@ -91,6 +104,12 @@ export type SessionInputDeliveryDeps = {
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  /**
+   * A halt means the session runs nothing that was queued before it
+   * (`agents/halted-inputs.ts`, `agents/halt-fence.ts`). Absent, nothing is
+   * held and nothing dropped, as for every session no manager halted.
+   */
+  preHalt?: SessionInputPreHaltGuard;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -711,7 +730,58 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return true;
   };
 
+  /**
+   * A row of a halted session that was queued before the halt is not run: it
+   * is dropped with a receipt, as the halt's own sweep drops what it finds, and
+   * what a person or a teammate wrote is kept for the position's next holder.
+   * It is claimed late only because a turn the stop cut was holding it; rows
+   * written after the halt are not touched.
+   */
+  const discardedBeforeHalt = async (item: QueuedSessionInput): Promise<boolean> => {
+    const guard = deps.preHalt;
+    if (!guard || item.consumedOnClaim) {
+      return false;
+    }
+    try {
+      if (!guard.shouldDrop(item)) {
+        return false;
+      }
+    } catch (error) {
+      deps.logger.warn(
+        `session input halt check failed, delivering as before: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+      return false;
+    }
+    // A row the stopped turn had already read is in the transcript: it was
+    // delivered, and is settled as it would be, not kept for anyone.
+    try {
+      if (await deps.hasPersisted(item)) {
+        finish(item, "processed");
+        return true;
+      }
+    } catch (error) {
+      deps.logger.debug?.(
+        `session input persistence preflight failed before a halt drop: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+    }
+    try {
+      await guard.keep?.(item);
+    } catch (error) {
+      deps.logger.warn(
+        `session input queued before a halt could not be kept: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+    }
+    finish(item, "dropped");
+    deps.logger.info?.(
+      `evt=session-input-dropped-before-halt deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${item.attempts}`,
+    );
+    return true;
+  };
+
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
+    if (await discardedBeforeHalt(item)) {
+      return;
+    }
     if (!validateStoredPayload(item.payload)) {
       await fail(item, new Error("stored session input payload is invalid"));
       return;
@@ -830,6 +900,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         await fail(item, new Error(`active steer was lost (${steerOutcome})`));
         return;
       }
+      // A stop began cutting this session's turn after the row was claimed (the
+      // steer found no run because it was just cut): back on the queue, held
+      // until the halt is done and the row is dropped, not run by the session
+      // that was stopped.
+      if (isHeldByHalt(item)) {
+        deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+        return;
+      }
       // Claimed before the drain began: dispatching now only earns a refusal.
       if (holdForNextProcess(item, "before-dispatch")) {
         return;
@@ -904,6 +982,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       leaseMs,
     });
     if (!item) {
+      return;
+    }
+    // A stop is cutting this session's turn: the halt sweeps what waits. The
+    // row goes back, held rather than steered into a turn that is going.
+    if (isHeldByHalt(item)) {
+      releaseInterrupt(item);
+      return;
+    }
+    if (await discardedBeforeHalt(item)) {
       return;
     }
     if (
@@ -1165,6 +1252,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     deps.logger.info?.(`session input waiting: ${waiting} ahead, held by [${[...inFlightSessions].join(", ")}]`);
   };
 
+  const heldByHalt = (): readonly string[] => {
+    try {
+      return deps.preHalt?.heldSessions() ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const isHeldByHalt = (item: QueuedSessionInput): boolean =>
+    !item.consumedOnClaim && heldByHalt().includes(item.sessionKey.toLowerCase());
+
   const drainNow = async (): Promise<void> => {
     // Once the gateway drains for a stop or a restart, anything claimed now
     // would only be refused (mai, 2026-11-10): what arrives waits in 1p.db, and
@@ -1186,7 +1283,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         now: now(),
         leaseMs,
         limit: capacity,
-        excludeSessionKeys: [...inFlightSessions],
+        excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
       });
       for (const item of claimed) {
         inFlightSessions.add(item.sessionKey);

@@ -24,8 +24,10 @@ import {
   type ProcessSession,
 } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
+import { fencedSessions } from "./halt-fence.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "./pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
+import { createGatewayPreHaltGuard } from "./session-input/pre-halt.js";
 import type { DeliverSessionInputParams } from "./session-input/types.js";
 import {
   buildSpawnedSessionRunView,
@@ -354,6 +356,98 @@ describe("stopping a manager stops its whole branch", () => {
 
     expect(result).toMatchObject({ found: true, killed: false, ended: true });
     expect(rowOf(WORKER)?.haltedAt).toBeTypeOf("number");
+  });
+});
+
+// Roll 103: the kill cut a worker's turn, the turn let go of the note it held, and the
+// drain gave the note to the session being killed before its halt was written. A stop
+// fences the session as it cuts the turn, and the halt lifts the fence when it is done
+// (`halt-fence.ts`); the delivery service claims nothing for a fenced session, and drops
+// what a halted one queued before its halt (`session-input/pre-halt.ts`).
+describe("a stop fences the session until its halt is done", () => {
+  /** The gateway's stopper, noting who is fenced when the halt sweeps each session. */
+  function noting() {
+    const fencedAtSweep: string[][] = [];
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async () => {
+        fencedAtSweep.push(fencedSessions());
+        return { wakes: [], queuedInputs: 0 };
+      },
+      recordStop: async () => {},
+    });
+    return { fencedAtSweep, release };
+  }
+
+  it.each([
+    [
+      "oc_subagents kill",
+      () =>
+        killControlledSubagentRun({
+          cfg,
+          controller: resolveSubagentController({ cfg, agentSessionKey: MANAGER }),
+          entry: getSubagentRunByChildSessionKey(WORKER)!,
+        }),
+    ],
+    [
+      "worker_cancel, which stops a session by its key",
+      () => stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER }),
+    ],
+    ["the operator's admin kill", () => killSubagentRunAdmin({ cfg, sessionKey: WORKER })],
+  ])(
+    "%s: fenced when the halt sweeps it, lifted when the halt is done, and a row queued before is then dropped",
+    async (_how, stop) => {
+      const { fencedAtSweep, release } = noting();
+      try {
+        await stop();
+
+        expect(fencedAtSweep.flat()).toContain(WORKER);
+        expect(fencedSessions()).toEqual([]);
+        const guard = createGatewayPreHaltGuard();
+        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: 1 } as never)).toBe(true);
+        expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: Date.now() + 60_000 } as never)).toBe(false);
+      } finally {
+        release();
+      }
+    },
+  );
+
+  it("a session below it that is stopped with it is fenced and halted too, and one outside the branch is neither", async () => {
+    const { fencedAtSweep, release } = noting();
+    try {
+      await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+      expect(fencedAtSweep.flat()).toEqual(expect.arrayContaining([WORKER, HELPER_RUN]));
+      expect(fencedAtSweep.flat()).not.toContain(OUTSIDER);
+      const guard = createGatewayPreHaltGuard();
+      expect(guard.shouldDrop({ sessionKey: OUTSIDER, createdAt: 1 } as never)).toBe(false);
+      expect(guard.shouldDrop({ sessionKey: MANAGER, createdAt: 1 } as never)).toBe(false);
+    } finally {
+      release();
+    }
+  });
+
+  // The operator's own Stop and a turn that simply ends never come through a manager's stop:
+  // no fence, no `haltedAt`, so the guard has nothing to hold or drop for such a session.
+  it("a session nobody's manager stopped is not fenced or halted, so its queue is delivered as before", () => {
+    expect(fencedSessions()).toEqual([]);
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
+    const guard = createGatewayPreHaltGuard();
+    expect(guard.heldSessions()).toEqual([]);
+    expect(guard.shouldDrop({ sessionKey: WORKER, createdAt: 1 } as never)).toBe(false);
+  });
+
+  it("a stop that halts nothing, of a session that had finished, leaves no fence behind", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+
+    await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+    expect(fencedSessions()).toEqual([]);
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
   });
 });
 

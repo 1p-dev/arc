@@ -32,12 +32,14 @@ import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-pro
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { onHaltFenceLifted } from "../halt-fence.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
+import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
@@ -389,6 +391,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     store,
     logger: params.logger,
     isGatewayDraining,
+    preHalt: createGatewayPreHaltGuard(),
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;
@@ -669,6 +672,10 @@ export function createGatewaySessionInputDeliveryService(params: {
         }
       }
     },
+  });
+  // A stop's fence held rows for the halt that followed (`halt-fence.ts`): when it lifts, look for them.
+  onHaltFenceLifted(() => {
+    void service.drainNow();
   });
   return {
     ...service,

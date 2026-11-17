@@ -33,6 +33,7 @@ import {
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
+import { fenceSessionForHalt } from "./halt-fence.js";
 import { keptHaltedInputs } from "./halted-inputs.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
@@ -535,6 +536,9 @@ async function killSubagentRun(params: {
   cache: Map<string, Record<string, SessionEntry>>;
 }): Promise<{ killed: boolean; abortedRun: boolean; sessionId?: string }> {
   const childSessionKey = params.entry.childSessionKey;
+  // Fenced before its turn is cut, so what the cut turn lets go of is not claimed
+  // again by the delivery drain before the halt that follows is written.
+  fenceSessionForHalt(childSessionKey);
   // A coding harness's running turn is cut wherever it was started from, and
   // the harness keeps its session for its manager's next message (arc: "a
   // manager can start a harness at once and stop it at once"). Asked before
@@ -1184,6 +1188,27 @@ export async function killControlledSubagentRun(params: {
       carriesOn +
       replacement,
   };
+}
+
+/**
+ * A session the registry never held (a teammate's start, a session a later
+ * message woke) as a run a controller can stop: its own row as a view under its
+ * lead, so the controller's reach decides whether it may (`ensureControllerOwnsRun`)
+ * as it does for a registry run. Undefined for a session with no row or no lead.
+ */
+export function sessionRunViewForKey(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+}): SubagentRunRecord | undefined {
+  const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.sessionKey, cache: new Map() }).entry;
+  const lead = leadKeyOf(entry);
+  return entry?.sessionId && lead
+    ? buildSpawnedSessionRunView({
+        childSessionKey: params.sessionKey,
+        controllerSessionKey: lead,
+        entry: { ...entry, sessionId: entry.sessionId },
+      })
+    : undefined;
 }
 
 export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessionKey: string }) {
