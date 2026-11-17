@@ -65,7 +65,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/background-tasks` | Admin > Installation > Background Tasks | none | The runtime's scheduled maintenance tasks, with each one's last and next run, status, counts and timings, and Pause, Resume and Run now. |
-| `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Player One by code or to download. |
+| `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Arc by code or to download. |
 | `/admin/branding` | Admin > Installation > Branding | none | The name, logo and app icon everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
 | `/admin/installation` | Admin > Installation | none | The section's hub page: Resources, Runtime and Usage as tiles, some with a live state, then the section's other pages with their lines under More in <section>. |
