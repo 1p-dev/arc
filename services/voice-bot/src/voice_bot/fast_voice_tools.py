@@ -133,6 +133,8 @@ class FastVoiceTools:
         self.on_end_call: Callable[[], None] | None = None
         # ask_agent requests still waiting for the agent's answer.
         self.pending_requests = 0
+        # Set by the pipeline: sends the caller's lines still held, before a request reaches the agent.
+        self.before_request: Callable[[], Awaitable[None]] | None = None
 
     def register(self, service: LLMService) -> None:
         """Give the service a handler for each tool. An interruption never cancels one: the work goes on."""
@@ -178,6 +180,11 @@ class FastVoiceTools:
             return "call_ended", CALL_ENDED_OUTPUT
         if self._tools_down:
             return "tools_down", TOOLS_DOWN_OUTPUT
+        if params.function_name == "ask_agent" and self.before_request is not None:
+            try:
+                await self.before_request()
+            except Exception:  # noqa: BLE001 - the request goes ahead; only the chat's order may suffer
+                logger.warning("fast voice tool ask_agent: the caller's lines could not be sent first", exc_info=True)
         try:
             output = await self._run_tool(
                 self._session,

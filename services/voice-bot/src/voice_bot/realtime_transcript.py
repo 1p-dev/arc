@@ -189,6 +189,26 @@ class RealtimeTranscriptRecorder:
         slot.updated = self._clock()
         self._kick()
 
+    async def flush_callers(self, timeout: float = 2.0) -> None:
+        """Send the caller's lines now, settled or not, and wait until they are sent (or `timeout`).
+
+        Called before a request goes to the agent (`ask_agent`), which reads the
+        caller's lines just before it: held for their transcription to settle,
+        they were not in the chat yet when the agent ran, and Pip answered "I
+        don't think you asked for French" (Pip's call on mai, 2026-11-17).
+        """
+        marked = [line for line in self._lines if line.role == "user" and line.filled]
+        if not marked:
+            return
+        for line in marked:
+            line.updated = float("-inf")
+        self._kick()
+        deadline = time.monotonic() + timeout
+        while not self._stopped and time.monotonic() < deadline and any(
+            queued is line for queued in self._lines for line in marked
+        ):
+            await asyncio.sleep(0.05)
+
     def reply_line(self, text: str) -> None:
         """The voice model's finished (or interrupted) reply, for its oldest open item.
 

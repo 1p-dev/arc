@@ -2370,6 +2370,9 @@ async def _run_realtime_session(
 
     transcript = RealtimeTranscriptRecorder(_send_transcript_line)
     records_transcript = is_player_one_target(config.chat.target) and bool(session.gateway_id)
+    if voice_tools is not None and records_transcript:
+        # The agent reads the caller's lines just before a request: send any still held first.
+        voice_tools.before_request = transcript.flush_callers
     transcript_taps = (
         [RealtimeCallerTranscriptTap(transcript)],
         [RealtimeReplyTranscriptTap(transcript)],

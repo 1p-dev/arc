@@ -376,6 +376,15 @@ class RepeatedTranscriptionTests(unittest.IsolatedAsyncioTestCase):
             [("user", "Can you ask Pip which accounts are connected here?"), ("assistant", "Let me ask Pip.")],
         )
 
+    async def test_a_request_to_the_agent_sends_the_callers_line_without_waiting_for_it_to_settle(self):
+        # Pip's call on mai (2026-11-17): held to settle, the line was not in the chat when ask_agent ran.
+        await self.up(UserStartedSpeakingFrame())
+        self.service.item_created(caller_item("item_q1"))
+        await self.up(transcribed("Please ask Pip to answer in French.", "item_q1"))
+        await self.recorder.flush_callers(timeout=1.0)
+        self.assertEqual(self.sent, [("user", "Please ask Pip to answer in French.")])
+        await self.recorder.close()
+
     async def test_a_repeat_while_the_line_waits_replaces_its_text(self):
         await self.up(UserStartedSpeakingFrame())
         self.service.item_created(reply_item("item_a0"))
