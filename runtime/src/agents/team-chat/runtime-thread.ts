@@ -128,6 +128,15 @@ function rejectUnavailableProjectAgent(params: {
   });
 }
 
+/**
+ * The sender's own copy of a delivered record: the same, as outgoing, without
+ * the place the receiver reads of the sender (`fromPlace`), which the sender
+ * has no use for.
+ */
+function outgoingCopy(incoming: TeamChatRecord): TeamChatRecord {
+  return { ...incoming, direction: "outgoing", fromPlace: undefined };
+}
+
 export type StartedTeamChatExchange = {
   thread: TeamChatThread;
   runId: string;
@@ -909,7 +918,7 @@ export async function startTeamChatExchange(params: {
           replyId,
           deliveryId: delivery.deliveryId,
           incoming,
-          outgoing: { ...incoming, direction: "outgoing" },
+          outgoing: outgoingCopy(incoming),
           ...(created?.replaced ? { replaced: created.replaced } : {}),
           ...(takenOver ? { takenOver } : {}),
           ...(created?.labelReleased ? { labelReleased: created.labelReleased } : {}),
@@ -956,6 +965,8 @@ export async function queueTeamChatPost(params: {
   context: AgentChatToolContext;
   postId?: string;
   chain?: TeamChatCausalChain;
+  /** Reads the sender's own row, for the place the queued message carries (`sender-place.ts`). */
+  readArcTeam: ArcTeamEntryReader;
   /** Where the sending turn came from: the queued message carries it. */
   senderOrigin?: TurnOrigin;
   jobId?: string;
@@ -1012,12 +1023,13 @@ export async function queueTeamChatPost(params: {
             replyId: incoming.replyId ?? existing.postId,
             deliveryId: existing.postId,
             incoming,
-            outgoing: { ...incoming, direction: "outgoing" },
+            outgoing: outgoingCopy(incoming),
           },
         };
       }
     }
     const postId = params.postId?.trim() || crypto.randomUUID();
+    const senderPlace = readSenderPlace(oriented.senderSessionKey, params.readArcTeam);
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
       replyGuidance: decideTeamChatReplyGuidance({
@@ -1030,6 +1042,7 @@ export async function queueTeamChatPost(params: {
       replyId: crypto.randomUUID(),
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,
+      ...(senderPlace ? { fromPlace: senderPlace } : {}),
       toAgentId: oriented.recipientAgentId,
       toSessionKey: oriented.recipientSessionKey,
       deliveryMode: "next-turn",
@@ -1087,7 +1100,7 @@ export async function queueTeamChatPost(params: {
         replyId: incoming.replyId ?? postId,
         deliveryId: postId,
         incoming,
-        outgoing: { ...incoming, direction: "outgoing" },
+        outgoing: outgoingCopy(incoming),
       },
     };
   });

@@ -14,7 +14,7 @@ import {
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
-import { cleanTagLabel } from "./session-label.js";
+import { cleanTagLabel, TAG_LABEL_MAX_CHARS } from "./session-label.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
 
 // Re-exported so the many readers of a team-chat record keep one import, while
@@ -131,11 +131,12 @@ export type TeamChatRecord = {
   team?: TeamChatTeamPlace;
   /**
    * Where the sender sits (its label, role and division), read by the runtime
-   * from the sender's own row when it sends, never from what the sender writes,
-   * so the receiver learns who is speaking and where. Only for a sender that
-   * has a role or a division, so a message outside an arc is unchanged. It says
-   * where the sender sits and claims nothing about standing: that a session is
-   * the receiver's manager is never read from it.
+   * from the sender's own row when it sends, so the receiver learns who is
+   * speaking and where. Only for a sender placed in a division of an arc, so a
+   * message outside an arc is unchanged. It says where the sender sits and
+   * claims nothing about standing: that a session is the receiver's manager is
+   * never read from it. A client that declares a whole record on the `agent`
+   * method is operator-level, as it is for `fromSessionKey`.
    */
   fromPlace?: TeamChatSenderPlace;
 };
@@ -218,16 +219,30 @@ function normalizeTeamChatTeamPlace(value: unknown): TeamChatTeamPlace | undefin
   return role ? { id, name, role } : { id, name };
 }
 
+export /**
+ * A place's text as a receiver may read it, or undefined. Each is free text
+ * that reaches a model, and a label is unique only as written, so a text that
+ * cleaning would change (control or direction-override characters, a run of
+ * spaces) is dropped rather than shown as another session's name; one that is
+ * only long is cut.
+ */
+function placeText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const raw = value.trim();
+  const cleaned = cleanTagLabel(raw);
+  return cleaned && cleaned === raw.slice(0, TAG_LABEL_MAX_CHARS).trim() ? cleaned : undefined;
+}
+
 export function normalizeTeamChatSenderPlace(value: unknown): TeamChatSenderPlace | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
   const raw = value as Record<string, unknown>;
-  // Each is free text that reaches a model, so each is cleaned as a tag's label is.
-  const clean = (field: unknown) => cleanTagLabel(typeof field === "string" ? field : undefined) || undefined;
-  const label = clean(raw.label);
-  const role = clean(raw.role);
-  const division = clean(raw.division);
+  const label = placeText(raw.label);
+  const role = placeText(raw.role);
+  const division = placeText(raw.division);
   // A place that says neither a role nor a division says nothing worth a line.
   return role || division
     ? { ...(label ? { label } : {}), ...(role ? { role } : {}), ...(division ? { division } : {}) }
@@ -235,17 +250,21 @@ export function normalizeTeamChatSenderPlace(value: unknown): TeamChatSenderPlac
 }
 
 /**
- * Who the sender is, as the receiver reads it: `"a-one", a worker in division
- * div-a`, or `a manager in division div-b`. Undefined when no place is known.
+ * Who the sender is, as the receiver reads it: `session "a-one" (role
+ * "worker", division "div-a")`, or `a session (role "manager", division
+ * "div-b")` with no label. Every text is quoted, so none reads as a sentence of
+ * its own. Undefined when no place is known.
  */
 export function describeTeamChatSenderPlace(place: TeamChatSenderPlace | undefined): string | undefined {
   if (!place) {
     return undefined;
   }
-  const role = place.role ?? "session";
-  const article = /^[aeiou]/i.test(role) ? "an" : "a";
-  const name = place.label ? `${JSON.stringify(place.label)}, ` : "";
-  return `${name}${article} ${role}${place.division ? ` in division ${place.division}` : ""}`;
+  const facts = [
+    place.role ? `role ${JSON.stringify(place.role)}` : undefined,
+    place.division ? `division ${JSON.stringify(place.division)}` : undefined,
+  ].filter(Boolean);
+  const who = place.label ? `session ${JSON.stringify(place.label)}` : "a session";
+  return facts.length > 0 ? `${who} (${facts.join(", ")})` : who;
 }
 
 export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
@@ -289,6 +308,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
   if (!isDeliveryMode(record.deliveryMode) || !isDirection(record.direction)) {
     return undefined;
   }
+  const remoteAuthor = normalizeTeamChatRemoteAuthor(record.remoteAuthor);
   return {
     threadId,
     replyGuidance: typeof record.replyGuidance === "boolean" ? record.replyGuidance : undefined,
@@ -304,11 +324,12 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
     chain: normalizeTeamChatCausalChain(record.chain),
-    remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
+    remoteAuthor,
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
     toConversation: readOptionalString(record.toConversation),
     team: normalizeTeamChatTeamPlace(record.team),
-    fromPlace: normalizeTeamChatSenderPlace(record.fromPlace),
+    // A sender on another instance sits nowhere here, whatever its record says.
+    fromPlace: remoteAuthor ? undefined : normalizeTeamChatSenderPlace(record.fromPlace),
   };
 }
 

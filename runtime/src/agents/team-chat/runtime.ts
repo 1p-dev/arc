@@ -487,6 +487,7 @@ export function createAgentChatRuntime(
         message,
         context,
         chain: parentChain,
+        readArcTeam: deps.arcTeams.read,
         senderOrigin,
         postId: typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
         jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,

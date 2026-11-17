@@ -83,7 +83,9 @@ describe("the manager tag on a team-chat message to a harness", () => {
     const manager = buildTeamChatModelText("Run the suite", record(MANAGER), {
       fromManager: named(entry, MANAGER),
     });
-    expect(manager).toContain('[From your manager "Division A", who started you and directs this work. Not the operator.]');
+    expect(manager).toContain(
+      '[From your manager "Division A", who started you and directs this work. Not the operator.]',
+    );
 
     const sibling = buildTeamChatModelText("Run the suite", record(SIBLING), {
       fromManager: named(entry, SIBLING),
@@ -112,7 +114,9 @@ describe("the manager tag on a message to a harness outside team chat", () => {
   });
 
   it("is not made for a message with no sender session", () => {
-    expect(inputFromHarnessManager({ entry, provenance: { kind: "internal_system" } as never, readEntry })).toBeUndefined();
+    expect(
+      inputFromHarnessManager({ entry, provenance: { kind: "internal_system" } as never, readEntry }),
+    ).toBeUndefined();
     expect(inputFromHarnessManager({ entry, provenance: undefined, readEntry })).toBeUndefined();
   });
 });

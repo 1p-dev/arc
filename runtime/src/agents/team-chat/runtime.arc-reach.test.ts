@@ -8,7 +8,7 @@ import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
-import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
+import { closeTeamChatThreadStore, listPendingTeamChatPosts, setTeamChatDbPathForTests } from "./thread-store.js";
 
 /**
  * Inside an arc, any session may message any other session of it when the work
@@ -50,6 +50,8 @@ const W_A1 = "agent:worker:subagent:w-a1";
 const W_A2 = "agent:worker:subagent:w-a2";
 const W_B1 = "agent:worker:subagent:w-b1";
 const W_A21 = "agent:worker:subagent:w-a21";
+/** A helper a core team's start gave a role, in no division of an arc. */
+const HELPER = "agent:worker:subagent:helper";
 
 type Row = Pick<SessionEntry, "role" | "arcTeam" | "arcTeamsLed" | "reportsTo" | "spawnedBy" | "label">;
 
@@ -70,6 +72,7 @@ const ROWS: Record<string, Row> = {
   [W_A2]: { role: "worker", arcTeam: "div-a", label: "a-two", reportsTo: MGR_A, spawnedBy: MGR_A },
   [W_B1]: { role: "worker", arcTeam: "div-b", label: "b-one", reportsTo: MGR_B, spawnedBy: MGR_B },
   [W_A21]: { role: "worker", arcTeam: "div-a2", label: "a21", reportsTo: MGR_A2, spawnedBy: MGR_A2 },
+  [HELPER]: { role: "reviewer", label: "legal", reportsTo: TOP, spawnedBy: TOP },
 };
 
 function config(visibility: "all" | "tree" = "all"): PlayerOneConfig {
@@ -164,7 +167,9 @@ describe("an arc's sessions message each other whatever their place", () => {
 
     expect(result.details).toMatchObject({ status: "accepted", sessionKey: W_B1 });
     expect(delivered()?.sessionKey).toBe(W_B1);
-    const resolve = gateway.mock.calls.map(([request]) => request).find((request) => request.method === "sessions.resolve");
+    const resolve = gateway.mock.calls
+      .map(([request]) => request)
+      .find((request) => request.method === "sessions.resolve");
     expect(resolve?.params).toMatchObject({ label: "b-one" });
     expect(resolve?.params).not.toHaveProperty("spawnedBy");
   });
@@ -186,6 +191,38 @@ describe("the receiver sees who wrote and where they sit", () => {
     const { run, delivered } = sendFrom(TOP);
 
     await run({ action: "send", sessionKey: MGR_A, message: "Status?" });
+
+    expect(delivered()?.input.teamChat.record).not.toHaveProperty("fromPlace");
+  });
+
+  it("a post, the queued form of a send, carries it too", async () => {
+    const { run } = sendFrom(W_A1);
+
+    const posted = await run({ action: "post", sessionKey: W_B1, message: "Queued note for your next turn." });
+
+    expect(posted.details).toMatchObject({ status: "posted" });
+    expect(listPendingTeamChatPosts(W_B1)[0]?.descriptor.teamChat.fromPlace).toEqual({
+      label: "a-one",
+      role: "worker",
+      division: "div-a",
+    });
+  });
+
+  it("the sender's own copy of what it sent does not carry it", async () => {
+    const { run } = sendFrom(W_A1);
+
+    const result = await run({ action: "send", sessionKey: W_B1, message: "Heads up." });
+
+    const own = (result.details as { teamChatMessages?: Array<{ teamChat: Record<string, unknown> }> })
+      .teamChatMessages?.[0]?.teamChat;
+    expect(own).toMatchObject({ direction: "outgoing", fromSessionKey: W_A1 });
+    expect(own?.fromPlace).toBeUndefined();
+  });
+
+  it("a session in no division carries none, though it has a role", async () => {
+    const { run, delivered } = sendFrom(HELPER);
+
+    await run({ action: "send", sessionKey: MGR_A, message: "Found it." });
 
     expect(delivered()?.input.teamChat.record).not.toHaveProperty("fromPlace");
   });
