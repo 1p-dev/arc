@@ -40,7 +40,7 @@ vi.mock("../../agents/routing/voice-session.js", async (importOriginal) => ({
 // The ended marker pins the remote live voice skill into the chat's session store.
 vi.mock("../../sessions/session-skill-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-skill-state.js")>()),
-  loadSkill: vi.fn(),
+  loadSkill: vi.fn(async () => "added" as const),
 }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession }));
 vi.mock("../../voice/bot-http.js", () => ({

@@ -123,7 +123,7 @@ describe("a Fast voice call's language switch", () => {
     const call = liveCall();
     try {
       for (const language of ["French", "zqsudw0xdruwhfol0rvmrpmq", "fr_FR", "", 7, undefined]) {
-        expect(keepVoiceCallLanguage(reportFor(call, language)), String(language)).toMatchObject({
+        expect(keepVoiceCallLanguage({ ...reportFor(call), language }), String(language)).toMatchObject({
           status: "refused",
           reason: "invalid_report",
         });
