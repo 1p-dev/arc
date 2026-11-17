@@ -15,11 +15,32 @@
 import type { ProtocolProxyId } from "../gateway/protocol-proxy-endpoints.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
+/** One model the endpoint serves the harness: the id it serves it by, and its names in the harnesses' vocabularies. */
+export type HarnessEndpointModel = {
+  /** As the endpoint serves it, without its provider: what the harness sends. */
+  id: string;
+  /** The model's name in a harness's own vocabulary, by harness (the catalogue's `harnessNames`: `claude-cli`, ...). */
+  names: Partial<Record<string, string>>;
+};
+
+/** The models a harness behind the endpoint may name (`gateway/harness-pool/served-models.ts`). */
+export type HarnessEndpointModels = {
+  /** The harness's own model (its routing rule's first, else the catalogue's), when the endpoint serves it. */
+  main?: string;
+  /** Every model the endpoint serves from that model's provider. */
+  served: HarnessEndpointModel[];
+};
+
 /** What a harness session's processes are handed: the key, and the base URL of each endpoint surface on this machine. */
 export type HarnessSessionEndpointAccess = {
   token: string;
   /** By endpoint id (`PROTOCOL_PROXY_ENDPOINTS`): the base URL a harness speaking that wire is configured with. */
   endpoints: Partial<Record<ProtocolProxyId, string>>;
+  /**
+   * The models it may name, as the endpoint serves them, read at each start and turn: a harness behind the endpoint is
+   * pointed at these, so it never asks for a model the endpoint does not serve (roll 120).
+   */
+  models?: HarnessEndpointModels;
 };
 
 export type HeldHarnessSessionKey = {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveApiKeyByToken } from "../gateway/api-keys-store.js";
 import { sweepSeatKeys } from "./boot.js";
 import { endAllSeatKeys } from "./end.js";
-import { resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
+import { readHarnessSessionEndpointAccess, resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
 import { HARNESS_SESSION_KEY_LIMITS } from "./harness-session-seat.js";
 import { endHarnessSessionKey, ensureHarnessSessionKey, harnessSessionWasRouted } from "./harness-session.js";
 import {
@@ -77,6 +77,26 @@ describe("a harness session's endpoint key", () => {
 
     expect(new Set([a.token, b.token, c.token]).size).toBe(1);
     expect(listLiveSeatKeys({ sessionKey: SESSION })).toHaveLength(1);
+  });
+
+  it("carries the models the harness may name, as the endpoint serves them at each start, on the same key", async () => {
+    const first = await ensureHarnessSessionKey({
+      sessionKey: SESSION,
+      harness: "claude",
+      deps,
+      models: { main: "claude-opus-5-5", served: [{ id: "claude-opus-5-5", names: { "claude-cli": "opus" } }] },
+    });
+    const again = await ensureHarnessSessionKey({
+      sessionKey: SESSION,
+      harness: "claude",
+      deps,
+      models: { main: "claude-sonnet-5-5", served: [{ id: "claude-sonnet-5-5", names: { "claude-cli": "sonnet" } }] },
+    });
+
+    expect(first?.models?.main).toBe("claude-opus-5-5");
+    expect(again?.token).toBe(first?.token);
+    expect(again?.models?.main).toBe("claude-sonnet-5-5");
+    expect(readHarnessSessionEndpointAccess(SESSION)?.models?.main).toBe("claude-sonnet-5-5");
   });
 
   it("ends when the session ends: the token stops working at once, and a new start gets a new key", async () => {

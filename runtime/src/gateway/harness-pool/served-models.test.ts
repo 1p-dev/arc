@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from "vitest";
+
+// The models a routed harness may name (`served-models.ts`): what the endpoint serves from the provider the harness's
+// model comes from, by the ids it serves them by, with each row's names in the harnesses' vocabularies, and the
+// harness's own model only when the endpoint serves it. Roll 120: a harness started on a model the endpoint does not
+// serve could not answer one turn.
+
+const route = vi.hoisted(() => ({ model: "anthropic/claude-opus-5-5" as string | undefined }));
+vi.mock("../../agents/harness-model.js", () => ({
+  resolveHarnessRoute: () => (route.model ? { model: route.model, source: "rule" } : undefined),
+}));
+vi.mock("./providers.js", () => ({ readHarnessPoolProviders: () => ["anthropic"] }));
+
+const { readHarnessEndpointModels } = await import("./served-models.js");
+
+const listed = (...refs: string[]) => async () =>
+  refs.map((ref) => ({ model: { provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) } }));
+
+describe("the models a routed harness may name", () => {
+  it("are the endpoint's models of its model's provider, with the catalogue's names, and its own model when served", async () => {
+    route.model = "anthropic/claude-opus-5-5";
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5", "openai/gpt-6-luna"),
+    });
+
+    expect(models.main).toBe("claude-opus-5-5");
+    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
+    expect(models.served[0]?.names).toMatchObject({ "claude-cli": "opus" });
+    expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
+  });
+
+  it("have no main model when the endpoint does not serve the harness's own", async () => {
+    route.model = "anthropic/claude-opus-5-5";
+    const models = await readHarnessEndpointModels({ harness: "claude", listServed: listed("anthropic/claude-sonnet-5-5") });
+
+    expect(models.main).toBeUndefined();
+    expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-5"]);
+  });
+
+  it("have no main model for a harness Arc picks no model for, read in its pool's provider", async () => {
+    route.model = undefined;
+    const models = await readHarnessEndpointModels({ harness: "claude", listServed: listed("anthropic/claude-opus-5-5") });
+
+    expect(models.main).toBeUndefined();
+    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
+  });
+});

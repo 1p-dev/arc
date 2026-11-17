@@ -417,6 +417,24 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("model-id-rewritten");
   });
 
+  it("serves a harness the row that replaced the model its own release names, and only a harness (roll 120)", async () => {
+    // Claude Code 2.1 behind a gateway asks for the ids it knows; the catalogue's `superseded` says which row replaced
+    // each, and a harness session's key is served that row with only the model field edited.
+    const { resolveStrictAnthropicModel } = await import("./protocol-proxy-anthropic-strict.js");
+    inference.list.mockResolvedValue([entry(anthropicModel({ id: "claude-opus-5-5", name: "Claude Opus 5.5" }))]);
+
+    const target = await resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness: true });
+    expect(target).toMatchObject({ upstreamId: "claude-opus-5-5", rewritten: true });
+    expect(target.resolved.model.id).toBe("claude-opus-5-5");
+    // Any other caller gets the endpoint as it was: the id it named, or a 404.
+    await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8" })).rejects.toMatchObject({ status: 404 });
+    // A current id is never rewritten, for a harness either.
+    expect(await resolveStrictAnthropicModel({ requested: "claude-opus-5-5", harness: true })).toMatchObject({
+      upstreamId: "claude-opus-5-5",
+      rewritten: false,
+    });
+  });
+
   it("asks the caller to disambiguate when two providers serve one id", async () => {
     const zai = entry(anthropicModel({ provider: "zai" } as Partial<Model<"anthropic-messages">>));
     inference.list.mockResolvedValue([

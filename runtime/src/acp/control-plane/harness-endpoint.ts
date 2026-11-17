@@ -21,7 +21,11 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { heldHarnessSessionKey, takeHeldHarnessSessionKey } from "../../seat-keys/harness-session-registry.js";
+import {
+  type HarnessEndpointModels,
+  heldHarnessSessionKey,
+  takeHeldHarnessSessionKey,
+} from "../../seat-keys/harness-session-registry.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import type { AcpRuntime } from "../runtime/types.js";
 
@@ -31,8 +35,10 @@ export type HarnessEndpointDeps = {
   hasPlanAccount: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<boolean>;
   /** The session has had an endpoint key: it started routed. */
   wasRouted: (sessionKey: string) => Promise<boolean>;
-  /** The session's endpoint key, made when it has none; false when none can be made. */
-  ensureKey: (params: { sessionKey: string; harness: string }) => Promise<boolean>;
+  /** The models the endpoint serves the harness, and its own when served (`gateway/harness-pool/served-models.ts`). */
+  servedModels: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<HarnessEndpointModels>;
+  /** The session's endpoint key, made when it has none, carrying the models it may name; false when none can be made. */
+  ensureKey: (params: { sessionKey: string; harness: string; models?: HarnessEndpointModels }) => Promise<boolean>;
   /**
    * End the session's key, if it holds one. Called without waiting: whatever it must do before a later start runs
    * (taking the key out of the registry) is done before its first await.
@@ -45,6 +51,7 @@ const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
 export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
   hasPlanAccount: async ({ harness, cfg }) => (await loadRuntime()).harnessPoolHasPlanAccount({ harness, cfg }),
   wasRouted: async (sessionKey) => (await loadRuntime()).harnessSessionWasRouted(sessionKey),
+  servedModels: async ({ harness, cfg }) => await (await loadRuntime()).readHarnessEndpointModels({ harness, cfg }),
   ensureKey: async (params) => (await (await loadRuntime()).ensureHarnessSessionKey(params)) !== undefined,
   endKey: async (sessionKey, reason) => {
     // Out of the registry now, before any await, so a start that comes next cannot be given this key; most sessions
@@ -75,18 +82,29 @@ export async function routeHarnessSession(params: {
     return false;
   }
   let routes: boolean;
+  let models: HarnessEndpointModels | undefined;
   try {
     routes = params.starting
       ? !params.starting.resumesOwnSession && (await deps.hasPlanAccount({ harness, cfg: params.cfg }))
       : heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
+    if (routes) {
+      models = await deps.servedModels({ harness, cfg: params.cfg });
+      // A session that would start on a model the endpoint does not serve could not answer one turn (roll 120): it
+      // starts on its own login instead. One already routed keeps its route, and the models it was last given.
+      if (params.starting && models.main === undefined) {
+        log.info(`evt=harness-endpoint-model-unserved session=${sessionKey} harness=${harness}`);
+        routes = false;
+      }
+    }
   } catch (error) {
     // Unreadable now: a session that holds a key keeps it, one that does not keeps its own login.
     log.warn(`evt=harness-endpoint-route-unread session=${sessionKey} harness=${harness} error=${String(error)}`);
     routes = heldHarnessSessionKey(sessionKey)?.access !== undefined;
+    models = undefined;
   }
   if (!routes) {
     await deps.endKey(sessionKey, "released");
     return false;
   }
-  return await deps.ensureKey({ sessionKey, harness });
+  return await deps.ensureKey({ sessionKey, harness, ...(models ? { models } : {}) });
 }

@@ -33,10 +33,12 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-export function renderCodexEndpointConfig(baseUrl: string): string {
+export function renderCodexEndpointConfig(baseUrl: string, model?: string): string {
   return [
     "# Written by Arc for Codex sessions it routes through its own model endpoint, before each start.",
     "# Edits here are replaced. The key is not here: Codex reads it from the variable env_key names.",
+    // The session's model as the endpoint serves it, so Codex never starts on one the endpoint does not list.
+    ...(model ? [`model = ${tomlString(model)}`] : []),
     `model_provider = ${tomlString(PROVIDER_ID)}`,
     "",
     `[model_providers.${PROVIDER_ID}]`,
@@ -52,7 +54,12 @@ export function renderCodexEndpointConfig(baseUrl: string): string {
 }
 
 /** Write the config; answers the Codex home to start Codex with. Throws when it cannot be written. */
-export async function installCodexEndpointHome(params: { baseUrl: string; stateDir?: string }): Promise<string> {
+export async function installCodexEndpointHome(params: {
+  baseUrl: string;
+  /** The session's model, the bare id the endpoint serves it by. */
+  model?: string;
+  stateDir?: string;
+}): Promise<string> {
   const home = codexEndpointHome(params.stateDir);
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   // The folder is Arc's own: a link put in its place is not followed.
@@ -65,7 +72,7 @@ export async function installCodexEndpointHome(params: { baseUrl: string; stateD
   // at the target is replaced, not followed.
   const draft = path.join(home, `.config.toml.${process.pid}.${randomUUID()}`);
   try {
-    await fs.writeFile(draft, renderCodexEndpointConfig(params.baseUrl), { mode: 0o600, flag: "wx" });
+    await fs.writeFile(draft, renderCodexEndpointConfig(params.baseUrl, params.model), { mode: 0o600, flag: "wx" });
     await fs.rename(draft, target);
   } catch (error) {
     await fs.rm(draft, { force: true }).catch(() => undefined);

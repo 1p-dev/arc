@@ -14,7 +14,14 @@ const cfg = {} as PlayerOneConfig;
 const SESSION = "agent:claude:acp:22222222-2222-4222-8222-222222222222";
 const START = { resumesOwnSession: false };
 
-function deps(over: { plan?: boolean | Error; wasRouted?: boolean; ensured?: boolean } = {}) {
+const SERVED = {
+  main: "claude-opus-5-5",
+  served: [{ id: "claude-opus-5-5", names: { claude: "opus", "claude-cli": "opus" } }],
+};
+
+function deps(
+  over: { plan?: boolean | Error; wasRouted?: boolean; ensured?: boolean; models?: typeof SERVED | { served: [] } } = {},
+) {
   return {
     hasPlanAccount: vi.fn(async () => {
       if (over.plan instanceof Error) {
@@ -23,6 +30,7 @@ function deps(over: { plan?: boolean | Error; wasRouted?: boolean; ensured?: boo
       return over.plan ?? true;
     }),
     wasRouted: vi.fn(async () => over.wasRouted ?? false),
+    servedModels: vi.fn(async (): Promise<{ main?: string; served: typeof SERVED.served }> => over.models ?? SERVED),
     ensureKey: vi.fn(async () => over.ensured ?? true),
     endKey: vi.fn(async () => {}),
   } satisfies HarnessEndpointDeps;
@@ -52,7 +60,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
 
     expect(routed).toBe(true);
     expect(d.hasPlanAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
-    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
   it("does not, from its start, when Arc holds no plan account: the harness keeps its own login", async () => {
@@ -94,7 +102,33 @@ describe("whether a harness session goes through Arc's endpoint", () => {
       true,
     );
     expect(d.hasPlanAccount).not.toHaveBeenCalled();
-    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
+  });
+
+  it("does not, from its start, when the endpoint does not serve the harness's model: it keeps its own login (roll 120)", async () => {
+    const d = deps({ models: { served: [] } });
+
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+    ).toBe(false);
+    expect(d.ensureKey).not.toHaveBeenCalled();
+  });
+
+  it("keeps a routed session routed when its model stops being served, with the models it is given now", async () => {
+    const d = deps({ wasRouted: true, models: { served: [] } });
+
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
+      true,
+    );
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: { served: [] } });
+  });
+
+  it("starts on its own login when the endpoint's models cannot be read", async () => {
+    const d = { ...deps(), servedModels: vi.fn(async () => Promise.reject(new Error("no model source"))) };
+
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+    ).toBe(false);
   });
 
   it("keeps a session that started on its own login there, a plan account connected since included", async () => {

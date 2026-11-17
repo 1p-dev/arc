@@ -36,4 +36,7 @@ export { readHarnessKeyFileEnvironment } from "../vault/harness-key-file-registr
 // a backend reads it for the session it spawns for, and writes it into that
 // harness's own settings (its environment, or its config file). Never a log.
 export { readHarnessSessionEndpointAccess } from "../seat-keys/harness-session-registry.js";
-export type { HarnessSessionEndpointAccess } from "../seat-keys/harness-session-registry.js";
+export type {
+  HarnessEndpointModels,
+  HarnessSessionEndpointAccess,
+} from "../seat-keys/harness-session-registry.js";

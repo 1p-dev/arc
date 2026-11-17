@@ -25,6 +25,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { seatKeyDeps } from "./deps.js";
 import { endSeatKey } from "./end.js";
 import {
+  type HarnessEndpointModels,
   type HarnessSessionEndpointAccess,
   type HeldHarnessSessionKey,
   heldHarnessSessionKey,
@@ -85,6 +86,7 @@ function whyNotReusable(held: HeldHarnessSessionKey, harness: string, now: numbe
 async function makeKey(params: {
   sessionKey: string;
   harness: string;
+  models?: HarnessEndpointModels;
   now: number;
   deps: HarnessSessionKeyDeps;
 }): Promise<HarnessSessionEndpointAccess | undefined> {
@@ -137,6 +139,7 @@ async function makeKey(params: {
     const access: HarnessSessionEndpointAccess = {
       token,
       endpoints: endpointsAt(`http://${SEAT_LISTENER_HOST}:${port}`),
+      ...(params.models ? { models: params.models } : {}),
     };
     holdHarnessSessionKey({ keyId, sessionKey, harness, access });
     log.info(`evt=harness-session-key-made key=${keyId} session=${sessionKey} harness=${harness}`);
@@ -152,6 +155,7 @@ async function makeKey(params: {
 async function ensureOnce(params: {
   sessionKey: string;
   harness: string;
+  models?: HarnessEndpointModels;
   now: number;
   deps: HarnessSessionKeyDeps;
 }): Promise<HarnessSessionEndpointAccess | undefined> {
@@ -161,7 +165,13 @@ async function ensureOnce(params: {
   const held = heldHarnessSessionKey(params.sessionKey);
   if (held) {
     const why = whyNotReusable(held, params.harness, params.now);
-    if (!why) {
+    if (!why && held.access) {
+      // The same key; the models as the endpoint serves them now.
+      if (params.models) {
+        const access = { ...held.access, models: params.models };
+        holdHarnessSessionKey({ ...held, access });
+        return access;
+      }
       return held.access;
     }
     releaseHeldHarnessSessionKey(params.sessionKey, held.keyId);
@@ -177,6 +187,8 @@ async function ensureOnce(params: {
 export async function ensureHarnessSessionKey(params: {
   sessionKey: string;
   harness: string;
+  /** The models the harness may name, as the endpoint serves them now (`served-models.ts`). */
+  models?: HarnessEndpointModels;
   now?: number;
   deps?: HarnessSessionKeyDeps;
 }): Promise<HarnessSessionEndpointAccess | undefined> {
@@ -188,6 +200,7 @@ export async function ensureHarnessSessionKey(params: {
   const run = ensureOnce({
     sessionKey: params.sessionKey,
     harness: params.harness.trim().toLowerCase(),
+    ...(params.models ? { models: params.models } : {}),
     now: params.now ?? Date.now(),
     deps: params.deps ?? defaultDeps,
   })

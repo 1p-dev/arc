@@ -9,6 +9,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
+import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { servedSuccessorOf } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
@@ -119,6 +121,11 @@ function isAnthropicWire(entry: ProtocolProxyModel): boolean {
 export async function resolveStrictAnthropicModel(params: {
   requested: string;
   cfg?: PlayerOneConfig;
+  /**
+   * The caller is a harness session's key: an id the endpoint does not serve is read as the row the catalogue says
+   * replaced it (`harness-pool/model-id.ts`), so a harness asking for a model by its own release's name is served.
+   */
+  harness?: boolean;
 }): Promise<StrictAnthropicTarget> {
   const models = (await listProtocolProxyModels(params.cfg)).filter(isAnthropicWire);
   if (models.length === 0) {
@@ -137,7 +144,21 @@ export async function resolveStrictAnthropicModel(params: {
     }
     return { resolved: match, upstreamId: match.model.id, rewritten: true };
   }
-  const candidates = models.filter((entry) => entry.model.id === params.requested);
+  let candidates = models.filter((entry) => entry.model.id === params.requested);
+  if (candidates.length === 0 && params.harness) {
+    const successor = servedSuccessorOf(
+      params.requested,
+      models.map((entry) => entry.model),
+    );
+    if (successor) {
+      candidates = models.filter(
+        (entry) => entry.model.provider === successor.provider && entry.model.id === successor.id,
+      );
+      if (candidates[0]) {
+        return { resolved: candidates[0], upstreamId: successor.id, rewritten: true };
+      }
+    }
+  }
   if (candidates.length === 0) {
     throw new ProtocolRequestError(
       404,
@@ -458,9 +479,11 @@ async function forwardToUpstream(
     target = await resolveStrictAnthropicModel({
       requested: requiredString(parsed.model, "model"),
       cfg: opts.cfg,
+      harness: resolveHarnessCaller(opts.apiKey?.id)?.harness !== undefined,
     });
     // The one FIELD this endpoint ever edits, and only when the caller chose
-    // the qualified spelling. A bare id leaves the bytes exactly as they came.
+    // the qualified spelling, or a harness named a model by its own release's
+    // name for a row the catalogue replaced. Otherwise the bytes go as they came.
     const edited = target.rewritten ? { ...parsed, model: target.upstreamId } : parsed;
     if (target.rewritten) {
       res.setHeader(PROXY_UNSUPPORTED_HEADER, "model-id-rewritten");

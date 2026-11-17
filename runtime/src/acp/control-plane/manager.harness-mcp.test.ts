@@ -90,6 +90,7 @@ let HARNESS_TURN_ENDS_BRIEF: string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
+const SERVED_MODELS = { main: "claude-opus-5-5", served: [] };
 const STARTER = "agent:main:main";
 
 function createRuntime(connected: (agent: string) => boolean = (agent) => agent === "claude") {
@@ -694,6 +695,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
       hasPlanAccount: vi.fn(async () => opts.planAccount !== false),
       // A session that started routed stays so: here, whenever its start found a plan account.
       wasRouted: vi.fn(async () => opts.planAccount !== false),
+      servedModels: vi.fn(async () => SERVED_MODELS),
       ensureKey: vi.fn(async () => {
         steps.push("key");
         return true;
@@ -719,7 +721,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
 
     expect(steps.slice(0, 2)).toEqual(["key", "runtime-ensure"]);
     expect(harnessEndpoint.ensureKey).toHaveBeenCalledTimes(3);
-    expect(harnessEndpoint.ensureKey).toHaveBeenCalledWith({ sessionKey: KEY, harness: "claude" });
+    expect(harnessEndpoint.ensureKey).toHaveBeenCalledWith({ sessionKey: KEY, harness: "claude", models: SERVED_MODELS });
     expect(steps.filter((step) => step.startsWith("end"))).toEqual([]);
   });
 
