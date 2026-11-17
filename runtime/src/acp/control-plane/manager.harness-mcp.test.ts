@@ -379,7 +379,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
 
     // The handle holds no process and is kept: the next message runs on it, with a new credential.
+    // The same mock, with the start's call on it: counted from here.
     const ensureSession = vi.spyOn(runtime, "ensureSession");
+    ensureSession.mockClear();
     await turn(manager, "two");
     expect(ensureSession).not.toHaveBeenCalled();
     expect(tokenNow()).toMatch(/^eh_/);
