@@ -69,8 +69,8 @@ export type ScanDeps = {
   selfPid?: number;
   /** The caller's uid, to tell its own unreadable processes from other users'. */
   uid?: number;
-  /** Set to stop between processes: the run gave up on the scan, and it must not go on reading. */
-  signal?: { cancelled: boolean };
+  /** Aborted when the run gave up on the scan: it stops at its next process and must not go on reading. */
+  signal?: AbortSignal;
 };
 
 type Access = "gone" | "denied" | "failed";
@@ -229,7 +229,7 @@ export async function scanProcessesForMaterialDirs(
     }
   }
   for (const entry of entries) {
-    if (deps.signal?.cancelled) {
+    if (deps.signal?.aborted) {
       return scan;
     }
     if (/^\d+$/.test(entry) && Number(entry) !== deps.selfPid) {

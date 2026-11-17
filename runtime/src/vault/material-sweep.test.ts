@@ -636,7 +636,7 @@ linuxOnly("the process scan on its own", () => {
   it("stops reading when it is told to, and says it is not complete", async () => {
     const procRoot = fakeProc({ 1: {}, 433: { environ: [`KEY_FILE=${root}/${DEAD}/material-1`] } });
 
-    const scan = await scanProcessesForMaterialDirs(target, { procRoot, signal: { cancelled: true } });
+    const scan = await scanProcessesForMaterialDirs(target, { procRoot, signal: AbortSignal.abort() });
 
     expect(scan.complete).toBe(false);
     expect(scan.inUse.size).toBe(0);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { withTimeout } from "../infra/timeout.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 import { parseVaultMaterialDirName, vaultMaterialSweepRoots, type VaultMaterialDirName } from "./material-dirs.js";
@@ -152,26 +153,10 @@ function warnOncePerHour(fields: Record<string, unknown>, message: string): void
 let disabledNoticeLogged = false;
 
 /**
- * The result of `work`, or undefined if it is not done in `ms`, when `onLate` is called so the work stops at
- * its next step. A read already waiting on a stuck process cannot be cancelled, so `scanInFlight` below keeps the
- * next run from starting another and using up the threads that every file read of the gateway shares.
+ * The scan of an earlier run that has not finished (a read stuck on a process that is itself stuck). The run
+ * that gave up on it stopped it at its next step, but a read already waiting cannot be cancelled, so the next
+ * run does not start another on top of it and use up the threads that every file read of the gateway shares.
  */
-async function withDeadline<T>(work: Promise<T>, ms: number, onLate: () => void): Promise<T | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => {
-      onLate();
-      resolve(undefined);
-    }, ms);
-  });
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** The scan of an earlier run that has not finished (a read stuck on a process that is itself stuck). */
 let scanInFlight: Promise<unknown> | undefined;
 
 /** Resolves when no scan is still running from an earlier run. For a test that left one stuck on purpose. */
@@ -320,27 +305,34 @@ async function judgeCandidates(
 ): Promise<number> {
   let scan: ProcessScan | undefined;
   if (!scanInFlight) {
-    const signal = { cancelled: false };
-    const work = scanProcessesForMaterialDirs(
-      candidates.map((candidate) => ({
-        name: candidate.entryName,
-        launcherPid: candidate.name.kind === "launcher-pid" ? candidate.name.pid : undefined,
-      })),
-      { procRoot: context.procRoot, selfPid: process.pid, uid: context.uid, signal },
-    );
-    const inFlight = work.then(
-      () => undefined,
-      () => undefined,
-    );
-    scanInFlight = inFlight;
-    void inFlight.then(() => {
-      if (scanInFlight === inFlight) {
-        scanInFlight = undefined;
-      }
-    });
-    scan = await withDeadline(work, context.scanDeadlineMs, () => {
-      signal.cancelled = true;
-    });
+    try {
+      scan = await withTimeout(
+        (signal) => {
+          const work = scanProcessesForMaterialDirs(
+            candidates.map((candidate) => ({
+              name: candidate.entryName,
+              launcherPid: candidate.name.kind === "launcher-pid" ? candidate.name.pid : undefined,
+            })),
+            { procRoot: context.procRoot, selfPid: process.pid, uid: context.uid, signal },
+          );
+          const inFlight = work.then(
+            () => undefined,
+            () => undefined,
+          );
+          scanInFlight = inFlight;
+          void inFlight.then(() => {
+            if (scanInFlight === inFlight) {
+              scanInFlight = undefined;
+            }
+          });
+          return work;
+        },
+        { timeoutMs: context.scanDeadlineMs, label: "vault key-file process scan" },
+      );
+    } catch {
+      // Too slow, or a failure of the scan itself: either way nothing is known.
+      scan = undefined;
+    }
   }
   if (!scan?.complete) {
     result.unverified += candidates.length;
