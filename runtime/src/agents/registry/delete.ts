@@ -23,6 +23,7 @@ import * as nodePath from "path";
 import { isWithin, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
 import { removeAgentRecord } from "../agent-record/remove.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
@@ -157,6 +158,20 @@ export async function teardownAgentRegistration(params: {
     } else {
       record("registration_prune", false, msg);
       return { steps, registrationRemoved };
+    }
+  }
+
+  // 0) What the agent's chats have running ends, as a stop ends it: the
+  //    harnesses they started, with every process of a running turn and their
+  //    key files, and the seat keys made for the agent (`gateway/chat-work-end.ts`).
+  //    Not on a create rollback, whose agent never had a chat.
+  if (!params.abortPruneIfRegistered) {
+    try {
+      const { endWorkOfRemovedAgent } = await import("../../gateway/chat-work-end.js");
+      const ended = await endWorkOfRemovedAgent(normalizeAgentId(agentId));
+      record("running_work", true, ended.length > 0 ? `ended ${ended.length}` : "none");
+    } catch (err) {
+      record("running_work", false, String(err));
     }
   }
 

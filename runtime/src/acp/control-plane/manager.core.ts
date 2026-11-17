@@ -169,6 +169,7 @@ export class AcpSessionManager {
   private readonly actorTailBySession = this.actorQueue.getTailMapForTesting();
   private readonly runtimeCache = new RuntimeCache();
   private readonly activeTurnBySession = new Map<string, ActiveTurnState>();
+  private readonly workEndsBySession = new Map<string, number>();
 
   cancelActiveNonMainTurns(params: { cfg: PlayerOneConfig; defaultAgentId?: string }): number {
     const defaultAgentId = params.defaultAgentId ?? resolveSessionAgentIds({ config: params.cfg }).defaultAgentId;
@@ -214,21 +215,24 @@ export class AcpSessionManager {
    * The session's chat is no longer a place to work: it was moved to the Trash,
    * or its agent was removed (`gateway/chat-work-end.ts`). It ends as a stop
    * ends it: the running turn is cut, which the backend answers by ending every
-   * process the turn started, and the key files go. The runtime handle and the
-   * Player One MCP credential go too, once the cut turn has let the session's
-   * queue go, because nothing else would let them go where idle eviction is off
-   * (roll 118 on mai). The harness's own session record is kept: a chat restored
-   * from the Trash resumes it, or starts another, the normal way with its next
-   * message. Undefined when this process held nothing for the session.
+   * process the turn started, and the key files go, with the Player One MCP
+   * credential, because nothing else would let them go where idle eviction is
+   * off (roll 118 on mai). A turn waiting behind it, or starting, does not run
+   * (`runTurn`). The runtime handle is kept, as between any two turns: it holds
+   * no process, and a chat restored from the Trash resumes the harness's session
+   * the normal way with its next message, which writes the key files and mints
+   * the credential again. Undefined when this process held nothing for it.
    */
   endSessionWork(sessionKey: string, why: string): { turnCut: boolean } | undefined {
     const actorKey = normalizeActorKey(sessionKey);
     const activeTurn = this.activeTurnBySession.get(actorKey);
+    const queued = this.actorQueue.getPendingCountForSession(actorKey);
     const keyFiles = liveHarnessKeyFiles(sessionKey)?.size ?? 0;
-    if (!activeTurn && !this.runtimeCache.has(actorKey) && keyFiles === 0) {
+    if (!activeTurn && queued === 0 && !this.runtimeCache.has(actorKey) && keyFiles === 0) {
       return undefined;
     }
-    this.releaseKeyFiles(sessionKey, why);
+    this.workEndsBySession.set(actorKey, this.workEndCount(actorKey) + 1);
+    this.endHarnessSessionCredentials(sessionKey, why);
     const turnCut = activeTurn !== undefined && !activeTurn.abortController.signal.aborted;
     if (activeTurn && turnCut) {
       if (activeTurn.cancelState) {
@@ -236,20 +240,23 @@ export class AcpSessionManager {
       }
       activeTurn.abortController.abort(makeAbortReason("manager_stop"));
     }
-    // Behind the cut turn, whose own ending still reads its handle. A turn queued
-    // before the chat went has run by then, and what it set up goes the same way.
+    // Behind every turn that held or waited for the session: what a turn that
+    // was starting set up before it saw the end goes too.
     void this.actorQueue
       .run(actorKey, async () => {
-        this.releaseKeyFiles(sessionKey, why);
-        this.clearCachedRuntimeState(sessionKey);
+        this.endHarnessSessionCredentials(sessionKey, why);
       })
       .catch((error: unknown) => {
         log.warn(`evt=acp-session-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
       });
-    log.info(
-      `evt=acp-session-ended session=${sessionKey} why=${why} turn=${turnCut ? "cut" : "idle"} keyFiles=${keyFiles}`,
-    );
+    const turn = turnCut ? "cut" : queued > 0 ? "starting" : "idle";
+    log.info(`evt=acp-session-ended session=${sessionKey} why=${why} turn=${turn} keyFiles=${keyFiles}`);
     return { turnCut };
+  }
+
+  /** How many times the session's work was ended (`endSessionWork`): a turn compares it with the count it was queued under. */
+  private workEndCount(actorKey: string): number {
+    return this.workEndsBySession.get(actorKey) ?? 0;
   }
 
   /** The sessions this process holds anything for: a turn, a runtime handle or key files. Lower-cased keys. */
@@ -1041,17 +1048,27 @@ export class AcpSessionManager {
     if (input.mode === "prompt" && !input.signal?.aborted) {
       this.cancelTurnForNewPrompt(input.cfg, sessionKey);
     }
+    // A turn queued, or starting, when the session's work is ended does not run
+    // (`endSessionWork`); one sent after, such as a restored chat's next message, does.
+    const actorKey = normalizeActorKey(sessionKey);
+    const workEnds = this.workEndCount(actorKey);
+    const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.withSessionActor(
       sessionKey,
       async () => {
         if (input.skipTurn?.()) {
           return;
         }
+        if (!stillWanted()) {
+          log.info(`evt=acp-turn-not-run session=${sessionKey} why=session-work-ended`);
+          await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed: false, cancelled: true }));
+          return;
+        }
         await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
         let failed = true;
         const cancelState = { cancelled: false };
         try {
-          await this.runTurnInActor(input, sessionKey, cancelState);
+          await this.runTurnInActor(input, sessionKey, cancelState, stillWanted);
           failed = false;
         } finally {
           const cancelled = cancelState.cancelled || input.signal?.aborted === true;
@@ -1067,6 +1084,7 @@ export class AcpSessionManager {
     input: AcpRunTurnInput,
     sessionKey: string,
     cancelState: { cancelled: boolean },
+    stillWanted: () => boolean,
   ): Promise<void> {
     const diskAdmission = checkDiskSafeguardAdmission({
       config: input.cfg,
@@ -1168,6 +1186,11 @@ export class AcpSessionManager {
         };
         this.activeTurnBySession.set(actorKey, activeTurn);
         activeTurnStarted = true;
+        if (!stillWanted()) {
+          // The session's work was ended while this turn started: it is cut as that end cuts a running one.
+          cancelState.cancelled = true;
+          internalAbortController.abort(makeAbortReason("manager_stop"));
+        }
 
         let streamError: AcpRuntimeError | null = null;
         const combinedSignal =
@@ -1351,12 +1374,15 @@ export class AcpSessionManager {
         if (loginFailover?.kind === "stop") {
           acpError = new AcpRuntimeError("ACP_TURN_FAILED", loginFailover.message);
         }
-        retryFreshHandle = this.shouldRetryTurnWithFreshHandle({
-          attempt,
-          sessionKey,
-          error: acpError,
-          sawTurnOutput,
-        });
+        // A turn cut on purpose (a stop, a newer message, its chat gone) is never sent again.
+        retryFreshHandle =
+          !cancelState.cancelled &&
+          this.shouldRetryTurnWithFreshHandle({
+            attempt,
+            sessionKey,
+            error: acpError,
+            sawTurnOutput,
+          });
         if (retryFreshHandle) {
           continue;
         }
@@ -2435,7 +2461,7 @@ export class AcpSessionManager {
     return { connected, routed, keyFileNotice };
   }
 
-  /** The end of a harness session's runtime for good (it closed, was let go for idleness, finished a one-shot turn): its credentials go. */
+  /** The end of a harness session's runtime for good (it closed, was let go for idleness, finished a one-shot turn), or of its chat (`endSessionWork`): its credentials go. */
   private endHarnessSessionCredentials(sessionKey: string, why: string): void {
     disconnectHarnessSessionMcp(sessionKey);
     this.releaseKeyFiles(sessionKey, why);

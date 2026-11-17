@@ -363,8 +363,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "closed");
   });
 
-  // Roll 118 on mai: a harness moved to the Trash kept its key file and handle, since nothing let them go there.
-  it("ends a session whose chat is gone between turns: its key files, credential and handle go, and the next message starts it again", async () => {
+  // Roll 118 on mai: a harness moved to the Trash kept its key file and its launcher, since nothing let them go there.
+  it("ends a session whose chat is gone between turns: its key files and credential go, and its next message resumes it", async () => {
     const { runtime } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
@@ -375,13 +375,94 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(manager.endSessionWork("agent:claude:acp:held-nothing", "trashed")).toBeUndefined();
     expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: false });
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "trashed");
-    await vi.waitFor(() => expect(manager.liveSessionKeys()).not.toContain(KEY));
     expect(tokenNow()).toBeUndefined();
     expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
 
+    // The handle holds no process and is kept: the next message runs on it, with a new credential.
     await turn(manager, "two");
-    expect(runtime.ensureSession).toHaveBeenCalledTimes(2);
+    expect(runtime.ensureSession).toHaveBeenCalledTimes(1);
     expect(tokenNow()).toMatch(/^eh_/);
+    expect(tokenNow()).not.toBe(before);
+  });
+
+  it("cuts the running turn and runs none waiting behind it when the session's work is ended; one sent after runs", async () => {
+    const { runtime } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    let atWork!: () => void;
+    const working = new Promise<void>((resolve) => (atWork = resolve));
+    vi.spyOn(runtime, "runTurn").mockImplementationOnce((input) =>
+      (async function* (): AsyncGenerator<AcpRuntimeEvent> {
+        atWork();
+        yield { type: "text_delta", text: "working" };
+        await new Promise<void>((resolve) => input.signal?.addEventListener("abort", () => resolve(), { once: true }));
+        yield { type: "done", stopReason: "cancelled" };
+      })(),
+    );
+    const settled: Array<{ failed: boolean; cancelled: boolean }> = [];
+    const onTurnSettled = (outcome: { failed: boolean; cancelled: boolean }) => {
+      settled.push(outcome);
+    };
+    const running = manager.runTurn({ cfg, sessionKey: KEY, text: "long", mode: "prompt", requestId: "r-long", onTurnSettled });
+    await working;
+    // A notice waits behind a running turn rather than cutting it.
+    const waiting = manager.runTurn({ cfg, sessionKey: KEY, text: "notice", mode: "steer", requestId: "r-notice", onTurnSettled });
+    // It takes its place in the session's queue a tick after the call.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: true });
+    await Promise.all([running, waiting]);
+    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    expect(settled).toEqual([
+      { failed: false, cancelled: true },
+      { failed: false, cancelled: true },
+    ]);
+
+    await turn(manager, "after");
+    expect(runtime.runTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it("cuts a turn that was starting when the session's work was ended, before its harness runs", async () => {
+    const { runtime } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    let preparing!: () => void;
+    let prepared!: () => void;
+    const inPreparation = new Promise<void>((resolve) => (preparing = resolve));
+    keyFiles.ensure.mockImplementationOnce(async () => {
+      preparing();
+      await new Promise<void>((resolve) => (prepared = resolve));
+      return undefined;
+    });
+    const abortedAtStart: boolean[] = [];
+    vi.spyOn(runtime, "runTurn").mockImplementationOnce((input) => {
+      abortedAtStart.push(input.signal?.aborted === true);
+      return (async function* (): AsyncGenerator<AcpRuntimeEvent> {
+        yield { type: "done", stopReason: "cancelled" };
+      })();
+    });
+    let outcome: { failed: boolean; cancelled: boolean } | undefined;
+    const starting = manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "start",
+      mode: "prompt",
+      requestId: "r-start",
+      onTurnSettled: (settledAs) => {
+        outcome = settledAs;
+      },
+    });
+    await inPreparation;
+
+    expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: false });
+    prepared();
+    await starting;
+    expect(abortedAtStart).toEqual([true]);
+    expect(outcome).toEqual({ failed: false, cancelled: true });
+    // What the starting turn set up goes once it has let the session go.
+    await vi.waitFor(() =>
+      expect(keyFiles.release.mock.calls.filter(([, why]) => why === "trashed")).toHaveLength(2),
+    );
   });
 
   // Roll 116 on mai: a killed acpx prompt child failed the turn while the harness worked on. The backend now ends
