@@ -1193,7 +1193,27 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
   }
   const entry = getSubagentRunByChildSessionKey(targetSessionKey);
   if (!entry) {
-    return { found: false as const, killed: false };
+    // A session the registry never held (a teammate's start, a later message's
+    // turn) is killed by its key, as a kill ends a session it names: its turn
+    // cut, its branch stopped, and it halted whether or not a turn ran, so its
+    // position can be taken over. Answering "not found" left a running worker
+    // running (roll 103) and an idle one as it was.
+    // Only a session below another one (a start, a spawn): a top-level chat is
+    // the operator's own, and is stopped with the operator's Stop, not halted here.
+    const row = resolveSessionEntryForKey({ cfg: params.cfg, key: targetSessionKey, cache: new Map() }).entry;
+    if (!leadKeyOf(row)) {
+      return { found: false as const, killed: false };
+    }
+    const stopped = await stopSessionByKey({ cfg: params.cfg, sessionKey: targetSessionKey, endsSelf: true });
+    return {
+      found: true as const,
+      killed: stopped.abortedRun || stopped.cascadeKilled > 0,
+      ended: stopped.ended,
+      cascadeKilled: stopped.cascadeKilled,
+      ...(stopped.cascadeFailed ? { cascadeFailed: stopped.cascadeFailed } : {}),
+      ...(stopped.halted ? { halted: stopped.halted } : {}),
+      ...(stopped.wakesRemoved ? { wakesRemoved: stopped.wakesRemoved } : {}),
+    };
   }
 
   const killCache = new Map<string, Record<string, SessionEntry>>();
@@ -1229,6 +1249,8 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
   return {
     found: true as const,
     killed: stopResult.killed || cascade.killed > 0,
+    // The session itself was halted: ended, though no turn of it was running.
+    ended: halted.halted.includes(targetSessionKey),
     runId: entry.runId,
     sessionKey: entry.childSessionKey,
     cascadeKilled: cascade.killed,
@@ -1242,6 +1264,8 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
 export type SessionKeyStopResult = {
   /** A turn of the session itself was running and was cut, a coding harness's included. */
   abortedRun: boolean;
+  /** The session itself was halted, which `endsSelf` makes of an idle one too. */
+  ended: boolean;
   /** The sessions below it whose live run was stopped. */
   cascadeKilled: number;
   cascadeFailed?: string[];
@@ -1263,6 +1287,8 @@ export async function stopSessionByKey(params: {
   sessionKey: string;
   /** The session that asked; absent, the halt names the operator. */
   stopperKey?: string;
+  /** A kill: the session is halted though nothing of it was running, so its label can be taken over. */
+  endsSelf?: boolean;
 }): Promise<SessionKeyStopResult> {
   const { cfg } = params;
   const sessionKey = params.sessionKey.trim();
@@ -1287,11 +1313,13 @@ export async function stopSessionByKey(params: {
     cache,
     sessionKey,
     includeSelf: true,
+    ...(params.endsSelf ? { endsSelf: true } : {}),
     stopperKey: params.stopperKey,
     stopped: stoppedRuns,
   });
   return {
     abortedRun: own.abortedRun,
+    ended: halted.halted.includes(sessionKey),
     cascadeKilled: cascade.killed,
     ...(cascade.failed.length > 0 ? { cascadeFailed: cascade.failed } : {}),
     ...haltReport(halted),

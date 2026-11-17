@@ -311,6 +311,50 @@ describe("stopping a manager stops its whole branch", () => {
     expect(aborts.get(OUTSIDER)).toBeUndefined();
     expect(aborts.get(MAIN)).toBeUndefined();
   });
+
+  // Roll 103 (2026-11-17): a kill over HTTP of a worker a teammate start made
+  // answered killed:false and did nothing, because the registry never held it.
+  describe("the operator's admin kill of a session the registry never held (a teammate's start)", () => {
+    it("cuts its running turn and what runs below it, and halts it", async () => {
+      const result = await killSubagentRunAdmin({ cfg, sessionKey: HELPER });
+
+      expect(result).toMatchObject({ found: true, killed: true, ended: true });
+      expect(aborts.get(HELPER)).toBe(1);
+      expect(aborts.get(HELPER_RUN)).toBe(1);
+      expect(aborts.get(WORKER)).toBeUndefined();
+      expect(rowOf(HELPER)).toMatchObject({ sessionId: `sid-${HELPER}`, haltedBy: "operator" });
+    });
+
+    it("leaves a top-level chat alone: it is the operator's own, and no session below another", async () => {
+      const result = await killSubagentRunAdmin({ cfg, sessionKey: OTHER_ROOT });
+
+      expect(result).toEqual({ found: false, killed: false });
+      expect(aborts.get(OTHER_ROOT)).toBeUndefined();
+      expect(rowOf(OTHER_ROOT)?.haltedAt).toBeUndefined();
+    });
+
+    it("ends it when it is idle too, as a kill ends an idle session: killed is false, ended is true", async () => {
+      runsTesting.resetActiveEmbeddedRuns();
+      markSubagentRunTerminated({ runId: `run-${HELPER_RUN}`, childSessionKey: HELPER_RUN, reason: "ended earlier" });
+
+      const result = await killSubagentRunAdmin({ cfg, sessionKey: HELPER });
+
+      expect(result).toMatchObject({ found: true, killed: false, ended: true });
+      expect(rowOf(HELPER)?.haltedAt).toBeTypeOf("number");
+    });
+  });
+
+  it("an admin kill of an idle session the registry holds ends it, and says so", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    for (const key of [WORKER, HELPER_RUN]) {
+      markSubagentRunTerminated({ runId: `run-${key}`, childSessionKey: key, reason: "ended earlier" });
+    }
+
+    const result = await killSubagentRunAdmin({ cfg, sessionKey: WORKER });
+
+    expect(result).toMatchObject({ found: true, killed: false, ended: true });
+    expect(rowOf(WORKER)?.haltedAt).toBeTypeOf("number");
+  });
 });
 
 // `worker_cancel` names a job worker by its key and has no run in hand: the

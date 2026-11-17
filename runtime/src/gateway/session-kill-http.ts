@@ -121,6 +121,8 @@ export async function handleSessionKillHttpRequest(
   const allowAdminKill = allowLocalAdminKill || allowBearerOperatorKill;
 
   let killed = false;
+  // Whether the session was ended though no turn of it was running: a kill of an idle one.
+  let ended: boolean | undefined;
   if (!allowAdminKill && requesterSessionKey) {
     const runEntry = getSubagentRunByChildSessionKey(canonicalKey);
     if (runEntry) {
@@ -147,11 +149,13 @@ export async function handleSessionKillHttpRequest(
       sessionKey: canonicalKey,
     });
     killed = result.killed;
+    ended = "ended" in result ? result.ended : undefined;
   }
 
   sendJson(res, 200, {
     ok: true,
     killed,
+    ...(ended !== undefined ? { ended } : {}),
   });
   return true;
 }

@@ -147,6 +147,19 @@ describe("POST /sessions/:sessionKey/kill", () => {
     await expect(response.json()).resolves.toEqual({ ok: true, killed: false });
   });
 
+  // A kill ends an idle session too: no turn was cut, so killed is false, and ended says the session is ended.
+  it("says whether the session was ended, for a kill that cut no turn", async () => {
+    loadSessionEntryMock.mockReturnValue({
+      entry: { sessionId: "sess-worker", updatedAt: Date.now() },
+      canonicalKey: "agent:main:subagent:worker",
+    });
+    killSubagentRunAdminMock.mockResolvedValue({ found: true, killed: false, ended: true });
+
+    const response = await post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true, killed: false, ended: true });
+  });
+
   it("rejects the generic kill route for a reserved Engram session", async () => {
     cfg = {
       agents: {
