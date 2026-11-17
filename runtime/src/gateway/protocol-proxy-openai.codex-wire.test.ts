@@ -4,21 +4,20 @@ import { Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chatGptToken,
-  CODEX_URL,
   installCodexNetwork,
   resolvedCodexRow,
   type CodexNetwork,
 } from "../../test/helpers/codex-network.js";
-import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 
 /**
- * One path, whole: a Responses request with a `prompt_cache_key`, through the
- * real handler to a faked ChatGPT backend. The streaming cases are forwarded
- * (protocol-proxy-responses-forward.ts); the non-streaming one goes through
- * `runProtocolProxyModel` and the real Codex adapter. The other tests stop at a
- * mocked run function or start below the handlers; this is the one that fails
- * when the halves disagree about what the cache key is, who it belongs to, or
- * how the call is sent.
+ * One path, whole: a non-streaming Responses request to a ChatGPT-subscription
+ * row, through the real handler, `runProtocolProxyModel` and the real Codex
+ * adapter, to a faked ChatGPT backend. A streaming request to that row is the
+ * provider's to forward (protocol-proxy-responses-forward.ts, tested there and
+ * beside the OpenAI hook); here the provider's hook is absent, so it is
+ * translated. The other tests stop at a mocked run function or start below the
+ * handlers; this is the one that fails when the translating route and the real
+ * adapter disagree about how the call is sent.
  */
 
 const inference = vi.hoisted(() => ({ resolve: vi.fn() }));
@@ -28,11 +27,14 @@ vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./protocol-proxy-inference.js")>()),
   resolveProtocolProxyModel: inference.resolve,
 }));
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
+  resolveProviderResponsesForward: () => undefined,
+}));
 vi.mock("./usage-db/store.js", () => ({ recordUsageEvent: vi.fn() }));
 vi.mock("./client-usage-store.js", () => ({ recordClientUsage: vi.fn() }));
 
 const KEY_A = { id: "key-a", name: "Key A" };
-const KEY_B = { id: "key-b", name: "Key B" };
 
 function makeReq(body: unknown): IncomingMessage {
   const req = new IncomingMessage(new Socket());
@@ -90,50 +92,6 @@ describe("a Responses request to a ChatGPT-subscription row, handler to backend"
 
   afterEach(() => {
     network.restore();
-  });
-
-  it("carries the caller's prompt_cache_key to the backend scoped to the calling key, over SSE, with no socket", async () => {
-    const request = {
-      model: resolvedCodexRow(token).id,
-      stream: true,
-      input: "fix the bug",
-      instructions: "be brief",
-      reasoning: { effort: "high" },
-      prompt_cache_key: "019a1c0e-6f4b-7c3a-9d2e-5b8a4c7e1f20",
-    };
-
-    const res = await respond(KEY_A, request);
-
-    expect(res.statusCode).toBe(200);
-    expect(res.text()).toContain("response.completed");
-    expect(network.sockets).toEqual([]);
-    expect(network.fetches).toHaveLength(1);
-    const [call] = network.fetches;
-    const scoped = scopePromptCacheKey(KEY_A.id, request.prompt_cache_key);
-    expect(call?.url).toBe(CODEX_URL);
-    expect(call?.body).toMatchObject({
-      store: false,
-      stream: true,
-      instructions: "be brief",
-      reasoning: { effort: "high" },
-      prompt_cache_key: scoped,
-    });
-    expect(call?.headers.get("session-id")).toBe(scoped);
-    expect(call?.headers.get("authorization")).toBe(`Bearer ${token}`);
-    expect(scoped).not.toContain(request.prompt_cache_key);
-  });
-
-  it("sends two keys that name the same prompt_cache_key two different ids, and the same key the same one", async () => {
-    const request = { model: resolvedCodexRow(token).id, stream: true, input: "hi", prompt_cache_key: "shared" };
-
-    await respond(KEY_A, request);
-    await respond(KEY_B, request);
-    await respond(KEY_A, request);
-
-    const sent = network.fetches.map((call) => call.body.prompt_cache_key);
-    expect(sent[0]).not.toBe(sent[1]);
-    expect(sent[0]).toBe(sent[2]);
-    expect(network.sockets).toEqual([]);
   });
 
   it("makes one request, and no retry, when the backend refuses the call", async () => {

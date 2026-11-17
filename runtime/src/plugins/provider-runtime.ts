@@ -16,6 +16,7 @@ import type {
   ProviderPrepareDynamicModelContext,
   ProviderPrepareRuntimeAuthContext,
   ProviderResolveUsageAuthContext,
+  ProviderResponsesForward,
   ProviderPlugin,
   ProviderResolveDynamicModelContext,
   ProviderRuntimeModel,
@@ -234,6 +235,16 @@ export function wrapProviderStreamFn(params: {
   context: ProviderWrapStreamFnContext;
 }) {
   return resolveProviderRuntimePlugin(params)?.wrapStreamFn?.(params.context) ?? undefined;
+}
+
+/** What the provider gave the LLM endpoint to forward a Responses request to its upstream untouched, if anything. */
+export function resolveProviderResponsesForward(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderResponsesForward | undefined {
+  return resolveProviderRuntimePlugin(params)?.responsesForward;
 }
 
 export async function prepareProviderRuntimeAuth(params: {

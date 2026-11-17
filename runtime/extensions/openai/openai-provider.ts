@@ -11,6 +11,7 @@ import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
 } from "player-one/plugin-sdk/provider-stream";
+import { buildOpenAIResponsesForward } from "./responses-forward.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai";
@@ -72,6 +73,7 @@ export function buildOpenAIProvider(): ProviderPlugin {
       providerFamily: "openai",
     },
     wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(createOpenAIDefaultTransportWrapper(ctx.streamFn)),
+    responsesForward: buildOpenAIResponsesForward(),
     buildMissingAuthMessage: (ctx) => {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;

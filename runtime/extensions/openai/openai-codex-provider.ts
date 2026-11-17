@@ -15,6 +15,7 @@ import {
 import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
 import { fetchCodexUsage } from "player-one/plugin-sdk/provider-usage";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
+import { buildOpenAICodexResponsesForward } from "./responses-forward.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
 
 const PROVIDER_ID = "openai-codex";
@@ -130,6 +131,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
       };
     },
     wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(ctx.streamFn),
+    responsesForward: buildOpenAICodexResponsesForward(),
     normalizeResolvedModel: (ctx) => {
       if (normalizeProviderId(ctx.provider) !== PROVIDER_ID) {
         return undefined;

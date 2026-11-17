@@ -494,6 +494,58 @@ export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
 };
 
 /**
+ * What a provider's own upstream needs for the LLM endpoint to forward an
+ * OpenAI Responses request to it untouched (gateway/protocol-proxy-responses-forward.ts).
+ *
+ * A Responses client such as Codex CLI sends a wire that grows with every
+ * release, so for a provider whose upstream speaks that wire the endpoint does
+ * not translate: the body goes upstream as the caller wrote it and the reply
+ * comes back as the upstream sent it. What is the PROVIDER'S is everything
+ * that names the provider: which of its rows speak the wire, the upstream URL,
+ * the fields and headers its upstream requires, which client headers it takes,
+ * which reply headers a caller may see and what in an error is the operator's
+ * own. The gateway keeps what is the route's: the model id, the scoped session,
+ * `store: false`, the credential, the relay, the timeouts and the call log.
+ */
+export type ProviderResponsesForwardContext = {
+  model: ProviderRuntimeModel;
+  /** The caller's request body, as parsed. Not to be edited. */
+  body: Readonly<Record<string, unknown>>;
+};
+
+export type ProviderResponsesBodyContext = {
+  model: ProviderRuntimeModel;
+  /** The copy that goes upstream, already carrying the route's own edits. Edit it in place. */
+  body: Record<string, unknown>;
+};
+
+export type ProviderResponsesHeadersContext = {
+  model: ProviderRuntimeModel;
+  /** The account's credential for this call. The gateway sets `authorization` from it, last. */
+  credential: string;
+  streaming: boolean;
+  /** The caller's session scoped to the calling key, or undefined when it has none. */
+  sessionId: string | undefined;
+  /** What the caller sent, lower-cased. The provider names which of it goes upstream. */
+  callerHeaders: Readonly<Record<string, string | string[] | undefined>>;
+};
+
+export type ProviderResponsesForward = {
+  /** Whether this provider's upstream takes this request as it is. False sends it through the translating route. */
+  forwards: (ctx: ProviderResponsesForwardContext) => boolean;
+  /** The upstream URL for the row. */
+  upstreamUrl: (model: ProviderRuntimeModel) => string;
+  /** Edits the outgoing body for what the upstream requires. Returns the names of anything it left out, for the response header. */
+  prepareBody?: (ctx: ProviderResponsesBodyContext) => { dropped?: string[] } | undefined;
+  /** The provider's headers for the call. May throw when the call cannot be made (a credential that names no account). */
+  requestHeaders?: (ctx: ProviderResponsesHeadersContext) => Record<string, string>;
+  /** Whether a reply header goes back to the caller, beyond the type, retry and request id the gateway always relays. */
+  relaysReplyHeader?: (name: string) => boolean;
+  /** Cuts what is the operator's own (an organisation, a project, a key) out of one string of an error body. */
+  redactRefusalText?: (text: string) => string;
+};
+
+/**
  * Provider-owned missing-auth message override.
  *
  * Runs only after Player One exhausts normal env/profile/config auth resolution
@@ -726,6 +778,12 @@ export type ProviderPlugin = {
    * transport implementation.
    */
   wrapStreamFn?: (ctx: ProviderWrapStreamFnContext) => StreamFn | null | undefined;
+  /**
+   * What the LLM endpoint needs to forward an OpenAI Responses request to this
+   * provider's upstream untouched, instead of translating it. Absent: every
+   * Responses request to this provider is translated.
+   */
+  responsesForward?: ProviderResponsesForward;
   /**
    * Runtime auth exchange hook.
    *

@@ -54,19 +54,6 @@ export interface CuratedRegistryProvider {
 }
 
 /**
- * The OpenAI API's connection: the `openai` provider an API key serves, on
- * OpenAI's own Responses wire. Exported with the ChatGPT connection below
- * because the protocol proxy forwards a Responses request to either one
- * untouched, and to no other provider on that wire
- * (gateway/protocol-proxy-responses-forward.ts).
- */
-export const OPENAI_REGISTRY_PROVIDER: Readonly<CuratedRegistryProvider> = {
-  id: "openai",
-  baseUrl: "https://api.openai.com/v1",
-  api: "openai-responses",
-};
-
-/**
  * The ChatGPT subscription's connection: the `openai-codex` provider a ChatGPT
  * sign-in serves, the ChatGPT backend it is reached on, and the Codex wire.
  * Exported because the protocol proxy carries that sign-in to this connection
@@ -88,7 +75,11 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
     baseUrl: "https://api.anthropic.com",
     api: "anthropic-messages",
   },
-  OPENAI_REGISTRY_PROVIDER,
+  {
+    id: "openai",
+    baseUrl: "https://api.openai.com/v1",
+    api: "openai-responses",
+  },
   OPENAI_CODEX_REGISTRY_PROVIDER,
 ];
 

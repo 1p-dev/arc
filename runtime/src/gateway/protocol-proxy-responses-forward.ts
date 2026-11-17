@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   isRelayedResponseHeader,
   refusalForCaller,
-  responsesUrl,
   ResponsesReplyScanner,
   scopedResponsesSession,
   upstreamResponsesBody,
@@ -23,16 +23,16 @@ import {
 import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
-export { forwardsResponsesUntouched } from "./protocol-proxy-responses-wire.js";
-
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
 
 /** The most of an upstream refusal that is read to clean it: a refusal is a small JSON document. */
 const MAX_REFUSAL_BYTES = 64 * 1024;
 
 /**
- * The OpenAI Responses route for an OpenAI account's rows: forwarded, not
- * translated.
+ * The OpenAI Responses route for a provider whose upstream speaks that wire
+ * itself: forwarded, not translated. Which providers, and everything about
+ * their upstream that is theirs, comes from the provider's own hook
+ * (`ProviderResponsesForward`, plugins/types.ts); this file knows no provider.
  *
  * What a Responses client such as Codex CLI sends is the wire the upstream
  * speaks, and it grows with every release: its own tool types (`custom` for the
@@ -64,6 +64,8 @@ export async function forwardResponsesToOpenAi(params: {
   res: ServerResponse;
   body: JsonObject;
   resolved: ProtocolProxyModel;
+  /** The provider's hook that claimed this request. */
+  forward: ProviderResponsesForward;
   callingKey: ProxyUsageKey | undefined;
   abort: ReturnType<typeof createIdleAbortScope>;
   out: StreamWriter;
@@ -72,7 +74,7 @@ export async function forwardResponsesToOpenAi(params: {
   /** Told once the call is in the call log, so the handler does not record it a second time. */
   onRecorded: () => void;
 }): Promise<void> {
-  const { req, res, body, resolved, callingKey, abort, out } = params;
+  const { req, res, body, resolved, forward, callingKey, abort, out } = params;
   const streaming = body.stream === true;
   if (streaming) {
     // A streaming call ends on silence: each chunk below restarts this window.
@@ -80,7 +82,7 @@ export async function forwardResponsesToOpenAi(params: {
     abort.arm(STREAM_IDLE_TIMEOUT_MS);
     abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
   }
-  const upstreamBody = upstreamResponsesBody(body, resolved.model, callingKey);
+  const upstreamBody = upstreamResponsesBody(body, resolved.model, callingKey, forward);
   let headers: Record<string, string>;
   try {
     headers = upstreamResponsesHeaders({
@@ -89,6 +91,7 @@ export async function forwardResponsesToOpenAi(params: {
       apiKey: resolved.apiKey, // secret-scan-ok: the row's credential going into the upstream call, never logged
       streaming,
       cacheKey: upstreamBody.cacheKey,
+      forward,
     });
   } catch (error) {
     log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
@@ -96,7 +99,7 @@ export async function forwardResponsesToOpenAi(params: {
   }
   // `redirect: "error"`: the credential goes to the one URL the row names and
   // is never re-sent wherever a reply points.
-  const upstream = await fetch(responsesUrl(resolved.model), {
+  const upstream = await fetch(forward.upstreamUrl(resolved.model), {
     method: "POST",
     headers,
     body: upstreamBody.json,
@@ -122,14 +125,14 @@ export async function forwardResponsesToOpenAi(params: {
   };
 
   if (!upstream.ok) {
-    await relayRefusal({ upstream, res, out, resolved });
+    await relayRefusal({ upstream, res, out, resolved, forward });
     record("error");
     return;
   }
 
   res.statusCode = upstream.status;
   for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name)) {
+    if (isRelayedResponseHeader(name, forward)) {
       res.setHeader(name, value);
     }
   }
@@ -192,8 +195,9 @@ async function relayRefusal(params: {
   res: ServerResponse;
   out: StreamWriter;
   resolved: ProtocolProxyModel;
+  forward: ProviderResponsesForward;
 }): Promise<void> {
-  const { upstream, res, out, resolved } = params;
+  const { upstream, res, out, resolved, forward } = params;
   const decoder = new TextDecoder();
   let text = "";
   let bytes = 0;
@@ -207,13 +211,17 @@ async function relayRefusal(params: {
     }
   }
   // A refusal cut at the cap is not a JSON document any more, so it parses as none and is answered generically.
-  const cleaned = refusalForCaller({ status: upstream.status, text: text + decoder.decode() });
+  const cleaned = refusalForCaller({
+    status: upstream.status,
+    text: text + decoder.decode(),
+    redact: forward.redactRefusalText,
+  });
   if (cleaned.status !== upstream.status || cleaned.replaced) {
     log.warn(`responses forward: upstream ${upstream.status} for ${resolved.id}, answered ${cleaned.status}`);
   }
   res.statusCode = cleaned.status;
   for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name)) {
+    if (isRelayedResponseHeader(name, forward)) {
       res.setHeader(name, value);
     }
   }

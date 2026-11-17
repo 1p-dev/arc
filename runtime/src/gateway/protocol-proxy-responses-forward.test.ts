@@ -3,30 +3,38 @@ import { Socket } from "node:net";
 import { Writable } from "node:stream";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chatGptToken, CODEX_URL, resolvedCodexRow } from "../../test/helpers/codex-network.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
+import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
-import { forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
 
 /**
- * Codex's own Responses wire through the endpoint, to an OpenAI account.
+ * The Responses forward through the real handler, for a provider whose upstream
+ * speaks the wire itself.
  *
- * The real handler and the real forward, with only model resolution replaced
- * and the network faked. What each test pins is a rule of the forward: the
- * request is the caller's own JSON with only the endpoint's fields changed, the
- * reply is the upstream's own bytes, and a model that is not OpenAI's is
- * translated and refused as it always was.
+ * Model resolution and the provider's hook are replaced and the network is
+ * faked; the hook here is a made-up provider's ("acme"), because what these
+ * tests pin is the gateway's half and the gateway knows no provider: the request
+ * is the caller's own JSON with only the route's fields changed, the reply is the
+ * upstream's own bytes, the hook decides what is the provider's (which rows, which
+ * headers, what is cut from an error), and a model with no such hook is translated
+ * and refused as it always was. What OpenAI's upstreams need is tested beside
+ * their hook, in extensions/openai/responses-forward.test.ts.
  */
 
 const inference = vi.hoisted(() => ({ resolve: vi.fn(), run: vi.fn() }));
 const usage = vi.hoisted(() => ({ event: vi.fn(), client: vi.fn() }));
 const effort = vi.hoisted(() => ({ takesNone: vi.fn((_model: unknown) => false) }));
+const providers = vi.hoisted(() => ({ forward: vi.fn() }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./protocol-proxy-inference.js")>()),
   resolveProtocolProxyModel: inference.resolve,
   runProtocolProxyModel: inference.run,
+}));
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
+  resolveProviderResponsesForward: providers.forward,
 }));
 vi.mock("../agents/reasoning-effort-contract.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/reasoning-effort-contract.js")>()),
@@ -38,25 +46,24 @@ vi.mock("./client-usage-store.js", () => ({ recordClientUsage: usage.client }));
 const KEY_A = { id: "key-a", name: "Key A" };
 const KEY_B = { id: "key-b", name: "Key B" };
 const SESSION = "019a1c0e-6f4b-7c3a-9d2e-5b8a4c7e1f20";
-const API_SECRET = "sk-operator-account"; // secret-scan-ok: test fixture
-const CHATGPT_TOKEN = chatGptToken("acct-operator"); // secret-scan-ok: a fake JWT the test builds
+const API_SECRET = "operator-account-credential"; // secret-scan-ok: test fixture
 
 const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-function openAiApiRow(): ProtocolProxyModel {
+function acmeRow(): ProtocolProxyModel {
   const model = {
-    id: "gpt-6-luna",
-    name: "gpt-6-luna",
-    provider: "openai",
+    id: "acme-large",
+    name: "acme-large",
+    provider: "acme",
     api: "openai-responses",
-    baseUrl: "https://api.openai.com/v1",
+    baseUrl: "https://acme.example/v1",
     reasoning: true,
     input: ["text", "image"],
     cost: zeroCost,
     contextWindow: 400_000,
     maxTokens: 128_000,
   } as Model<Api>;
-  return { id: "openai/gpt-6-luna", model, apiKey: API_SECRET, stream: vi.fn() };
+  return { id: "acme/acme-large", model, apiKey: API_SECRET, stream: vi.fn() };
 }
 
 function anthropicRow(): ProtocolProxyModel {
@@ -75,11 +82,38 @@ function anthropicRow(): ProtocolProxyModel {
   return { id: "anthropic/claude-sonnet-5-5", model, apiKey: "sk-ant-fixture", stream: vi.fn() }; // secret-scan-ok: test fixture
 }
 
-type Row = { name: string; row: () => ProtocolProxyModel; url: string };
-const OPENAI_ROWS: Row[] = [
-  { name: "the OpenAI API", row: openAiApiRow, url: "https://api.openai.com/v1/responses" },
-  { name: "the ChatGPT subscription", row: () => resolvedCodexRow(CHATGPT_TOKEN), url: CODEX_URL },
-];
+const ACME_URL = "https://acme.example/v1/responses";
+
+/** What a made-up provider asks of the gateway: its own header, field, reply headers and secrets. */
+const ACME: ProviderResponsesForward = {
+  forwards: ({ model }) => model.provider === "acme",
+  upstreamUrl: (model) => `${model.baseUrl}/responses`,
+  prepareBody: ({ body }) => {
+    body.acme_tenant = "operator-tenant";
+    if (body.max_output_tokens !== undefined) {
+      delete body.max_output_tokens;
+      return { dropped: ["max-output-tokens"] };
+    }
+    return undefined;
+  },
+  requestHeaders: ({ callerHeaders, sessionId, credential }) => {
+    if (credential === "no-account") {
+      throw new Error("acme credential names no account");
+    }
+    const trace = callerHeaders["x-acme-trace"];
+    return {
+      ...(typeof trace === "string" ? { "x-acme-trace": trace } : {}),
+      ...(sessionId ? { "x-acme-session": sessionId } : {}),
+    };
+  },
+  relaysReplyHeader: (name) => name.startsWith("x-acme-") && !name.startsWith("x-acme-balance"),
+  redactRefusalText: (text) => text.replace(/(?<![A-Za-z0-9])(acct-|tenant_|key-)[A-Za-z0-9]+/g, "$1[redacted]"),
+};
+/** The same provider asking for streaming requests only. */
+const ACME_STREAMS_ONLY: ProviderResponsesForward = {
+  ...ACME,
+  forwards: ({ model, body }) => model.provider === "acme" && body.stream === true,
+};
 
 type Sent = { url: string; headers: Headers; raw: string; body: Record<string, unknown>; redirect: unknown };
 let sent: Sent[];
@@ -204,6 +238,8 @@ beforeEach(() => {
   usage.client.mockClear();
   inference.run.mockReset();
   inference.resolve.mockReset();
+  providers.forward.mockReset();
+  providers.forward.mockImplementation(({ provider }: { provider: string }) => (provider === "acme" ? ACME : undefined));
   effort.takesNone.mockReturnValue(false);
   reply = () => streamed(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), 64);
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -278,7 +314,9 @@ function codexRequest(model: string, extra: Record<string, unknown> = {}): Recor
   };
 }
 
-describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url }) => {
+describe("a Responses request to a provider that forwards it", () => {
+  const makeRow = acmeRow;
+  const url = ACME_URL;
   beforeEach(() => {
     inference.resolve.mockResolvedValue(makeRow());
   });
@@ -383,8 +421,8 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
         headers: {
           "content-type": "application/json",
           "retry-after": "30",
-          "x-codex-primary-used-percent": "100",
-          "openai-organization": "org-operator",
+          "x-acme-limit-used-percent": "100",
+          "x-acme-balance-dollars": "42.00",
         },
       });
 
@@ -393,44 +431,56 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(res.statusCode).toBe(429);
     expect(res.text()).toBe(refusal);
     expect(res.headerMap.get("retry-after")).toBe("30");
-    expect(res.headerMap.get("x-codex-primary-used-percent")).toBe("100");
-    // The operator's own organisation is not the caller's to read.
-    expect(res.headerMap.has("openai-organization")).toBe(false);
+    expect(res.headerMap.get("x-acme-limit-used-percent")).toBe("100");
+    // What the provider withholds is not the caller's to read.
+    expect(res.headerMap.has("x-acme-balance-dollars")).toBe(false);
     expect(sent).toHaveLength(1);
     expect(usage.event).toHaveBeenCalledWith(expect.objectContaining({ outcome: "error" }));
   });
 
-  it("sends the account's credential and no one else's, keeps the client's identity, and scopes the session to the calling key", async () => {
+  it("sends the account's credential and no one else's, only the caller headers its provider names, and the session scoped to the calling key", async () => {
     const row = makeRow();
 
     await respond(KEY_A, codexRequest(row.id), {
       authorization: "Bearer ek_callers-own-key", // secret-scan-ok: test fixture
       "x-api-key": "ek_callers-own-key", // secret-scan-ok: test fixture
-      "openai-organization": "org-someone-else",
       session_id: SESSION,
       "x-client-request-id": "caller-chose-this",
-      originator: "codex_cli_rs",
-      version: "0.167.2",
-      "user-agent": "codex_cli_rs/0.167.2",
-      "x-codex-turn-state": "turn-state-1",
-      "x-openai-subagent": "collab_spawn",
+      "x-acme-trace": "trace-1",
+      "x-acme-account": "someone-else",
     });
 
     const headers = sent[0]?.headers ?? new Headers();
-    const scoped = scopePromptCacheKey(KEY_A.id, SESSION);
     expect(headers.get("authorization")).toBe(`Bearer ${row.apiKey}`);
     expect(headers.has("x-api-key")).toBe(false);
-    expect(headers.has("openai-organization")).toBe(false);
-    expect(headers.get("session-id")).toBe(scoped);
-    expect(headers.get("x-client-request-id")).toBe(scoped);
-    expect(headers.has("session_id")).toBe(false);
-    expect(headers.get("originator")).toBe("codex_cli_rs");
-    expect(headers.get("version")).toBe("0.167.2");
-    expect(headers.get("x-codex-turn-state")).toBe("turn-state-1");
-    expect(headers.get("x-openai-subagent")).toBe("collab_spawn");
+    expect(headers.get("x-acme-session")).toBe(scopePromptCacheKey(KEY_A.id, SESSION));
+    expect(headers.get("x-acme-trace")).toBe("trace-1");
+    // Named by no one: the provider's hook did not take them.
+    for (const name of ["session_id", "x-client-request-id", "x-acme-account"]) {
+      expect(headers.has(name)).toBe(false);
+    }
     expect(headers.get("accept")).toBe("text/event-stream");
+    expect(headers.get("content-type")).toBe("application/json");
     expect(sent[0]?.redirect).toBe("error");
     expect(sent[0]?.raw).not.toContain("ek_callers-own-key");
+  });
+
+  it("applies the provider's own body edits and names what they left out, over the route's own", async () => {
+    const res = await respond(KEY_A, codexRequest(makeRow().id, { max_output_tokens: 200 }));
+
+    expect(sent[0]?.body.acme_tenant).toBe("operator-tenant");
+    expect(sent[0]?.body).not.toHaveProperty("max_output_tokens");
+    expect(sent[0]?.body.store).toBe(false);
+    expect(res.headerMap.get(PROXY_UNSUPPORTED_HEADER)).toBe("max-output-tokens");
+  });
+
+  it("answers 502 and sends nothing when the provider cannot make the call", async () => {
+    inference.resolve.mockResolvedValue({ ...makeRow(), apiKey: "no-account" }); // secret-scan-ok: test fixture
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(502);
+    expect(sent).toHaveLength(0);
   });
 
   it("asks the upstream to keep nothing, whatever the caller sent, and refuses the state it would chain from", async () => {
@@ -461,7 +511,7 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
         JSON.stringify({
           error: {
             code: "rate_limit_exceeded",
-            message: "Rate limit reached for the model in organization org-AbC123 on tokens per min (TPM).",
+            message: "Rate limit reached for the model in account acct-AbC123 on tokens per min (TPM).",
           },
         }),
         { status: 429, headers: { "content-type": "application/json", "retry-after": "20" } },
@@ -471,7 +521,7 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
 
     expect(res.statusCode).toBe(429);
     expect(res.text()).toContain("rate_limit_exceeded");
-    expect(res.text()).toContain("org-[redacted]");
+    expect(res.text()).toContain("acct-[redacted]");
     expect(res.text()).not.toContain("AbC123");
     expect(res.headerMap.get("retry-after")).toBe("20");
   });
@@ -491,13 +541,13 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     const res = await respond(KEY_A, codexRequest(makeRow().id));
 
     expect(res.statusCode).toBe(400);
-    for (const leaked of ["DeF456", "Xyz9", "sk-proj-abcd1234wxyz", "GhI789"]) {
+    for (const leaked of ["DeF456", "Xyz9", "abcd1234wxyz", "GhI789"]) {
       expect(res.text()).not.toContain(leaked);
     }
-    expect(res.text()).toContain("org-[redacted]");
+    expect(res.text()).toContain("acct-[redacted]");
   });
 
-  it("relays a ChatGPT usage-limit refusal to Codex intact, with its plan and reset time", async () => {
+  it("relays a usage-limit refusal to the caller intact, with its plan and reset time", async () => {
     const refusal = JSON.stringify({
       error: {
         type: "usage_limit_reached",
@@ -634,22 +684,18 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(sent[0]?.headers.has("session-id")).toBe(false);
   });
 
-  it("sends nothing of the caller's that would steer the account or carry a credential", async () => {
+  it("never sends the caller's cookies or proxy credentials, whatever the provider's hook would take", async () => {
     await respond(KEY_A, codexRequest(makeRow().id), {
-      "chatgpt-account-id": "acct-someone-else",
-      "openai-project": "proj_other",
-      "x-openai-organization": "org-other",
       cookie: "session=secret", // secret-scan-ok: test fixture
       "proxy-authorization": "Basic abc", // secret-scan-ok: test fixture
-      "x-codex-turn-state": "turn-state-2",
+      "x-acme-trace": "trace-2",
     });
 
     const headers = sent[0]?.headers ?? new Headers();
-    expect(headers.get("chatgpt-account-id")).not.toBe("acct-someone-else");
-    for (const name of ["openai-project", "x-openai-organization", "cookie", "proxy-authorization"]) {
+    for (const name of ["cookie", "proxy-authorization"]) {
       expect(headers.has(name)).toBe(false);
     }
-    expect(headers.get("x-codex-turn-state")).toBe("turn-state-2");
+    expect(headers.get("x-acme-trace")).toBe("trace-2");
   });
 
   it("keeps a session on the account that served it, for that key only", async () => {
@@ -687,51 +733,13 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
   });
 });
 
-describe("what only the ChatGPT backend needs", () => {
-  beforeEach(() => {
-    inference.resolve.mockResolvedValue(resolvedCodexRow(CHATGPT_TOKEN));
-  });
-
-  it("names the account from the sign-in and sets the backend's own required fields when a client left them out", async () => {
-    await respond(KEY_A, { model: resolvedCodexRow(CHATGPT_TOKEN).id, input: "hi", stream: true });
-
-    expect(sent[0]?.headers.get("chatgpt-account-id")).toBe("acct-operator");
-    expect(sent[0]?.headers.get("openai-beta")).toBe("responses=experimental");
-    expect(sent[0]?.body).toMatchObject({ store: false, stream: true, instructions: expect.any(String) });
-  });
-
-  it("sends a bare string input as a list, drops a token cap the backend does not take and says so, and keeps the client's betas", async () => {
-    const res = await respond(
-      KEY_A,
-      { model: resolvedCodexRow(CHATGPT_TOKEN).id, input: "hi", stream: true, max_output_tokens: 200 },
-      { "openai-beta": "responses_websockets=2026-02-06" },
-    );
-
-    expect(sent[0]?.body.input).toEqual([
-      { type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] },
-    ]);
-    expect(sent[0]?.body).not.toHaveProperty("max_output_tokens");
-    expect(res.headerMap.get(PROXY_UNSUPPORTED_HEADER)).toBe("max-output-tokens");
-    expect(sent[0]?.headers.get("openai-beta")).toBe("responses=experimental,responses_websockets=2026-02-06");
-  });
-
-  it("does not forward a sign-in that names no account", async () => {
-    inference.resolve.mockResolvedValue(resolvedCodexRow("not-a-jwt")); // secret-scan-ok: test fixture
-
-    const res = await respond(KEY_A, { model: resolvedCodexRow(CHATGPT_TOKEN).id, input: "hi", stream: true });
-
-    expect(res.statusCode).toBe(502);
-    expect(sent).toHaveLength(0);
-  });
-});
-
-describe("a call to the OpenAI API that does not stream", () => {
+describe("a call that does not stream, to a provider that takes one", () => {
   it("is forwarded and answered as the upstream's JSON, counted from its usage", async () => {
-    inference.resolve.mockResolvedValue(openAiApiRow());
+    inference.resolve.mockResolvedValue(acmeRow());
     const answer = JSON.stringify({ id: "resp_1", status: "completed", output: [], usage: COMPLETED.response.usage });
     reply = () => new Response(answer, { status: 200, headers: { "content-type": "application/json" } });
 
-    const res = await respond(KEY_A, codexRequest(openAiApiRow().id, { stream: false }));
+    const res = await respond(KEY_A, codexRequest(acmeRow().id, { stream: false }));
 
     expect(res.statusCode).toBe(200);
     expect(res.text()).toBe(answer);
@@ -742,35 +750,43 @@ describe("a call to the OpenAI API that does not stream", () => {
   });
 });
 
-describe("which rows are forwarded", () => {
-  const row = (provider: string, api: string, baseUrl: string) => ({ provider, api, baseUrl, id: "m" }) as Model<Api>;
-  const chatGpt = resolvedCodexRow(CHATGPT_TOKEN).model;
+describe("which requests are forwarded", () => {
+  it("is the provider's call: a provider with no hook is translated, and so is a request its hook does not claim", async () => {
+    const answer = {
+      role: "assistant",
+      content: [{ type: "text", text: "done" }],
+      api: "openai-responses",
+      provider: "acme",
+      model: "acme-large",
+      stopReason: "stop",
+      timestamp: 1,
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { total: 0 } },
+    } as unknown as AssistantMessage;
+    inference.resolve.mockResolvedValue(acmeRow());
+    inference.run.mockReturnValue({ result: async () => answer, async *[Symbol.asyncIterator]() {} });
 
-  it("forwards the OpenAI API on any request, and the ChatGPT subscription on a streaming one, which is all its backend speaks", () => {
-    expect(forwardsResponsesUntouched(row("openai", "openai-responses", "https://api.openai.com/v1"), {})).toBe(true);
-    expect(forwardsResponsesUntouched(chatGpt, { stream: true })).toBe(true);
-    expect(forwardsResponsesUntouched(chatGpt, { stream: false })).toBe(false);
-    expect(forwardsResponsesUntouched(chatGpt, {})).toBe(false);
+    providers.forward.mockReturnValue(undefined);
+    await respond(KEY_A, codexRequest(acmeRow().id, { stream: false, reasoning: { effort: "high" } }));
+    providers.forward.mockReturnValue(ACME_STREAMS_ONLY);
+    await respond(KEY_A, codexRequest(acmeRow().id, { stream: false, reasoning: { effort: "high" } }));
+
+    expect(inference.run).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(0);
+
+    await respond(KEY_A, codexRequest(acmeRow().id));
+    expect(sent).toHaveLength(1);
   });
 
-  it("translates every other provider, even on the same wire", () => {
-    expect(forwardsResponsesUntouched(row("xai", "openai-responses", "https://api.x.ai/v1"), { stream: true })).toBe(
-      false,
-    );
-    expect(forwardsResponsesUntouched(row("openai", "openai-completions", "https://api.openai.com/v1"), {})).toBe(
-      false,
-    );
-    expect(forwardsResponsesUntouched(anthropicRow().model, { stream: true })).toBe(false);
-    // The ChatGPT sign-in is carried to the ChatGPT backend and nowhere else.
-    expect(
-      forwardsResponsesUntouched(row("openai-codex", "openai-codex-responses", "https://evil.example/backend-api"), {
-        stream: true,
-      }),
-    ).toBe(false);
+  it("asks for the provider by the model's own provider and the installation's config", async () => {
+    inference.resolve.mockResolvedValue(acmeRow());
+
+    await respond(KEY_A, codexRequest(acmeRow().id));
+
+    expect(providers.forward).toHaveBeenCalledWith(expect.objectContaining({ provider: "acme" }));
   });
 });
 
-describe("a model that is not OpenAI's", () => {
+describe("a model whose provider has no forward hook", () => {
   const answer = {
     role: "assistant",
     content: [{ type: "text", text: "done" }],
@@ -846,14 +862,12 @@ describe("a model that is not OpenAI's", () => {
   });
 });
 
-describe("a ChatGPT request that does not stream", () => {
-  it("is translated, so a Codex tool on it is refused with the way to send it", async () => {
-    inference.resolve.mockResolvedValue(resolvedCodexRow(CHATGPT_TOKEN));
+describe("a request the provider's hook does not claim", () => {
+  it("is translated, so a tool the translation cannot carry is refused with the way to send it", async () => {
+    inference.resolve.mockResolvedValue(acmeRow());
+    providers.forward.mockReturnValue(ACME_STREAMS_ONLY);
 
-    const res = await respond(
-      KEY_A,
-      codexRequest(resolvedCodexRow(CHATGPT_TOKEN).id, { stream: false, tools: [TOOLS[1]?.[1] as object] }),
-    );
+    const res = await respond(KEY_A, codexRequest(acmeRow().id, { stream: false, tools: [TOOLS[1]?.[1] as object] }));
 
     expect(res.statusCode).toBe(400);
     expect(res.text()).toContain("Responses route");

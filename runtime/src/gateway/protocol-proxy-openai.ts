@@ -16,6 +16,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -30,7 +31,7 @@ import {
   withoutHostedTools,
   type DroppedResponsesFeatures,
 } from "./protocol-proxy-responses-compat.js";
-import { forwardResponsesToOpenAi, forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
+import { forwardResponsesToOpenAi } from "./protocol-proxy-responses-forward.js";
 import {
   refuseStatefulResponsesRequest,
   scopedResponsesSession,
@@ -957,8 +958,11 @@ export async function handleProtocolProxyResponsesRequest(
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
     resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(pinKey(requested?.provider, session)));
     assertRequestOpen(abort.signal);
-    if (isObject(body) && forwardsResponsesUntouched(resolved.model, body)) {
-      // An OpenAI account's own wire: the request goes upstream as the caller wrote it.
+    // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
+    const forward = isObject(body)
+      ? resolveProviderResponsesForward({ provider: resolved.model.provider, config: opts.cfg })
+      : undefined;
+    if (isObject(body) && forward?.forwards({ model: resolved.model, body })) {
       refuseStatefulResponsesRequest(body);
       streaming = body.stream === true;
       prompt = summariseResponsesPrompt(body, opts.apiKey);
@@ -967,6 +971,7 @@ export async function handleProtocolProxyResponsesRequest(
         res,
         body,
         resolved,
+        forward,
         callingKey: opts.apiKey,
         abort,
         out,
