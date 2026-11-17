@@ -11,7 +11,7 @@ import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
-import { harnessModelMappedLine } from "./harness-pool/model-id.js";
+import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
@@ -108,7 +108,9 @@ export type StrictAnthropicTarget = {
 };
 
 /** A harness session's key, and the model its session was started on, when it is one. */
-function harnessOf(keyId: string | undefined): { harness: { main?: string } } | Record<string, never> {
+function harnessOf(
+  keyId: string | undefined,
+): { harness: { main?: { provider?: string; id: string } } } | Record<string, never> {
   if (!keyId || resolveHarnessCaller(keyId)?.harness === undefined) {
     return {};
   }
@@ -135,7 +137,7 @@ export async function resolveStrictAnthropicModel(params: {
    * The caller is a harness session's key, started on `main` (`harnessSessionModelOfKey`): an id the endpoint does not
    * serve is served as that model (`harness-pool/model-id.ts`), so the harness answers whatever its release names.
    */
-  harness?: { main?: string };
+  harness?: { main?: { provider?: string; id: string } };
 }): Promise<StrictAnthropicTarget> {
   const models = (await listProtocolProxyModels(params.cfg)).filter(isAnthropicWire);
   if (models.length === 0) {
@@ -157,9 +159,12 @@ export async function resolveStrictAnthropicModel(params: {
   const candidates = models.filter((entry) => entry.model.id === params.requested);
   const main = params.harness?.main;
   if (candidates.length === 0 && main) {
-    const own =
-      models.find((entry) => entry.model.provider === CANONICAL_ANTHROPIC_PROVIDER && entry.model.id === main) ??
-      models.find((entry) => entry.model.id === main);
+    // The provider the session's model was read from, so a harness never leaves its own pool.
+    const own = models.find(
+      (entry) =>
+        entry.model.id === main.id &&
+        entry.model.provider === (main.provider ?? CANONICAL_ANTHROPIC_PROVIDER),
+    );
     if (own) {
       return { resolved: own, upstreamId: own.model.id, rewritten: true };
     }
@@ -486,8 +491,13 @@ async function forwardToUpstream(
       cfg: opts.cfg,
       ...harnessOf(opts.apiKey?.id),
     });
-    if (target.rewritten && target.upstreamId !== parsed.model && !parseProtocolProxyModel(String(parsed.model))) {
-      log.info(harnessModelMappedLine({ asked: String(parsed.model), served: target.upstreamId }));
+    if (
+      opts.apiKey?.id &&
+      target.rewritten &&
+      target.upstreamId !== parsed.model &&
+      !parseProtocolProxyModel(String(parsed.model))
+    ) {
+      logHarnessModelMapped({ keyId: opts.apiKey.id, asked: String(parsed.model), served: target.upstreamId });
     }
     // The one FIELD this endpoint ever edits, and only when the caller chose
     // the qualified spelling, or a harness named a model by its own release's

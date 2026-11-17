@@ -27,6 +27,8 @@ export type HarnessEndpointModel = {
 export type HarnessEndpointModels = {
   /** The harness's own model (its routing rule's first, else the catalogue's), when the endpoint serves it. */
   main?: string;
+  /** The provider `main` is served from, so nothing has to guess it. */
+  mainProvider?: string;
   /** Every model the endpoint serves from that model's provider. */
   served: HarnessEndpointModel[];
 };
@@ -111,10 +113,13 @@ export function holdsHarnessSessionKey(keyId: string): boolean {
  * The model the session holding key `keyId` was started on, as the endpoint serves it (`models.main`), or undefined
  * when this gateway holds no such key or knows no served model for it. The endpoint's safety net for a harness's key.
  */
-export function harnessSessionModelOfKey(keyId: string): string | undefined {
+export function harnessSessionModelOfKey(keyId: string): { provider?: string; id: string } | undefined {
   for (const held of registry.values()) {
     if (held.keyId === keyId) {
-      return held.access?.models?.main;
+      const models = held.access?.models;
+      return models?.main
+        ? { id: models.main, ...(models.mainProvider ? { provider: models.mainProvider } : {}) }
+        : undefined;
     }
   }
   return undefined;

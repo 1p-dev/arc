@@ -75,7 +75,7 @@ export async function readHarnessEndpointModels(params: {
   ];
   const served = ids.map((id) => ({ id, names: { ...rows.find((row) => row.id === id)?.harnessNames } }));
   return {
-    ...(own && ids.includes(own.id) ? { main: own.id } : {}),
+    ...(own && ids.includes(own.id) ? { main: own.id, mainProvider: provider } : {}),
     served,
   };
 }

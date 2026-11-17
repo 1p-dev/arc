@@ -425,7 +425,7 @@ describe("strict Anthropic endpoint: which models it serves", () => {
       entry(anthropicModel({ id: "claude-opus-5-5", name: "Claude Opus 5.5" })),
       entry(anthropicModel({ id: "claude-haiku-5-5", name: "Claude Haiku 5.5" })),
     ]);
-    const harness = { main: "claude-opus-5-5" };
+    const harness = { main: { provider: "anthropic", id: "claude-opus-5-5" } };
 
     const target = await resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness });
     expect(target).toMatchObject({ upstreamId: "claude-opus-5-5", rewritten: true });
@@ -438,6 +438,13 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness: {} })).rejects.toMatchObject({
       status: 404,
     });
+    // Nor is a harness served a model from outside its own pool's provider.
+    await expect(
+      resolveStrictAnthropicModel({
+        requested: "claude-opus-4-8",
+        harness: { main: { provider: "elsewhere", id: "claude-opus-5-5" } },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it("asks the caller to disambiguate when two providers serve one id", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessCaller } from "./caller.js";
-import { harnessModelMappedLine, qualifyHarnessModel } from "./model-id.js";
+import { qualifyHarnessModel } from "./model-id.js";
 
 // A harness's key may name its model as the harness knows it: Codex keeps its own bundled names for the models the
 // endpoint lists, so it sends `gpt-6-luna`. The endpoint reads such a name in the harness's pool; any other caller,
@@ -37,10 +37,3 @@ describe("a harness's model id at the endpoint", () => {
   });
 });
 
-describe("the line a harness's unserved model writes when its session's model is served instead", () => {
-  it("names what was asked and what was served, and no secret", () => {
-    expect(harnessModelMappedLine({ asked: "claude-opus-4-8", served: "claude-opus-5-5" })).toBe(
-      "evt=harness-model-mapped asked=claude-opus-4-8 served=claude-opus-5-5",
-    );
-  });
-});

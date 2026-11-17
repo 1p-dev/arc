@@ -21,7 +21,7 @@ import type { ProviderResponsesForward } from "../plugins/types.js";
 import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
-import { harnessModelMappedLine, qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { logHarnessModelMapped, qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -985,13 +985,22 @@ export async function handleProtocolProxyResponsesRequest(
       try {
         return await resolveRequestModel(request, opts.cfg, keeps);
       } catch (error) {
-        const main = caller?.harness && opts.apiKey?.id ? harnessSessionModelOfKey(opts.apiKey.id) : undefined;
-        const own = main ? qualifyHarnessModel(main, caller, opts.cfg) : undefined;
+        const keyId = opts.apiKey?.id;
+        const main = caller?.harness && keyId ? harnessSessionModelOfKey(keyId) : undefined;
+        const own = main
+          ? main.provider
+            ? `${main.provider}/${main.id}`
+            : qualifyHarnessModel(main.id, caller, opts.cfg)
+          : undefined;
         const asked = isObject(request) ? String(request.model) : "";
+        // Only on the provider asked for: the pool, its sticky account and its limits were opened for that one.
+        const sameProvider = own !== undefined && parseProtocolProxyModel(own)?.provider === requested?.provider;
         if (
           !(error instanceof ProtocolRequestError) ||
           error.status !== 404 ||
+          !keyId ||
           !own ||
+          !sameProvider ||
           own === asked ||
           !isObject(request)
         ) {
@@ -999,7 +1008,7 @@ export async function handleProtocolProxyResponsesRequest(
         }
         request.model = own;
         const served = await resolveRequestModel(request, opts.cfg, keeps);
-        log.info(harnessModelMappedLine({ asked, served: own }));
+        logHarnessModelMapped({ keyId, asked, served: own });
         return served;
       }
     };

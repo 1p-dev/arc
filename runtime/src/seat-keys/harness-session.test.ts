@@ -102,7 +102,7 @@ describe("a harness session's endpoint key", () => {
     expect(again?.models?.main).toBe("claude-sonnet-5-5");
     expect(readHarnessSessionEndpointAccess(SESSION)?.models?.main).toBe("claude-sonnet-5-5");
     // What the endpoint serves this session's key for a model it does not serve.
-    expect(harnessSessionModelOfKey(keyIdOf(again?.token ?? ""))).toBe("claude-sonnet-5-5");
+    expect(harnessSessionModelOfKey(keyIdOf(again?.token ?? ""))).toEqual({ id: "claude-sonnet-5-5" });
     expect(harnessSessionModelOfKey("ak_someone_else")).toBeUndefined();
   });
 

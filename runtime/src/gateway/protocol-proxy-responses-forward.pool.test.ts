@@ -292,7 +292,7 @@ describe("the Responses forward on a harness's pool", () => {
       keyId: KEY.id,
       sessionKey: "agent:codex:acp:codex-1",
       harness: "codex",
-      access: { token: "ek_fixture", endpoints: {}, models: { main: "acme/acme-large", served: [] } }, // secret-scan-ok: test fixture
+      access: { token: "ek_fixture", endpoints: {}, models: { main: "acme-large", mainProvider: "acme", served: [] } }, // secret-scan-ok: test fixture
     });
     world.resolve = (requested) => (requested === "acme/acme-large" ? acmeRow("acme-a") : undefined);
     stubUpstream({});
@@ -300,6 +300,10 @@ describe("the Responses forward on a harness's pool", () => {
     const res = await call({ ...REQUEST, model: "acme/not-served" });
     expect(res.statusCode).toBe(200);
     expect(world.usage).toEqual([expect.objectContaining({ model: "acme/acme-large", outcome: "ok" })]);
+
+    // Never onto another provider than the one asked for: the pool was opened for that one.
+    const elsewhere = await call({ ...REQUEST, model: "other/not-served" });
+    expect(elsewhere.statusCode).toBe(404);
 
     world.caller = undefined;
     const plain = await call({ ...REQUEST, model: "acme/not-served" });

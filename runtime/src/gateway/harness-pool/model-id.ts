@@ -18,6 +18,7 @@
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
+import { logProxyEventOnce } from "../protocol-proxy-log-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessCaller } from "./caller.js";
 import { readHarnessPoolProviders } from "./providers.js";
@@ -44,7 +45,15 @@ export function qualifyHarnessModel(
   }
 }
 
-/** The log line a harness's unserved model id writes when the session's own model is served in its place. */
-export function harnessModelMappedLine(params: { asked: string; served: string; session?: string }): string {
-  return `evt=harness-model-mapped asked=${params.asked} served=${params.served}${params.session ? ` session=${params.session}` : ""}`;
+/**
+ * Logs, once per key and id for a while, that a harness's key named a model the endpoint does not serve and was served
+ * its session's model: the id the harness sent is its own text, so it is quoted and cut short.
+ */
+export function logHarnessModelMapped(params: { keyId: string; asked: string; served: string }): void {
+  const asked = JSON.stringify(params.asked.slice(0, 128));
+  logProxyEventOnce("harness-model-mapped", `${params.keyId}:${asked}`, {
+    asked,
+    served: params.served,
+    key: params.keyId,
+  });
 }

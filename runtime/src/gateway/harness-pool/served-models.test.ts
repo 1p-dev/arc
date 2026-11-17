@@ -27,6 +27,7 @@ describe("the models a routed harness may name", () => {
     });
 
     expect(models.main).toBe("claude-opus-5-5");
+    expect(models.mainProvider).toBe("anthropic");
     expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
     expect(models.served[0]?.names).toMatchObject({ "claude-cli": "opus" });
     expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
