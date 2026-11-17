@@ -246,8 +246,12 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
     return getFoldClient();
   }
 
+  // A discovered row's token goes only to the endpoint this instance registers it for. The row's
+  // address can be changed while it is a custom source and is not restored when it goes back to
+  // discovered, so reading `tokenVar` for whatever address the row holds would send the
+  // instance's own token to a host an agent named.
   const normUrl = url.replace(/\/+$/, "");
-  const credential = await resolveFoldEndpointCredential({ url: normUrl, tokenVar });
+  const credential = await resolveFoldEndpointCredentialForUrl(normUrl);
   return credential ? new FoldClient(normUrl, credential.token) : null;
 }
 
