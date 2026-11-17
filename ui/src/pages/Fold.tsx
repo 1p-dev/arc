@@ -566,7 +566,7 @@ export default function Fold() {
             {!gatewayConnected ? (
               <Notice tone="danger" accent role="alert">
                 <AlertCircle aria-hidden="true" />
-                <NoticeText>Player One is not connected right now, so Fold Community cannot be checked.</NoticeText>
+                <NoticeText>Arc is not connected right now, so Fold Community cannot be checked.</NoticeText>
               </Notice>
             ) : null}
             {refreshError && items.length > 0 ? (

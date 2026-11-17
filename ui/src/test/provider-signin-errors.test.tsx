@@ -193,7 +193,7 @@ describe("the sign-in window", () => {
     await pasteCode();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Player One did not answer within 30 seconds, so this sign-in may or may not have finished. " +
+      "Arc did not answer within 30 seconds, so this sign-in may or may not have finished. " +
         "Check this account's card: if it still needs signing in, start the sign-in again.",
     );
     expect(onSuccess).not.toHaveBeenCalled();
@@ -208,7 +208,7 @@ describe("the sign-in window", () => {
     await pasteCode();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The connection to Player One dropped before it answered, so this sign-in may or may not have finished.",
+      "The connection to Arc dropped before it answered, so this sign-in may or may not have finished.",
     );
   });
 
@@ -220,7 +220,7 @@ describe("the sign-in window", () => {
     renderSignIn();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Player One is not connected, so the sign-in could not start. Wait until Player One is connected, then try again.",
+      "Arc is not connected, so the sign-in could not start. Wait until Arc is connected, then try again.",
     );
   });
 

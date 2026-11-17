@@ -8,7 +8,7 @@ import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 export const ROUTING_COPY = {
   automaticHeading: "Used automatically",
   automaticHint: "Tried in this order. The first that can serve answers.",
-  automaticEmpty: "Nothing is used automatically here. Player One will not pick anything by itself.",
+  automaticEmpty: "Nothing is used automatically here. Arc will not pick anything by itself.",
   pickedHeading: "Only when you pick it",
   pickedHint: "Never used by itself. Still works when you choose it.",
   pickedEmpty: "Nothing here. Drag a row down to stop using it automatically.",

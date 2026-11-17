@@ -145,13 +145,13 @@ function useGatewayDowntimeToast(show: boolean): void {
       return;
     }
 
-    toast.warning("Player One is currently offline", {
+    toast.warning("Arc is currently offline", {
       id: GATEWAY_DOWNTIME_TOAST,
       duration: Number.POSITIVE_INFINITY,
       dismissible: false,
       closeButton: false,
       description:
-        "You can read this page, but links and actions will not work until Player One is back online.",
+        "You can read this page, but links and actions will not work until Arc is back online.",
     });
   }, [show]);
 

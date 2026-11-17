@@ -40,9 +40,9 @@ export function useReAddHint(): void {
     if (dismissed()) return;
     const timer = window.setTimeout(() => {
       if (!pageUnderTheClock(readFrameFacts())) return;
-      toast("Re-add Player One to your Home Screen to get the latest look", {
+      toast("Re-add Arc to your Home Screen to get the latest look", {
         id: HINT_ID,
-        description: "Remove this icon, then open Player One in Safari and choose Share, Add to Home Screen.",
+        description: "Remove this icon, then open Arc in Safari and choose Share, Add to Home Screen.",
         duration: Number.POSITIVE_INFINITY,
         action: { label: "OK", onClick: rememberDismissed },
         onDismiss: rememberDismissed,

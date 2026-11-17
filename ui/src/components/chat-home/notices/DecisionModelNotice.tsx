@@ -69,7 +69,7 @@ export function DecisionModelNotice() {
       <NoticeText>
         <span className="sm:hidden">No decision model connected.</span>
         <span className="hidden sm:inline">
-          Player One needs a decision model to work properly. It makes quick decisions many times faster and cheaper
+          Arc needs a decision model to work properly. It makes quick decisions many times faster and cheaper
           than a chat model.
         </span>
       </NoticeText>

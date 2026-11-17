@@ -142,7 +142,7 @@ describe("the refresh button's fallback to a sign-in", () => {
 
     expect(
       await screen.findByText(
-        "The connection to Player One dropped before it answered, so the refresh did not finish. Wait until Player One is connected, then try again.",
+        "The connection to Arc dropped before it answered, so the refresh did not finish. Wait until Arc is connected, then try again.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("sign-in")).not.toBeInTheDocument();

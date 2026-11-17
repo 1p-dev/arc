@@ -183,7 +183,7 @@ export function TestBootstrapChat() {
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
               <h2 className="text-lg font-semibold text-foreground">
-                Welcome to Player One
+                Welcome to Arc
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
                 Let's get you set up. (TEST MODE)
@@ -351,7 +351,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
               <h2 className="text-lg font-semibold text-foreground">
-                Welcome to Player One
+                Welcome to Arc
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
                 Let's get you set up.

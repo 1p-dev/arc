@@ -501,7 +501,7 @@ export function VaultSection({
         {!connected ? (
           <Notice tone="danger" accent role="alert">
             <AlertCircle aria-hidden="true" />
-            <NoticeText>Player One is not connected right now, so the vault cannot be read.</NoticeText>
+            <NoticeText>Arc is not connected right now, so the vault cannot be read.</NoticeText>
           </Notice>
         ) : runtimeStatus && loadError ? (
           <Notice tone="warning" accent role="alert">

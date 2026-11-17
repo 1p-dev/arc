@@ -19,20 +19,20 @@ export function signInNoAnswerMessage(stage: SignInStage, error: unknown): strin
   const seconds = Math.round(REQUEST_TIMEOUT_MS / 1000);
   const silence =
     reason === "not_connected"
-      ? "Player One is not connected"
+      ? "Arc is not connected"
       : reason === "timeout"
-        ? `Player One did not answer within ${seconds} seconds`
+        ? `Arc did not answer within ${seconds} seconds`
         : reason === "connection_lost"
-          ? "The connection to Player One dropped before it answered"
-          : `Player One did not answer (${error instanceof Error ? error.message : String(error)})`;
+          ? "The connection to Arc dropped before it answered"
+          : `Arc did not answer (${error instanceof Error ? error.message : String(error)})`;
   switch (stage) {
     case "start":
-      return `${silence}, so the sign-in could not start. Wait until Player One is connected, then try again.`;
+      return `${silence}, so the sign-in could not start. Wait until Arc is connected, then try again.`;
     case "refresh":
-      return `${silence}, so the refresh did not finish. Wait until Player One is connected, then try again.`;
+      return `${silence}, so the refresh did not finish. Wait until Arc is connected, then try again.`;
     default:
       return reason === "not_connected"
-        ? `${silence}, so the code was not sent. Wait until Player One is connected, then start the sign-in again.`
+        ? `${silence}, so the code was not sent. Wait until Arc is connected, then start the sign-in again.`
         : `${silence}, so this sign-in may or may not have finished. Check this account's card: if it still needs signing in, start the sign-in again.`;
   }
 }

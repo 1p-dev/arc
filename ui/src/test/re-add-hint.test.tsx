@@ -18,7 +18,7 @@ import { RE_ADD_HINT_STORAGE_KEY, useReAddHint } from "@/mobile/useReAddHint";
  */
 const UNDER_THE_CLOCK = { iosApp: true, innerWidth: 430, innerHeight: 932, dvh: 932, topRoom: 59, screenWidth: 430, screenHeight: 932 };
 const BELOW_THE_CLOCK = { ...UNDER_THE_CLOCK, innerHeight: 873, dvh: 873, topRoom: 0 };
-const HINT = "Re-add Player One to your Home Screen to get the latest look";
+const HINT = "Re-add Arc to your Home Screen to get the latest look";
 
 describe("the hint to add the app again", () => {
   beforeEach(() => {

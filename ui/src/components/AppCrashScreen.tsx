@@ -20,7 +20,7 @@ export function AppCrashScreen({ onReload = () => window.location.reload() }: { 
       <div className="max-w-sm text-center">
         <h1 className="mb-2 text-lg font-semibold">Something went wrong</h1>
         <p className="mb-4 text-sm text-muted-foreground">
-          Player One ran into a problem it could not recover from on this screen. Reloading usually fixes it.
+          Arc ran into a problem it could not recover from on this screen. Reloading usually fixes it.
         </p>
         <Button onClick={onReload}>Reload</Button>
       </div>

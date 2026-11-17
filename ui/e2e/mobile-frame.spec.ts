@@ -253,7 +253,7 @@ test("the page's edges are published for what floats over it: the toasts stand u
  */
 const CLOCK = FRANK.top;
 const SCREEN = { width: FRANK.width, height: FRANK.height };
-const HINT = "Re-add Player One to your Home Screen to get the latest look";
+const HINT = "Re-add Arc to your Home Screen to get the latest look";
 
 async function openIphoneApp(page: Page, { webView, top, query = "page=accounts" }: { webView: number; top: number; query?: string }) {
   await page.addInitScript((screen) => {

@@ -18,7 +18,7 @@ export function StatusBarClockCheck({ address }: { address: string }) {
         iOS reads the status-bar style once, when the app is added to the Home Screen, and keeps it for that icon. An icon added before the style became default keeps the old one, with a white clock in every theme.
       </p>
       <ol className="list-decimal space-y-1.5 pl-5 text-sm text-foreground">
-        <li>Press and hold the Player One icon on the Home Screen, and remove it.</li>
+        <li>Press and hold the Arc icon on the Home Screen, and remove it.</li>
         <li>
           Open this page in Safari: <span className="break-all font-medium">{address}</span>
         </li>

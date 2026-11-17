@@ -28,7 +28,7 @@ const rootEl = document.getElementById("root")!;
 // browser keeps it open, it says so, and the app never starts in it.
 if (relayPlatformReauth()) {
   createRoot(rootEl).render(
-    <p className="p-6 text-sm text-muted-foreground">You can close this window and go back to Player One.</p>,
+    <p className="p-6 text-sm text-muted-foreground">You can close this window and go back to Arc.</p>,
   );
 } else {
   // The last boundary: without it an uncaught render error blanks the whole app,
