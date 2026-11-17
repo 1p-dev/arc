@@ -153,6 +153,8 @@ describe("the pool", () => {
     open();
     const spare = await screen.findByText("Spare key");
     const row = spare.closest("li") as HTMLElement;
+    // The order is Accounts' with a cooling account at the end, and the section says so.
+    expect(screen.getByText(/tried in the order Accounts lists them\. A cooling account moves to the end until its cooldown ends\./)).toBeTruthy();
     expect(within(row).getByText(/^Cooling 2h 44m$/)).toBeTruthy();
     expect(within(row).getByText(/^Weekly usage limit reached\. Back /)).toBeTruthy();
     expect(within(row).getByText("Pay per use")).toBeTruthy();

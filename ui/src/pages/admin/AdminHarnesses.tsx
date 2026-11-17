@@ -46,7 +46,7 @@ const HARNESSES_ASSIST = defineAssist({
   },
   summary:
     "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
-    "Accounts (the pool it draws on, tried in Accounts' order, each Ready or Cooling with the reason and when it returns, " +
+    "Accounts (the pool it draws on, tried in Accounts' order with a cooling account last, each Ready or Cooling with the reason and when it returns, " +
     "and Clear cooldown), At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
     "(what each is doing, the account it is on, and whether it waits for an account to come back).",
   skills: ["ui-harnesses"],
