@@ -35,7 +35,7 @@ The interview, its questions sent on their own
 The layout, in the next message
 - [ ] A chat, a helper or a job offered where one piece of work is all it is
 - [ ] Otherwise the divisions, their managers and the specialists, with a rough size, as choices
-- [ ] Which Player One project it belongs in: its own for a separate domain, asked before making one, or an existing one; this chat moved there before building, since pins, journal reads and moves keep to one project
+- [ ] Which project it belongs in: its own for a separate domain, asked before making one, or an existing one; this chat moved there before building, since pins, journal reads and moves keep to one project
 - [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm; each distinct role an agent of its own, since an agent's memory is about its role
 - [ ] The management chat's directive shown beside that question, marked agreed only once they answer
 - [ ] What they keep for themselves, by kind of change: ask first, tell me after, or just do it within limits

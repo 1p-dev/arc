@@ -24,7 +24,7 @@ Every session starts with nothing in mind. Its context is its short-term memory:
 - **A division** is the unit: a purpose, its roles and one or more managers. The manager above it is its main manager. Teams fill its positions.
 - **Workers and specialists** each do one task or hold one subject, as a planner holds a plan. A session manages or works, never both.
 - **Teams** are pools of agents, with no reporting lines: a division that drew from one keeps no link back.
-- **The record** is each division's folder in an arc-repo, a git repository of divisions kept side by side, in layers from intent to detail. An arc is local to one machine; its repos are portable, so a colleague running their own Player One builds an arc of their own around the same repos. The arc's own folder holds its map and the operator's word.
+- **The record** is each division's folder in an arc-repo, a git repository of divisions kept side by side, in layers from intent to detail. An arc is local to one machine; its repos are portable, so a colleague running their own Arc builds an arc of their own around the same repos. The arc's own folder holds its map and the operator's word.
 
 **The shape is the operator's to design.** The image is the traditional office, a chief executive, departments, managers and staff, but a strict tree, a circle of divisions around the centre, divisions by expertise with projects across them, or a mix are all patterns of the same relations, and none of it is rigid. The operator chooses how much control they keep.
 
@@ -44,7 +44,7 @@ Setup tells the operator this in plain words, as choices, never as a manual.
 - **Plans kept true at every level** by planners, and decisions filed so the same question is not asked twice.
 - **Coding,** with coding workers and harnesses directed by managers (`arc-coding`).
 - **The operator stepping into any chat,** to change work while it is live, with the session's manager told what changed.
-- **Colleagues** on their own Player One, sharing repos and talking through a room.
+- **Colleagues** on their own Arc, sharing repos and talking through a room.
 - **An ombudsman** anyone can tell anything about how the arc is run, and a review of its health now and then.
 - **A journal** of what was done and decided, which tools and other applications can read.
 - **Stopping and waking:** work stopped gently or halted at once, and a whole tree woken from one session, even a year on.
@@ -79,4 +79,4 @@ Each holds the detail of one part, with its why. Load one by name when its job s
 - `arc-team-room`: teams on other installations. Loaded only when an arc has them.
 - `arc-harness`: for a harness working in an arc, such as Claude Code, linked from its instructions.
 
-The arc skills cover organizing only. They build on Player One's skills for working with teammates, `delegate`, `orchestrating-parallel-agents`, `team-router` and `communication`, and add only what an organization needs. The skill for a kind of work sits beside them: for coding, `arc-coding`.
+The arc skills cover organizing only. They build on Arc's skills for working with teammates, `delegate`, `orchestrating-parallel-agents`, `team-router` and `communication`, and add only what an organization needs. The skill for a kind of work sits beside them: for coding, `arc-coding`.
