@@ -13,7 +13,15 @@ const ME_URL = "https://api.box.com/2.0/users/me?fields=login";
  * access: a missing write scope surfaces on the first sync.
  */
 const BOX_API = [
-  { capability: "api", label: "Box API", host: "api.box.com", pathPrefixes: ["/2.0/"] },
+  {
+    capability: "api",
+    label: "Box API",
+    host: "api.box.com",
+    pathPrefixes: ["/2.0/"],
+    // Asked for by `fields`: a preview link that carries a token of its own, and a download link,
+    // the file's own or its shared link's, that needs none.
+    tokenFreeLinks: [{ keys: ["expiring_embed_link", "download_url"] }],
+  },
   { capability: "upload", label: "Box upload API", host: "upload.box.com", pathPrefixes: ["/api/2.0/"] },
 ];
 

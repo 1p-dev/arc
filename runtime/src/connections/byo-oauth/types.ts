@@ -1,4 +1,5 @@
 import type { VaultService } from "../../vault/service.js";
+import type { TokenFreeLinkRule } from "../answer-links.js";
 import type { ConnectionOAuthIntentStore } from "../store.js";
 import type { ConnectionDelivery, ConnectionManifest } from "../types.js";
 
@@ -56,6 +57,8 @@ export type ByoApiTarget = {
   label: string;
   host: string;
   pathPrefixes: readonly string[];
+  /** Keys in this API's answers whose values open content with no token, taken out before an agent reads them. */
+  tokenFreeLinks?: readonly TokenFreeLinkRule[];
 };
 
 export type ProviderCall = {
