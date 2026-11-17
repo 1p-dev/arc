@@ -12,6 +12,7 @@ import {
   countChats,
   deleteChats,
   ensureBoundChatSessionIdentity,
+  followChatSessionReset,
   getChat,
   getChatCatalogDb,
   importChats,
@@ -488,6 +489,72 @@ describe("gateway chat catalogue", () => {
         agentId: "passthrough",
       }),
     ).toBe("conflict");
+  });
+
+  it("follows a reset from whichever generation the row names, starting its usage again", () => {
+    const sessionKey = "agent:claude:acp:reset-follow";
+    importChats([
+      chat(sessionKey, "generation-one", {
+        agentId: "claude",
+        title: "Keep the chat's own fields",
+        isPinned: true,
+        inputTokens: 40,
+        totalTokens: 50,
+        lastTurnPromptTokens: 30,
+        sinceCompactionTurnCount: 3,
+      }),
+    ]);
+    const before = getChat(sessionKey);
+    const follow = (previousSessionId: string, nextSessionId: string) =>
+      followChatSessionReset({ sessionKey, previousSessionId, nextSessionId, agentId: "claude" });
+
+    expect(follow("generation-one", "generation-two")).toBe("transitioned");
+    expect(getChat(sessionKey)).toEqual({
+      ...before,
+      ...createChatUsageResetPatch(),
+      lastTurnPromptTokens: 0,
+      sessionId: "generation-two",
+    });
+    expect(follow("generation-one", "generation-two")).toBe("same");
+
+    // A row an earlier reset left behind (roll 120) is mended by the next one.
+    getChatCatalogDb().prepare("UPDATE session_index SET sessionId = ? WHERE sessionKey = ?").run("stale", sessionKey);
+    expect(follow("generation-two", "generation-three")).toBe("transitioned");
+    expect(getChat(sessionKey)?.sessionId).toBe("generation-three");
+
+    expect(
+      followChatSessionReset({
+        sessionKey: "agent:claude:acp:never-indexed",
+        nextSessionId: "generation-one",
+        agentId: "claude",
+      }),
+    ).toBe("missing");
+
+    // A generation the Trash holds stays where it is, whether the row names it or the reset replaced it.
+    const trashedKey = "agent:claude:acp:reset-follow-trashed";
+    importChats([chat(trashedKey, "generation-one", { agentId: "claude" })]);
+    expect(putTrashItem(trashItem(trashedKey, "generation-one", "claude"))).toBe(true);
+    expect(
+      followChatSessionReset({
+        sessionKey: trashedKey,
+        previousSessionId: "generation-zero",
+        nextSessionId: "generation-two",
+        agentId: "claude",
+      }),
+    ).toBe("conflict");
+    expect(getChat(trashedKey)?.sessionId).toBe("generation-one");
+
+    const foreignKey = "agent:claude:acp:reset-follow-foreign";
+    importChats([chat(foreignKey, "generation-one", { agentId: "general" })]);
+    expect(
+      followChatSessionReset({
+        sessionKey: foreignKey,
+        previousSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "claude",
+      }),
+    ).toBe("conflict");
+    expect(getChat(foreignKey)?.sessionId).toBe("generation-one");
   });
 
   it("keeps a trashed generation immutable while allowing a newer generation", () => {

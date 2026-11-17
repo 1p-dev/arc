@@ -12,6 +12,7 @@ import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import {
   CHAT_CONTEXT_PROJECTION_SOURCES,
   CHAT_TITLE_SOURCES,
+  createChatUsageResetPatch,
   type ChatContextProjectionSource,
   type ChatImportEntry,
   type ChatImportResult,
@@ -743,6 +744,83 @@ export function transitionChatSessionIdentity(
         expectedSessionId,
         nextSessionId,
       );
+    const result = Number(updated.changes ?? 0) === 1 ? "transitioned" : "conflict";
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export type FollowChatSessionResetInput = {
+  sessionKey: string;
+  /** The generation the reset replaced. */
+  previousSessionId?: string | null;
+  nextSessionId: string;
+  agentId: string;
+};
+
+/**
+ * Move a chat's catalogue row to the generation a reset gave it, while the
+ * session store names that generation: the gateway reset calls it in its
+ * store write's commit, and the passthrough reset keeps the exact transition
+ * above. The row is a projection of the session store, so it moves from
+ * whichever generation it names: a row an earlier reset left behind is
+ * mended too. Its conversation's usage starts again at
+ * zero, as the store's does. A harness chat needs this most, because no turn
+ * of its runs the hooks that would otherwise catch the row up, and Trash and
+ * the turn-failure record both refuse a row that names another generation.
+ *
+ * Nothing moves for a row whose generation, the replaced one or the new one
+ * the Trash holds, for a deleted row, or for another agent's row; a missing
+ * row is left for the chat's next turn to create.
+ */
+export function followChatSessionReset(input: FollowChatSessionResetInput): TransitionChatSessionIdentityResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const previousSessionId = input.previousSessionId?.trim() || null;
+  const nextSessionId = requiredText(input.nextSessionId, "chat_session_id_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const db = getChatCatalogDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = db
+      .prepare(`SELECT sessionId, agentId, deletedAt FROM session_index WHERE sessionKey = ?`)
+      .get(sessionKey) as { sessionId: string; agentId: string; deletedAt: string | null } | undefined;
+    if (!current) {
+      db.exec("COMMIT");
+      return "missing";
+    }
+    if (current.sessionId === nextSessionId) {
+      db.exec("COMMIT");
+      return "same";
+    }
+    const held = db
+      .prepare(
+        `SELECT 1
+           FROM trash_index
+          WHERE entityType = ?
+            AND entityKey = ?
+            AND snapshotVersion = 1
+            AND json_extract(snapshotJson, '$.currentSessionId') IN (?, ?, ?)`,
+      )
+      .get(CHAT_TRASH_TYPE, sessionKey, current.sessionId, previousSessionId, nextSessionId);
+    if (held || current.deletedAt !== null || current.agentId !== agentId) {
+      db.exec("COMMIT");
+      return "conflict";
+    }
+    // The patch's keys are catalogue columns (CHAT_COLUMNS), never input.
+    const usage = Object.entries({ ...createChatUsageResetPatch(), lastTurnPromptTokens: 0 }) as Array<
+      [string, SqlValue]
+    >;
+    const updated = db
+      .prepare(
+        `UPDATE session_index
+            SET sessionId = ?, ${usage.map(([column]) => `${column} = ?`).join(", ")}
+          WHERE sessionKey = ?
+            AND sessionId = ?`,
+      )
+      .run(nextSessionId, ...usage.map(([, value]) => value), sessionKey, current.sessionId);
     const result = Number(updated.changes ?? 0) === 1 ? "transitioned" : "conflict";
     db.exec("COMMIT");
     return result;

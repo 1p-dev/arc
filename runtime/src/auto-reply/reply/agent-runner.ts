@@ -7,8 +7,10 @@ import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
+import { followChatSessionReset } from "../../chat-catalog/store.js";
 import {
   CURRENT_PLAYER_ONE_SESSION_VERSION,
+  getSessionEntry,
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
@@ -489,6 +491,18 @@ export async function runReplyAgent(params: {
         entry: nextEntry,
         preserveLoadState: false,
       });
+      try {
+        // The catalogue row follows the store at once, as it does for
+        // sessions.reset: the turn ends here, and until the chat's next model
+        // call nothing else would move it, so Trash would refuse the chat.
+        // Only while the store still names this generation, so a later reset
+        // or run is never written over (the read and the move are one tick).
+        if (getSessionEntry(storePath, sessionKey)?.sessionId === nextSessionId) {
+          followChatSessionReset({ sessionKey, previousSessionId: prevEntry.sessionId, nextSessionId, agentId });
+        }
+      } catch (err) {
+        defaultRuntime.error(`Failed to move the chat catalogue after ${failureLabel} (${sessionKey}): ${String(err)}`);
+      }
     } catch (err) {
       defaultRuntime.error(`Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`);
     }

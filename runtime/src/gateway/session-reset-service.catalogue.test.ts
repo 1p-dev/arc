@@ -1,0 +1,197 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * A reset chat can be moved to Trash (roll 120, mai).
+ *
+ * `sessions.reset` gives a chat a new session id. Only the passthrough reset
+ * moved the chat's catalogue row with it; every other chat's row kept the old
+ * id until the chat's next model call caught it up (the usage self-heal on
+ * `llm_output`). A coding-harness chat makes no such call, so its row stayed
+ * on the old id for good, through any number of turns, and `trash.move`
+ * refused it: "The chat changed while the operation was running"
+ * (`trash_generation_conflict`). Three closed harness chats in mai's test
+ * project were left that way.
+ *
+ * Real here: the reset, the session store, the chat catalogue and Trash, each
+ * in a temp state directory, and the `trash.move` handler. Doubled: only the
+ * harness runtime the reset and the Trash ask to stop, which has nothing
+ * running.
+ */
+
+const acp = vi.hoisted(() => ({
+  cancelSession: vi.fn(async (_params: Record<string, unknown>) => {}),
+  closeSession: vi.fn(async (_params: Record<string, unknown>) => {}),
+  endSessionWork: vi.fn((_sessionKey: string, _why: string) => {}),
+}));
+
+vi.mock("../acp/control-plane/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../acp/control-plane/manager.js")>()),
+  getAcpSessionManager: () => acp,
+}));
+
+import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import { clearConfigCache } from "../config/config.js";
+import { SessionStore } from "../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { getTrashItem } from "../trash/store.js";
+import { trashHandlers } from "./server-methods/trash.js";
+import { performGatewaySessionReset } from "./session-reset-service.js";
+import { loadSessionEntry } from "./session-utils.lookup.js";
+
+const HARNESS_CHAT = "agent:claude:acp:a9378f60-7578-4a9f-8906-1146cfb7d6e1";
+
+let tempRoot = "";
+let previousStateDir: string | undefined;
+
+beforeEach(() => {
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-reset-trash-"));
+  const stateDir = path.join(tempRoot, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
+  setOrchestrationDbPathForTests(path.join(stateDir, "orchestration.db"));
+  clearConfigCache();
+  acp.cancelSession.mockClear();
+  acp.closeSession.mockClear();
+  acp.endSessionWork.mockClear();
+});
+
+afterEach(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  if (previousStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+  }
+  clearConfigCache();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+function catalogueSessionId(sessionKey: string): string | undefined {
+  const row = getChatCatalogDb().prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?").get(sessionKey) as
+    | { sessionId: string }
+    | undefined;
+  return row?.sessionId;
+}
+
+function storedSessionId(sessionKey: string): string | undefined {
+  return loadSessionEntry(sessionKey).entry?.sessionId;
+}
+
+/** A harness chat as a start leaves it: its session, its transcript, and a catalogue row naming that generation. */
+async function startHarnessChat(sessionKey: string): Promise<string> {
+  const { sessionId } = await ensureAppendableSession(sessionKey);
+  const { storePath } = loadSessionEntry(sessionKey);
+  await SessionStore.mutate(storePath, sessionKey, (existing) =>
+    existing
+      ? {
+          ...existing,
+          acp: {
+            backend: "acpx",
+            agent: "claude",
+            runtimeSessionName: "runtime:roll120",
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: Date.now(),
+          },
+        }
+      : undefined,
+  );
+  sessionIndexOnStart({ sessionKey, sessionId, agentId: "claude" });
+  return sessionId;
+}
+
+/** One harness turn: its rows go into the transcript, and nothing of it runs a model hook. */
+async function harnessTurn(sessionKey: string, text: string): Promise<void> {
+  const { filePath } = await ensureAppendableSession(sessionKey);
+  const manager = SessionManager.open(filePath);
+  manager.appendMessage({ role: "user", content: text, timestamp: Date.now() } as never);
+  manager.appendMessage({
+    role: "assistant",
+    content: [{ type: "text", text: "ready" }],
+    api: "anthropic-messages",
+    provider: "claude-code",
+    model: "default",
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+    stopReason: "stop",
+    timestamp: Date.now(),
+  } as never);
+}
+
+async function reset(sessionKey: string): Promise<string> {
+  const result = await performGatewaySessionReset({ key: sessionKey, reason: "reset", commandSource: "test" });
+  if (!result.ok) {
+    throw new Error(`reset refused: ${JSON.stringify(result.error)}`);
+  }
+  return result.entry.sessionId;
+}
+
+async function moveToTrash(sessionKey: string) {
+  let response: { ok: boolean; payload?: unknown; error?: unknown } | undefined;
+  await (trashHandlers["trash.move"] as (options: Record<string, unknown>) => Promise<void>)({
+    params: { type: "chat", key: sessionKey },
+    respond(ok: boolean, payload?: unknown, error?: unknown) {
+      response = { ok, payload, error };
+    },
+  });
+  return response;
+}
+
+describe("a reset chat and Trash (roll 120)", () => {
+  it("moves its catalogue row with the reset, so after a turn trash.move takes it", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe(first);
+    expect(storedSessionId(HARNESS_CHAT)).toBe(next);
+    // Before the fix the row still named `first` here, and after the turn below.
+    expect(catalogueSessionId(HARNESS_CHAT)).toBe(next);
+    expect(acp.closeSession).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: HARNESS_CHAT }));
+
+    await harnessTurn(HARNESS_CHAT, "say ready again");
+    expect(catalogueSessionId(HARNESS_CHAT)).toBe(next);
+
+    const moved = await moveToTrash(HARNESS_CHAT);
+    // Before the fix: `trash_generation_conflict`.
+    expect(JSON.stringify(moved)).not.toContain("trash_generation_conflict");
+    expect(moved).toMatchObject({ ok: true, payload: { moved: true } });
+    expect(getTrashItem("chat", HARNESS_CHAT)?.snapshot).toMatchObject({ currentSessionId: next });
+  });
+
+  it("mends a row an earlier reset left behind, which is how mai's stuck chats clear", async () => {
+    await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    // The state roll 120 left: the store moved on, the row did not.
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET sessionId = ? WHERE sessionKey = ?")
+      .run("left-behind-generation", HARNESS_CHAT);
+    expect(JSON.stringify(await moveToTrash(HARNESS_CHAT))).toContain("trash_generation_conflict");
+
+    const next = await reset(HARNESS_CHAT);
+    expect(catalogueSessionId(HARNESS_CHAT)).toBe(next);
+    // The new generation has no turn yet, so no transcript: Trash answers with
+    // the already-absent route, which the sidebar's Delete finishes
+    // (`ui/src/lib/chat-trash.ts`), not with the conflict.
+    const moved = await moveToTrash(HARNESS_CHAT);
+    expect(JSON.stringify(moved)).not.toContain("trash_generation_conflict");
+    expect(moved).toMatchObject({
+      ok: true,
+      payload: { moved: false, alreadyAbsent: true, alreadyAbsentKeys: [HARNESS_CHAT] },
+    });
+  });
+});

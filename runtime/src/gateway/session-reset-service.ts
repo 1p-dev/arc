@@ -10,6 +10,7 @@ import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import { releaseCdpRelayEndpointsForSessions } from "../browser/cdp-relay/registry.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
 import {
+  followChatSessionReset,
   preflightChatSessionIdentityTransition,
   transitionChatSessionIdentity,
   type PreflightChatSessionIdentityTransitionResult,
@@ -25,6 +26,7 @@ import {
 } from "../config/sessions.js";
 import { logVerbose } from "../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
@@ -43,6 +45,7 @@ import {
 const ACP_RUNTIME_CLEANUP_TIMEOUT_MS = 15_000;
 const PASSTHROUGH_SESSION_PREFIX = "agent:passthrough:";
 const PASSTHROUGH_TRANSCRIPT_LOCK_TIMEOUT_MS = 15_000;
+const log = createSubsystemLogger("gateway/session-reset");
 let cachedChannelRuntime: ReturnType<typeof createPluginRuntime>["channel"] | undefined;
 
 type PassthroughResetStoreSnapshot = {
@@ -595,11 +598,34 @@ export async function performGatewaySessionReset(params: {
     }
   } else {
     // Bounded, not whole-map (#735). Same multi-key migrate-and-prune shape.
+    // The catalogue row moves to the new generation in the same write, under
+    // the store's lock: no later hook does it for a harness chat, and until it
+    // moves Trash and the turn-failure record refuse the chat (roll 120). The
+    // row is a copy of the store's id, so a catalogue that cannot be written
+    // does not undo a reset whose cleanup has already run: it is logged, and
+    // the chat's next reset mends the row.
     next = await updateSessionStoreKeys({
       storePath,
       caller: "gateway:session-reset",
       sessionKeys: target.storeKeys,
       mutate: mutateResetStore,
+      commit: (resetEntry) => {
+        try {
+          const followed = followChatSessionReset({
+            sessionKey: resetSessionKey,
+            previousSessionId: oldSessionId ?? null,
+            nextSessionId: resetEntry.sessionId,
+            agentId: resetAgentId,
+          });
+          if (followed === "conflict") {
+            log.info(`evt=session-reset-catalogue-kept session=${resetSessionKey} reason=${params.reason}`);
+          }
+        } catch (error) {
+          log.error(
+            `evt=session-reset-catalogue-failed session=${resetSessionKey} reason=${params.reason} error=${String(error)}`,
+          );
+        }
+      },
     });
   }
 
