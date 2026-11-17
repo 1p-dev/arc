@@ -15,6 +15,7 @@ import type * as ServerMaintenance from "./server-maintenance.js";
 
 const defaultTempCleanupResult = () => ({ removed: 0, skipped: 0, failed: 0 });
 const defaultUsagePruneResult = () => ({ deletedByAge: 0, deletedByCeiling: 0 });
+const defaultVaultSweepResult = () => ({ removed: 0, kept: 0, skipped: 0, failed: 0 });
 
 const cleanOldMediaMock = vi.fn(async () => {});
 const reapStaleManagedTempEntriesMock = vi.fn(async () => defaultTempCleanupResult());
@@ -24,6 +25,7 @@ const pruneUsageEventsMock = vi.fn(() => defaultUsagePruneResult());
 const runOrphanIndexSweepMock = vi.fn(async () => {});
 const runChatMeaningRoundMock = vi.fn(async () => {});
 const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
+const sweepStaleVaultMaterialDirsMock = vi.fn(async () => defaultVaultSweepResult());
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 
 vi.mock("../infra/managed-temp.js", async (importOriginal) => {
@@ -33,6 +35,11 @@ vi.mock("../infra/managed-temp.js", async (importOriginal) => {
     reapStaleManagedTempEntries: reapStaleManagedTempEntriesMock,
   };
 });
+
+vi.mock("../vault/material-sweep.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../vault/material-sweep.js")>()),
+  sweepStaleVaultMaterialDirs: sweepStaleVaultMaterialDirsMock,
+}));
 
 vi.mock("../media/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../media/store.js")>();
@@ -71,6 +78,7 @@ type MaintenanceTimers = ReturnType<typeof ServerMaintenance.startGatewayMainten
 
 const MEDIA_CLEANUP_TTL_MS = 24 * 60 * 60_000;
 const TEMP_CLEANUP_INTERVAL_MS = 24 * 60 * 60_000;
+const VAULT_SWEEP_INTERVAL_MS = 10 * 60_000;
 const ABORTED_RUN_TTL_MS = 60 * 60_000;
 // The jobs that run at start go through the queue one tick apart, so the boot
 // runs need a moment of fake time to drain, and a due job can start a few
@@ -184,6 +192,7 @@ function restoreDefaultImplementations() {
   for (const mock of [
     cleanOldMediaMock,
     reapStaleManagedTempEntriesMock,
+    sweepStaleVaultMaterialDirsMock,
     pruneUsageEventsMock,
     runOrphanIndexSweepMock,
     maintainRoutingStoreAsyncMock,
@@ -193,6 +202,7 @@ function restoreDefaultImplementations() {
   }
   cleanOldMediaMock.mockImplementation(async () => {});
   reapStaleManagedTempEntriesMock.mockImplementation(async () => defaultTempCleanupResult());
+  sweepStaleVaultMaterialDirsMock.mockImplementation(async () => defaultVaultSweepResult());
   pruneUsageEventsMock.mockImplementation(() => defaultUsagePruneResult());
   runOrphanIndexSweepMock.mockImplementation(async () => {});
   maintainRoutingStoreAsyncMock.mockImplementation(async () => {});
@@ -363,6 +373,7 @@ describe("startGatewayMaintenanceTimers", () => {
       ["gateway-dedupe-sweep", true],
       ["routing-store-maintenance", true],
       ["managed-temp-sweep", true],
+      ["vault-material-sweep", true],
       ["usage-retention-prune", true],
       ["chat-index-orphan-sweep", true],
       ["chat-meaning-backfill", true],
@@ -379,7 +390,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 8, running: 0, paused: 0, sinceStart: { runs: 4 } });
+    expect(listed.summary).toMatchObject({ tasks: 9, running: 0, paused: 0, sinceStart: { runs: 5 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });
@@ -752,6 +763,49 @@ describe("startGatewayMaintenanceTimers", () => {
 
     await vi.advanceTimersByTimeAsync(2 * SETTLE_MS);
     expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
+
+    stopMaintenanceTimers(timers);
+  });
+
+  // The key files of a killed `player-one-vault file` launcher. Boot is the run
+  // that matters (a restart is what kills launchers), and the period is minutes.
+  it("sweeps the Vault launcher's key files at startup and then every ten minutes", async () => {
+    vi.useFakeTimers();
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+
+    const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
+
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(sweepStaleVaultMaterialDirsMock).toHaveBeenCalledTimes(1);
+    sweepStaleVaultMaterialDirsMock.mockClear();
+
+    await vi.advanceTimersByTimeAsync(VAULT_SWEEP_INTERVAL_MS - 2 * SETTLE_MS);
+    expect(sweepStaleVaultMaterialDirsMock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2 * SETTLE_MS);
+    expect(sweepStaleVaultMaterialDirsMock).toHaveBeenCalledTimes(1);
+
+    stopMaintenanceTimers(timers);
+  });
+
+  it("counts a Vault key file directory it could not remove as a failed run, and says how many", async () => {
+    vi.useFakeTimers();
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    sweepStaleVaultMaterialDirsMock.mockResolvedValueOnce({ removed: 1, kept: 0, skipped: 0, failed: 2 });
+    const logError = vi.fn<(msg: string) => void>();
+
+    const timers = startGatewayMaintenanceTimers({ ...createMaintenanceTimerDeps(), logHealth: { error: logError } });
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    expect(logError).toHaveBeenCalledWith(
+      "vault key file cleanup failed: could not remove stale key-file directories (2)",
+    );
+    expect(
+      timers.maintenance.tasks.listTasks().tasks.find((task) => task.name === "vault-material-sweep"),
+    ).toMatchObject({
+      lastRun: { result: "failed" },
+      sinceStart: { runs: 1, failures: 1 },
+    });
 
     stopMaintenanceTimers(timers);
   });

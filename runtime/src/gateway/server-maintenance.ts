@@ -13,6 +13,7 @@ import {
   runScheduledChatMeaningRound,
 } from "../search/chat-meaning/backfill.js";
 import { productionChatMeaningDeps } from "../search/chat-meaning/deps.js";
+import { sweepStaleVaultMaterialDirs, VAULT_MATERIAL_SWEEP_INTERVAL_MS } from "../vault/material-sweep.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
@@ -298,6 +299,32 @@ export function startGatewayMaintenanceTimers(params: {
     initialDelayMs: 0,
     run: runTempCleanup,
     onError: (err) => params.logHealth.error(`managed temp cleanup failed: ${formatError(err)}`),
+  });
+
+  // `player-one-vault file` puts a key in an owner-only file for one command's
+  // life and removes it when the command ends. A launcher that is killed (SIGKILL,
+  // the out-of-memory killer, a gateway or container restart) removes nothing, so
+  // the key would stay in the temp directory until the machine rebooted. Boot is
+  // the moment that matters most, since a restart is what kills launchers; the
+  // period is short because a key should not outlive its launcher by long. A
+  // directory whose launcher is still running is left alone. A failure to remove
+  // one is thrown on to the scheduler, so Background Tasks shows it.
+  const runVaultMaterialCleanup = async (): Promise<void> => {
+    const result = await sweepStaleVaultMaterialDirs();
+    if (result.failed > 0) {
+      throw new Error(`could not remove stale key-file directories (${result.failed})`);
+    }
+  };
+
+  jobs.push({
+    name: "vault-material-sweep",
+    label: "Vault key file cleanup",
+    description:
+      "Removes key files that the Vault launcher left in the temporary directory when it was killed before it could clean up.",
+    intervalMs: VAULT_MATERIAL_SWEEP_INTERVAL_MS,
+    initialDelayMs: 0,
+    run: runVaultMaterialCleanup,
+    onError: (err) => params.logHealth.error(`vault key file cleanup failed: ${formatError(err)}`),
   });
 
   // Per-call usage rows age out on a rolling window; the permanent daily

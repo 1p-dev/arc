@@ -149,6 +149,7 @@ describe("the minimal test gateway", () => {
             "gateway-dedupe-sweep",
             "routing-store-maintenance",
             "managed-temp-sweep",
+            "vault-material-sweep",
             "usage-retention-prune",
             "chat-index-orphan-sweep",
           ]),
