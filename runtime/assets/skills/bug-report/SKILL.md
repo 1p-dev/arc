@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: "Report a bug, file a support ticket or send a feature request to the Player One team for an unresolved platform fault once heal has not fixed it: pin down the goal, what failed and where, gather screenshots, logs and an optional chat link, run the privacy check, get the operator's approval and submit, or file a public GitHub issue. For an agent facing a platform problem it cannot explain, or an operator who wants Player One changed; not for general AI help, third-party service problems or bypassing a CAPTCHA or Cloudflare."
+description: "Report a bug, file a support ticket or send a feature request to the Player One team for an unresolved platform fault once heal has not fixed it: pin down the goal, what failed and where, gather screenshots, logs and an optional chat link, run the privacy check, get the operator's approval and submit, or file a public GitHub issue. For an agent facing a platform problem it cannot explain, or an operator who wants Arc changed; not for general AI help, third-party service problems or bypassing a CAPTCHA or Cloudflare."
 tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken, private]
 metadata:
   player-one:
@@ -9,13 +9,13 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Reporting something that might be a Player One platform issue, or a feature request
+# Reporting something that might be an Arc platform issue, or a feature request
 
-Use this path only for an unresolved Player One fault that might need platform attention, or a feature request for Player One. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
+Use this path only for an unresolved Arc fault that might need platform attention, or a feature request for Arc. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
 
 Never tell the user that something **is a platform issue**. Before the mechanism is known, say only that it **might be a platform issue**. Once the mechanism is known, name the precise failure, configuration gap or external cause instead of upgrading the generic label.
 
-The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Player One version and the minimum technical evidence needed to identify the event.
+The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Arc version and the minimum technical evidence needed to identify the event.
 
 Note: Don't forget to check the logs to find specific causes if appropriate.
 
@@ -25,20 +25,20 @@ Decide whether the request belongs here before asking for a name, email, screens
 
 A report belongs here when:
 
-- A feature, tool, service or interface in Player One appears broken, degraded, misleading or unavailable, and `heal` plus the relevant evidence checks did not resolve it or identify a local, configuration or external cause.
-- The user wants Player One to add or change platform behaviour. Record this as a feature request, not a defect.
+- A feature, tool, service or interface in Arc appears broken, degraded, misleading or unavailable, and `heal` plus the relevant evidence checks did not resolve it or identify a local, configuration or external cause.
+- The user wants Arc to add or change platform behaviour. Record this as a feature request, not a defect.
 
-Keep general AI education, prompt help, ordinary task assistance, third-party account or service problems, and external access restrictions with the local Player One agent. Stop this reporting workflow and help the user directly through the appropriate router or skill. A CAPTCHA, Cloudflare challenge, MFA prompt, paywall, account suspension, quota or anti-bot rule belongs to the external service. Help with legitimate alternatives or human verification; never bypass the protection.
+Keep general AI education, prompt help, ordinary task assistance, third-party account or service problems, and external access restrictions with the local Arc agent. Stop this reporting workflow and help the user directly through the appropriate router or skill. A CAPTCHA, Cloudflare challenge, MFA prompt, paywall, account suspension, quota or anti-bot rule belongs to the external service. Help with legitimate alternatives or human verification; never bypass the protection.
 
-An external restriction can still reveal a reportable Player One problem. Report the Player One behaviour, such as a broken human-takeover window, failure to resume after the user completed verification, or a requested handover feature. Do not report the external protection itself.
+An external restriction can still reveal a reportable Arc problem. Report the Arc behaviour, such as a broken human-takeover window, failure to resume after the user completed verification, or a requested handover feature. Do not report the external protection itself.
 
-If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Player One changed.
+If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Arc changed.
 
 ## Before the first reporting step
 
 A host's rules may name a skill for support reports. When yours do, load it now and follow the steps it adds to this workflow.
 
-Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish a Player One defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Arc defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
 
@@ -120,13 +120,13 @@ Then, to attach: **paste it into the chat** (Ctrl+V on Windows, Cmd+V on Mac), *
 
 ## Technical evidence for tool and system failures
 
-Add a separate `Technical evidence` section whenever a Player One tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. `logs_query` is the surface for that check: bound it to the failure time rather than reading a wide window, and collect it in this session, because the rolling log files are pruned after roughly a day and a container replacement loses them. If the result reports `truncated` or `rangeStartReached: false`, the window was never fully scanned, so record the logs as `Unavailable` rather than reporting that nothing was found. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
+Add a separate `Technical evidence` section whenever an Arc tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. `logs_query` is the surface for that check: bound it to the failure time rather than reading a wide window, and collect it in this session, because the rolling log files are pruned after roughly a day and a container replacement loses them. If the result reports `truncated` or `rangeStartReached: false`, the window was never fully scanned, so record the logs as `Unavailable` rather than reporting that nothing was found. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
 
 Record:
 
 - **Running version.** Copy the relevant Runtime, Fold, Voice or Search version from the current `Component versions` prompt block. A version recalled by the user is useful context but is not a verified running component version. For a UI-only fault, include the UI version only when it is actually displayed or supplied. Never infer a version from memory or a release note.
 - **Exact failure time.** Use ISO 8601 with `Z` or an explicit UTC offset. Copy it from the tool result, system entry or bounded log event. Record every relevant retry time when a repeated pattern matters.
-- **Failed surface.** Name the Player One tool or subsystem and the operation it was attempting.
+- **Failed surface.** Name the Arc tool or subsystem and the operation it was attempting.
 - **Exact failure.** Preserve the sanitised error text, error or status code, and observed outcome. Do not turn it into a diagnosis.
 - **Minimum relevant logs.** Include only the few timestamped lines that establish the failure and its immediate result. Strip credentials, tokens, request bodies, prompts, conversation text, file contents, private paths, URLs, names, contact details, account details, and user or tenant identifiers.
 
@@ -172,13 +172,13 @@ Expected vs actual:
 - Expected: <what they thought would happen>
 - Actual: <what happened>
 
-Requested Player One behaviour:
+Requested Arc behaviour:
 <for a feature request; omit when it might be a platform issue>
 
 Technical evidence: (omit this section for a pure feature request with no tool or system failure)
-- Player One version: <exact relevant running component version, or Unavailable with source checked>
+- Arc version: <exact relevant running component version, or Unavailable with source checked>
 - Failure time: <ISO 8601 with Z or UTC offset, or Unavailable with source checked>
-- Tool or subsystem: <exact Player One tool or subsystem>
+- Tool or subsystem: <exact Arc tool or subsystem>
 - Operation: <what that surface was attempting>
 - Error: <exact sanitised error text and code>
 - Attempts: <count and exact times when relevant>
@@ -251,7 +251,7 @@ curl -sS -X POST "https://1p.dev/api/support/report" \
 - **It sent (`2xx`).** Give the returned ticket URL or reference, then complete the required privacy disclosure below. No promise of a fix, no timeline.
 - **Temporary failure** -- no response, a timeout, a connection error, or a `408` / `429` / `5xx` (the API is down, busy, or flaking). **Try again** a couple of times with a short pause; the second attempt often sticks.
 - **Images rejected** (a `4xx` that names the screenshots/upload): resend **without** `screenshots`, and tell them: *"One of the screenshots could not be attached. Please try a smaller PNG or send the report without screenshots."* The text report still gets through.
-- **Still won't send after the quick retries.** Explain that the exact approved report must be held temporarily in Player One's scheduled-task state while retries run, then ask one short question: *"There seems to be a problem with the support system. I can keep the exact report you approved in a private scheduled task and retry over the next few hours. It will be deleted when it sends or after the final attempt. Would you like me to do that?"* Only after an explicit yes, create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**. If they decline, use the manual route below.
+- **Still won't send after the quick retries.** Explain that the exact approved report must be held temporarily in Arc's scheduled-task state while retries run, then ask one short question: *"There seems to be a problem with the support system. I can keep the exact report you approved in a private scheduled task and retry over the next few hours. It will be deleted when it sends or after the final attempt. Would you like me to do that?"* Only after an explicit yes, create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**. If they decline, use the manual route below.
   - Make it self-contained -- put the full payload and the endpoint in the task's own prompt, because an isolated scheduled run starts with nothing loaded (`cron-scheduling`).
   - Create a private temporary payload file for each attempt and delete it immediately after the request finishes.
   - It deletes its own job and every separate retry-state record as soon as a submit returns `2xx`, and does the same after the **10th** failed attempt. Keep only an opaque job key and the attempt count in separate durable state, never names, email addresses, session pointers, the subject or report content. Verify the cleanup before finishing the task.

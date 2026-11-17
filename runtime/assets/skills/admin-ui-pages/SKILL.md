@@ -28,7 +28,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
 | `/admin/resources#disk` | Resources: Storage | One bar per disk, split into what is filling it, with a legend and a cleanup offer. |
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
-| `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Player One's own runtime split. |
+| `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Arc's own runtime split. |
 | `/admin/gateway` | Runtime | Connection (live status, session key and language), component versions, **Flush caches** and **Restart runtime**, and the Advanced and Development switches. |
 | `/admin/background-tasks` | Background Tasks | The runtime's scheduled maintenance, one row per task: what it does, how often it runs, its last run (when, how long, whether it failed), its next run, its status (Waiting, Running, Running long, Paused), and its runs, failures and timings this hour and since start, under a Scheduler section that adds them up. **Pause**, **Resume** and **Run now** on each row; the channel health check cannot be paused. |
 | `/admin/branding` | Branding | The installation name and description, display logo and app icon: what everyone sees. |

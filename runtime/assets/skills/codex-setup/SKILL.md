@@ -156,7 +156,7 @@ model_catalog_json = "/home/<user>/.codex/p1-catalog.json"
 web_search = "disabled"
 
 [model_providers.p1]
-name = "Player One"
+name = "Arc"
 base_url = "http://127.0.0.1:9/proxy/openai/v1"  # replaced on every run, below
 env_key = "P1_SEAT_KEY"
 wire_api = "responses"
@@ -180,7 +180,7 @@ enabled = false
 
 ## After setup
 
-- A Codex session Player One starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
+- A Codex session Arc starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
 - A key it needs reaches it as a file, not as text: the operator grants the key to the harness (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
 
 ## Do not

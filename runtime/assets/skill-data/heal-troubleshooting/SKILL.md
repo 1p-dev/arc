@@ -1,7 +1,7 @@
 ---
 name: heal-troubleshooting
 parent: heal
-description: "General first response when something in Player One looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and runtime symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes."
+description: "General first response when something in Arc looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and runtime symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes."
 metadata:
   player-one:
     emoji: "\U0001F527"
@@ -69,19 +69,19 @@ Say plainly that the inbox was switched off on request and when, rather than rep
 
 ### Slack
 
-Load `slack-connect` for the setup itself; it has the app-specific links. Link Slack's pages the same way: [Your Slack apps](https://api.slack.com/apps) until the app's `A...` App ID is known, then its own **Interactivity & Shortcuts**, **OAuth & Permissions** or **App Manifest** page. Read Player One's side with `gateway({ action: "config.get", path: "channels.slack" })`, and logs with `logs_query`.
+Load `slack-connect` for the setup itself; it has the app-specific links. Link Slack's pages the same way: [Your Slack apps](https://api.slack.com/apps) until the app's `A...` App ID is known, then its own **Interactivity & Shortcuts**, **OAuth & Permissions** or **App Manifest** page. Read Arc's side with `gateway({ action: "config.get", path: "channels.slack" })`, and logs with `logs_query`.
 
 - **Buttons arrive as plain text** (an operator question's choices, Once / Always / No). `channels.slack.capabilities.interactiveReplies` (per account under `accounts.<accountId>.capabilities`) is not `true`. Confirm: the config read. Builds up to v0.3.280 sent every button as plain text whatever the setting.
 - **Buttons show, but pressing one does nothing** (Slack may show a small warning). Interactivity is off in the Slack app: turn on **Interactivity & Shortcuts**, or replace the manifest with `slack-connect`'s current one. In Socket Mode no Request URL is needed. Confirm: a press leaves no `slack:interaction` line in the logs.
-- **Messages show as the app ("Player One"), not the agent.** The app lacks `chat:write.customize`: add it under **Bot Token Scopes**, then **Reinstall to Workspace**. Only new messages change; messages already posted keep the name they were posted with. Operator questions and approvals are posted as the app by design. On builds up to v0.3.281 a reply streamed into Slack (`channels.slack.streaming` on) is also posted as the app even with the permission. Player One does not need reconnecting after a scope change; if Slack issued a new bot token on reinstall, save it with `slack-connect`'s secure form. Confirm: the Slack account on Messaging carries the notice "Slack shows every message as the app, not the agent that wrote it…" after a refused post, and it clears after the next message posted under an agent's name.
+- **Messages show as the app ("Player One"), not the agent.** The app lacks `chat:write.customize`: add it under **Bot Token Scopes**, then **Reinstall to Workspace**. Only new messages change; messages already posted keep the name they were posted with. Operator questions and approvals are posted as the app by design. On builds up to v0.3.281 a reply streamed into Slack (`channels.slack.streaming` on) is also posted as the app even with the permission. Arc does not need reconnecting after a scope change; if Slack issued a new bot token on reinstall, save it with `slack-connect`'s secure form. Confirm: the Slack account on Messaging carries the notice "Slack shows every message as the app, not the agent that wrote it…" after a refused post, and it clears after the next message posted under an agent's name.
 - **The agent's name shows but not its face.** Slack fetches the picture from the instance's public address, so it needs `PLAYER_ONE_PUBLIC_URL` set to an https address; without one, Slack shows the app's icon. Builds up to v0.3.281 never sent a picture stored on the instance.
 - **A Slack message did not update after the question was answered** (its buttons stay, no ✅ mark). On builds up to v0.3.281 the update failed for a message sent to the operator's user id. Confirm: `edit of slack message <ts> failed: Slack channel id is required` in the logs.
-- **One DM split into two chats** (Player One's messages in one, the operator's replies in another). Fixed in v0.3.281: Player One's messages to a bare user id were filed under a channel chat. Confirm by the two chats' keys, `agent:<agent>:slack:channel:u…` against `agent:<agent>:slack:<account>:direct:u…`. Chats from before the fix keep their history where it is.
+- **One DM split into two chats** (Arc's messages in one, the operator's replies in another). Fixed in v0.3.281: Arc's messages to a bare user id were filed under a channel chat. Confirm by the two chats' keys, `agent:<agent>:slack:channel:u…` against `agent:<agent>:slack:<account>:direct:u…`. Chats from before the fix keep their history where it is.
 - **`missing_scope`**: replace the manifest with `slack-connect`'s current one and reinstall the app; do not retry the call in a loop. **`not_in_channel`**: invite the app to that channel.
 
 ### External services blocking cloud-hosting IP addresses
 
-When the evidence shows that an external service is rejecting Player One by IP address or network type, explain it simply: Player One runs on cloud-hosting infrastructure, and many external services block or challenge cloud-provider and data-centre IP addresses to limit automated traffic and abuse. This can block Player One even when the same account works from the operator's own browser or home connection. It is normally the external service's access policy rather than a Player One platform fault.
+When the evidence shows that an external service is rejecting Arc by IP address or network type, explain it simply: Arc runs on cloud-hosting infrastructure, and many external services block or challenge cloud-provider and data-centre IP addresses to limit automated traffic and abuse. This can block Arc even when the same account works from the operator's own browser or home connection. It is normally the external service's access policy rather than an Arc platform fault.
 
 Do not infer IP blocking from a generic `403`, timeout or failed request. Use the exact error, response or a clear comparison with the operator's own connection. If the evidence is incomplete, say cloud-IP blocking is one possible explanation, not the diagnosis. Do not suggest rotating IP addresses, proxies, VPNs or any other way to evade the restriction. Guide the operator through one service-approved next step at a time, such as checking the service's access policy, asking it to allow cloud-hosted access, using its official API or integration, or completing a required human step in their own browser.
 
@@ -90,7 +90,7 @@ Do not infer IP blocking from a generic `403`, timeout or failed request. Use th
 When chat itself errors, the platform already classifies the failure and renders a typed chip (the operator may quote its wording). Match the class before acting -- most of these are NOT "broken platform", and several need no fix at all:
 
 - **Stopped / aborted** -- "Response stopped", "You stopped this response", "Replaced by a newer message", "Paused to handle another task", "The connection dropped", "A fallback model timed out". These are aborts, and they are usually benign and self-explanatory: a user Stop, a superseded message (they sent another before this finished), a sessions yield, a dropped socket, or a request/candidate timeout. Nothing to fix -- the next message runs normally. The spinner stops the instant an abort lands. Only investigate if **every** message aborts immediately -- then treat it as a connection/service issue (section 3).
-- **Rate limit / "too many requests" / 429** -- the provider is throttling. Wait the stated retry window, or switch to a model on a different provider (a different quota pool). This is a provider response, not evidence of a Player One fault. (The UI also offers fallback-model chips here.)
+- **Rate limit / "too many requests" / 429** -- the provider is throttling. Wait the stated retry window, or switch to a model on a different provider (a different quota pool). This is a provider response, not evidence of an Arc fault. (The UI also offers fallback-model chips here.)
 - **Out of usage / quota / credits / billing** -- the subscription or API balance is exhausted. The operator must top up / upgrade with the provider, or switch provider. Not fixable from here.
 - **Auth / invalid key / 401 / 403** -- the credential is bad or expired. Re-authenticate (Admin → Accounts -> that provider's refresh / re-auth). If a just-refreshed credential still fails, it's a stale cache -> load `heal-models-providers`.
 - **Every model on one provider failing (5xx / timeouts)** -- likely an upstream outage, not us. Check the provider's status page (the list is in `heal-models-providers`; the same links are in the UI: Admin → Accounts status strip, each provider's detail panel, and the "/" usage panel). If the status page shows an incident, tell the operator it's the provider's outage and there's nothing to fix here -- do NOT flush or touch config.
@@ -141,11 +141,11 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 ## 5. Potential platform failures
 
-Inspect bounded runtime logs around the failure and identify the precise mechanism before assigning a cause. `logs_query` is that surface: it reads the same Player One record stream as the System Logs page on every deployment type, so reach for it rather than a shell or a log path. Do it while the fault is fresh -- the rolling files are pruned after roughly a day and a container replacement loses them. A result carrying `truncated` or `rangeStartReached: false` means the scan never covered the window you asked for; that is missing evidence, not evidence of absence.
+Inspect bounded runtime logs around the failure and identify the precise mechanism before assigning a cause. `logs_query` is that surface: it reads the same Arc record stream as the System Logs page on every deployment type, so reach for it rather than a shell or a log path. Do it while the fault is fresh -- the rolling files are pruned after roughly a day and a container replacement loses them. A result carrying `truncated` or `rangeStartReached: false` means the scan never covered the window you asked for; that is missing evidence, not evidence of absence.
 
 Until that evidence exists, say only that it *might* be a platform issue. Never tell the operator that it is a platform issue or platform fault merely because the service symptom is severe or the remaining cause is unknown.
 
-**If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the runtime does not reclaim memory on a container install, and when Player One's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band across the top of the window is the tell, and `resource-guard` carries the rules.
+**If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the runtime does not reclaim memory on a container install, and when Arc's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band across the top of the window is the tell, and `resource-guard` carries the rules.
 
 At this point you may need admin-level action. Before you suggest any such action, read section 6.
 
@@ -155,7 +155,7 @@ At this point you may need admin-level action. Before you suggest any such actio
 
 ### What a bad config change does
 
-If a config change goes wrong, **the platform shuts down and does not come back.** The runtime fails to start, the UI cannot reach it (because the UI needs the runtime to be up), and the operator cannot fix it from inside Player One -- because Player One is no longer running. Recovery requires someone with shell access to the server to manually edit the config file on disk and restart the service. For most operators that means the system is down until an administrator is reached.
+If a config change goes wrong, **the platform shuts down and does not come back.** The runtime fails to start, the UI cannot reach it (because the UI needs the runtime to be up), and the operator cannot fix it from inside Arc -- because Arc is no longer running. Recovery requires someone with shell access to the server to manually edit the config file on disk and restart the service. For most operators that means the system is down until an administrator is reached.
 
 Treat every config change as a potentially **permanent system shutdown**. This is not an exaggeration for effect -- it is what actually happens.
 
@@ -178,7 +178,7 @@ Insist, and explain that the system will record their choice if they continue.
 
 Before touching config, show the warning and get confirmation:
 
-> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Player One -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
+> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Arc -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
 
 Then, and only then:
 1. Name exactly what you will change and why (e.g. `some.dotted.path: oldValue → newValue`).
@@ -192,7 +192,7 @@ If you're unsure which category the operator falls into, default to non-technica
 
 **`gateway.controlUi.*` is not a knob for a UI symptom.** The keys are named after an upstream admin surface, but on a host where the runtime serves the dashboard itself they are the serving path: `root` is the installed bundle and `enabled` is what puts it on `/`. Where a separate container serves the dashboard, they drive nothing the operator can see. **Do not enable, disable or repoint the Control UI in response to a UI symptom** -- in the first case you take the dashboard down, in the second you restart for nothing. Neither is the fix.
 
-More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Player One + guess that a matching-sounding harness setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base-harness behaviour or a Player One subsystem.
+More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Arc + guess that a matching-sounding harness setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base-harness behaviour or an Arc subsystem.
 
 ## 7. When you genuinely don't know
 

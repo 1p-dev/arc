@@ -1,6 +1,6 @@
 ---
 name: heal
-description: "Router for fixing anything broken, stuck or not working in Player One: UI, login or connection faults, a lost chat or transcript, a stuck reply or vanished run, model or provider errors, quota or outage, vault credential migration, a full disk, memory pressure or OOM kills, a hosted site or port down, failed jobs, project or workspace access, an inbox gone quiet, Engram memory, a failed restore, Fold search or indexing, flow triggers, a paired computer (Sidekick). Picks the narrowest specialist skill, and bug-report when none fits."
+description: "Router for fixing anything broken, stuck or not working in Arc: UI, login or connection faults, a lost chat or transcript, a stuck reply or vanished run, model or provider errors, quota or outage, vault credential migration, a full disk, memory pressure or OOM kills, a hosted site or port down, failed jobs, project or workspace access, an inbox gone quiet, Engram memory, a failed restore, Fold search or indexing, flow triggers, a paired computer (Sidekick). Picks the narrowest specialist skill, and bug-report when none fits."
 tier: core
 tags: [heal, recovery, diagnosis, troubleshooting, repair, broken, debug, routing, degraded, crashes, failures, unexplained]
 ---
@@ -15,7 +15,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Unclear fault or evidence gathering | `heal-scan-evidence` |
 | Critical disk space or disk safeguard | `heal-diskspace` |
 | Routine storage tidy-up the operator asked for, at any disk level | `storage-cleanup` |
-| Memory pressure, repeated OOM kills or Player One's own memory growing | `resource-guard` |
+| Memory pressure, repeated OOM kills or Arc's own memory growing | `resource-guard` |
 | Protected exec reservation, stuck exec cancellation or process kill that does not settle | `heal-exec-reservation` |
 | Chat identity, transcript generations, sidebar or Trash semantics | `heal-chat-history` |
 | Lost chat, missing child, orphaned row, missing transcript or archive recovery | `heal-chat-recovery` |

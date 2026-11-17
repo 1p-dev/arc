@@ -1,6 +1,6 @@
 ---
 name: slack-connect
-description: "Connecting, setting up, reconnecting or repairing Slack for Player One: creating the Slack app from the generated manifest, capturing the bot and app tokens securely, updating the manifest, scopes or tokens, inbound DM policy and pairing, binding the workspace to the agent that should answer, turning on buttons and agent names. Fixes missing_scope, not_in_channel, invalid_auth and DMs that get no reply. Setup and repair only; sending and reading Slack messages is `slack`."
+description: "Connecting, setting up, reconnecting or repairing Slack for Arc: creating the Slack app from the generated manifest, capturing the bot and app tokens securely, updating the manifest, scopes or tokens, inbound DM policy and pairing, binding the workspace to the agent that should answer, turning on buttons and agent names. Fixes missing_scope, not_in_channel, invalid_auth and DMs that get no reply. Setup and repair only; sending and reading Slack messages is `slack`."
 tier: deferred
 tags: [slack, connect, setup, manifest, socket-mode, token, permissions, troubleshooting, rotate]
 metadata: { "player-one": { "emoji": "🔌" } }
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Connect Slack
 
-Player One's standard Slack connection uses Socket Mode and a workspace app created from Player One's generated manifest. Use the guided Slack connection on [Messaging](/admin/connections); do not ask the operator to paste tokens into chat or hand-build the app.
+Arc's standard Slack connection uses Socket Mode and a workspace app created from Arc's generated manifest. Use the guided Slack connection on [Messaging](/admin/connections); do not ask the operator to paste tokens into chat or hand-build the app.
 
 ## Link every Slack step
 
@@ -27,7 +27,7 @@ Use the actual App ID in operator-facing links. If it is unavailable, link [Your
 
 Slack may offer **AI agent**, **Starter app**, **From a manifest** and **Blank app**.
 
-Choose **From a manifest**. Player One supplies the complete JSON. The AI agent and Starter app templates create code Player One does not use; Blank app means recreating the manifest manually.
+Choose **From a manifest**. Arc supplies the complete JSON. The AI agent and Starter app templates create code Arc does not use; Blank app means recreating the manifest manually.
 
 1. Open [Create a Slack app](https://api.slack.com/apps?new_app=1), choose **From a manifest**, choose **JSON**, and paste the exact manifest below. At the bottom of the same modal, open **Workspace** and select the Slack workspace where the app will be created and installed. This is a workspace, not a channel or project, and Slack does not let you change it later. Check it carefully, then select **Next**.
 2. Review the configuration, select **Create and Install**, then complete Slack's workspace approval screen.
@@ -118,7 +118,7 @@ If the ready modal has been closed, use the regular App Settings routes. For `xa
 }
 ```
 
-The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for Slack API calls. The `xapp-` value is the app-level **Socket Mode token** with `connections:write`, used to open the WebSocket. The current manifest flow creates this app-level token automatically; generate one manually only when the automatic credential is missing or has the wrong scope. Both tokens must belong to the same Slack app and intended workspace. Player One does not use Agent View, the Slack AI-agent template, `assistant:write`, or a Slack CLI project.
+The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for Slack API calls. The `xapp-` value is the app-level **Socket Mode token** with `connections:write`, used to open the WebSocket. The current manifest flow creates this app-level token automatically; generate one manually only when the automatic credential is missing or has the wrong scope. Both tokens must belong to the same Slack app and intended workspace. Arc does not use Agent View, the Slack AI-agent template, `assistant:write`, or a Slack CLI project.
 
 ## Capture and save both tokens
 
@@ -129,15 +129,15 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
   "title": "Connect Slack",
   "components": [
     {"id": "root", "component": "FormFlow", "title": "Connect Slack",
-     "description": "Paste both values from the same Slack app. They go directly from your browser to Player One's encrypted vault and are never shown to the assistant.",
+     "description": "Paste both values from the same Slack app. They go directly from your browser to Arc's encrypted vault and are never shown to the assistant.",
      "children": ["bot_token", "app_token"], "submitLabel": "Save Slack tokens", "allowSkip": true, "action": {"event": {"name": "submit"}}},
     {"id": "bot_token", "component": "VaultField", "label": "Bot User OAuth Token (xoxb-)",
      "description": "From OAuth & Permissions after installing the app to the intended workspace. It starts with xoxb-.",
      "required": true, "disablePasswordManager": true, "value": {"path": "/__vault/bot_token"},
      "persist": {
        "name": "player-one-slack-default-bot-token",
-       "title": "Player One Slack bot token",
-       "description": "Workspace bot credential used by Player One's default Slack connection.",
+       "title": "Arc Slack bot token",
+       "description": "Workspace bot credential used by Arc's default Slack connection.",
        "kind": "api-key",
        "tags": ["player-one", "slack", "channel", "bot"],
        "aliases": ["Slack xoxb token", "Slack bot token"],
@@ -148,8 +148,8 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
      "required": true, "disablePasswordManager": true, "value": {"path": "/__vault/app_token"},
      "persist": {
        "name": "player-one-slack-default-app-token",
-       "title": "Player One Slack Socket Mode token",
-       "description": "App-level Socket Mode credential used by Player One's default Slack connection.",
+       "title": "Arc Slack Socket Mode token",
+       "description": "App-level Socket Mode credential used by Arc's default Slack connection.",
        "kind": "api-key",
        "tags": ["player-one", "slack", "channel", "socket-mode"],
        "aliases": ["Slack xapp token", "Slack app token"],
@@ -200,16 +200,16 @@ Open the app-specific **App Manifest** link, replace the existing manifest with 
 
 An app made from an older manifest has Interactivity off and lacks `chat:write.customize`; replacing the manifest and reinstalling fixes both (see the next section).
 
-Do this after Player One changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
+Do this after Arc changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
 
 ## Buttons and agent names
 
-Two things the operator sees in Slack depend on the app and on one Player One setting.
+Two things the operator sees in Slack depend on the app and on one Arc setting.
 
 **Buttons.** Operator questions with choices, command approvals (Once, Always, No) and agents' own buttons render as Slack buttons only when both are on:
 
-- In Player One, `channels.slack.capabilities.interactiveReplies: true`; for a named account, `channels.slack.accounts.<accountId>.capabilities.interactiveReplies`. Write it with `site_admin(action="update_config", section="channels", ...)`, preserving the complete `channels.slack` object. It hot-reloads the Slack channel. Off, buttons go out as plain text.
-- In the Slack app, **Interactivity & Shortcuts** turned on (the manifest's `settings.interactivity.is_enabled`). In Socket Mode no Request URL is needed: presses arrive over the socket. In HTTP mode the Request URL is the same as the Event Subscriptions URL. Off, the buttons show but a press never reaches Player One.
+- In Arc, `channels.slack.capabilities.interactiveReplies: true`; for a named account, `channels.slack.accounts.<accountId>.capabilities.interactiveReplies`. Write it with `site_admin(action="update_config", section="channels", ...)`, preserving the complete `channels.slack` object. It hot-reloads the Slack channel. Off, buttons go out as plain text.
+- In the Slack app, **Interactivity & Shortcuts** turned on (the manifest's `settings.interactivity.is_enabled`). In Socket Mode no Request URL is needed: presses arrive over the socket. In HTTP mode the Request URL is the same as the Event Subscriptions URL. Off, the buttons show but a press never reaches Arc.
 
 A press on an operator question or an approval answers only that one, and only from the operator's own direct message with the app (the `user_id` in their alert settings).
 
@@ -217,7 +217,7 @@ A press on an operator question or an approval answers only that one, and only f
 
 ## Access policy
 
-- Prefer Slack user and channel IDs. Player One can resolve names during setup, but durable allowlists should end with stable `U...` and `C...` IDs.
+- Prefer Slack user and channel IDs. Arc can resolve names during setup, but durable allowlists should end with stable `U...` and `C...` IDs.
 - Treat DM access as `dmPolicy` plus `allowFrom`. Do not use `groupPolicy` or the `channels` map to configure one-to-one DMs.
 - Keep workspace channels allowlisted and mention-gated by default. Add the app to each private channel it must read.
 - Group DMs are separate from workspace channels and one-to-one DMs. They are disabled by default and use `dm.groupEnabled` plus optional `dm.groupChannels`.
@@ -225,7 +225,7 @@ A press on an operator question or an approval answers only that one, and only f
 
 ## Decide which agent answers, and where its chats file
 
-Connecting the workspace only teaches Player One how to talk to Slack. Without a
+Connecting the workspace only teaches Arc how to talk to Slack. Without a
 binding, every inbound message goes to the **default agent**, so a workspace
 connected for one particular agent is answered by another.
 
@@ -243,15 +243,15 @@ Load `config-bindings` for the `match` shapes and the silent-failure modes;
 
 Saving Slack credentials or policy hot-reloads the Slack channel through the channel manager. It must not restart the whole runtime. Do not call `gateway restart` after a normal connect, reconnect or token change.
 
-Refresh Slack status, then ask the operator to send a normal inbound DM and verify that Player One replies after pairing or allowlist admission. No mention is needed. Test workspace channels separately with an `@mention` in an allowed channel. Do not count a Player One-initiated outbound DM as an inbound-policy test. Once connected, load the `slack` skill for message actions.
+Refresh Slack status, then ask the operator to send a normal inbound DM and verify that Arc replies after pairing or allowlist admission. No mention is needed. Test workspace channels separately with an `@mention` in an allowed channel. Do not count an Arc-initiated outbound DM as an inbound-policy test. Once connected, load the `slack` skill for message actions.
 
 ## Repair guide
 
 | Symptom | Repair |
 | --- | --- |
-| `missing_scope` | Open the app-specific **App Manifest** link, replace it with Player One's current JSON and save it. Use the app-specific **OAuth & Permissions** link to reinstall, then run Slack setup in Player One again so the stopped channel reconnects. Do not retry the same call in a loop. |
+| `missing_scope` | Open the app-specific **App Manifest** link, replace it with Arc's current JSON and save it. Use the app-specific **OAuth & Permissions** link to reinstall, then run Slack setup in Arc again so the stopped channel reconnects. Do not retry the same call in a loop. |
 | `not_in_channel` | Invite the Slack app to that channel. |
-| `invalid_auth`, `not_authed` or token mismatch | Use the app-specific **Basic Information** and **OAuth & Permissions** links to confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Player One. |
+| `invalid_auth`, `not_authed` or token mismatch | Use the app-specific **Basic Information** and **OAuth & Permissions** links to confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Arc. |
 | App token rejected | Use the app-specific **Basic Information** link to regenerate an app-level token with `connections:write`. |
 | New scopes do not work | Use the app-specific **OAuth & Permissions** link to reinstall the app; changing the manifest does not update an existing installation by itself. |
 | Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
@@ -263,6 +263,6 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 
 ## Advanced HTTP mode
 
-Player One's runtime also supports manual HTTP Events API mode with a bot token, signing secret, unique webhook path and public HTTPS endpoint. The guided setup does not configure it. Treat HTTP mode as deployment-dependent advanced setup, not an alternative step in the normal Socket Mode wizard.
+Arc's runtime also supports manual HTTP Events API mode with a bot token, signing secret, unique webhook path and public HTTPS endpoint. The guided setup does not configure it. Treat HTTP mode as deployment-dependent advanced setup, not an alternative step in the normal Socket Mode wizard.
 
-The generated manifest reserves `/player-one`, but Player One's dedicated Slack slash-command handler is off by default. Only promise that command after `channels.slack.slashCommand.enabled` has been deliberately enabled.
+The generated manifest reserves `/player-one`, but Arc's dedicated Slack slash-command handler is off by default. Only promise that command after `channels.slack.slashCommand.enabled` has been deliberately enabled.

@@ -58,7 +58,7 @@ This ensures only the user's number can DM the agent. Everyone else is ignored.
 
 ### Inbound DM approval mode (separate from QR linking)
 
-QR linking authorises this Player One instance as a linked WhatsApp device. `dmPolicy` separately controls which people may reach the agent after that device is online.
+QR linking authorises this Arc instance as a linked WhatsApp device. `dmPolicy` separately controls which people may reach the agent after that device is online.
 
 If the user explicitly wants owner-reviewed sender onboarding, set `dmPolicy: "pairing"`. An unknown sender's DM remains blocked and WhatsApp sends them a short approval code for the owner to approve.
 
@@ -182,7 +182,7 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 
 ## Decide which agent answers, and where its chats file
 
-Linking the device only teaches Player One how to talk to WhatsApp. Without a binding,
+Linking the device only teaches Arc how to talk to WhatsApp. Without a binding,
 every inbound message goes to the **default agent**, so a number connected for
 one particular agent is answered by another.
 

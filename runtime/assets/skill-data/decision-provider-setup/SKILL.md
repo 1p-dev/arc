@@ -1,6 +1,6 @@
 ---
 name: decision-provider-setup
-description: "Walking the customer through getting a decision model when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway, OpenRouter, Google's Gemini Decision 1 and any decisions endpoint on OpenAI's, TypeSafe's or Google's wire as the alternatives. Pinned into the chat the new-chat notice opens."
+description: "Walking the customer through getting a decision model when Arc has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway, OpenRouter, Google's Gemini Decision 1 and any decisions endpoint on OpenAI's, TypeSafe's or Google's wire as the alternatives. Pinned into the chat the new-chat notice opens."
 parent: judge-router
 tier: deferred
 metadata:
@@ -11,17 +11,17 @@ disable-model-invocation: true
 
 # Setting up a decision model
 
-The customer opened this chat from the notice on the new-chat page, which shows while Player One has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
+The customer opened this chat from the notice on the new-chat page, which shows while Arc has no decision model it can use. Your goal: they leave with one connected and answering, or with a clear next step they can take themselves.
 
 Say "decision model" to the customer. Older notes, the `decide` tool and some config keys still say "judgement model"; it is the same thing. Name a screen as it reads when you send them there (Admin > Decision Models).
 
 ## Why it matters
 
-A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Player One uses one wherever a step needs a quick decision rather than a conversation: the `decide` tool that automations and flows call on every email, row or poll; ranking agents' search results; and the browser picking the element an agent means, checking an action worked, and finding the passage that answers a question. Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped.
+A decision model answers narrow typed questions about a piece of text (which option fits, how urgent, is this true) with probabilities, in well under a second, and writes no prose. Arc uses one wherever a step needs a quick decision rather than a conversation: the `decide` tool that automations and flows call on every email, row or poll; ranking agents' search results; and the browser picking the element an agent means, checking an action worked, and finding the passage that answers a question. Without one, those steps go to a general chat model, which is many times slower and costlier, or are skipped.
 
 TypeSafe's published comparison for the same work, speed relative to Claude Sonnet 5: Jev 193.6× faster at $0.39, Claude Haiku 4.5 6.2× at $19.49, Claude Sonnet 5 1.0× at $117.38, Claude Opus 5 2.1× at $176.05. These are TypeSafe's figures; present them as theirs.
 
-## The providers Player One supports
+## The providers Arc supports
 
 Checked on 2026-11-08.
 
@@ -44,7 +44,7 @@ If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that si
 
 **Tell them early that this costs very little.** Decision models are very cheap, so they only need a small amount of credits: a few dollars at most, and on OpenAI the smallest top-up the billing page offers. TypeSafe is the most cost-effective and the fastest decision model as of November 2026, which is why it is the one to start with: $5 of credits there should cover a couple of thousand ranked searches at November 2026 prices, and far more of the small everyday decisions (OpenAI costs a little more, so $5 there goes about half as far). A few cents of credits covers a handful of searches. There is no reason to buy a large balance or a paid plan. Say it when you start, and again at the billing step.
 
-`judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Player One; load the one for their route before you connect.
+`judge-typesafe` and `judge-openai` hold the price, the limits and what leaves their Arc; load the one for their route before you connect.
 
 ## The guide
 
@@ -53,25 +53,25 @@ Write it in the customer's language. Links open in a new browser tab, which is f
 ```markdown
 # Set up a decision model
 
-A decision model makes Player One's quick decisions many times faster and cheaper than a chat model. This takes about five minutes. These models are very cheap, so you only need a small amount of credits: a few cents' worth covers thousands of decisions. Tick off each step in the chat as you go.
+A decision model makes Arc's quick decisions many times faster and cheaper than a chat model. This takes about five minutes. These models are very cheap, so you only need a small amount of credits: a few cents' worth covers thousands of decisions. Tick off each step in the chat as you go.
 
 ## TypeSafe (recommended)
 
 If TypeSafe asks you to add credits, a small amount is enough. TypeSafe is the most cost-effective and the fastest decision model as of November 2026, and $5 should cover a couple of thousand searches at November 2026 prices.
 
 - [ ] **Create your account.** Open [console.typesafe.ai](https://console.typesafe.ai) and choose **Continue with Google**, or type your email, choose **Continue** and enter the code TypeSafe emails you.
-- [ ] **Create an API key.** Open [API keys](https://console.typesafe.ai/keys) (TypeSafe's quickstart links it; if it does not load, find **API Keys** in the console menu), create a key, and name it "Player One".
+- [ ] **Create an API key.** Open [API keys](https://console.typesafe.ai/keys) (TypeSafe's quickstart links it; if it does not load, find **API Keys** in the console menu), create a key, and name it "Arc".
 - [ ] **Copy the key now.** It may not be shown again.
 - [ ] **Paste it into the box in the chat.** Not into a message: the box keeps it out of the conversation and stores it safely.
-- [ ] **Done.** Player One checks the key and tries a first decision.
+- [ ] **Done.** Arc checks the key and tries a first decision.
 
 ## OpenAI Decisions API
 
 - [ ] **Sign in.** Open [platform.openai.com](https://platform.openai.com) and sign in or create an account.
 - [ ] **Add billing.** Open [Billing](https://platform.openai.com/settings/organization/billing) and add a payment method and a small amount of credits. A few dollars is plenty: decisions cost a fraction of a cent each.
-- [ ] **Create an API key.** Open [API keys](https://platform.openai.com/api-keys), choose **Create new secret key**, name it "Player One" and copy it.
+- [ ] **Create an API key.** Open [API keys](https://platform.openai.com/api-keys), choose **Create new secret key**, name it "Arc" and copy it.
 - [ ] **Paste it into the box in the chat.**
-- [ ] **Done.** Player One tries a first decision.
+- [ ] **Done.** Arc tries a first decision.
 
 Questions as you go? Ask in the chat.
 ```

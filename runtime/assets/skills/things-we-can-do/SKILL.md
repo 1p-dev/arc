@@ -1,6 +1,6 @@
 ---
 name: things-we-can-do
-description: "A catalog of what Player One can do in operator terms (websites, videos, research, channels, agents, automations and more), with example phrasings and the `context_search` keywords that surface the live skills behind each capability. For when the operator asks what you can do or wants ideas, or you want better search keywords; the next step is usually a `context_search`."
+description: "A catalog of what Arc can do in operator terms (websites, videos, research, channels, agents, automations and more), with example phrasings and the `context_search` keywords that surface the live skills behind each capability. For when the operator asks what you can do or wants ideas, or you want better search keywords; the next step is usually a `context_search`."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
@@ -32,7 +32,7 @@ Four public addresses, no credential needed. When someone wants to read for them
 
 | For | Address |
 | --- | --- |
-| What Player One is, and something to show a colleague | **https://1p.dev** |
+| What Arc is, and something to show a colleague | **https://1p.dev** |
 | Submitting a help ticket themselves, when you have not filed it for them | **https://1p.dev/help** |
 | The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.1p.dev** |
 | The Sidekick download | **https://sidekick.1p.dev** |
@@ -187,7 +187,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *connect email, IMAP, SMTP*
 - **Connect WhatsApp** (QR-paired).
   Keywords: *whatsapp channel, QR pairing*
-- **Connect Slack** with Player One's generated app manifest and Socket Mode tokens.
+- **Connect Slack** with Arc's generated app manifest and Socket Mode tokens.
   Keywords: *connect Slack, Slack app, Socket Mode, Slack manifest*
 - **Send notifications across Telegram / Slack / Discord / Signal / iMessage / LINE / in-app.**
   Keywords: *operator notify, channel routing, async messaging*
@@ -216,7 +216,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Sidekick
 
-> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `sidekick-router`.
+> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Arc may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `sidekick-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *sidekick, screen capture, window list, observe only*
@@ -279,9 +279,9 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *troubleshooting checklist, refresh, reconnect*
 - **Run pending platform updates.**
   Keywords: *platform updates, version updates, release notes*
-- **Explain what Player One is and how it works.**
+- **Explain what Arc is and how it works.**
   Keywords: *player one platform, architecture, agentic harness*
-- **File a help ticket with Player One's support team for them** -- an unresolved Player One fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
+- **File a help ticket with Player One's support team for them** -- an unresolved Arc fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
   Keywords: *bug report, support ticket, feature request, report a fault*
 
 ---

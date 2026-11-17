@@ -33,6 +33,7 @@ describe("channel pairing skill guidance", () => {
     const slack = readSkill("runtime/assets/skills/slack-connect/SKILL.md");
 
     expect(nano).not.toContain("Never run Player One's own `1p` CLI");
+    expect(nano).not.toContain("Never run Arc's own `1p` CLI");
     expect(nano).not.toContain("give the operator a clearly labelled terminal command");
     expect(slack).toContain("The operator has no terminal access");
     expect(slack).toContain("the agent runs this fallback itself");

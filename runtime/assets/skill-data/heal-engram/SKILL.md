@@ -48,7 +48,7 @@ If policy withholds a repair tool, report the exact discrepancy to main or the o
 
 ## A Space outside every registered workspace
 
-`memory_workspace_not_registered` means no registered workspace contains the Space. The platform registers the Space's folder itself when the Space is intact and its folder is safe to register, and tells the operator, so a Space that still carries this fault is one it would not repair: its folder is missing or does not contain it, the folder also holds Player One's own state, or the Space's owner agent was deleted. The fault's reason says which, and its remediation names the folder. Registering a folder as a workspace and re-enabling Sleep are the operator's; for a deleted agent's Space, whether to keep it at all is theirs too.
+`memory_workspace_not_registered` means no registered workspace contains the Space. The platform registers the Space's folder itself when the Space is intact and its folder is safe to register, and tells the operator, so a Space that still carries this fault is one it would not repair: its folder is missing or does not contain it, the folder also holds Arc's own state, or the Space's owner agent was deleted. The fault's reason says which, and its remediation names the folder. Registering a folder as a workspace and re-enabling Sleep are the operator's; for a deleted agent's Space, whether to keep it at all is theirs too.
 
 ## Notes left in an old inbox folder
 

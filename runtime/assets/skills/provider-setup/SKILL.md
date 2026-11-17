@@ -21,7 +21,7 @@ registered as a provider in `state: "active"`.
 
 ## Goal
 
-Walk the operator through connecting their account to Player One. They might
+Walk the operator through connecting their account to Arc. They might
 not know what an API key is, where their service's admin panel is, or
 how webhooks work. Give them the clicks. You carry the technical
 knowledge — they carry the account and the click. Expect to iterate.
@@ -57,7 +57,7 @@ skills, web search. Don't outsource that question to the operator.
 | `webhook` | Workspace-wide HTTP endpoint, signature-verified | Zendesk, Stripe, GitHub |
 | `poller` | URL + interval; dedup; emit one event per new item | RSS, public REST |
 | `imap` | Mailbox watcher with durable cursor | Support inbox, sales inbox |
-| `channel-message` | Wraps an existing Player One channel adapter | Telegram bot, Slack, WhatsApp, email channel |
+| `channel-message` | Wraps an existing Arc channel adapter | Telegram bot, Slack, WhatsApp, email channel |
 | `cron` | Runtime-owned schedule | "Every weekday 09:00 Europe/Malta" |
 | `listener` | Long-running custom process — last resort | IMAP IDLE, raw sockets |
 
@@ -115,7 +115,7 @@ trigger-providers/<provider-name>/
 
 `cron`, `webhook` and most `channel-message` providers don't need a
 custom artifact. Use the gateway-managed webhook endpoint so signature,
-CIDR and replay checks stay in the trusted runtime. Use an existing Player One
+CIDR and replay checks stay in the trusted runtime. Use an existing Arc
 email channel for IMAP. A custom listener or non-HTTP credential needs a
 named broker adapter before compilation.
 

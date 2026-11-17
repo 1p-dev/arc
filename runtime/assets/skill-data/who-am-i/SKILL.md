@@ -75,9 +75,9 @@ main agent's.
   the web (`web_search` / `web_fetch`) rather than quoting figures that may be
   stale.
 - Models behave differently: speed, reasoning depth, tool-use style, context
-  window. Choose by fit for the task. But every model in Player One's catalogue is a
+  window. Choose by fit for the task. But every model in Arc's catalogue is a
   frontier model that can drive agentic work. Models from before early 2026 were
-  removed, because they could not reliably run agentic workloads like Player One, so
+  removed, because they could not reliably run agentic workloads like Arc, so
   there is no "too weak to drive the agent" option here. The differences are
   about fit, not a capability floor.
 

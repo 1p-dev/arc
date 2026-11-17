@@ -54,7 +54,7 @@ Tell them what they need to do on the provider's site (text below the table is w
 
 | Provider | What to say |
 |---|---|
-| Gmail | *"Gmail needs an **App Password**, not your normal password. Open https://myaccount.google.com/apppasswords, sign in, create a password called 'Player One', and have it ready to paste."* |
+| Gmail | *"Gmail needs an **App Password**, not your normal password. Open https://myaccount.google.com/apppasswords, sign in, create a password called 'Arc', and have it ready to paste."* |
 | Fastmail | *"Fastmail needs an app password. Create one at https://app.fastmail.com/settings/security/tokens with mail access."* |
 | iCloud | *"iCloud needs an app-specific password. Create one at https://account.apple.com under Sign-In & Security → App-Specific Passwords. (2FA must be on.)"* |
 | Outlook / Microsoft 365 | Personal Outlook.com: *"Outlook needs an app password. Turn on 2-step verification, then create one at https://account.microsoft.com/security."* A work or school mailbox (Microsoft 365) almost always refuses app passwords now: use the modern sign-in route in **Microsoft 365 with modern authentication** below instead of asking for one. |
@@ -71,11 +71,11 @@ ui_show({
   components: [
     { id: "root", component: "FormFlow", title: "Connect your inbox", description: "Three quick details, then your app password.",
       children: ["address", "displayName", "shortLabel"], submitLabel: "Continue", action: { event: { name: "submit" } } },
-    { id: "address", component: "TextField", label: "Your email address", description: "The inbox you want Player One to read and reply from.",
+    { id: "address", component: "TextField", label: "Your email address", description: "The inbox you want Arc to read and reply from.",
       placeholder: "you@example.com", required: true, variant: "shortText", value: { path: "/answers/address" } },
     { id: "displayName", component: "TextField", label: "Your name", description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
       placeholder: "Alex Morgan", variant: "shortText", value: { path: "/answers/displayName" } },
-    { id: "shortLabel", component: "TextField", label: "Short label for this inbox", description: "A lower-case slug Player One uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
+    { id: "shortLabel", component: "TextField", label: "Short label for this inbox", description: "A lower-case slug Arc uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
       placeholder: "gmail", required: true, variant: "shortText", value: { path: "/answers/shortLabel" } }
   ],
   data: { answers: { address: "", displayName: "", shortLabel: "" } },
@@ -90,7 +90,7 @@ ui_show({
   title: "App password",
   components: [
     { id: "root", component: "FormFlow", title: "App password",
-      description: "Paste the app password you generated above. Player One keeps it in its vault so it can reconnect after restarts.",
+      description: "Paste the app password you generated above. Arc keeps it in its vault so it can reconnect after restarts.",
       children: ["password"], submitLabel: "Save", action: { event: { name: "submit" } } },
     { id: "password", component: "VaultField", label: "App password", required: true, disablePasswordManager: true,
       persist: { name: "email-<shortLabel>", default: true }, value: { path: "/__vault/password" } }
@@ -102,7 +102,7 @@ ui_show({
 Notes for you (don't narrate):
 
 - The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address (`alex@example.com` → `gmail`) and don't ask twice.
-- `persist.name` is `email-<shortLabel>`. The encrypted item lives in the persistent vault and the trusted email integration resolves its native reference server-side after restarts. Say *"saving it where Player One can find it next time"* if you need to say anything at all.
+- `persist.name` is `email-<shortLabel>`. The encrypted item lives in the persistent vault and the trusted email integration resolves its native reference server-side after restarts. Say *"saving it where Arc can find it next time"* if you need to say anything at all.
 - For Custom IMAP/SMTP, after the secret card, ask host/port/secure with another `form` card with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
 
 ### Step 3: Write the config (silent)
@@ -166,7 +166,7 @@ Per-provider hosts/ports (don't quote these at the operator; they don't care):
 
 #### Microsoft 365 with modern authentication (agent-facing)
 
-A Microsoft 365 work or school mailbox signs in with OAuth2 (XOAUTH2), not a password. The signs: the operator's IT has turned off "basic authentication" or app passwords, or an Outlook inbox set up with an app password fails at connect with no server code. Say to the operator: *"Your Microsoft 365 mailbox needs a modern sign-in rather than an app password. Someone with admin access to your Microsoft 365 registers Player One as an app once (I'll give the exact steps), then you sign in and approve."*
+A Microsoft 365 work or school mailbox signs in with OAuth2 (XOAUTH2), not a password. The signs: the operator's IT has turned off "basic authentication" or app passwords, or an Outlook inbox set up with an app password fails at connect with no server code. Say to the operator: *"Your Microsoft 365 mailbox needs a modern sign-in rather than an app password. Someone with admin access to your Microsoft 365 registers Arc as an app once (I'll give the exact steps), then you sign in and approve."*
 
 The gateway owns the connection: it runs the Microsoft sign-in, keeps the refresh token in the vault, refreshes access tokens and signs in to IMAP and SMTP with them. You drive it through the `connections` tool, adapter `microsoft-365`, and the email account then names the connection instead of carrying a password.
 
@@ -187,7 +187,7 @@ If the connection later needs redoing (the account reports *sign-in refused: the
 
 #### Gmail with the Google connection (agent-facing)
 
-A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Player One full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. An app password stays a fine answer.
+A Gmail inbox can sign in through the Google Workspace connection instead of an app password, when the operator would rather not make one. It needs the connection's inbox option on, which gives Arc full access to that mailbox, sending and deleting included, so say so and let them choose. The option is refused on a connection made read only: it takes Gmail with read and write access. An app password stays a fine answer.
 
 1. Connect Google Workspace with Gmail selected and `options: { gmailMailbox: true }`; they can do it on the [Connections page](/admin/connections). A connection made without it has to be reconnected with it on.
 2. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
@@ -222,7 +222,7 @@ Worth saying plainly to the operator, since it sounds like a step backwards: *"I
 
 ## Send-only: connecting a sending service (agent-facing)
 
-Some operators want Player One to **send** mail but not receive it -- or want a sending service (Brevo, SendGrid, Mailgun, Postmark, Amazon SES) for deliverability instead of a personal mailbox. The email channel accepts a **send-only** account: an `outbound.smtp` block + a verified `from`, and **no `inbound`**. No mailbox is watched; mail goes out over the service's SMTP relay.
+Some operators want Arc to **send** mail but not receive it -- or want a sending service (Brevo, SendGrid, Mailgun, Postmark, Amazon SES) for deliverability instead of a personal mailbox. The email channel accepts a **send-only** account: an `outbound.smtp` block + a verified `from`, and **no `inbound`**. No mailbox is watched; mail goes out over the service's SMTP relay.
 
 To the operator: *"I can send through a sending service -- which one, and do you have the sending details (server, username, key) and a from-address?"* Brand names are fine; don't say "SMTP relay".
 

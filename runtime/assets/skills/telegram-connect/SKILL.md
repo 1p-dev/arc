@@ -9,7 +9,7 @@ metadata:
 
 # Connecting a Telegram bot
 
-Two halves, and both are needed. Connecting the **account** teaches Player One how to
+Two halves, and both are needed. Connecting the **account** teaches Arc how to
 talk to a bot; the **binding** decides which agent answers on it. An account
 with no binding falls through to the default agent, which for a customer-facing
 bot means the wrong agent greets your users.
@@ -146,14 +146,14 @@ error anywhere.
 ## The bot's public identity lives at BotFather
 
 The display name, About text and picture Telegram users see are Telegram's, not
-Player One's -- setting the agent's name or avatar here changes nothing on Telegram.
+Arc's -- setting the agent's name or avatar here changes nothing on Telegram.
 Point the operator at BotFather to set them, and raise it at connect time: a new
 bot has no picture, and that is the first thing a customer sees.
 
 ## Telegram-side settings the operator must do
 
 Some behaviour is not ours to configure -- it lives in BotFather and in the
-group itself, and no amount of Player One config substitutes:
+group itself, and no amount of Arc config substitutes:
 
 - **Privacy Mode is ON by default**, so a bot in a group only sees messages that
   mention it. If it must see everything (`requireMention: false` to be

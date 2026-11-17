@@ -1,7 +1,7 @@
 ---
 name: web-ui-pages
 tags: [ui, pages, routes, links, deep-link, navigate, webchat, memories, jobs, workspaces, directory, jump]
-description: "Directory of the Player One web UI: each page's root-relative route, what the user does there, and the deep-link patterns for jobs, workspaces, chats and search scopes, including the Admin settings pages. Load when you want to send the user a link to a specific page, job, chat or setting; what the assistant covers on a page is `ui-assistant-sitemap`."
+description: "Directory of the Arc web UI: each page's root-relative route, what the user does there, and the deep-link patterns for jobs, workspaces, chats and search scopes, including the Admin settings pages. Load when you want to send the user a link to a specific page, job, chat or setting; what the assistant covers on a page is `ui-assistant-sitemap`."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
@@ -9,7 +9,7 @@ metadata:
 
 # UI page directory
 
-This is the hand-maintained map of every page in the Player One web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
+This is the hand-maintained map of every page in the Arc web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
 
 Routes are **root-relative** and **must start with a leading `/`**. The webchat already lives on the same origin as the rest of the UI, so a plain markdown link to a root-relative path opens the page in-place:
 
@@ -124,7 +124,7 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/alerts` | Alerts | Alert rules. Each tab is a route: `/admin/alerts/channels` and `/admin/alerts/history` (`/admin/alerts` is Routing). |
 | `/manage/contacts` | Contacts | The address book, with the operator's own card pinned above the lists (their name, picture, timezone and notes for agents). |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
-| `/admin/endpoints` | LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints for calling every Player One model from external apps, each with its base URL and quickstarts. The keys apps authenticate with are on `/admin/api-keys`. |
+| `/admin/endpoints` | LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints for calling every Arc model from external apps, each with its base URL and quickstarts. The keys apps authenticate with are on `/admin/api-keys`. |
 | `/admin/connections` | Connections (under **Communications** in the Admin menu) | The accounts and apps agents can reach (Google, Microsoft, Dropbox, OneDrive, Box, and every messaging and email app), each with what it gives, who is signed in and its terms. Connect, reconnect and disconnect, drawn from the `connections` catalogue; its messaging apps section holds every messaging and email app with live status, set up, repair, test, inbound routing, who may message a bot, and disconnect |
 | `/admin/phone-lines` | Phone lines | The telephone lines agents answer and call from, under Communications: each line's provider, numbers, where callers' words go, the model and webhook URLs with copy buttons, Test, Edit and Remove; below, the recent calls newest first with how each ended, Open chat and Hang up on a live one. Registering a line is the assistant's job (the `phone-lines` skill). |
 | `/admin/agent-sharing` | Sharing (first under **Communications**) | Everything this installation shares: it opens with the list of what is shared right now (a read-only copy, files, a chat invite or a public link per row, with Open, Copy link and Stop sharing), then join requests, shares joined, and agents paired with other installations. Each tab is a route: `/admin/agent-sharing/requests`, `/admin/agent-sharing/shared-with-you`, `/admin/agent-sharing/pairing`, `/admin/agent-sharing/people` (`/admin/agent-sharing` is Shared by you). |
@@ -140,9 +140,9 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, a storage breakdown per mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
-| `/admin/resources#disk` | Resources: Storage | Watched mounts, free space, pressure, and a segmented bar per mount showing what is filling it, including a System share for everything outside Player One's own folders. |
-| `/admin/resources#browser-processes` | Resources: Browser | Player One-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
-| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current memory, plus Player One's own runtime split. This ranking is not a safe process-memory total. |
+| `/admin/resources#disk` | Resources: Storage | Watched mounts, free space, pressure, and a segmented bar per mount showing what is filling it, including a System share for everything outside Arc's own folders. |
+| `/admin/resources#browser-processes` | Resources: Browser | Arc-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
+| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current memory, plus Arc's own runtime split. This ranking is not a safe process-memory total. |
 | `/admin/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/admin/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/admin/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
