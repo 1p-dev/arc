@@ -8,13 +8,20 @@ import {
 } from "./material-dirs.js";
 
 const HELPER_SOURCE = fileURLToPath(new URL("../../../services/vault/internal/app/helper_data.go", import.meta.url));
+// Where the helper makes the directory, and takes its lock.
+const HELPER_DIRECTORY_SOURCE = fileURLToPath(
+  new URL("../../../services/vault/internal/app/material_lock.go", import.meta.url),
+);
 
 describe("the key-file directory name", () => {
   it("is the one the Go helper makes", () => {
     // The helper cannot import this, so the two are pinned to each other: a rename on either side fails here.
-    const source = fs.readFileSync(HELPER_SOURCE, "utf8");
-    expect(source).toContain(`vaultMaterialsDirectoryPrefix = "${VAULT_MATERIALS_DIRECTORY_PREFIX}"`);
-    expect(source).toContain('vaultMaterialsDirectoryPrefix+strconv.Itoa(os.Getpid())+"-"');
+    expect(fs.readFileSync(HELPER_SOURCE, "utf8")).toContain(
+      `vaultMaterialsDirectoryPrefix = "${VAULT_MATERIALS_DIRECTORY_PREFIX}"`,
+    );
+    expect(fs.readFileSync(HELPER_DIRECTORY_SOURCE, "utf8")).toContain(
+      'vaultMaterialsDirectoryPrefix+strconv.Itoa(os.Getpid())+"-"',
+    );
   });
 
   it("carries the launcher's pid, or nothing for a helper from before it did", () => {

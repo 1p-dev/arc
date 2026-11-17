@@ -24,7 +24,7 @@ const DAY_MS = 24 * 60 * 60_000;
 let scratch: string;
 let root: string;
 let emptyProc: string;
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => void | Promise<void>> = [];
 
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "vault-material-lock-"));
@@ -50,10 +50,12 @@ function fakeProcess(pid: number, environment: string): void {
   fs.symlinkSync("/", path.join(base, "root"));
 }
 
-afterEach(() => {
+afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+    await cleanup();
   }
+  // A finished child's handle is closed on the next turn of the loop.
+  await new Promise((resolve) => setImmediate(resolve));
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -88,7 +90,14 @@ async function holdLock(directory: string): Promise<{ launcher: ChildProcess; co
     ["-c", 'exec 9<"$1" && flock -n 9 || exit 3; sleep 120 & echo $!; wait', "sh", directory],
     { stdio: ["ignore", "pipe", "ignore"] },
   );
-  cleanups.push(() => launcher.kill("SIGKILL"));
+  cleanups.push(async () => {
+    // Leave no descriptor of ours open for the next test file in this process to count.
+    if (launcher.exitCode === null && launcher.signalCode === null) {
+      launcher.kill("SIGKILL");
+      await new Promise((resolve) => launcher.once("exit", resolve));
+    }
+    launcher.stdout?.destroy();
+  });
   const command = await new Promise<number>((resolve, reject) => {
     let output = "";
     launcher.stdout?.on("data", (chunk) => {
