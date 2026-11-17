@@ -227,7 +227,7 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
     return {
       ok: false,
       error: "worker_pack_not_sandboxable",
-      message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the sandboxed-agent skill.`,
+      message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the agent-sandboxed skill.`,
     };
   }
   if (packSandboxTag === true) {

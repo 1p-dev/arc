@@ -45,6 +45,42 @@ describe("RENAMED_SKILLS", () => {
   });
 });
 
+// A skill that names a retired skill works only while the alias does: the arc names expire once 4.0.37 has
+// shipped, and on 2026-11-17 `arc-coding` still named `arc-hand-down`, `arc-repository` and `arc-stopping`.
+describe("every shipped skill", () => {
+  const skillFiles = (dir: string): string[] =>
+    fs.existsSync(dir)
+      ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+          const full = path.join(dir, entry.name);
+          return entry.isDirectory() ? skillFiles(full) : entry.name === "SKILL.md" ? [full] : [];
+        })
+      : [];
+
+  it("names another skill by the name it ships under now", () => {
+    const files = ["skills", "skill-data", "skills-agent", "templates"].flatMap((dir) =>
+      skillFiles(path.join(bundle, dir)),
+    );
+    expect(files.length).toBeGreaterThan(100);
+    const offenders: string[] = [];
+    for (const file of files) {
+      const lines = fs.readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        // A `# dev` frontmatter comment is not loaded, and may say what a skill was called.
+        if (line.trimStart().startsWith("# dev")) {
+          return;
+        }
+        for (const match of line.matchAll(/`([a-z0-9][a-z0-9-]*)`/g)) {
+          const name = match[1];
+          if (name && Object.hasOwn(RENAMED_SKILLS, name)) {
+            offenders.push(`${path.relative(bundle, file)}:${index + 1} names ${name} (now ${RENAMED_SKILLS[name]})`);
+          }
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 // The readers an installation that has run the boot migration still has: a load, a pin and the prompt.
 describe("the name a skill ships under now", () => {
   it("is the product's rename, then the skill's own, and any other name as it is", () => {

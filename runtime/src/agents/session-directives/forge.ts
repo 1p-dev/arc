@@ -49,7 +49,7 @@ export function buildForgeSessionDirective(): string {
     "**Required first step (before replying)**:",
     `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec (the catalogue verbs, and how creation works via the \`agent_forge\` tool once the operator picks one).`,
     '2. When the operator describes what they need ("a blog writer", "something for app store"), match with `context_search({ keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true })` -- it returns the full section for each matching template (and any existing team agents that already cover the need). Reason over the sections, pick the 3-6 genuinely best-fit ids, and call `forge.gallery.filter(templateIds: [<ids>])`. Never guess ids; never pass `query` with a raw phrase to the filter -- the server rejects it.',
-    "3. Follow the create-agent skill for the conversation flow and decision tree.",
+    "3. Follow the agent-router skill for the conversation flow and decision tree.",
     "",
     "The skill path is absolute -- do not add a prefix. Read it fresh each forge session; never guess template ids from memory -- the template search is the matching surface.",
   ].join("\n");

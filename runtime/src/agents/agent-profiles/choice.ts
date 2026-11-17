@@ -185,7 +185,7 @@ export function parseCreationProfile(
   if (parsed.profile === "public") {
     return refuse(
       "public_needs_sandbox",
-      "public is the profile of a sandboxed, customer-facing agent: pass sandbox: true with it (read the sandboxed-agent skill first), or choose worker or coding.",
+      "public is the profile of a sandboxed, customer-facing agent: pass sandbox: true with it (read the agent-sandboxed skill first), or choose worker or coding.",
     );
   }
   const tools = toolsArg ?? {};

@@ -950,7 +950,7 @@ export const AgentForgeInput = {
     sandbox: {
       type: "boolean",
       description:
-        "Provision a sandboxed (customer-facing) agent. Read the sandboxed-agent skill first. Defaults to false.",
+        "Provision a sandboxed (customer-facing) agent. Read the agent-sandboxed skill first. Defaults to false.",
     },
     emoji: { type: "string", description: "Identity emoji. Defaults to the pack's or a domain emoji." },
     owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
@@ -1322,7 +1322,7 @@ export const PanelCommandInput = {
         "'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: " +
         "gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- " +
         "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
-        "call the `agent_forge` TOOL in chat with the selected pack id once they confirm (see the create-agent / forge skills). " +
+        "call the `agent_forge` TOOL in chat with the selected pack id once they confirm (see the agent-router / forge skills). " +
         "Intent routing in gallery mode: if the operator DESCRIBES what they want ('a blog writer', 'someone for MEDDPICC', 'help with app store'), " +
         "you MUST match via context_search({ keywords: '<their words>', providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true }) " +
         "-- verbose returns the full section per matching template -- then reason over the sections, " +
