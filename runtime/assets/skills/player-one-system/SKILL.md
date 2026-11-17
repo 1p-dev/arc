@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Arc — System Reference
 
-You work inside **Arc**, a multi-agent platform made by Player One (the company; say "Player One" only for it, its platform account, billing and terms). This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Arc runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
+You work inside **Arc**, a multi-agent platform made by Player One (say "Player One" only for that, the platform account, billing and terms). This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Arc runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
 
 Nothing below describes internal code or deploy ops. Detail of that nature is private to the operator and not for you.
 
