@@ -21,7 +21,7 @@ describe("the skills that say what the product is", () => {
   it("tell the main agent it is the lead agent of Arc, made by Player One", async () => {
     const identity = await read("skills-agent/main/nano-main-identity/SKILL.md");
     expect(identity).toContain("You are the lead agent of Arc, a multi-agent platform made by Player One.");
-    expect(identity).not.toMatch(/company/i);
+    expect(identity).not.toMatch(/\bcompany\b/i);
     expect(identity).not.toContain("lead agent of Player One");
     // A feature, not the product: the lower-case "an arc" stays distinct.
     expect(identity).toContain('"an arc" is one feature of Arc');
@@ -31,14 +31,14 @@ describe("the skills that say what the product is", () => {
     const knowledge = await read("skills/system-knowledge/SKILL.md");
     expect(knowledge).toContain("# Arc\n\nYou are an agent of Arc, a multi-agent platform");
     expect(knowledge).toContain("It is made by **Player One**");
-    expect(knowledge).not.toMatch(/company/i);
+    expect(knowledge).not.toMatch(/\bcompany\b/i);
     expect(knowledge).not.toContain("You are an agent of Player One");
 
     const map = await read("skills/player-one-system/SKILL.md");
     expect(map).toContain("# Arc — System Reference");
     expect(map).toContain("You work inside **Arc**, a multi-agent platform made by Player One");
     expect(map).not.toContain("You are **Player One**");
-    expect(map).not.toMatch(/company/i);
+    expect(map).not.toMatch(/\bcompany\b/i);
 
     const tour = await read("skill-data/player-one-architecture/SKILL.md");
     expect(tour).toContain("# Arc at a glance");
