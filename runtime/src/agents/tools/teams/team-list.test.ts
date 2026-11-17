@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionIndexOnStart } from "../../../chat-catalog/session-index.js";
+import {
+  CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
+  CHAT_HISTORY_TEXT_MAX_CHARS,
+  sanitizeChatHistoryMessages,
+} from "../../../gateway/chat-history-policy.js";
 import type { PanelNotices } from "../../../panels/notices.js";
 import { createPanelsService, type PanelsService } from "../../../panels/service.js";
 import { DEFAULT_PROJECT_ID, createProject, linkEntity, setSessionProjectId } from "../../../projects/store.js";
+import { TEAM_LIMITS } from "../../../teams/types.js";
 import { createTeam } from "../../../teams/write.js";
 import { ToolInputError } from "../common.js";
 import { TOOL_REFUSAL_RESULT_FIELD } from "../tool-refusal.js";
@@ -15,12 +21,15 @@ let opsId = "";
 let legalId = "";
 let supportId = "";
 
+/** Ordinary agents enough to fill a team to its limit. */
+const CREW = Array.from({ length: TEAM_LIMITS.members }, (_, index) => `crew-${String(index).padStart(2, "0")}`);
+
 /**
  * Sales holds Legal (lead manages, scout works in it, nova is not in Sales)
  * and Ops holds Support (pip alone). Every chat starts in Sales.
  */
 beforeEach(async () => {
-  fixture = await setUpTeamTools();
+  fixture = await setUpTeamTools(CREW);
   salesId = createProject({ name: "Sales" }).id;
   opsId = createProject({ name: "Ops" }).id;
   // main is in every project from its creation; it cannot be linked by hand.
@@ -213,6 +222,47 @@ describe("team_list shows a team to the person", () => {
     const payload = await show({ team_id: legalId, show: "chat" });
     expect(payload).toMatchObject({ team: { id: legalId, name: "Legal" }, shown: "chat" });
     expect(panels.get(chatOf("scout")).state.tabs).toEqual([]);
+  });
+
+  it("chat: a full team at every limit leads with shown and its id, and reaches a reload whole", async () => {
+    const memberNote = "m".repeat(TEAM_LIMITS.description);
+    const made = await createTeam({
+      name: "n".repeat(TEAM_LIMITS.name),
+      summary: "s".repeat(TEAM_LIMITS.summary),
+      description: "d".repeat(TEAM_LIMITS.description),
+      projectIds: [salesId],
+      members: CREW.map((agentId) => ({
+        agentId,
+        role: "r".repeat(TEAM_LIMITS.role),
+        title: "t".repeat(TEAM_LIMITS.title),
+        summary: "s".repeat(TEAM_LIMITS.summary),
+        description: memberNote,
+      })),
+    });
+    if (!made.ok) {
+      throw new Error(`the full team was refused: ${made.message}`);
+    }
+    const tool = createTeamListTool({ agentId: "scout", sessionKey: chatOf("scout") }, () => panels);
+    const result = await tool.execute("call-1", { team_id: made.team.id, show: "chat" });
+    const [block] = result.content;
+    const text = block?.type === "text" ? block.text : "";
+    // Any cut that keeps the head keeps what the chat reads to draw the team.
+    expect(text.slice(0, 96)).toMatch(new RegExp(`^\\{\\s*"shown": "chat",\\s*"team": \\{\\s*"id": "${made.team.id}"`));
+    // The chat reads no member's description, so none is sent, and the 50 members fit the history whole.
+    const payload = payloadOf(result) as { team: { members: Array<Record<string, unknown>> } };
+    expect(payload.team.members).toHaveLength(TEAM_LIMITS.members);
+    expect(text).not.toContain(memberNote.slice(0, 100));
+    const row = { role: "toolResult", toolCallId: "call-1", toolName: "team_list", content: result.content, details: result.details };
+    expect(Buffer.byteLength(JSON.stringify(row))).toBeLessThan(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES);
+    expect(text.length).toBeLessThan(CHAT_HISTORY_TEXT_MAX_CHARS);
+    const [reloaded] = sanitizeChatHistoryMessages([row]) as Array<{ content: Array<{ text: string }> }>;
+    expect(reloaded?.content[0]?.text).toBe(text);
+  });
+
+  it("tab: leads with shown and the tab, then the team, and keeps the members' descriptions", async () => {
+    const payload = await show({ team_id: legalId, show: "tab" });
+    expect(Object.keys(payload)).toEqual(["shown", "tabId", "team", "note"]);
+    expect(JSON.stringify(payload.team)).toContain("Give it every contract over ten pages.");
   });
 
   it("tab: opens a live team tab named for the team, and a second call brings the same tab forward", async () => {

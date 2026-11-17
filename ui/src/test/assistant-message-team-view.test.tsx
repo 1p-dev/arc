@@ -54,6 +54,10 @@ vi.mock("@/components/assistant-ui/thread/smart-text", () => ({ SmartText: ({ te
 
 const TEAM = { id: "11111111-2222-4333-8444-555555555555", name: "Research", members: [] };
 const shown = (extra: Record<string, unknown> = {}) => JSON.stringify({ team: TEAM, shown: "chat", note: "The person sees the team under this call.", ...extra });
+// A result history cut short: the runtime's own layout (`shown`, then the team with its id first, pretty-printed), cut
+// as `chat-history-policy.ts` cuts a text past 100,000 characters, mid-member.
+const cut = (answer: Record<string, unknown>) => `${JSON.stringify(answer, null, 2).slice(0, 160)}\n...(truncated)...`;
+const FULL_TEAM = { ...TEAM, members: Array.from({ length: 50 }, (_, index) => ({ agentId: `crew-${index}`, role: "worker", description: "m".repeat(400) })) };
 const teamList = (id: string, result: unknown, extra: Record<string, unknown> = {}) => ({
   type: "tool-call",
   toolCallId: id,
@@ -102,6 +106,15 @@ describe("a team_list call that showed a team in the chat", () => {
     expect(readShownTeamId(JSON.parse(shown()))).toBe(TEAM.id);
   });
 
+  it("still draws the team from a result history cut short, by the shown and team id it opens with", () => {
+    const result = cut({ shown: "chat", team: FULL_TEAM, note: "The person sees the team under this call." });
+    expect(() => JSON.parse(result)).toThrow();
+    expect(readShownTeamId(result)).toBe(TEAM.id);
+    expect(readShownTeamId([{ type: "text", text: result }])).toBe(TEAM.id);
+    renderParts([teamList("call-cut", result)], "reply-cut");
+    expect(captured.teams).toEqual([TEAM.id]);
+  });
+
   it("draws one view for each call that showed a team", () => {
     renderParts([teamList("call-a", shown()), teamList("call-b", shown({ team: { ...TEAM, id: "other" } }), { messageStart: true })], "reply-two");
     expect(captured.teams).toEqual([TEAM.id, "other"]);
@@ -118,6 +131,8 @@ describe("every other team_list call draws as it did", () => {
     ["a refusal", JSON.stringify({ error: "team_not_in_project", message: "Team is not in this chat's project." })],
     ["a result that names a team but no id", JSON.stringify({ team: { name: "Research" }, shown: "chat" })],
     ["a result that is not JSON", "The team is on screen."],
+    ["a cut result for a team shown in a tab", cut({ shown: "tab", tabId: "tab-1", team: FULL_TEAM })],
+    ["a cut result that does not open with shown", cut({ team: FULL_TEAM, shown: "chat" })],
   ])("draws no view for %s", (_name, result) => {
     renderParts([{ type: "text", text: "Looking." }, teamList("call-x", result)], "reply-other");
     expect(captured.teams).toHaveLength(0);

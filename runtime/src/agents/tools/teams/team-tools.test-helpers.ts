@@ -18,15 +18,15 @@ import { invalidateAgentLocalResourcePrincipalCache } from "../../policy/local-r
  * A real 1p.db and a real registration for the team tools, read the live way
  * (`liveTeamAgentFacts`): main, four ordinary agents, a sandboxed `kiosk`,
  * and `helpdesk`, which is customer-facing by its chosen `public` profile
- * without a jail. `ghost` is registered nowhere. Every `teams.changed` is
- * collected in `announced`.
+ * without a jail, plus any `extraAgentIds` as ordinary agents. `ghost` is
+ * registered nowhere. Every `teams.changed` is collected in `announced`.
  */
 export type TeamToolsFixture = {
   announced: string[][];
   teardown: () => void;
 };
 
-export async function setUpTeamTools(): Promise<TeamToolsFixture> {
+export async function setUpTeamTools(extraAgentIds: readonly string[] = []): Promise<TeamToolsFixture> {
   const directory = mkdtempSync(join(tmpdir(), "player-one-team-tools-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setSystemAgentIds([]);
@@ -39,6 +39,7 @@ export async function setUpTeamTools(): Promise<TeamToolsFixture> {
     { id: "pip" },
     { id: "kiosk", sandbox: { mode: "all" } },
     { id: "helpdesk" },
+    ...extraAgentIds.map((id) => ({ id })),
   ]);
   invalidateAgentProfileFactsCache();
   await recordChosenAgentProfile({ agentId: "helpdesk", profile: "public" });

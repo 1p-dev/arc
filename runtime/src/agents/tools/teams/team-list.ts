@@ -24,6 +24,14 @@
  * built grows in front of the person. A turn on a channel draws nothing, and
  * the result says to put the team in words. Showing reads the team by the
  * same rule as reading it.
+ *
+ * A shown team's answer leads with `shown` and then the team, its id first,
+ * so a cut that keeps the head (history's 100,000 characters, a live result's
+ * cut) keeps what the chat reads to draw it after a reload. The chat draws the
+ * team live from `teams.get` and reads nothing else from the answer, so a
+ * `chat` answer leaves out the members' descriptions (up to 4,000 characters
+ * each, 50 members): that keeps a full team far under both cuts and the
+ * history's 128 KiB row cap, past which the whole row is dropped.
  */
 
 import { getPanelsService, type PanelsService } from "../../../panels/service.js";
@@ -35,7 +43,7 @@ import { jsonResult, ToolInputError } from "../common.js";
 import { toolRefusalResult } from "../registry/tool-result.js";
 import { resolveTeamCaller, type TeamToolContext } from "./caller.js";
 import { sandboxedTeamRefusal, teamStoreRefusal, unknownTeamCallerFault } from "./refusals.js";
-import { createTeamViewer } from "./view.js";
+import { createTeamViewer, type TeamView } from "./view.js";
 
 export const TEAM_LIST_TOOL_NAME = "team_list";
 
@@ -92,18 +100,29 @@ function readParams(raw: Record<string, unknown>): TeamListParams {
   return { ...(teamId !== undefined ? { teamId: teamId.trim() } : {}), mine, ...(show ? { show } : {}) };
 }
 
+/** Where a team was shown: `shown` and the tab lead the answer, and the note follows the team. */
+type ShowAnswer = { shown?: TeamShow; tabId?: string; note: string };
+
+/** The team as a `chat` answer gives it: without the members' descriptions, which the chat does not read. */
+function withoutMemberDescriptions(team: TeamView): TeamView {
+  return { ...team, members: team.members.map(({ description: _description, ...member }) => member) };
+}
+
 /** What `show` adds to the answer: where the team is shown, its tab, or why it is not. */
 async function showTeam(
   team: Team,
   show: TeamShow,
   ctx: TeamToolContext,
   panels: () => PanelsService,
-): Promise<Record<string, unknown>> {
+): Promise<ShowAnswer> {
   if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
     return { note: "This channel cannot draw a team. Put the team in words in your reply." };
   }
   if (show === "chat") {
-    return { shown: "chat", note: "The person sees the team under this call, kept up to date as it changes." };
+    return {
+      shown: "chat",
+      note: "The person sees the team under this call, kept up to date as it changes. Members' descriptions are left out here: team_list with team_id alone reads them.",
+    };
   }
   const sessionKey = ctx.sessionKey ?? "";
   if (!sessionKey) {
@@ -150,8 +169,12 @@ export function createTeamListTool(ctx: TeamToolContext, panels: () => PanelsSer
             `Team ${params.teamId} is not in this chat's project, and you are not one of its members. Call team_list without team_id for this project's teams, or with mine: true for yours.`,
           );
         }
-        const shown = params.show ? await showTeam(read.team, params.show, ctx, panels) : {};
-        return jsonResult({ team: view.team(read.team), ...shown });
+        if (!params.show) {
+          return jsonResult({ team: view.team(read.team) });
+        }
+        const { note, ...where } = await showTeam(read.team, params.show, ctx, panels);
+        const team = view.team(read.team);
+        return jsonResult({ ...where, team: where.shown === "chat" ? withoutMemberDescriptions(team) : team, note });
       }
       if (params.mine) {
         if (!caller.agentKey) {
