@@ -11,6 +11,7 @@ import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
 } from "player-one/plugin-sdk/provider-stream";
+import { readOpenAIAccountLimit } from "./account-limit.js";
 import { buildOpenAIResponsesForward } from "./responses-forward.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
 
@@ -74,6 +75,8 @@ export function buildOpenAIProvider(): ProviderPlugin {
     },
     wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(createOpenAIDefaultTransportWrapper(ctx.streamFn)),
     responsesForward: buildOpenAIResponsesForward(),
+    // A spent plan window, read for the endpoint that forwards OpenAI's own wire (`account-limit.ts`).
+    readAccountLimit: (ctx) => readOpenAIAccountLimit(ctx),
     buildMissingAuthMessage: (ctx) => {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;

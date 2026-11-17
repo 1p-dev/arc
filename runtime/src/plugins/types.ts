@@ -585,6 +585,13 @@ export type ProviderResponsesForward = {
    * Absent, an error is relayed as the upstream wrote it: a provider whose errors quote such things must give one.
    */
   redactRefusalText?: (text: string) => string;
+  /**
+   * The body of the endpoint's own answer when a coding harness's pool has no account to serve until one resets (a
+   * 429 whose `Retry-After` the gateway sets), in the words this provider's upstream uses for a spent usage window, so
+   * a client that reads them ends its turn and says when to come back instead of retrying into the wait. `until` is
+   * when the first account returns (ms). Absent: `{ error: { message, type: "rate_limit_error" } }`.
+   */
+  limitAnswer?: (ctx: { message: string; until: number }) => Record<string, unknown>;
 };
 
 /**

@@ -1,18 +1,24 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
+import type { HarnessPool } from "./harness-pool/pool.js";
+import { attemptAccounts, type AttemptOutcome } from "./protocol-proxy-account-attempts.js";
+import { createAccountWalk, type AccountWalk } from "./protocol-proxy-account-walk.js";
+import { carriesNonApiKeyCredential } from "./protocol-proxy-carried-credentials.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { relayRefusal, sendLimit } from "./protocol-proxy-responses-answers.js";
+import { sendResponsesAttempt, type ResponsesServed } from "./protocol-proxy-responses-attempt.js";
 import {
   isRelayedResponseHeader,
-  refusalForCaller,
   ResponsesReplyScanner,
   scopedResponsesSession,
   upstreamResponsesBody,
-  upstreamResponsesHeaders,
 } from "./protocol-proxy-responses-wire.js";
 import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
+  isObject,
   recordProxyCall,
   STREAM_IDLE_TIMEOUT_MS,
   STREAM_TOTAL_TIMEOUT_MS,
@@ -24,9 +30,6 @@ import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-w
 import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
-
-/** The most of an upstream refusal that is read to clean it: a refusal is a small JSON document. */
-const MAX_REFUSAL_BYTES = 64 * 1024;
 
 /**
  * The OpenAI Responses route for a provider whose upstream speaks that wire
@@ -48,11 +51,23 @@ const MAX_REFUSAL_BYTES = 64 * 1024;
  * or refusal wording reads it unchanged (`refusalForCaller` is the two things
  * it never sends on).
  *
- * One account serves a call, picked by the runtime's own order before this
- * runs and kept for the session while it is healthy (the account pin), and a
- * call is never moved to another account or another model: the same rule as on
- * the translating route.
+ * Which account serves is the shared walk's (`protocol-proxy-account-walk.ts`,
+ * driven by `protocol-proxy-account-attempts.ts`), as on the strict Anthropic
+ * route: the runtime's own order, an account refused for something another
+ * account may not share is passed for the next, and a limit rests the account.
+ * A session keeps its account while that account is healthy, since its
+ * reasoning items are that account's: a harness's key through its pool's sticky
+ * account (`harness-pool/sticky.ts`), any other key through the session pin
+ * (`protocol-proxy-session-pin.ts`), which chose the account its model resolved
+ * to. A later turn, which sends that reasoning back, rides a passing limit out on
+ * its account rather than move to one that cannot read it; a limit that rests
+ * the account still moves it. A call is never moved to another model. When the
+ * pool has no account to serve until one returns, the caller gets a 429 with
+ * `Retry-After`, in the provider's words for a spent window when it has some
+ * (`limitAnswer`) and in OpenAI's error shape when not, never a 502.
  *
+ * A refusal is classified before anything is relayed: an error reply, and a
+ * stream that fails before its first output (`protocol-proxy-responses-lead.ts`).
  * What goes wrong before the reply starts (the network, the sign-in) is thrown
  * to the handler, which answers 502 and records the call. After it starts, a
  * broken reply is the upstream's to have broken: the connection is dropped,
@@ -67,6 +82,9 @@ export async function forwardResponsesToOpenAi(params: {
   /** The provider's hook that claimed this request. */
   forward: ProviderResponsesForward;
   callingKey: ProxyUsageKey | undefined;
+  /** The calling key's pool (`harness-pool/pool.ts`): the inactive one for a key that is not a harness's. */
+  pool: HarnessPool;
+  cfg?: PlayerOneConfig;
   abort: ReturnType<typeof createIdleAbortScope>;
   out: StreamWriter;
   startedAt: number;
@@ -74,7 +92,7 @@ export async function forwardResponsesToOpenAi(params: {
   /** Told once the call is in the call log, so the handler does not record it a second time. */
   onRecorded: () => void;
 }): Promise<void> {
-  const { req, res, body, resolved, forward, callingKey, abort, out } = params;
+  const { req, res, body, resolved, forward, callingKey, pool, abort, out } = params;
   const upstreamBody = upstreamResponsesBody(body, resolved.model, callingKey, forward);
   const streaming = upstreamBody.streaming;
   if (streaming) {
@@ -82,20 +100,6 @@ export async function forwardResponsesToOpenAi(params: {
     // Steady output is bounded by the total ceiling instead.
     abort.arm(STREAM_IDLE_TIMEOUT_MS);
     abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
-  }
-  let headers: Record<string, string>;
-  try {
-    headers = upstreamResponsesHeaders({
-      req,
-      model: resolved.model,
-      apiKey: resolved.apiKey, // secret-scan-ok: the row's credential going into the upstream call, never logged
-      streaming,
-      cacheKey: upstreamBody.cacheKey,
-      forward,
-    });
-  } catch (error) {
-    log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
-    throw error;
   }
   // The credential goes to the row's own origin and nowhere else, whatever a
   // provider's hook says, and `redirect: "error"` keeps it from being re-sent
@@ -105,16 +109,47 @@ export async function forwardResponsesToOpenAi(params: {
     log.warn(`responses forward not sent for ${resolved.id}: the upstream URL leaves the row's origin`);
     throw new Error("the upstream URL leaves the row's origin");
   }
-  const upstream = await fetch(url, {
-    method: "POST",
-    headers,
-    body: upstreamBody.json,
-    signal: abort.signal,
-    redirect: "error",
+  const provider = resolved.model.provider;
+  const send = (apiKey: string): Promise<AttemptOutcome<ResponsesServed>> =>
+    sendResponsesAttempt({
+      req,
+      url,
+      body: upstreamBody,
+      resolved,
+      forward,
+      apiKey, // secret-scan-ok: the account's credential going into the upstream call, never logged
+      signal: abort.signal,
+      cfg: params.cfg,
+      onChunk: out.onUpstreamEvent,
+    });
+  const walk = createAccountWalk({
+    provider,
+    cfg: params.cfg,
+    ...(pool.store ? { store: pool.store } : {}),
+    ...pool.walkOptions,
+    // Any other key keeps the account its model resolved to: the session's pinned one while it is healthy.
+    ...(!pool.caller && resolved.profileId ? { preferredProfile: resolved.profileId } : {}),
+    apiKeyOnly: !carriesNonApiKeyCredential(resolved.model, params.cfg),
   });
+  const attempts = (on: AccountWalk) =>
+    attemptAccounts<ResponsesServed>({
+      provider,
+      cfg: params.cfg,
+      pool,
+      walk: on,
+      modelCall: true,
+      boundToAccount: carriesAccountState(body),
+      attempt: (account) => send(account.apiKey),
+    });
+  let result = await attempts(walk);
+  if ("none" in result) {
+    // The walk found no account the selector hands out (a credential that is not an account of the store): the one
+    // the model's resolution found serves, as it did before there was a walk, and is read like any other.
+    result = await attempts(onlyAccount(walk, resolved));
+  }
 
   const scanner = new ResponsesReplyScanner();
-  const record = (outcome: "ok" | "error" | "aborted") => {
+  const record = (outcome: "ok" | "error" | "aborted", profileId?: string) => {
     recordProxyCall({
       apiKey: callingKey,
       resolved,
@@ -125,16 +160,27 @@ export async function forwardResponsesToOpenAi(params: {
       prompt: params.prompt,
     });
     params.onRecorded();
-    if (outcome === "ok") {
-      pinProfile(pinKey(resolved.model.provider, scopedResponsesSession(body, callingKey)), resolved.profileId);
+    // A harness's key keeps its account through its pool; any other key's session through the pin.
+    if (outcome === "ok" && !pool.caller) {
+      pinProfile(pinKey(provider, scopedResponsesSession(body, callingKey)), profileId ?? resolved.profileId);
     }
   };
 
-  if (!upstream.ok) {
-    await relayRefusal({ upstream, res, out, resolved, forward });
+  if ("limit" in result) {
+    sendLimit(res, out, result.limit, forward);
     record("error");
     return;
   }
+  if ("refusal" in result) {
+    relayRefusal({ refusal: result.refusal, res, out, resolved, forward });
+    record("error");
+    return;
+  }
+  if ("none" in result) {
+    throw new Error("no account could be tried");
+  }
+  const { upstream, lead } = result.served;
+  const servedBy = result.profileId;
 
   res.statusCode = upstream.status;
   for (const [name, value] of upstream.headers.entries()) {
@@ -146,7 +192,7 @@ export async function forwardResponsesToOpenAi(params: {
     res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
   }
   const contentType = upstream.headers.get("content-type");
-  const isEventStream = repliesAsEventStream(contentType, streaming);
+  const isEventStream = lead !== undefined;
   if (isEventStream) {
     res.setHeader("Cache-Control", "no-cache");
     // Named for the caller: a client or proxy that decides by the type, as this route does, reads the stream it is.
@@ -158,19 +204,36 @@ export async function forwardResponsesToOpenAi(params: {
 
   const decoder = new TextDecoder();
   let whole = "";
+  const relay = (chunk: Uint8Array) => {
+    // Forward first, always: measurement never delays or alters the reply.
+    out.write(chunk);
+    const text = decoder.decode(chunk, { stream: true });
+    if (isEventStream) {
+      scanner.sse(text);
+    } else {
+      whole += text;
+    }
+  };
   try {
-    if (upstream.body) {
+    if (lead) {
+      for (const chunk of lead.held) {
+        relay(chunk);
+      }
+      out.checkpoint();
+      while (!lead.ended) {
+        const next = await lead.rest.next();
+        if (next.done) {
+          break;
+        }
+        out.onUpstreamEvent();
+        relay(next.value);
+        // Between chunks, and never inside one.
+        out.checkpoint();
+      }
+    } else if (upstream.body) {
       for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
         out.onUpstreamEvent();
-        // Forward first, always: measurement never delays or alters the reply.
-        out.write(chunk);
-        const text = decoder.decode(chunk, { stream: true });
-        if (isEventStream) {
-          scanner.sse(text);
-        } else {
-          whole += text;
-        }
-        // Between chunks, and never inside one.
+        relay(chunk);
         out.checkpoint();
       }
     }
@@ -180,7 +243,7 @@ export async function forwardResponsesToOpenAi(params: {
     // has `response.completed`, and that close can land before the upstream's
     // own end).
     if (scanner.ended === "answered") {
-      record("ok");
+      record("ok", servedBy);
       if (!res.destroyed) {
         out.end();
       }
@@ -197,59 +260,33 @@ export async function forwardResponsesToOpenAi(params: {
     scanner.json(whole + decoder.decode());
   }
   out.end();
-  record(scanner.ended === "answered" ? "ok" : "error");
+  record(scanner.ended === "answered" ? "ok" : "error", servedBy);
 }
 
 /**
- * Whether a successful reply is an SSE stream: what the upstream's content type
- * names, and when it names none, what the call asked for (`streaming`, read from
- * the body that went upstream). An upstream may stream without naming a type, and
- * read as one JSON document such a stream has no usage and no end, so an answered
- * call would be logged as failed with no tokens and its session never pinned to
- * the account. A type that is named is believed, whatever was asked for.
+ * Whether the request carries state bound to the account it runs on: reasoning items from earlier turns, which only
+ * the account that produced them can read back. Such a session rides a passing limit out where it is.
  */
-function repliesAsEventStream(contentType: string | null, streaming: boolean): boolean {
-  return contentType ? contentType.toLowerCase().includes("text/event-stream") : streaming;
+function carriesAccountState(body: JsonObject): boolean {
+  return Array.isArray(body.input) && body.input.some((item) => isObject(item) && item.type === "reasoning");
 }
 
-/** The upstream's refusal, cleaned for the caller (`refusalForCaller`) and sent whole. */
-async function relayRefusal(params: {
-  upstream: Response;
-  res: ServerResponse;
-  out: StreamWriter;
-  resolved: ProtocolProxyModel;
-  forward: ProviderResponsesForward;
-}): Promise<void> {
-  const { upstream, res, out, resolved, forward } = params;
-  const decoder = new TextDecoder();
-  let text = "";
-  let bytes = 0;
-  if (upstream.body) {
-    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
-      bytes += chunk.length;
-      if (bytes > MAX_REFUSAL_BYTES) {
-        break;
+/** A walk that hands out the one account the model's resolution found, then ends. */
+function onlyAccount(walk: AccountWalk, resolved: ProtocolProxyModel): AccountWalk {
+  let given = false;
+  return {
+    ...walk,
+    next: async () => {
+      if (given) {
+        return undefined;
       }
-      text += decoder.decode(chunk, { stream: true });
-    }
-  }
-  // A refusal cut at the cap is not a JSON document any more, so it parses as none and is answered generically.
-  const cleaned = refusalForCaller({
-    status: upstream.status,
-    text: text + decoder.decode(),
-    redact: forward.redactRefusalText,
-  });
-  if (cleaned.status !== upstream.status || cleaned.replaced) {
-    log.warn(`responses forward: upstream ${upstream.status} for ${resolved.id}, answered ${cleaned.status}`);
-  }
-  res.statusCode = cleaned.status;
-  for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name, forward)) {
-      res.setHeader(name, value);
-    }
-  }
-  // What is sent is JSON, whatever the upstream's own header said.
-  res.setHeader("content-type", "application/json");
-  out.write(cleaned.text);
-  out.end();
+      given = true;
+      return {
+        ...(resolved.profileId ? { profileId: resolved.profileId } : {}),
+        apiKey: resolved.apiKey, // secret-scan-ok: the resolved credential, never logged
+        isProbe: false,
+      };
+    },
+    attempts: () => (given ? 1 : 0),
+  };
 }

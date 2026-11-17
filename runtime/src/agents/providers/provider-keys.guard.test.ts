@@ -88,7 +88,7 @@ const CHAT_DISPATCH = new Map<string, string>([
   ["src/agents/tools/media-tool-shared.ts", "image and PDF tools on a chat model"],
   ["src/agents/tools/tool-runtime.helpers.ts", "a tool's chat model call"],
   ["src/gateway/protocol-proxy-inference.ts", "the gateway's LLM endpoint, dispatching a chat model"],
-  ["src/gateway/protocol-proxy-anthropic-credentials.ts", "the gateway's Anthropic endpoint, dispatching a chat model"],
+  ["src/gateway/protocol-proxy-account-walk.ts", "the gateway's model endpoints' account walk, on a chat model"],
   ["src/media-understanding/image.ts", "image description, which runs on a chat model"],
   ["src/tts/tts-core.ts", "the summary of a long text to speak, on a chat model"],
   ["src/commands/models/scan.ts", "the CLI's OpenRouter scan, on the OpenRouter connection"],

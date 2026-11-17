@@ -28,12 +28,12 @@ vi.mock("./protocol-proxy-inference.js", () => ({
 // Only the SELECTION is doubled: the preamble patch, the subscription test and
 // the canon rotation verdict all run for real, because they are what these pins
 // are about. Selection itself is pinned against the real selector in
-// protocol-proxy-anthropic-credentials.test.ts.
-vi.mock("./protocol-proxy-anthropic-credentials.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./protocol-proxy-anthropic-credentials.js")>();
+// protocol-proxy-account-walk.test.ts.
+vi.mock("./protocol-proxy-account-walk.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./protocol-proxy-account-walk.js")>();
   return {
     ...actual,
-    createAnthropicAccountWalk: () => {
+    createAccountWalk: () => {
       let index = 0;
       return {
         next: async () => (index < accounts.list.length ? { isProbe: false, ...accounts.list[index++] } : undefined),

@@ -8,17 +8,15 @@ import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
-import { readAccountLimit } from "./harness-pool/limit-signal.js";
+import type { Refusal } from "./harness-pool/limit-signal.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
-import { restAccountAtLimit } from "./harness-pool/resting.js";
 import { sendJson } from "./http-common.js";
+import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
+import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import {
   ANTHROPIC_OAUTH_BETAS,
   applyOAuthSystemPreamble,
-  createAnthropicAccountWalk,
   isSubscriptionCredential,
-  shouldTryNextAccount,
-  type AnthropicAccountAttempt,
 } from "./protocol-proxy-anthropic-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -326,17 +324,15 @@ function createForwardScope(req: IncomingMessage, res: ServerResponse) {
 
 type ForwardRoute = "messages" | "count_tokens";
 
-/** An upstream refusal, read whole so it could be classified. */
-type UpstreamRefusal = { status: number; headers: Headers; body: string };
-
-type AttemptResult = { response?: Response; refusal?: UpstreamRefusal };
+/** An upstream refusal is read whole (`Refusal`), so it can be classified. */
+type AttemptResult = { response?: Response; refusal?: Refusal };
 
 /**
  * The answer to a harness whose pool has no account to serve it until one returns (or, on a harness that waits at a
  * limit, whose account is resting): a clean 429 with the reset in `Retry-After`, relayed like any refusal
  * (`harness-pool/answer.ts`).
  */
-function limitRefusal(limit: PoolLimit): UpstreamRefusal {
+function limitRefusal(limit: PoolLimit): Refusal {
   const answer = poolLimitAnswer(limit, Date.now());
   return {
     status: answer.status,
@@ -371,21 +367,11 @@ function bodyForAccount(params: {
 }
 
 /**
- * Try the instance's Anthropic accounts, in the runtime's own order, until one
- * answers or none is left.
- *
- * Ruling 27 says every usable account is tried before a walk gives up, and this
- * endpoint forwards the caller's body untouched, so the walk is over accounts
- * alone: the next account for the SAME model, never a different one. Whether a
- * refusal is worth another account is the canon reason policy's answer, not a
- * status list kept here.
- *
- * The first account's refusal is what the caller sees when no sibling could be
- * tried -- verbatim, as every refusal on this endpoint is -- and the LAST one's
- * when siblings were tried and also refused, because that is the state the
- * instance actually ended in.
+ * Try the instance's Anthropic accounts, in the runtime's own order, until one answers or none is left
+ * (`protocol-proxy-account-attempts.ts`, the loop every forwarding endpoint shares). Refusals are relayed verbatim, as
+ * everything on this endpoint is; the pool's own limit answer goes out in Anthropic's error shape.
  */
-async function attemptAccounts(params: {
+async function tryAnthropicAccounts(params: {
   req: IncomingMessage;
   scope: ReturnType<typeof createForwardScope>;
   url: string;
@@ -401,91 +387,47 @@ async function attemptAccounts(params: {
   // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
   // key gets the plain walk (`harness-pool/pool.ts`).
   const pool = openHarnessPool({ apiKeyId: params.apiKey?.id, provider, cfg: params.cfg });
-  const walk = createAnthropicAccountWalk({
+  const walk = createAccountWalk({
     provider,
     cfg: params.cfg,
     ...(pool.store ? { store: pool.store } : {}),
     ...pool.walkOptions,
   });
-  // Only a model call says something about an account's usage. A token count that is refused rests no account and
-  // sets no session waiting: it would feed the burst rule with refusals that spent nothing.
-  const modelCall = params.route === "messages";
-  let refusal: UpstreamRefusal | undefined;
-  let lastWasLimit = false;
-  const answerLimit = async (limit: PoolLimit | undefined): Promise<UpstreamRefusal | undefined> => {
-    if (!limit) {
-      return refusal;
-    }
-    if (modelCall) {
-      await pool.announce(limit, Date.now());
-    }
-    return limitRefusal(limit);
-  };
-  for (;;) {
-    const account: AnthropicAccountAttempt | undefined = await walk.next();
-    if (!account) {
-      const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
-      return { refusal: await answerLimit(pool.limitAtEnd(last)) };
-    }
-    const response = await fetch(params.url, {
-      method: "POST",
-      headers: upstreamHeadersFor({ req: params.req, model: params.model, apiKey: account.apiKey }),
-      body: bodyForAccount({
-        raw: params.raw,
-        edited: params.edited,
-        rewritten: params.rewritten,
-        apiKey: account.apiKey,
-        model: params.model,
-      }),
-      signal: params.scope.signal,
-    });
-    params.scope.touch();
-    if (response.ok) {
-      // A token count that is served says nothing of the session: its key's account and its wait stay as they are.
-      if (modelCall) {
-        await pool.served(account.profileId);
+  const result = await attemptAccounts<Response>({
+    provider,
+    cfg: params.cfg,
+    pool,
+    walk,
+    modelCall: params.route === "messages",
+    attempt: async (account) => {
+      const response = await fetch(params.url, {
+        method: "POST",
+        headers: upstreamHeadersFor({ req: params.req, model: params.model, apiKey: account.apiKey }), // secret-scan-ok: the account's credential, never logged
+        body: bodyForAccount({
+          raw: params.raw,
+          edited: params.edited,
+          rewritten: params.rewritten,
+          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+          model: params.model,
+        }),
+        signal: params.scope.signal,
+      });
+      params.scope.touch();
+      if (response.ok) {
+        return { served: response };
       }
-      return { response };
-    }
-    // An error reply is a small JSON document, never a stream, so reading it
-    // whole costs nothing and is the only way to classify it.
-    refusal = { status: response.status, headers: response.headers, body: await response.text() };
-    // A limit met here rests the account for every caller, so the next request does not pay for it again. What the
-    // refusal says is the provider's own reading (`harness-pool/limit-signal.ts`). A harness's refusals also count
-    // toward the runtime's burst rule, as a chat turn's do; any other caller's rest an account only on a window the
-    // provider stated, so an outside app that hammers a throttled account does not bench it for chat.
-    const stated = readAccountLimit({ provider, refusal, cfg: params.cfg, now: Date.now() });
-    lastWasLimit = stated.kind !== "none";
-    const rests = modelCall && (pool.caller !== undefined || stated.kind === "account");
-    const rest =
-      account.profileId && rests
-        ? await restAccountAtLimit({
-            limit: stated,
-            provider,
-            profileId: account.profileId,
-            store: walk.store,
-            agentDir: walk.agentDir,
-            cfg: params.cfg,
-            now: Date.now(),
-          })
-        : undefined;
-    const stay = account.profileId && lastWasLimit ? pool.limitMet(account.profileId, rest) : undefined;
-    if (stay) {
-      return { refusal: await answerLimit(stay.answer) };
-    }
-    if (!shouldTryNextAccount(response.status, refusal.body)) {
-      return { refusal };
-    }
-    if (account.profileId && !lastWasLimit) {
-      // This account cannot serve the request, and time will not change that: the key leaves it, and a harness held
-      // to it is held no longer.
-      pool.accountRefused(account.profileId);
-      walk.liftRestriction();
-    }
-    log.debug?.(
-      `anthropic strict: ${response.status} on ${params.model.provider}/${params.model.id}, trying the next account`,
-    );
+      // An error reply is a small JSON document, never a stream, so reading it whole costs nothing and is the only
+      // way to classify it.
+      return { refusal: { status: response.status, headers: response.headers, body: await response.text() } };
+    },
+  });
+  if ("served" in result) {
+    return { response: result.served };
   }
+  if ("limit" in result) {
+    return { refusal: limitRefusal(result.limit) };
+  }
+  return "refusal" in result ? { refusal: result.refusal } : {};
 }
 
 async function forwardToUpstream(
@@ -526,7 +468,7 @@ async function forwardToUpstream(
 
     const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
     const url = `${target.resolved.model.baseUrl.replace(/\/+$/, "")}${path}`;
-    const { response: upstream, refusal } = await attemptAccounts({
+    const { response: upstream, refusal } = await tryAnthropicAccounts({
       req,
       scope,
       url,

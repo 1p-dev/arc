@@ -35,6 +35,10 @@ vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
 vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
   resolveProviderResponsesForward: providers.forward,
+  // What a refusal says about its account is the provider plugin's reading (`harness-pool/limit-signal.ts`), pinned
+  // with the provider and in the pool's tests; the made-up provider here has none, and loading the real ones is not
+  // what these pins are about.
+  readProviderAccountLimitWithPlugin: () => undefined,
 }));
 vi.mock("../agents/reasoning-effort-contract.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/reasoning-effort-contract.js")>()),

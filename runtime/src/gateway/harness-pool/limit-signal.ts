@@ -33,6 +33,31 @@ const MAX_STATED_RESET_AHEAD_MS = 32 * 24 * 60 * 60 * 1000;
 
 export type Refusal = { status: number; headers: Headers; body: string };
 
+/**
+ * Whether the provider itself reads `refusal` as a limit on the account (any of its `readAccountLimit` answers), with
+ * none of the generic reading added. For a failure that is not a refusal on its face, such as a stream that failed
+ * before its first output: only the provider's own word makes it one.
+ */
+export function providerReadsLimit(params: {
+  provider: string;
+  refusal: Refusal;
+  cfg?: PlayerOneConfig;
+  now: number;
+}): boolean {
+  const { provider, refusal, now } = params;
+  try {
+    const read = readProviderAccountLimitWithPlugin({
+      provider,
+      config: params.cfg,
+      context: { provider, status: refusal.status, headers: refusal.headers, body: refusal.body, now },
+    });
+    return read !== undefined && read !== null;
+  } catch (error) {
+    log.warn(`evt=harness-pool-limit-reader-failed provider=${provider} error=${String(error)}`);
+    return false;
+  }
+}
+
 export function readAccountLimit(params: {
   provider: string;
   refusal: Refusal;

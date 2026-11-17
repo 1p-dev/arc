@@ -19,6 +19,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -953,11 +954,18 @@ export async function handleProtocolProxyResponsesRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
-    // A session keeps the account that served it while that account is healthy (its reasoning is that account's).
+    // A session keeps the account that served it while that account is healthy (its reasoning is that account's): a
+    // harness's key through its pool's sticky account, any other key through the session pin.
     const requested =
       isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
-    resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(pinKey(requested?.provider, session)));
+    const pool = requested
+      ? openHarnessPool({ apiKeyId: opts.apiKey?.id, provider: requested.provider, cfg: opts.cfg })
+      : undefined;
+    const keeps = pool?.caller
+      ? pool.walkOptions.preferredProfile
+      : pinnedProfileFor(pinKey(requested?.provider, session));
+    resolved = await resolveRequestModel(body, opts.cfg, keeps);
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
     // A hook that cannot be resolved or answered is no hook: the request is translated, as it was before there were any.
@@ -973,7 +981,7 @@ export async function handleProtocolProxyResponsesRequest(
       log.warn(`responses forward hook failed for ${resolved.id}: ${error instanceof Error ? error.name : "unknown"}`);
       forward = undefined;
     }
-    if (isObject(body) && forward) {
+    if (isObject(body) && forward && pool) {
       refuseStatefulResponsesRequest(body);
       streaming = body.stream === true;
       prompt = summariseResponsesPrompt(body, opts.apiKey);
@@ -984,6 +992,8 @@ export async function handleProtocolProxyResponsesRequest(
         resolved,
         forward,
         callingKey: opts.apiKey,
+        pool,
+        cfg: opts.cfg,
         abort,
         out,
         startedAt,

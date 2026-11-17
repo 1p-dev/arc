@@ -1,5 +1,6 @@
 import type { ProviderResponsesForward, ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
 import { deriveCodexAccountId } from "player-one/plugin-sdk/provider-auth";
+import { usageLimitAnswer } from "./account-limit.js";
 
 /**
  * What the LLM endpoint needs to forward an OpenAI Responses request to OpenAI's
@@ -87,6 +88,7 @@ export function buildOpenAIResponsesForward(): ProviderResponsesForward {
     requestHeaders: (ctx) => ({ ...callerHeadersForUpstream(ctx.callerHeaders), ...sessionHeaders(ctx.sessionId) }),
     relaysReplyHeader: relaysOpenAIReplyHeader,
     redactRefusalText: redactOpenAIIdentifiers,
+    limitAnswer: usageLimitAnswer,
   };
 }
 
@@ -171,5 +173,6 @@ export function buildOpenAICodexResponsesForward(): ProviderResponsesForward {
     },
     relaysReplyHeader: relaysOpenAIReplyHeader,
     redactRefusalText: redactOpenAIIdentifiers,
+    limitAnswer: usageLimitAnswer,
   };
 }
