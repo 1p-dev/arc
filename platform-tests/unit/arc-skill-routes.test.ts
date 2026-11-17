@@ -276,7 +276,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-common",
         "- [ ] The journal says `stopped`, never `completed`: a stop closes nothing and moves nothing",
-        "**A halt stands until the session above you, or the operator, messages you.**",
+        "**A halt stands until the session you report to, or the operator, messages you.**",
       );
     });
 
@@ -340,7 +340,7 @@ describe("arc skill routes", () => {
     it("starts a session with teammate and no search, filled by an agent, a team or nothing", () => {
       pins(
         "skill-data/arc-manager",
-        "- [ ] Started with `teammate`, with no search, its model and effort set on purpose; a worker that only reports given `teammate_send`; a harness, which takes no pins, given simple instructions linking `arc-harness` and what else it reads first",
+        "- [ ] Started with `teammate`, with no search, its model and effort set on purpose; a worker that only reports given `teammate_send`; a harness, which takes no pins, given simple instructions naming what it reads first (its first prompt sends it to `arc-harness`)",
         "- [ ] Its position: a label in its division's `roles.md`, and the agent named, a team named, or neither, for placement to choose",
       );
     });
@@ -433,6 +433,7 @@ describe("arc skill routes", () => {
         "skill-data/arc-reorg",
         "**A running session is handed on, never stopped and started again,**",
         "To put it into a division that exists, name that division as `arcDivision` and leave `under` out, and a worker joins under the division's first manager, its lead;",
+        "A move that puts a session where it already is changes nothing and answers `already_there`.",
         "A new id as `arcDivision`, with `role` set to `manager`, founds a division that the moved session leads",
         "the fewest levels are the default",
         "a new level has its reason in the journal",
@@ -477,7 +478,7 @@ describe("arc skill routes", () => {
         "**A stop is a message; a halt is the brake.**",
         "one that is running or queued, or has such a session under it; a message wakes an idle one for nothing",
         "- [ ] The halt sent with `oc_subagents`, on a call of its own, and its result read",
-        "- [ ] It stands until the session above the halted one, or the operator, messages it: otherwise it is no brake",
+        "- [ ] It stands until the halted session's own manager, or the operator, messages it: otherwise it is no brake",
       );
     });
 
@@ -485,9 +486,9 @@ describe("arc skill routes", () => {
     it("says a manager is told when a session below it ends, and replaces it under its label from the files", () => {
       pins(
         "skill-data/arc-recovery",
-        "**You are told in a line when a session below you finishes, dies, is stopped or is closed,** and woken only for one that ended without a word to you.",
+        "**You are told in a line when a session that reports to you finishes, dies, is stopped or is closed,** except one you stopped yourself, and woken only for one that ended without a word to you.",
         "**A replacement takes the same position, under the same label,**",
-        "A start under a label is accepted only once its holder has ended.",
+        "A start under a label is accepted only once its holder has ended, and never from a coding harness, which keeps its label",
         "- [ ] The new holder carries on from the files, with no hand-over",
       );
     });
@@ -570,7 +571,8 @@ describe("arc skill routes", () => {
       pins(
         HARNESS,
         "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
-        "**Report with `manager_respond`** when you are done, when you are blocked, or when you need a decision",
+        "**Report when you are done, when you are blocked, or when you need a decision:**",
+        "to ask something on the way, call `manager_respond`",
         "**Journal your area's work** with the journal tool on the Player One MCP, at the pace your manager sets",
         "**Message whoever the work needs, when it needs it,** with `teammate_send` on the Player One MCP",
       );
@@ -594,7 +596,7 @@ describe("arc skill routes", () => {
         "skill-data/arc-coding",
         "A whole area, a repository or a feature, goes to one harness, when `coding-setup.md` says one is ready: one for the area, never one for each task or worker",
         "**Brief it as you would a lead engineer, then let it work.**",
-        "`arc-harness`, which tells any harness the basics of the arc, its task and brief, `coders.md` and the repository's directive",
+        "Its first prompt already sends it to `arc-harness`, the basics of the arc for any harness, so you do not.",
         "More work in the same area goes to the same harness, and a new area gets a new one.",
       );
     });

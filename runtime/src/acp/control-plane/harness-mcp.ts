@@ -140,7 +140,7 @@ export function arcHarnessSkillPath(): string {
  * files its manager's directive names come after, in the task.
  */
 export function arcHarnessBrief(skillPath: string): string {
-  return `Read ${skillPath} first: the arc's basics for a harness, covering how you report, journal, message others and stop. Then read what your task below names.`;
+  return `Read \`${skillPath}\` first: the arc's basics for a harness, covering how you report, journal, message others and stop. Then read what your task below names.`;
 }
 
 /**
