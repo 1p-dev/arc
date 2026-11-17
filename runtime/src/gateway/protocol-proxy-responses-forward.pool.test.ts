@@ -13,6 +13,7 @@ import { resetRateLimitLogForTests } from "../agents/cooldown/rate-limit-log.js"
 import { setAccountUsageProviderForTests } from "../agents/cooldown/usage-provider.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
 import { forgetStickyAccountsForTests, stickyAccountOf } from "./harness-pool/sticky.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { scopedResponsesSession } from "./protocol-proxy-responses-wire.js";
@@ -30,7 +31,7 @@ const world = vi.hoisted(() => ({
   caller: undefined as undefined | Record<string, unknown>,
   onLimit: "fallover" as "fallover" | "wait",
   waiting: [] as Array<{ sessionKey: string; until: number }>,
-  resolve: (() => undefined) as () => unknown,
+  resolve: (() => undefined) as (requested?: string) => unknown,
   forward: undefined as unknown,
   usage: [] as Array<Record<string, unknown>>,
   cancelled: 0,
@@ -38,7 +39,7 @@ const world = vi.hoisted(() => ({
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./protocol-proxy-inference.js")>()),
-  resolveProtocolProxyModel: async () => world.resolve(),
+  resolveProtocolProxyModel: async (params: { requested?: string }) => world.resolve(params.requested),
 }));
 vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
@@ -275,6 +276,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetHarnessSessionKeysForTests();
   usageTesting.setDepsForTest(null);
   setAccountUsageProviderForTests(null);
   closePlayerOneDb();
@@ -283,6 +285,27 @@ afterEach(() => {
 });
 
 describe("the Responses forward on a harness's pool", () => {
+  it("serves a harness's key its session's model for a model the endpoint does not serve, and only a harness's", async () => {
+    // The safety net (roll 120): a harness naming a model the endpoint does not serve is served the model its session
+    // was started on, and the call log names the model served.
+    holdHarnessSessionKey({
+      keyId: KEY.id,
+      sessionKey: "agent:codex:acp:codex-1",
+      harness: "codex",
+      access: { token: "ek_fixture", endpoints: {}, models: { main: "acme/acme-large", served: [] } }, // secret-scan-ok: test fixture
+    });
+    world.resolve = (requested) => (requested === "acme/acme-large" ? acmeRow("acme-a") : undefined);
+    stubUpstream({});
+
+    const res = await call({ ...REQUEST, model: "acme/not-served" });
+    expect(res.statusCode).toBe(200);
+    expect(world.usage).toEqual([expect.objectContaining({ model: "acme/acme-large", outcome: "ok" })]);
+
+    world.caller = undefined;
+    const plain = await call({ ...REQUEST, model: "acme/not-served" });
+    expect(plain.statusCode).toBe(404);
+  });
+
   it("rests an account at its stated limit and serves the call from the next, with nothing of the refusal relayed", async () => {
     const upstream = stubUpstream({ "acme-a": planLimit(3 * HOUR) });
     const before = Date.now();
