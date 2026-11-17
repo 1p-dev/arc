@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { isAutoPick, type RoutingRule, type RoutingTable } from "./routing";
@@ -32,6 +33,51 @@ export type HarnessPoolAccount = {
 
 export type HarnessPoolProvider = { provider: string; accounts: HarnessPoolAccount[] };
 
+/** The operator's yes, kept with an account that bills: when, where it was given (the page or a card), and how it billed then. */
+export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: BillingPhrase };
+
+/** One account of a harness's own list, as the edits answer it (`harnesses.pool.add`, `.remove`, `.order`). */
+export type HarnessPoolListed = {
+  profileId: string;
+  /** The account's provider ("anthropic", "openai-codex", "openai", ...). */
+  provider: string;
+  phrase: BillingPhrase;
+  /** `pay_per_use` or `plan_can_cost_extra`: the account can add to a bill. */
+  canBill: boolean;
+  /** A plan account of the harness's own family: in the list by itself, until someone takes it out. */
+  family: boolean;
+  yes?: HarnessPoolYes;
+  /** It can bill and no yes holds for how it bills now: listed, never used until the operator says yes. */
+  needsOk?: true;
+  /** Opaque, for the card that asks; never shown. */
+  fingerprint?: string;
+};
+
+export type HarnessPoolEntryState = "ready" | "cooling" | "parked" | "signed-out" | "needs-ok";
+
+/** One account of the list as the page draws it: the listed account and where it stands now. */
+export type HarnessPoolListEntry = HarnessPoolListed & {
+  label?: string;
+  /** The harness's models come from this account's provider; false: it serves nothing until a model of it is chosen. */
+  served: boolean;
+  state: HarnessPoolEntryState;
+  /** Epoch ms, with `cooling`. */
+  restingUntil?: number;
+  /** A usage limit's reason, with `cooling`. */
+  reason?: string;
+};
+
+/** An account that could be added: any provider's that serves chat. */
+export type HarnessPoolAddable = {
+  profileId: string;
+  provider: string;
+  label?: string;
+  phrase: BillingPhrase;
+  canBill: boolean;
+  served: boolean;
+  fingerprint?: string;
+};
+
 export type HarnessSessionState = "idle" | "running" | "error";
 
 export type HarnessPoolSession = {
@@ -53,6 +99,10 @@ export type HarnessPoolView = {
   scope: string;
   rule: RoutingRule | null;
   onLimit: HarnessOnLimit;
+  /** The harness's own list, in the order it tries the accounts (it tries a cooling one last, wherever it stands here). */
+  list: HarnessPoolListEntry[];
+  /** The accounts not in the list that could be added. */
+  addable: HarnessPoolAddable[];
   pools: HarnessPoolProvider[];
   sessions: HarnessPoolSession[];
   /** The runtime's clock when it was read. */
@@ -142,6 +192,79 @@ export function inlineChain(rule: RoutingRule | null): string[] | null {
   return "models" in rule.use && !isAutoPick(rule.use) ? rule.use.models : null;
 }
 
+
+// ── The list's three edits ──────────────────────────────────────────────────
+
+const ADD_METHOD = "harnesses.pool.add";
+const REMOVE_METHOD = "harnesses.pool.remove";
+const ORDER_METHOD = "harnesses.pool.order";
+
+/** Why the runtime refused an edit (its `payload.code`): see runtime/src/gateway/harness-pool/edits.ts. */
+export type HarnessPoolEditCode = "unknown_account" | "needs_yes" | "changed" | "invalid";
+
+/**
+ * An edit the runtime refused, or one that never got an answer. `code` is the runtime's reason when it gave one:
+ * `changed` means the account bills another way than the dialog said (read again and ask again), `unknown_account`
+ * that it is gone. The page's own add never meets `needs_yes`: it is the operator's yes, so it opens the dialog first.
+ */
+export class HarnessPoolEditError extends Error {
+  readonly code?: HarnessPoolEditCode;
+  readonly phrase?: BillingPhrase;
+  constructor(message: string, code?: HarnessPoolEditCode, phrase?: BillingPhrase) {
+    super(message);
+    this.name = "HarnessPoolEditError";
+    this.code = code;
+    this.phrase = phrase;
+  }
+}
+
+/** What an edit answers: whether anything changed, and the list as it stands now (ids and billing, no standing). */
+export type HarnessPoolEdited = { harness: string; changed: boolean; list: HarnessPoolListed[] };
+
+const EDIT_CODES: readonly string[] = ["unknown_account", "needs_yes", "changed", "invalid"];
+
+async function editPool(gw: GatewayClient, method: string, params: Record<string, unknown>): Promise<HarnessPoolEdited> {
+  const res = await gw.request(method, params);
+  // The gateway answers a refused edit with an error frame rather than rejecting, and puts the reason in the payload.
+  if (!res || !res.ok) {
+    const refusal = res?.payload as { code?: unknown; phrase?: unknown } | undefined;
+    const code = typeof refusal?.code === "string" && EDIT_CODES.includes(refusal.code) ? (refusal.code as HarnessPoolEditCode) : undefined;
+    const phrase = billingPhraseFromWire(refusal?.phrase);
+    throw new HarnessPoolEditError((res?.error as { message?: string } | undefined)?.message ?? `${method} failed`, code, phrase);
+  }
+  return res.payload as HarnessPoolEdited;
+}
+
+/**
+ * Put an account in a harness's list: at `position` (from 0), or the end when left out; one already listed stays where it
+ * is. For an account that can bill, this call IS the operator's yes (the runtime records it as given on the page), so
+ * the page asks first and calls it only on the dialog's confirm. Send `phrase`, how the dialog showed it billing: the
+ * runtime refuses with `changed` when the account bills another way by then.
+ */
+export function addToHarnessPool(
+  gw: GatewayClient,
+  harness: string,
+  profileId: string,
+  options: { position?: number; phrase?: BillingPhrase } = {},
+): Promise<HarnessPoolEdited> {
+  return editPool(gw, ADD_METHOD, {
+    harness,
+    profileId,
+    ...(options.position !== undefined ? { position: options.position } : {}),
+    ...(options.phrase ? { phrase: options.phrase } : {}),
+  });
+}
+
+/** Take an account out: it stays out, a plan account of the harness's own family included, until it is added again. */
+export function removeFromHarnessPool(gw: GatewayClient, harness: string, profileId: string): Promise<HarnessPoolEdited> {
+  return editPool(gw, REMOVE_METHOD, { harness, profileId });
+}
+
+/** Set the try order: the whole list's ids in their new order, as the runtime keeps those named first and the rest after. */
+export function orderHarnessPool(gw: GatewayClient, harness: string, order: readonly string[]): Promise<HarnessPoolEdited> {
+  return editPool(gw, ORDER_METHOD, { harness, order: [...order] });
+}
+
 type PoolRead = { view: HarnessPoolView | null; error: string | null; skewMs: number };
 /** What the hook holds: a read, and the harness it is a read of. */
 type Held = PoolRead & { harness: string };
@@ -168,7 +291,7 @@ async function readPool(gw: GatewayClient, harness: string): Promise<HarnessPool
  * timer while the page is visible. A failed read keeps the last answer on screen and says so; `skewMs` is the
  * runtime's clock less this one's, so "back in 2 h" does not depend on the browser's clock.
  */
-export function useHarnessPool(harness: string): PoolRead & { reload: () => Promise<void> } {
+export function useHarnessPool(harness: string): PoolRead & { reload: () => Promise<boolean> } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const connected = status === "connected";
@@ -179,23 +302,29 @@ export function useHarnessPool(harness: string): PoolRead & { reload: () => Prom
   const [held, setHeld] = useState<Held>(() => fromCache(harness));
   // A new harness shows its own last answer in the same commit, not a frame of the old one's.
   if (held.harness !== harness) setHeld(fromCache(harness));
-  const latest = useRef(0);
+  // The newest read asked of each harness: a read of one never makes another's answer stale (a write finishing on the
+  // tab the page has left reads that tab's pool again, and must not drop the first read of the tab it is on now).
+  const latest = useRef(new Map<string, number>());
 
-  const reload = useCallback((): Promise<void> => {
-    if (!connected) return Promise.resolve();
-    const id = ++latest.current;
+  /** Reads the pool again; resolves true when the runtime answered, false when it did not or the page is not connected. */
+  const reload = useCallback((): Promise<boolean> => {
+    if (!connected) return Promise.resolve(false);
+    const id = (latest.current.get(harness) ?? 0) + 1;
+    latest.current.set(harness, id);
     return readPool(gw, harness).then(
       (view) => {
         LAST_VIEW.set(harness, view);
-        if (id !== latest.current) return;
+        if (id !== latest.current.get(harness)) return true;
         // An answer that lands after the page has moved on to another harness belongs to the one it asked about.
         setHeld((before) => (before.harness === harness ? { harness, view, error: null, skewMs: view.now - Date.now() } : before));
+        return true;
       },
       (error) => {
-        if (id !== latest.current) return;
+        if (id !== latest.current.get(harness)) return false;
         setHeld((before) =>
           before.harness === harness ? { ...before, error: error instanceof Error ? error.message : String(error) } : before,
         );
+        return false;
       },
     );
   }, [gw, harness, connected]);

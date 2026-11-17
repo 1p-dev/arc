@@ -82,7 +82,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/admin/decision-models` | Admin > AI Providers > Decision Models | none | The model the decide tool answers typed questions with when a call names none. |
 | `/admin/embedding-models` | Admin > AI Providers > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
 | `/admin/endpoints` | Admin > AI Providers > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
-| `/admin/harnesses` | Admin > AI Providers > Harnesses | none | The coding harnesses Arc runs, Claude Code first and Codex next, each on its own tab: the accounts it draws on and where each stands, what it does when one reaches its limit, its model, and its live sessions. |
+| `/admin/harnesses` | Admin > AI Providers > Harnesses | none | The coding harnesses Arc runs, Claude Code first and Codex next, each on its own tab: its own list of accounts, which you add to, take out of and order, and where each stands, what it does when one reaches its limit, its model, and its live sessions. |
 | `/admin/images` | Admin > AI Providers > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
 | `/admin/models` | Admin > AI Providers > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/voice` | Admin > AI Providers > Voice Models | none | Speech: the voice providers spoken replies and narration are tried in, each with the model it speaks with. |

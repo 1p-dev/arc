@@ -1,14 +1,19 @@
 /**
- * Admin > Harnesses over a fake gateway: a harness's pool of accounts with one cooling, its option at a limit, its
- * model and its sessions. The real page renders; the gateway answers what it reads (`harnesses.pool.get`,
- * `routing.get`, `models.list`, `onboard.status`) and records what it writes (`routing.set`, `cooldowns.clear`), shaped
- * like the runtime's (runtime/src/gateway/harness-pool/view.ts).
+ * Admin > Harnesses over a fake gateway: a harness's own list of accounts (the operator adds, takes out and orders it),
+ * its option at a limit, its model and its sessions. The real page renders; the gateway answers what it reads
+ * (`harnesses.pool.get`, `routing.get`, `models.list`, `onboard.status`) and records what it writes (`routing.set`,
+ * `cooldowns.clear`, `harnesses.pool.add`, `.remove`, `.order`), shaped like the runtime's
+ * (runtime/src/gateway/harness-pool/view.ts, edits.ts). The fake refuses what the runtime refuses: an add of an
+ * account that bills with no phrase is `needs_yes`, one naming another phrase than the account's is `changed`.
  *
- * `?harness=claude|codex|opencode` (the tab), `&state=` full (two accounts, one cooling, the option Switch account),
- * wait (the option Wait), waiting (every account cooling, two sessions waiting), empty (no rule, no accounts, no
- * sessions), loading, error; `&theme=dark`. `window.__writes` lists the writes, for the shooter. Served by `vite` from
- * `ui/` at `/dev-cards/gallery-admin-harnesses.html`; `gallery-admin-harnesses.shoot.mjs` shoots it on a runner.
- * Nothing here ships.
+ * `?harness=claude|codex|opencode` (the tab), `&state=` full (two accounts of the family, one cooling, accounts to
+ * add), mixed (a family account, a billing key with its yes, one held for its OK, one the harness's models do not
+ * come from, one turned off, one signed out), wait (the option Wait), waiting (every account cooling, two sessions
+ * waiting), empty (no rule, no accounts to run on, accounts to add), loading, error; `&theme=dark`;
+ * `&view=card` draws the chat card an agent raises to add an account that bills (`&phrase=plan_can_cost_extra`,
+ * `&position=1`). `window.__writes` lists the writes, for the shooter. Served by `vite` from `ui/` at
+ * `/dev-cards/gallery-admin-harnesses.html`; `gallery-admin-harnesses.shoot.mjs` shoots it on a runner. Nothing here
+ * ships.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
@@ -16,13 +21,14 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import "../src/index.css";
+import { SystemNoticeCard } from "../src/components/assistant-ui/thread/cards";
 import { Toaster } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { DevModeProvider } from "../src/contexts/DevModeContext";
 import { DevelopmentModeProvider } from "../src/contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
 import { GatewayContext } from "../src/gateway/store";
-import type { HarnessPoolView } from "../src/gateway/harnessPool";
+import type { HarnessPoolAddable, HarnessPoolListEntry, HarnessPoolView } from "../src/gateway/harnessPool";
 import type { RoutingRule, RoutingTable } from "../src/gateway/routing";
 import { agentsMonitor } from "../src/monitors/instances";
 import AdminHarnesses from "../src/pages/admin/AdminHarnesses";
@@ -32,6 +38,9 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const harness = params.get("harness") ?? "claude";
 const state = params.get("state") ?? "full";
+const viewName = params.get("view") ?? "page";
+// `&refuse=order|add|remove` makes the fake refuse that write, as the runtime does when the list moved under the page.
+const refuse = params.get("refuse");
 document.documentElement.classList.toggle("dark", theme === "dark");
 try {
   localStorage.setItem("aa-theme", theme);
@@ -47,33 +56,113 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const START = Date.now();
 
-// Per harness: the provider its accounts are of, the accounts, and the model its rule names.
+// Per harness: the provider its accounts are of, and the model its rule names.
 const PROFILES = {
-  claude: {
-    provider: "anthropic",
-    model: "anthropic/claude-opus-5[high]",
-    accounts: [
-      { profileId: "anthropic:work", label: "work@example.com", canBill: false },
-      { profileId: "anthropic:spare", label: "Spare team seat", canBill: false, restingUntil: START + 2 * HOUR + 44 * MINUTE, reason: "weekly-limit" },
-    ],
-  },
-  codex: {
-    provider: "openai-codex",
-    model: "openai-codex/gpt-5-codex",
-    accounts: [
-      { profileId: "openai-codex:main", label: "ChatGPT Pro", canBill: false },
-      { profileId: "openai-codex:backup", label: "Backup key", canBill: true, restingUntil: START + 48 * MINUTE, reason: "5h-limit" },
-    ],
-  },
+  claude: { provider: "anthropic", model: "anthropic/claude-opus-5[high]" },
+  codex: { provider: "openai-codex", model: "openai-codex/gpt-5-codex" },
 } as const;
 type Profile = (typeof PROFILES)[keyof typeof PROFILES];
 const profile: Profile = PROFILES[harness as keyof typeof PROFILES] ?? PROFILES.claude;
 
-type Account = { profileId: string; label?: string; canBill: boolean; restingUntil?: number; reason?: string };
-let accounts: Account[] = state === "empty" ? [] : profile.accounts.map((account) => ({ ...account }));
+type Phrase = "in_your_plan" | "pay_per_use" | "plan_can_cost_extra";
+/** Every account connected on Accounts, whether or not this harness lists it. */
+type Connected = {
+  profileId: string;
+  provider: string;
+  label: string;
+  phrase: Phrase;
+  family?: true;
+  state?: HarnessPoolListEntry["state"];
+  restingUntil?: number;
+  reason?: string;
+};
+const own = profile.provider;
+const FAMILY_PLAN: Connected[] =
+  own === "anthropic"
+    ? [
+        { profileId: "anthropic:work", provider: own, label: "work@example.com", phrase: "in_your_plan", family: true },
+        {
+          profileId: "anthropic:spare",
+          provider: own,
+          label: "Spare team seat",
+          phrase: "in_your_plan",
+          family: true,
+          state: "cooling",
+          restingUntil: START + 2 * HOUR + 44 * MINUTE,
+          reason: "weekly-limit",
+        },
+      ]
+    : [
+        { profileId: "openai-codex:main", provider: own, label: "ChatGPT Pro", phrase: "in_your_plan", family: true },
+        {
+          profileId: "openai-codex:backup",
+          provider: own,
+          label: "Backup seat",
+          phrase: "in_your_plan",
+          family: true,
+          state: "cooling",
+          restingUntil: START + 48 * MINUTE,
+          reason: "5h-limit",
+        },
+      ];
+const OTHERS: Connected[] = [
+  { profileId: `${own}:team-key`, provider: own, label: "Team API key", phrase: "pay_per_use" },
+  { profileId: "openai:key", provider: "openai", label: "OpenAI API key", phrase: "pay_per_use" },
+  { profileId: "gemini:personal", provider: "gemini", label: "Personal Gemini", phrase: "in_your_plan" },
+];
+const MIXED: Connected[] = [
+  FAMILY_PLAN[0],
+  { profileId: `${own}:work-key`, provider: own, label: "Work API key", phrase: "pay_per_use" },
+  { profileId: `${own}:held-key`, provider: own, label: "Held API key", phrase: "pay_per_use", state: "needs-ok" },
+  { profileId: "openai:key", provider: "openai", label: "OpenAI API key", phrase: "pay_per_use" },
+  { profileId: `${own}:old-seat`, provider: own, label: "Old team seat", phrase: "in_your_plan", family: true, state: "parked" },
+  { profileId: `${own}:lapsed`, provider: own, label: "Lapsed seat", phrase: "in_your_plan", family: true, state: "signed-out" },
+];
+
+const connected: Connected[] = state === "mixed" ? [...MIXED, ...OTHERS.filter((one) => !MIXED.some((m) => m.profileId === one.profileId))] : [...FAMILY_PLAN, ...OTHERS];
+// The ids the harness lists, in its try order; the rest are what Add offers.
+let listIds: string[] =
+  state === "empty" ? [] : state === "mixed" ? MIXED.map((one) => one.profileId) : FAMILY_PLAN.map((one) => one.profileId);
 if (state === "waiting") {
-  accounts = accounts.map((account) => ({ ...account, restingUntil: account.restingUntil ?? START + 25 * MINUTE, reason: account.reason ?? "5h-limit" }));
+  for (const one of FAMILY_PLAN) {
+    one.state = "cooling";
+    one.restingUntil = one.restingUntil ?? START + 25 * MINUTE;
+    one.reason = one.reason ?? "5h-limit";
+  }
 }
+// What the runtime keeps with an account that bills the operator said yes to.
+const yes = new Map<string, { at: number; via: "page" | "card"; phrase: Phrase }>(
+  state === "mixed" ? [[`${own}:work-key`, { at: START - 26 * HOUR, via: "page", phrase: "pay_per_use" }]] : [],
+);
+const accountOf = (profileId: string) => connected.find((one) => one.profileId === profileId);
+const canBill = (phrase: Phrase) => phrase !== "in_your_plan";
+
+function entry(one: Connected): HarnessPoolListEntry {
+  const held = yes.get(one.profileId);
+  return {
+    profileId: one.profileId,
+    provider: one.provider,
+    label: one.label,
+    phrase: one.phrase,
+    canBill: canBill(one.phrase),
+    family: one.family === true,
+    ...(held ? { yes: held } : {}),
+    ...(one.state === "needs-ok" ? { needsOk: true as const } : {}),
+    served: one.provider === own,
+    state: one.state ?? "ready",
+    ...(one.restingUntil ? { restingUntil: one.restingUntil } : {}),
+    ...(one.reason ? { reason: one.reason } : {}),
+  };
+}
+const addableOf = (one: Connected): HarnessPoolAddable => ({
+  profileId: one.profileId,
+  provider: one.provider,
+  label: one.label,
+  phrase: one.phrase,
+  canBill: canBill(one.phrase),
+  served: one.provider === own,
+  ...(canBill(one.phrase) ? { fingerprint: "key:0123456789abcdef" } : {}),
+});
 
 const rule = (onLimit?: "wait" | "fallover"): RoutingRule => ({
   id: `harness-${harness}`,
@@ -86,8 +175,8 @@ let table: RoutingTable = {
   rules: state === "empty" ? [] : [rule(state === "wait" ? "wait" : undefined)],
 };
 
-const first = accounts[0]?.profileId ?? "";
-const second = accounts[1]?.profileId ?? "";
+const first = listIds[0] ?? "";
+const second = listIds[1] ?? "";
 const session = (key: string, label: string | undefined, patch: Record<string, unknown>) => ({
   sessionKey: `agent:${harness}:acp:${key}`,
   label,
@@ -123,12 +212,30 @@ const SESSIONS =
 
 function view(): HarnessPoolView {
   const found = (table.rules ?? []).find((r) => r.when.some((w) => w.provider === "scope" && w.value === `harness:${harness}`)) ?? null;
+  const listed = listIds.flatMap((id) => accountOf(id) ?? []);
   return {
     harness,
     scope: `harness:${harness}`,
     rule: found,
     onLimit: found?.onLimit ?? "fallover",
-    pools: accounts.length > 0 ? [{ provider: profile.provider, accounts }] : [],
+    list: listed.map(entry),
+    addable: connected.filter((one) => !listIds.includes(one.profileId)).map(addableOf),
+    pools:
+      listed.some((one) => one.provider === own)
+        ? [
+            {
+              provider: own,
+              accounts: listed
+                .filter((one) => one.provider === own && one.state !== "parked" && one.state !== "signed-out" && one.state !== "needs-ok")
+                .map((one) => ({
+                  profileId: one.profileId,
+                  label: one.label,
+                  canBill: canBill(one.phrase),
+                  ...(one.restingUntil ? { restingUntil: one.restingUntil, reason: one.reason } : {}),
+                })),
+            },
+          ]
+        : [],
     sessions: SESSIONS,
     now: Date.now(),
   };
@@ -189,13 +296,47 @@ const gateway = {
     }
     if (method === "cooldowns.clear") {
       writes.push({ method, params: p });
-      accounts = accounts.map((account) => {
-        if (account.profileId !== p.profileId) return account;
-        const { restingUntil: _until, reason: _reason, ...ready } = account;
-        return ready;
-      });
+      const one = accountOf(String(p.profileId));
+      if (one) {
+        delete one.restingUntil;
+        delete one.reason;
+        if (one.state === "cooling") delete one.state;
+      }
       for (const listener of listeners) listener({ type: "clear" });
       return ok({});
+    }
+    if (method === "harnesses.pool.add" || method === "harnesses.pool.remove" || method === "harnesses.pool.order") {
+      writes.push({ method, params: p });
+      const refused = (code: string, message: string, phrase?: Phrase) => ({
+        ok: false,
+        payload: { code, ...(phrase ? { phrase } : {}) },
+        error: { code: "INVALID_REQUEST", message },
+      });
+      if (refuse && method.endsWith(`.${refuse}`)) return refused("invalid", "Not in the list: anthropic:gone. The order names accounts already in it.");
+      const listedNow = () => ({ ok: true, harness, changed: true, list: listIds.map((id) => accountOf(id)).filter(Boolean).map((one) => ({ profileId: one.profileId, provider: one.provider, phrase: one.phrase, canBill: canBill(one.phrase), family: one.family === true })) });
+      if (method === "harnesses.pool.order") {
+        const order = (p.order as string[]) ?? [];
+        const unknown = order.filter((id) => !listIds.includes(id));
+        if (unknown.length > 0) return refused("invalid", `Not in the list: ${unknown.join(", ")}.`);
+        listIds = [...order, ...listIds.filter((id) => !order.includes(id))];
+        return ok(listedNow());
+      }
+      const one = accountOf(String(p.profileId));
+      if (!one) return refused("unknown_account", `There is no account ${String(p.profileId)}.`);
+      if (method === "harnesses.pool.remove") {
+        listIds = listIds.filter((id) => id !== one.profileId);
+        return ok(listedNow());
+      }
+      // The page's own add is the operator's yes, for how the account billed when the page showed it.
+      if (p.phrase && p.phrase !== one.phrase) return refused("changed", `${one.label} bills another way than when this was asked. Ask again.`, one.phrase);
+      if (canBill(one.phrase)) {
+        yes.set(one.profileId, { at: Date.now(), via: "page", phrase: one.phrase });
+        if (one.state === "needs-ok") delete one.state;
+      }
+      const at = typeof p.position === "number" ? p.position : listIds.includes(one.profileId) ? listIds.indexOf(one.profileId) : listIds.length;
+      const rest = listIds.filter((id) => id !== one.profileId);
+      listIds = [...rest.slice(0, Math.max(0, Math.min(rest.length, at))), one.profileId, ...rest.slice(Math.max(0, Math.min(rest.length, at)))];
+      return ok(listedNow());
     }
     if (method === "models.list") return ok({ models: MODELS });
     if (method === "onboard.status") return ok({ providers: PROVIDERS });
@@ -204,6 +345,48 @@ const gateway = {
   },
 };
 agentsMonitor.start(gateway as never);
+
+/** The chat card an agent raises to add an account that bills (`harness_pools` add), as a thread draws it. */
+function HarnessPoolCard() {
+  const phrase = params.get("phrase") ?? "pay_per_use";
+  const position = params.get("position");
+  const question =
+    "Helper asks to add the account Work API key, which bills per use, to Claude Code's accounts, so that Claude Code uses it by itself in the list's order";
+  return (
+    <div data-gallery-page="harness-pool-card" className="mx-auto w-full max-w-[44rem] space-y-3 p-4">
+      <SystemNoticeCard
+        system={{
+          type: "permission-request",
+          severity: "info",
+          data: {
+            source: "permission-request",
+            event: "requested",
+            requestId: "req-harness-pool",
+            requesterId: "helper",
+            requesterName: "Helper",
+            targetId: "helper",
+            targetName: "Helper",
+            question,
+            asked: "add the account Work API key to Claude Code's accounts",
+            change: {
+              kind: "harness-pool",
+              harness: "claude",
+              harnessLabel: "Claude Code",
+              profileId: "anthropic:work-key",
+              provider: "anthropic",
+              label: "Work API key",
+              phrase,
+              ...(position ? { position: Number(position) } : {}),
+            },
+            reason: "You asked for Claude Code to use the work key when the plan runs out",
+            expiresAtMs: Date.now() + 30 * 60 * 1000,
+          },
+        }}
+        text={`${question}. The operator answers on the card.`}
+      />
+    </div>
+  );
+}
 
 function Gallery() {
   useEffect(() => {
@@ -222,9 +405,15 @@ function Gallery() {
               <TooltipProvider>
                 <HeaderSearchProvider>
                   <MemoryRouter initialEntries={[harness === "claude" ? "/admin/harnesses" : `/admin/harnesses/${harness}`]}>
-                    <div data-gallery-page="harnesses" data-gallery-state={state} className="h-[100dvh] bg-background text-foreground">
-                      <AdminHarnesses />
-                    </div>
+                    {viewName === "card" ? (
+                      <div className="min-h-[100dvh] bg-background text-foreground">
+                        <HarnessPoolCard />
+                      </div>
+                    ) : (
+                      <div data-gallery-page="harnesses" data-gallery-state={state} className="h-[100dvh] bg-background text-foreground">
+                        <AdminHarnesses />
+                      </div>
+                    )}
                     <Toaster />
                   </MemoryRouter>
                 </HeaderSearchProvider>

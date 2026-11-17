@@ -31,23 +31,26 @@ import { harnessFromPath, harnessLabel, harnessPath, harnessTabs, nextDeadline }
 
 /**
  * Admin > AI Providers > Harnesses (`/admin/harnesses`): the coding harnesses Arc runs (Claude Code, Codex and any
- * other with a rule of its own), a tab each, at its own address. Each tab is that harness's pool of accounts and where
- * each stands, what it does at a limit, its model, and its live sessions. It owns no data: it reads
- * `harnesses.pool.get` and writes the harness's routing rule (scope `harness:<name>`) through the routing write, as
- * Advanced Routing does; which accounts are in a pool, parked or ordered stays on Accounts.
+ * other with a rule of its own), a tab each, at its own address. Each tab is that harness's own list of accounts (the
+ * operator adds, takes out and orders them) and where each stands, what it does at a limit, its model, and its live
+ * sessions. It reads `harnesses.pool.get`, edits the list through `harnesses.pool.add`, `.remove` and `.order`, and
+ * writes the harness's routing rule (scope `harness:<name>`) through the routing write, as Advanced Routing does.
+ * Accounts is where accounts are connected, renamed and turned off.
  */
 const HARNESSES_ASSIST = defineAssist({
   id: "admin-harnesses",
   title: "Harnesses",
   coverage: {
-    level: "partial",
+    level: "full",
     notes:
-      "The agent can explain the pool, what cooling and waiting mean, and the option at a limit; it changes the harness's rule with the routing tool and lifts one account's cooldown with the providers tool. Which accounts are in a pool, and their order, are set on Accounts, where the operator presses the controls.",
+      "The agent can explain the list and what cooling and waiting mean, and do what the page does: add, remove and reorder the harness's accounts with the harness_pools tool, change the option at a limit and the model with the routing tool, and lift one account's cooldown with the providers tool. The one thing it cannot do for the operator is say yes to an account that bills: it raises a card in the chat, and the operator's Allow there (or Add account on this page) is the yes. Connecting, renaming and turning accounts off are Accounts'.",
   },
   summary:
     "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
-    "Accounts (the pool it draws on, tried in Accounts' order with a cooling account last, each Ready or Cooling with the reason and when it returns, " +
-    "and Clear cooldown), At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
+    "Accounts (its own list, tried in order with a cooling account last; each Ready or Cooling with the reason and when it returns, " +
+    "with Clear cooldown, Add account, Remove in a row's menu, drag or the grip's menu to reorder, a Pay per use mark on an account that bills " +
+    "and the operator's yes before one is added, Joined by itself on a plan account of the harness's own family, and Allow on one that needs the operator's OK), " +
+    "At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
     "(what each is doing, the account it is on, and whether it waits for an account to come back).",
   skills: ["ui-harnesses"],
   panel: { title: "Harnesses", placeholder: "Ask about harnesses…" },
@@ -167,7 +170,7 @@ export default function AdminHarnesses() {
             </NoticeEnd>
           </Notice>
         ) : null}
-        <HarnessAccountsSection view={view} now={now} onChanged={() => void reload()} />
+        <HarnessAccountsSection key={harness} view={view} now={now} reload={reload} />
         <HarnessLimitSection view={view} now={now} onChange={saveOnLimit} />
         <HarnessModelSection view={view} onSave={saveModels} />
         <HarnessSessionsSection view={view} now={now} />

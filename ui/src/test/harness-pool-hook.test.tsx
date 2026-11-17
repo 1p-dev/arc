@@ -25,6 +25,8 @@ const view = (harness: string): HarnessPoolView => ({
   scope: `harness:${harness}`,
   rule: null,
   onLimit: "fallover",
+  list: [],
+  addable: [],
   pools: [],
   sessions: [],
   now: NOW,
@@ -87,5 +89,42 @@ describe("useHarnessPool", () => {
     rerender({ harness: "claude" });
     // In the same commit, with no frame of nothing: the read for it is still out.
     expect(result.current.view?.harness).toBe("claude");
+  });
+
+  it("keeps the first read of the harness it is on when a read of the one it has left lands (a write finishing on the old tab)", async () => {
+    const reads = heldReads();
+    const { result, rerender } = renderHook(({ harness }) => useHarnessPool(harness), { initialProps: { harness: "claude" } });
+    await waitFor(() => expect(reads.get("claude")).toHaveLength(1));
+    const reloadClaude = result.current.reload;
+    rerender({ harness: "codex" });
+    await waitFor(() => expect(reads.get("codex")).toHaveLength(1));
+    // A list edit that was out on Claude's tab finishes and reads Claude's pool again, while Codex's first read is out.
+    void reloadClaude();
+    await waitFor(() => expect(reads.get("claude")).toHaveLength(2));
+    await act(async () => reads.get("codex")![0].resolve(view("codex")));
+    expect(result.current.view?.harness).toBe("codex");
+  });
+
+  it("says whether a read was answered: true for an answer, false for a failure", async () => {
+    const reads = heldReads();
+    const { result } = renderHook(() => useHarnessPool("claude"));
+    await waitFor(() => expect(reads.get("claude")).toHaveLength(1));
+    await act(async () => reads.get("claude")![0].resolve(view("claude")));
+    let answered: boolean | undefined;
+    await act(async () => {
+      const read = result.current.reload();
+      await waitFor(() => expect(reads.get("claude")).toHaveLength(2));
+      reads.get("claude")![1].resolve(view("claude"));
+      answered = await read;
+    });
+    expect(answered).toBe(true);
+    let failed: boolean | undefined;
+    await act(async () => {
+      const read = result.current.reload();
+      await waitFor(() => expect(reads.get("claude")).toHaveLength(3));
+      reads.get("claude")![2].reject({ message: "no" });
+      failed = await read;
+    });
+    expect(failed).toBe(false);
   });
 });

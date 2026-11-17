@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { HarnessPoolSession, HarnessPoolView } from "@/gateway/harnessPool";
+import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView } from "@/gateway/harnessPool";
 import {
+  accountCount,
   coolingChipText,
+  coolingCount,
   coolingLine,
   harnessFromPath,
   harnessPath,
   harnessTabs,
+  inOrder,
   isCooling,
   nextDeadline,
   poolAccountName,
   ruleUseLine,
+  sessionAccountNames,
   sessionStanding,
+  standingOf,
   waitingCount,
 } from "@/pages/admin/harnesses/model";
 
@@ -27,11 +32,24 @@ const session = (patch: Partial<HarnessPoolSession> = {}): HarnessPoolSession =>
   ...patch,
 });
 
+const entry = (profileId: string, patch: Partial<HarnessPoolListEntry> = {}): HarnessPoolListEntry => ({
+  profileId,
+  provider: "anthropic",
+  phrase: "in_your_plan",
+  canBill: false,
+  family: false,
+  served: true,
+  state: "ready",
+  ...patch,
+});
+
 const view = (patch: Partial<HarnessPoolView> = {}): HarnessPoolView => ({
   harness: "claude",
   scope: "harness:claude",
   rule: null,
   onLimit: "fallover",
+  list: [],
+  addable: [],
   pools: [],
   sessions: [],
   now: NOW,
@@ -79,6 +97,48 @@ describe("a cooling account", () => {
   });
 });
 
+describe("the list", () => {
+  it("counts the listed accounts and the ones cooling now, not the ones whose cooldown has passed", () => {
+    const v = view({
+      list: [
+        entry("anthropic:a"),
+        entry("anthropic:b", { state: "cooling", restingUntil: NOW + 5 * MIN }),
+        entry("anthropic:c", { state: "cooling", restingUntil: NOW - MIN }),
+      ],
+    });
+    expect(accountCount(v)).toBe(3);
+    expect(coolingCount(v, NOW)).toBe(1);
+  });
+
+  it("reads a cooldown that has passed as Ready, and every other state as the runtime said it", () => {
+    expect(standingOf(entry("a", { state: "cooling", restingUntil: NOW + MIN }), NOW)).toBe("cooling");
+    expect(standingOf(entry("a", { state: "cooling", restingUntil: NOW - MIN }), NOW)).toBe("ready");
+    for (const state of ["ready", "parked", "signed-out", "needs-ok"] as const) {
+      expect(standingOf(entry("a", { state }), NOW)).toBe(state);
+    }
+  });
+
+  it("is shown in the order a move left it, an account the order does not name keeping its place after", () => {
+    const list = [entry("a"), entry("b"), entry("c")];
+    expect(inOrder(list, null).map((one) => one.profileId)).toEqual(["a", "b", "c"]);
+    expect(inOrder(list, ["c", "a", "b"]).map((one) => one.profileId)).toEqual(["c", "a", "b"]);
+    expect(inOrder(list, ["c"]).map((one) => one.profileId)).toEqual(["c", "a", "b"]);
+    // An id that left the list is ignored.
+    expect(inOrder(list, ["z", "b"]).map((one) => one.profileId)).toEqual(["b", "a", "c"]);
+  });
+
+  it("names a session's account from the list, and by its provider when the list no longer holds it", () => {
+    const v = view({ list: [entry("anthropic:a", { label: "work@example.com" })] });
+    const on = session({
+      accounts: [
+        { provider: "anthropic", profileId: "anthropic:a" },
+        { provider: "openai-codex", profileId: "openai-codex:gone" },
+      ],
+    });
+    expect(sessionAccountNames(v, on)).toEqual(["work@example.com", "ChatGPT"]);
+  });
+});
+
 describe("a session's standing", () => {
   it("lets one state win: waiting, then a fault, then a cut-off turn, then stopped, then what it is doing", () => {
     const waiting = { until: NOW + MIN, since: NOW - MIN, reason: "all-accounts-resting" as const };
@@ -94,7 +154,10 @@ describe("a session's standing", () => {
 describe("what changes by the clock", () => {
   it("is the nearest cooldown or wait still ahead, and nothing once they have passed", () => {
     const v = view({
-      pools: [{ provider: "anthropic", accounts: [{ profileId: "anthropic:a", canBill: false, restingUntil: NOW + 30 * MIN }, { profileId: "anthropic:b", canBill: false, restingUntil: NOW - MIN }] }],
+      list: [
+        entry("anthropic:a", { state: "cooling", restingUntil: NOW + 30 * MIN }),
+        entry("anthropic:b", { state: "cooling", restingUntil: NOW - MIN }),
+      ],
       sessions: [session({ waiting: { until: NOW + 10 * MIN, since: NOW - MIN, reason: "all-accounts-resting" } })],
     });
     expect(nextDeadline(v, NOW)).toBe(NOW + 10 * MIN);

@@ -47,6 +47,7 @@ import {
 } from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
+import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
 import { noticeClassName } from "@/components/ui/notice";
 import { readPromptedBy, shareLinkFromEntryCopy } from "@/components/sharing/permission-entry-share";
@@ -55,6 +56,8 @@ import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
+import { readHarnessPoolChange, type HarnessPoolChange } from "./harness-pool-change";
+import { HarnessPoolTerms } from "./HarnessPoolTerms";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -98,6 +101,7 @@ type Change =
     }
   | { kind: "share"; share: ShareChange }
   | AccountPlaceChange
+  | HarnessPoolChange
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -168,6 +172,8 @@ function readChange(value: unknown): Change {
     }
     case "account-place":
       return readAccountPlaceChange(raw) ?? { kind: "unknown" };
+    case "harness-pool":
+      return readHarnessPoolChange(raw) ?? { kind: "unknown" };
     default:
       return { kind: "unknown" };
   }
@@ -207,7 +213,12 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
-  if (change.kind === "model-default" || change.kind === "model-pin" || change.kind === "account-place") {
+  if (
+    change.kind === "model-default" ||
+    change.kind === "model-pin" ||
+    change.kind === "account-place" ||
+    change.kind === "harness-pool"
+  ) {
     return <ProviderLogo
         providerId={change.provider}
         name={resolveProviderFamily(change.provider).label}
@@ -242,6 +253,10 @@ function ChangeDetail({ change }: { change: Change }) {
   }
   if (change.kind === "account-place") {
     return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
+  }
+  if (change.kind === "harness-pool") {
+    // Named as Accounts names the provider, which the page's own dialog says too.
+    return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
   }
   if (change.kind === "mode") {
     return (
@@ -473,6 +488,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   }
 
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
+  // A card that asks for a yes on terms (an account that bills) says Allow and Not now; the rest, Approve and No.
+  const asksForYes = change.kind === "account-place" || change.kind === "harness-pool";
 
   return (
     <div
@@ -501,13 +518,15 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <DecisionButton
               icon={Check}
-              label={change.kind === "account-place" ? "Allow" : "Approve"}
+              label={asksForYes ? "Allow" : "Approve"}
               title={
                 change.kind === "model-pin"
                   ? "Let the agent use this model once"
                   : change.kind === "account-place"
                     ? "Use it automatically for these, on these terms"
-                    : "Make this change now"
+                    : change.kind === "harness-pool"
+                      ? `Add it to ${change.harnessLabel}'s accounts, on these terms`
+                      : "Make this change now"
               }
               primary
               disabled={busy}
@@ -515,7 +534,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             />
             <DecisionButton
               icon={X}
-              label={change.kind === "account-place" ? "Not now" : "No"}
+              label={asksForYes ? "Not now" : "No"}
               title="Change nothing"
               disabled={busy}
               onClick={() => void decide("deny")}
@@ -535,7 +554,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "model-default" &&
           change.kind !== "model-pin" &&
           change.kind !== "share" &&
-          change.kind !== "account-place" ? (
+          !asksForYes ? (
             <Link
               to={permissionTabPath(targetId)}
               data-permission-request-permissions-link

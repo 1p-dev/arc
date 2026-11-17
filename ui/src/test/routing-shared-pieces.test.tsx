@@ -62,6 +62,33 @@ describe("the dialog for anything that can bill", () => {
   });
 });
 
+describe("the dialog's words for a use of its own", () => {
+  it("says what the caller gave in the title, the first and last paragraph and the No button, and keeps the rest", () => {
+    const onConfirm = vi.fn();
+    render(
+      <BillingConfirmDialog
+        open
+        onOpenChange={() => {}}
+        biller="OpenAI"
+        phrase="pay_per_use"
+        uses={[{ label: "Work key, in Codex's accounts" }]}
+        confirmLabel="Add to Codex"
+        copy={{ title: "Let Codex use this account by itself?", intro: "OpenAI bills for this. Arc may use it.", cancelLabel: "Not now" }}
+        onConfirm={onConfirm}
+      />,
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Let Codex use this account by itself?")).toBeInTheDocument();
+    expect(within(dialog).getByText("OpenAI bills for this. Arc may use it.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Player One may use it/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Not now" })).toBeInTheDocument();
+    // The last paragraph was not given, so it keeps the default.
+    expect(within(dialog).getByText(/What is already charged stays charged\./)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add to Codex" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the Test control", () => {
   it("is one quiet button that shows busy while it runs, keeps its word, and announces the answer", () => {
     const onTest = vi.fn();

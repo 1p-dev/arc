@@ -105,7 +105,7 @@ export function HarnessModelSection({
             headingId="harness-model-heading"
             title="Model"
             testId="harness-model-header"
-            description={`The first model is what ${name} runs on. Each model's provider adds its accounts to the pool above.${
+            description={`The first model is what ${name} runs on. The accounts above that belong to a model's provider are the ones that serve it.${
               view.rule ? "" : ` Until you choose one, ${name} runs on its default model.`
             }`}
             actions={addModel}

@@ -173,6 +173,11 @@ export interface BillingConfirmDialogProps {
   uses: ReadonlyArray<{ label: string; count?: number }>;
   /** The yes button's words. Defaults to "Use it automatically". */
   confirmLabel?: string;
+  /**
+   * The words of a use that is not "switch it on": an account put in a harness's list says what it does in its own
+   * title, first and last paragraph and No button. Each left out keeps the default above.
+   */
+  copy?: { title?: string; intro?: string; outro?: string; cancelLabel?: string };
   onConfirm: () => void;
 }
 

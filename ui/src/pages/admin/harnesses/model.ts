@@ -8,6 +8,8 @@ import {
   HARNESS_NAME,
   type HarnessOnLimit,
   type HarnessPoolAccount,
+  type HarnessPoolEntryState,
+  type HarnessPoolListEntry,
   type HarnessPoolSession,
   type HarnessPoolView,
 } from "@/gateway/harnessPool";
@@ -69,12 +71,34 @@ export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now
   return typeof account.restingUntil === "number" && account.restingUntil > now;
 }
 
+/**
+ * Where a listed account stands now. The runtime says `cooling` while it holds a `restingUntil`, and fires no event when
+ * it passes, so a cooldown whose time has gone reads Ready here until the next read (ui-design).
+ */
+export function standingOf(entry: HarnessPoolListEntry, now: number): HarnessPoolEntryState {
+  if (entry.state !== "cooling") return entry.state;
+  return isCooling(entry, now) ? "cooling" : "ready";
+}
+
+/** How many of the list's accounts are cooling now. */
 export function coolingCount(view: HarnessPoolView, now: number): number {
-  return view.pools.reduce((total, pool) => total + pool.accounts.filter((account) => isCooling(account, now)).length, 0);
+  return view.list.filter((entry) => isCooling(entry, now)).length;
 }
 
 export function accountCount(view: HarnessPoolView): number {
-  return view.pools.reduce((total, pool) => total + pool.accounts.length, 0);
+  return view.list.length;
+}
+
+/** The listed account with this id, as the page draws it. */
+export function listedAccount(view: HarnessPoolView, profileId: string): HarnessPoolListEntry | undefined {
+  return view.list.find((entry) => entry.profileId === profileId);
+}
+
+/** The list in the order a drag or a menu move left it (ids the order does not name keep their place after). */
+export function inOrder(list: readonly HarnessPoolListEntry[], order: readonly string[] | null): HarnessPoolListEntry[] {
+  if (!order) return [...list];
+  const named = order.flatMap((id) => list.find((entry) => entry.profileId === id) ?? []);
+  return [...named, ...list.filter((entry) => !order.includes(entry.profileId))];
 }
 
 /** The chip's words on a cooling account: "Cooling 2h 44m". */
@@ -94,12 +118,9 @@ export function sessionsOnAccount(view: HarnessPoolView, profileId: string): num
   return view.sessions.filter((session) => session.accounts.some((on) => on.profileId === profileId)).length;
 }
 
-/** What a session's account is called, from the pool's own rows; the provider's name when the pool no longer lists it. */
+/** What a session's account is called, from the list's own rows; the provider's name when the list no longer holds it. */
 export function sessionAccountNames(view: HarnessPoolView, session: HarnessPoolSession): string[] {
-  return session.accounts.map((on) => {
-    const row = view.pools.find((pool) => pool.provider === on.provider)?.accounts.find((a) => a.profileId === on.profileId);
-    return poolAccountName(row ?? {}, on.provider);
-  });
+  return session.accounts.map((on) => poolAccountName(listedAccount(view, on.profileId) ?? {}, on.provider));
 }
 
 // ── The option at a limit ───────────────────────────────────────────────────
@@ -169,7 +190,7 @@ export function nextDeadline(view: HarnessPoolView, now: number): number | null 
   const consider = (at: number | undefined) => {
     if (typeof at === "number" && at > now && (nearest === null || at < nearest)) nearest = at;
   };
-  for (const pool of view.pools) for (const account of pool.accounts) consider(account.restingUntil);
+  for (const entry of view.list) consider(entry.restingUntil);
   for (const session of view.sessions) consider(session.waiting?.until);
   return nearest;
 }
