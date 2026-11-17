@@ -744,14 +744,14 @@ async function handleOAuthCallback(
     statusCode: 200,
     html: oauthCompletionHtml(
       "Microsoft 365 mailbox connected",
-      "The connection is ready in Player One. You can close this tab and return to the chat.",
+      "The connection is ready in Arc. You can close this tab and return to the chat.",
     ),
   };
   const notCompletedPage = {
     statusCode: 200,
     html: oauthCompletionHtml(
       "Connection not completed",
-      "Return to Player One and connect Microsoft 365 again, on the Connections page or in the chat.",
+      "Return to Arc and connect Microsoft 365 again, on the Connections page or in the chat.",
     ),
   };
   if (existing.status === "complete") {
@@ -768,7 +768,7 @@ async function handleOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection link expired",
-        "Return to Player One and connect Microsoft 365 again, on the Connections page or in the chat.",
+        "Return to Arc and connect Microsoft 365 again, on the Connections page or in the chat.",
       ),
     };
   }
@@ -778,7 +778,7 @@ async function handleOAuthCallback(
       statusCode: 409,
       html: oauthCompletionHtml(
         "Connection is being completed",
-        "Player One is already processing this response. Wait a moment, then return to the chat.",
+        "Arc is already processing this response. Wait a moment, then return to the chat.",
       ),
     };
   }
@@ -790,7 +790,7 @@ async function handleOAuthCallback(
       statusCode: 200,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Microsoft 365 access was not granted. You can close this tab and return to Player One.",
+        "Microsoft 365 access was not granted. You can close this tab and return to Arc.",
       ),
     };
   }
@@ -801,7 +801,7 @@ async function handleOAuthCallback(
       statusCode: 400,
       html: oauthCompletionHtml(
         "Connection not completed",
-        "Microsoft did not return an authorisation code. You can close this tab and retry from Player One.",
+        "Microsoft did not return an authorisation code. You can close this tab and retry from Arc.",
       ),
     };
   }

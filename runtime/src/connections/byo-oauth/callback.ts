@@ -218,12 +218,12 @@ export async function handleOAuthCallback(
   const connectedPage = page(
     200,
     `${label} connected`,
-    "The connection is ready in Player One. You can close this tab and return to the chat.",
+    "The connection is ready in Arc. You can close this tab and return to the chat.",
   );
   const notCompletedPage = page(
     200,
     "Connection not completed",
-    `Return to Player One and connect ${label} again, on the Connections page or in the chat.`,
+    `Return to Arc and connect ${label} again, on the Connections page or in the chat.`,
   );
   if (existing.status === "complete") {
     await deliverStatus(context, existing, "connected");
@@ -238,7 +238,7 @@ export async function handleOAuthCallback(
     return page(
       200,
       "Connection link expired",
-      `Return to Player One and connect ${label} again, on the Connections page or in the chat.`,
+      `Return to Arc and connect ${label} again, on the Connections page or in the chat.`,
     );
   }
   const intent = deps.store.claim(descriptor.id, state, now, PROCESSING_LEASE_MS);
@@ -246,7 +246,7 @@ export async function handleOAuthCallback(
     return page(
       409,
       "Connection is being completed",
-      "Player One is already processing this response. Wait a moment, then return to the chat.",
+      "Arc is already processing this response. Wait a moment, then return to the chat.",
     );
   }
   if (callback.error) {
@@ -256,7 +256,7 @@ export async function handleOAuthCallback(
     return page(
       200,
       "Connection not completed",
-      `${label} access was not granted. You can close this tab and return to Player One.`,
+      `${label} access was not granted. You can close this tab and return to Arc.`,
     );
   }
   const code = optionalText(callback.code, 8 * 1_024);
@@ -265,7 +265,7 @@ export async function handleOAuthCallback(
     return page(
       400,
       "Connection not completed",
-      `${label} did not return an authorisation code. You can close this tab and retry from Player One.`,
+      `${label} did not return an authorisation code. You can close this tab and retry from Arc.`,
     );
   }
   try {
@@ -291,7 +291,7 @@ export async function handleOAuthCallback(
       return page(
         200,
         "Permissions missing",
-        `Your ${label} app did not grant every permission Player One needs: ${descriptor.requiredScopes.join(", ")}. Turn them on in the app's settings and save them, then connect ${label} again.`,
+        `Your ${label} app did not grant every permission Arc needs: ${descriptor.requiredScopes.join(", ")}. Turn them on in the app's settings and save them, then connect ${label} again.`,
       );
     }
     return notCompletedPage;
