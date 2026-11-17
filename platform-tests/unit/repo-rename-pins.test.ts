@@ -52,7 +52,9 @@ describe("the CI runner scripts address the repository by id, not name", () => {
         .join("\n");
       expect(code).toMatch(/^REPO_ID=1409502364$/m);
       expect(code).toContain("repositories/$REPO_ID/actions/runners");
-      expect(code).not.toMatch(/repos\/(\$REPO|1p-dev)/);
+      // No name-based path is left beside the id-based ones (actions/runner is another repository).
+      expect(code).not.toMatch(/\/?repos\/(?!actions\/runner\/)/);
+      expect(code).not.toMatch(/\$\{?REPO\b(?!_ID)/);
     });
   }
 });
