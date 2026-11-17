@@ -7,8 +7,7 @@
  * `Team` and `TeamMember`; nothing past this file checks the shape again. The
  * React Query hooks the page reads through are in `pages/teams/team-queries.ts`.
  *
- * A refusal (a loop in "reports to", an agent that cannot be a member, a team
- * that is not there) is a successful frame whose payload is
+ * A refusal (an agent that cannot be a member, a team that is not there) is a successful frame whose payload is
  * `{ ok: false, code, message, field? }`, the shape `shares.*` answers in
  * (`runtime/src/teams/rpc.ts`). It is thrown here as a `TeamRefusalError`: the
  * sentence to show as given, the code to branch on, and for a text refusal the
@@ -26,8 +25,6 @@ export type TeamMember = {
   title: string;
   summary: string;
   description: string;
-  /** The agent id of another member, or null for none. */
-  reportsTo: string | null;
   position: number;
   /** Present only when the request named a project: is the agent linked to it? */
   inProject?: boolean;
@@ -53,7 +50,6 @@ export type MemberInput = {
   title?: string;
   summary?: string;
   description?: string;
-  reportsTo?: string | null;
   position?: number;
 };
 
@@ -101,7 +97,6 @@ function parseMember(value: unknown): TeamMember | null {
     title: text(row.title),
     summary: text(row.summary),
     description: text(row.description),
-    reportsTo: typeof row.reportsTo === "string" && row.reportsTo ? row.reportsTo : null,
     position: typeof row.position === "number" && Number.isFinite(row.position) ? row.position : 0,
     ...(typeof row.inProject === "boolean" ? { inProject: row.inProject } : {}),
   };
@@ -188,7 +183,7 @@ export function createTeam(gateway: GatewayClient, input: TeamCreateInput): Prom
 
 /**
  * A new team copied from `teamId`: the same agents as members, in the same
- * roles, titles, notes and chart, in the same projects, with no link back.
+ * roles, titles and notes, in the same projects, with no link back.
  */
 export function duplicateTeam(gateway: GatewayClient, teamId: string, input: TeamDuplicateInput): Promise<Team> {
   return teamResult(gateway, "teams.duplicate", { teamId, ...input });

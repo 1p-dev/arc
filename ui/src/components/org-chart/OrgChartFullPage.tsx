@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The button in the chart card's top right corner: the band's round icon button (as the tabs' Full screen is), on a
- * disc of the card's own tone with the surface shadow, as a card's copy button is, so a member panned under it never
+ * disc of the card's own tone with the surface shadow, as a card's copy button is, so a node panned under it never
  * shows through. Its 32px take a 44px press.
  */
 const CORNER_BUTTON = cn(PANEL_BAND_BUTTON, "absolute right-2 top-2 z-10 bg-card shadow-surface before:absolute before:-inset-1.5");
@@ -30,23 +30,25 @@ const FULL_PAGE = cn(
 );
 
 /**
- * The team's chart over the whole page, from **Full page** in the chart card's top right corner: titled with the
- * team's name, with a close at the top right. The same tree as the panel, at every width (a phone's panel draws
- * indented lines; here there is room for the tree), in the shared `PanViewport` with the panel's pan, wheel, keyboard
- * and touch, opened centred on the manager. Escape or the close shuts it and focus goes back to the button. A member
- * pressed here opens its sheet over the full page, which stays open under it.
+ * The chart over the whole page, from **Full page** in the chart card's top right corner: titled with the chart's
+ * name, with a close at the top right. The same tree as the panel, at every width (a phone's panel draws indented
+ * lines; here there is room for the tree), in the shared `PanViewport` with the panel's pan, wheel, keyboard and
+ * touch, opened centred on `focusKey`'s node. Escape or the close shuts it and focus goes back to the button. A node
+ * pressed here runs the chart's action over the full page, which stays open under it.
  */
-export function TeamChartFullPage({
+export function OrgChartFullPage({
   title,
   focus,
   focusKey,
+  assistSurface,
   children,
 }: {
-  /** The team's name. */
   title: string;
-  /** The member to open centred on, found in the viewport. */
+  /** The node to open centred on, found in the viewport. */
   focus: (viewport: HTMLElement) => Element | null;
   focusKey: string | null;
+  /** What the page's assistant is told the surface is. */
+  assistSurface: string;
   /** The chart's tree. */
   children: ReactNode;
 }) {
@@ -55,21 +57,16 @@ export function TeamChartFullPage({
       <DialogTrigger className={CORNER_BUTTON} aria-label="Full page" title="Full page">
         <Expand aria-hidden className="h-4 w-4" />
       </DialogTrigger>
-      <DialogContent
-        showCloseButton={false}
-        data-team-chart-full-page=""
-        data-assist-surface="Teams › Reporting chart, full page"
-        className={FULL_PAGE}
-      >
+      <DialogContent showCloseButton={false} data-org-chart-full-page="" data-assist-surface={assistSurface} className={FULL_PAGE}>
         <div className="flex shrink-0 items-center gap-3 pl-4 pr-3 pt-2.5">
           <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold leading-8 tracking-normal">{title}</DialogTitle>
-          <DialogDescription className="sr-only">Reporting chart</DialogDescription>
+          <DialogDescription className="sr-only">Org chart</DialogDescription>
           <DialogClose className={CLOSE_BUTTON} aria-label="Close" title="Close">
             <X aria-hidden className="h-4 w-4" />
           </DialogClose>
         </div>
         <PanViewport
-          data-team-chart="tree"
+          data-org-chart="tree"
           className="min-h-0 flex-1"
           viewportClassName="h-full p-6"
           focus={focus}

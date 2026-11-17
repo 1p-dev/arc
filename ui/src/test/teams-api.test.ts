@@ -24,8 +24,8 @@ const WIRE_TEAM = {
   createdAt: "2026-11-11T00:00:00.000Z",
   updatedAt: "2026-11-11T00:00:00.000Z",
   members: [
-    { agentId: "lead", role: "manager", title: "Head", summary: "", description: "", reportsTo: null, position: 0, inProject: true },
-    { agentId: "helper", role: "worker", title: "", summary: "", description: "", reportsTo: "lead", position: 1, inProject: false },
+    { agentId: "lead", role: "manager", title: "Head", summary: "", description: "", position: 0, inProject: true },
+    { agentId: "helper", role: "worker", title: "", summary: "", description: "", position: 1, inProject: false },
   ],
   projectIds: ["00000000-0000-0000-0000-000000000000"],
 };
@@ -54,7 +54,7 @@ describe("teams calls use the contract's method names and params", () => {
       { teamId: "team-1", id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research copy" },
     ],
     ["teams.update", (g: GatewayClient) => updateTeam(g, "team-1", { summary: "New" }), "teams.update", { id: "team-1", summary: "New" }],
-    ["teams.member.set", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "a", reportsTo: null }), "teams.member.set", { teamId: "team-1", agentId: "a", reportsTo: null }],
+    ["teams.member.set", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "a", role: "manager" }), "teams.member.set", { teamId: "team-1", agentId: "a", role: "manager" }],
     ["teams.member.remove", (g: GatewayClient) => removeTeamMember(g, "team-1", "a"), "teams.member.remove", { teamId: "team-1", agentId: "a" }],
   ] as const)("%s", async (_name, run, method, params) => {
     const { gateway, request } = gatewayAnswering({ ok: true, payload: { ok: true, teams: [WIRE_TEAM], team: WIRE_TEAM } });
@@ -73,12 +73,17 @@ describe("a team is parsed once, at the wire", () => {
   it("keeps the fields and `inProject` only where the runtime sent it", async () => {
     const { gateway } = gatewayAnswering({ ok: true, payload: { ok: true, teams: [WIRE_TEAM] } });
     const [team] = await listTeams(gateway, "p1");
-    expect(team.members.map((m) => [m.agentId, m.reportsTo, m.inProject])).toEqual([
-      ["lead", null, true],
-      ["helper", "lead", false],
+    expect(team.members.map((m) => [m.agentId, m.inProject])).toEqual([
+      ["lead", true],
+      ["helper", false],
     ]);
     const bare = parseTeam({ ...WIRE_TEAM, members: [{ agentId: "x" }] });
-    expect(bare?.members[0]).toEqual({ agentId: "x", role: "", title: "", summary: "", description: "", reportsTo: null, position: 0 });
+    expect(bare?.members[0]).toEqual({ agentId: "x", role: "", title: "", summary: "", description: "", position: 0 });
+  });
+
+  it("reads a member with no reporting line, even from a host that still sends one", () => {
+    const parsed = parseTeam({ ...WIRE_TEAM, members: [{ agentId: "x", role: "worker", reportsTo: "lead" }] });
+    expect(parsed?.members[0]).not.toHaveProperty("reportsTo");
   });
 
   it("drops a row with no id and a member with no agent id rather than drawing them", () => {
@@ -109,7 +114,7 @@ describe("a refusal in a successful frame is thrown with its sentence, code and 
     ["teams.create with too long a name", (g: GatewayClient) => createTeam(g, { name: "x".repeat(81) }), "team_text_invalid"],
     ["teams.update of an unknown team", (g: GatewayClient) => updateTeam(g, "team-9", { name: "x" }), "team_not_found"],
     ["teams.delete of an unknown team", (g: GatewayClient) => deleteTeam(g, "team-9"), "team_not_found"],
-    ["teams.member.set closing a loop", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "ana", reportsTo: "bo" }), "team_reports_to_loop"],
+    ["teams.member.set naming an agent that cannot be a member", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "ana" }), "team_agent_not_eligible"],
     ["teams.member.remove of a non-member", (g: GatewayClient) => removeTeamMember(g, "team-1", "zed"), "team_member_not_found"],
   ] as const)("%s", async (_name, run, code) => {
     const { gateway } = gatewayAnswering(refusal(code, `Refused: ${code}.`));

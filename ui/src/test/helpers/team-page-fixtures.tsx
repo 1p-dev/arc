@@ -9,7 +9,7 @@ import type { Team, TeamMember } from "@/gateway/teamsApi";
 
 /** The fixtures the team page tests share; each test file keeps its own mocks. */
 export function member(agentId: string, fields: Partial<TeamMember> = {}): TeamMember {
-  return { agentId, role: "worker", title: "", summary: "", description: "", reportsTo: null, position: 0, ...fields };
+  return { agentId, role: "worker", title: "", summary: "", description: "", position: 0, ...fields };
 }
 
 /** Research: a lead in the project, a helper outside it, and a member whose agent is gone. */
@@ -24,8 +24,8 @@ export function makeTeam(withProjectFacts = true): Team {
     updatedAt: "",
     members: [
       member("lead", { role: "manager", title: "Head of research", position: 0, ...fact(true) }),
-      member("helper", { title: "Fact checker", summary: "Checks each claim", reportsTo: "lead", position: 1, ...fact(false) }),
-      member("gone", { role: "specialist", reportsTo: "lead", position: 2, ...fact(true) }),
+      member("helper", { title: "Fact checker", summary: "Checks each claim", position: 1, ...fact(false) }),
+      member("gone", { role: "specialist", position: 2, ...fact(true) }),
     ],
     projectIds: ["project-a"],
   };
@@ -90,10 +90,10 @@ export function openerOf(agentId: string): HTMLElement {
   return opener;
 }
 
-/** A member in the chart. */
-export function nodeOf(agentId: string): HTMLElement {
-  const node = document.querySelector<HTMLElement>(`[data-team-chart-node="${agentId}"]`);
-  if (!node) throw new Error(`no chart node for ${agentId}`);
+/** A member in the team view. */
+export function viewMemberOf(agentId: string): HTMLElement {
+  const node = document.querySelector<HTMLElement>(`[data-team-view-member="${agentId}"]`);
+  if (!node) throw new Error(`no team view member for ${agentId}`);
   return node;
 }
 

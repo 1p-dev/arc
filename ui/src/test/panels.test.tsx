@@ -17,6 +17,7 @@ vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
   },
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
+vi.mock("@/components/team-view/TeamTabBody", () => ({ TeamTabBody: ({ teamId }: { teamId: string }) => <div data-testid="team-tab">{teamId}</div> }));
 vi.mock("@/components/right-panel/ForgePane", () => ({ default: () => null }));
 vi.mock("@/components/right-panel/ProviderApprovalPane", () => ({ default: () => null }));
 const explorerNavigateTo = vi.hoisted(() => vi.fn());
@@ -391,5 +392,24 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(button.className).toContain("border-dashed");
     fireEvent.click(button);
     expect(onOpenFiles).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a team tab", () => {
+  // The runtime opens it for `team_list` with `show: "tab"`; the person may open one through `panels.open`.
+  const teamTab = (source: PanelTab["source"]): PanelTab => ({ id: "t9", kind: "team", title: "Research", source, openedBy: "agent", openedAt: 1 });
+
+  it("draws the live team view of the team it names, in the tab", () => {
+    const panels = api({ tabs: [teamTab({ teamId: "team-1" })], activeTabId: "t9", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    expect(screen.getByTestId("team-tab")).toHaveTextContent("team-1");
+    expect(screen.queryByText(/cannot be shown here/)).toBeNull();
+  });
+
+  it("says it cannot be shown when it names no team, as any tab missing its source does", () => {
+    const panels = api({ tabs: [teamTab({})], activeTabId: "t9", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    expect(screen.queryByTestId("team-tab")).toBeNull();
+    expect(screen.getByText("This tab (team) cannot be shown here.")).toBeTruthy();
   });
 });

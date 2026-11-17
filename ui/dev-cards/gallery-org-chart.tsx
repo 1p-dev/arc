@@ -1,0 +1,111 @@
+/**
+ * The org chart gallery: the generic `OrgChart` (`src/components/org-chart/`) drawn from plain trees, with no team
+ * and no gateway, so a real browser can drive what jsdom only simulates. `ui/e2e/org-chart-pan.spec.ts` and
+ * `ui/e2e/org-chart-full-page.spec.ts` drive it, and `gallery-org-chart.shoot.mjs` shoots it. Nothing here ships; it
+ * sits outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-org-chart.html`.
+ *
+ * Query parameters:
+ * - `tree=platform` (default): sixteen nodes six levels deep under Morgan, a chart wider and taller than its box.
+ * - `tree=arc`: an arc, three divisions and the roles under them, a small tree.
+ * - `view=box` (default): the chart fills a 22rem by 28rem box, which stands where the Teams page panel did.
+ * - `view=inline`: the chart in a chat-like column, in the box the chat gives it (`INLINE_HEIGHT_CLASS`), between two
+ *   lines of a reply.
+ * - `theme=dark`.
+ *
+ * A press on a node opens a small dialog naming it (`[data-gallery-opened]`), standing in for what a caller does with
+ * the press, so the specs can check a press after a pan is still a press and focus comes back to the node.
+ */
+/* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
+import { StrictMode, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "../src/index.css";
+import { INLINE_HEIGHT_CLASS, OrgChart } from "../src/components/org-chart/OrgChart";
+import type { OrgChartNode } from "../src/components/org-chart/types";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../src/components/ui/dialog";
+
+const params = new URLSearchParams(window.location.search);
+const tree = params.get("tree") === "arc" ? "arc" : "platform";
+const view = params.get("view") === "inline" ? "inline" : "box";
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+document.body.classList.add("bg-background", "text-foreground");
+
+/** [id, name, what it is, the node it sits under]: Morgan over three leads, three under each, and a chain of three under Bramble. */
+const PLATFORM: Array<[string, string, string, string?]> = [
+  ["morgan", "Morgan", "Head of platform"],
+  ["avery", "Avery", "Lead", "morgan"],
+  ["blake", "Blake", "Lead", "morgan"],
+  ["casey", "Casey", "Lead", "morgan"],
+  ["ash", "Ash", "Engineer", "avery"],
+  ["alder", "Alder", "Engineer", "avery"],
+  ["aspen", "Aspen", "Engineer", "avery"],
+  ["birch", "Birch", "Engineer", "blake"],
+  ["bramble", "Bramble", "Specialist", "blake"],
+  ["briar", "Briar", "Engineer", "blake"],
+  ["cedar", "Cedar", "Engineer", "casey"],
+  ["cypress", "Cypress", "Engineer", "casey"],
+  ["clover", "Clover", "Engineer", "casey"],
+  ["sage", "Sage", "Specialist", "bramble"],
+  ["rowan", "Rowan", "Engineer", "sage"],
+  ["wren", "Wren", "Engineer", "rowan"],
+];
+
+const ARC: Array<[string, string, string, string?]> = [
+  ["arc", "Launch the product", "Arc"],
+  ["build", "Build", "Division", "arc"],
+  ["market", "Market", "Division", "arc"],
+  ["support", "Support", "Division", "arc"],
+  ["api", "API", "Team", "build"],
+  ["web", "Web", "Team", "build"],
+  ["ads", "Ads", "Team", "market"],
+  ["press", "Press", "Team", "market"],
+  ["docs", "Docs", "Team", "support"],
+  ["help", "Help desk", "Team", "support"],
+  ["qa", "Quality", "Team", "support"],
+  ["bots", "Bots", "Team", "support"],
+];
+
+function treeOf(rows: Array<[string, string, string, string?]>): OrgChartNode[] {
+  const nodes = new Map<string, OrgChartNode>(rows.map(([id, label, sublabel]) => [id, { id, label, sublabel, detail: `${label} · ${sublabel}`, children: [] }]));
+  const roots: OrgChartNode[] = [];
+  for (const [id, , , parent] of rows) {
+    const node = nodes.get(id)!;
+    if (parent) nodes.get(parent)!.children!.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}
+
+const NODES = treeOf(tree === "arc" ? ARC : PLATFORM);
+const TITLE = tree === "arc" ? "Launch the product" : "Platform";
+
+function Gallery() {
+  const [opened, setOpened] = useState<OrgChartNode | null>(null);
+  const chart = <OrgChart nodes={NODES} title={TITLE} onOpenNode={setOpened} assistSurface="Org chart gallery" />;
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-8">
+      {view === "inline" ? (
+        <div data-section="inline" className="space-y-3 text-base">
+          <p>Here is how the work is divided.</p>
+          <div className={INLINE_HEIGHT_CLASS}>{chart}</div>
+          <p>Research has two people under it; the rest are single roles.</p>
+        </div>
+      ) : (
+        <div data-section="box" className="h-[28rem] w-[22rem]">
+          {chart}
+        </div>
+      )}
+      <Dialog open={opened !== null} onOpenChange={(open) => !open && setOpened(null)}>
+        <DialogContent data-gallery-opened={opened?.id ?? ""}>
+          <DialogTitle>Opened {opened?.label}</DialogTitle>
+          <DialogDescription>A stand-in for what a caller does with a press on a node.</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(
+  <StrictMode>
+    <Gallery />
+  </StrictMode>,
+);

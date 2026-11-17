@@ -7,11 +7,12 @@ import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/Se
 import { Button } from "@/components/ui/button";
 import type { Team, TeamMember } from "@/gateway/teamsApi";
 import { cn } from "@/lib/utils";
+import { TeamView } from "@/components/team-view/TeamView";
+import type { TeamViewEntry } from "@/components/team-view/types";
 import { MemberRow } from "./MemberRow";
 import { MemberSheet } from "./MemberSheet";
 import { MembersProjectNotice } from "./MembersProjectNotice";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
-import { TeamChart } from "./TeamChart";
 import { useTeamActions } from "./team-queries";
 import { addMemberBlocked, canBeTeamMember, memberOutsideProject, resolveMemberAgent, type TeamRoster } from "./team-members";
 import { useAddAgentToProject, type AgentToAdd } from "./useAddAgentToProject";
@@ -55,9 +56,10 @@ type SheetState = { open: boolean; member: TeamMember | null };
 /**
  * The team's members, on its first tab: the heading with its count and Add
  * member, the project notice when some agents are outside the project on
- * screen, one row a member, and the chart beside them from 1280px (under them
- * below that). Pressing a row or a member in the chart opens the member's
- * sheet; who is in the team, and in the project, changes at once.
+ * screen, one row a member, and the team view beside them from 1280px (under
+ * them below that): the managers and workers, the workers stacked in groups by
+ * role. Pressing a row or a member in the view opens the member's sheet; who is
+ * in the team, and in the project, changes at once.
  */
 export function TeamMembers({
   team,
@@ -93,12 +95,11 @@ export function TeamMembers({
     : rows.filter(({ member, agent }) => memberOutsideProject(member, agent)).map(({ member, agent }) => ({ id: member.agentId, name: agent.name }));
   const inProject = team.members.filter((member) => member.inProject === true).length;
   const total = team.members.length;
-  const memberIds = new Set(team.members.map((member) => member.agentId));
-  // Only a member it reports to is named, as the chart draws it: older data may name an agent outside the team.
-  const reportsToName = (member: TeamMember): string | null =>
-    member.reportsTo && member.reportsTo !== member.agentId && memberIds.has(member.reportsTo)
-      ? roster.byId.get(member.reportsTo)?.name || member.reportsTo
-      : null;
+  const viewEntries: TeamViewEntry[] = rows.map(({ member, agent }) => ({
+    ...member,
+    agent,
+    outside: project !== null && memberOutsideProject(member, agent),
+  }));
 
   const openSheet = (member: TeamMember | null) => setSheet({ open: true, member });
   const removeMember = async (member: TeamMember): Promise<boolean> => {
@@ -162,7 +163,6 @@ export function TeamMembers({
                 key={member.agentId}
                 member={member}
                 agent={agent}
-                reportsToName={reportsToName(member)}
                 project={project}
                 adding={addingIds.has(member.agentId)}
                 anyAdding={addingIds.size > 0}
@@ -172,7 +172,15 @@ export function TeamMembers({
               />
             ))}
           </ul>
-          <TeamChart members={team.members} roster={roster} teamName={team.name} onOpen={openSheet} />
+          <section aria-label="Team view" data-team-view-panel className="min-w-0 rounded-xl bg-card p-4 shadow-surface">
+            <TeamView
+              entries={viewEntries}
+              label={`${team.name} team`}
+              projectName={project}
+              scrollClassName="max-h-[36rem]"
+              onOpen={(agentId) => openSheet(team.members.find((member) => member.agentId === agentId) ?? null)}
+            />
+          </section>
         </div>
       )}
       <MemberSheet

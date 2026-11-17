@@ -6,7 +6,7 @@ import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/com
 import type { Team } from "@/gateway/teamsApi";
 import { cn } from "@/lib/utils";
 import { MemberFace } from "./MemberFace";
-import { WARNING_TEXT } from "./MemberRow";
+import { WARNING_TEXT } from "./warning-text";
 import { memberOutsideProject, resolveMemberAgent, type TeamRoster } from "./team-members";
 import { teamPageHref } from "./team-routes";
 

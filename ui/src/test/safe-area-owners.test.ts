@@ -29,7 +29,7 @@ const OWNERS: readonly RegExp[] = [
   /^src\/components\/ui\/(sheet|drawer|dialog|sonner|modal-portal-layer)\.tsx$/,
   // Full-screen surfaces outside the frame.
   /^src\/components\/ui-cards\/styles\/components\.css$/,
-  /^src\/pages\/teams\/TeamChartFullPage\.tsx$/,
+  /^src\/components\/org-chart\/OrgChartFullPage\.tsx$/,
   /^src\/components\/CompactLayout\.tsx$/,
   /^src\/pages\/SidekickPanel\.tsx$/,
   /^src\/components\/setup\/GateScreen\.tsx$/,

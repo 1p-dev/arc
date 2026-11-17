@@ -98,6 +98,30 @@ export function useTeamsLiveRefresh(): void {
 }
 
 /**
+ * What a live view of one team (a tab beside the chat, the chat's own view) reads again on: `teams.changed` naming
+ * the team (or naming none), `projects.updated` and a reconnect. The page's `useTeamsLiveRefresh` reads every team
+ * again; a view that draws one team only reads that one, so several in a chat cost no more than one.
+ */
+export function useTeamLiveRefresh(teamId: string): void {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!teamId) return;
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: ["teams", "team", teamId] });
+    const unsubs = [
+      onTeamsChanged(gateway, (ids) => {
+        if (ids.length === 0 || ids.includes(teamId)) refresh();
+      }),
+      gateway.on("projects.updated", refresh),
+      gateway.onStatus((status) => {
+        if (status === "connected") refresh();
+      }),
+    ];
+    return () => unsubs.forEach((unsub) => unsub());
+  }, [gateway, queryClient, teamId]);
+}
+
+/**
  * A write answers the team without `inProject` (it names no project), so the
  * fresh team keeps what the cached read said about each agent until the
  * authoritative read lands. A member just added has no answer yet.

@@ -9,9 +9,7 @@ import type { TeamMember } from "@/gateway/teamsApi";
 import { cn } from "@/lib/utils";
 import { MemberFace } from "./MemberFace";
 import { memberOutsideProject, roleLabel, type MemberAgent } from "./team-members";
-
-/** The warning tone a tag's words wear, as the project notices' (ui-tokens). */
-export const WARNING_TEXT = "text-[hsl(var(--tone-warning-fg))]";
+import { WARNING_TEXT } from "./warning-text";
 
 /** A member's role, or Missing for an agent that no longer exists, as a chip. */
 export function RoleChip({ role, missing }: { role: string; missing: boolean }) {
@@ -28,8 +26,8 @@ export function RoleChip({ role, missing }: { role: string; missing: boolean }) 
 }
 
 /**
- * One member on the team's page: the face, the name, the role, who it reports
- * to, then its title and summary. Pressing it opens the member's sheet; its
+ * One member on the team's page: the face, the name, the role, then its title
+ * and summary. Pressing it opens the member's sheet; its
  * `...` menu, and a right-click, hold the same actions. A member whose agent
  * is not in the project on screen carries a tag with Add, which adds that one
  * agent; one whose agent is gone says so.
@@ -37,7 +35,6 @@ export function RoleChip({ role, missing }: { role: string; missing: boolean }) 
 export function MemberRow({
   member,
   agent,
-  reportsToName,
   project,
   adding,
   anyAdding,
@@ -47,8 +44,6 @@ export function MemberRow({
 }: {
   member: TeamMember;
   agent: MemberAgent;
-  /** The name of the member it reports to, when it reports to one. */
-  reportsToName: string | null;
   /** The project the members are checked against, when they are. */
   project: string | null;
   /** This member's agent is being added to the project. */
@@ -91,7 +86,6 @@ export function MemberRow({
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span id={nameId} className="truncate text-sm font-medium text-foreground">{agent.name}</span>
                 <RoleChip role={member.role} missing={missing} />
-                {reportsToName ? <span className="text-xs text-muted-foreground">Reports to {reportsToName}</span> : null}
               </span>
               <span id={detailsId} className={cn("mt-0.5 block text-xs text-muted-foreground", !missing && "line-clamp-2")}>
                 {details}

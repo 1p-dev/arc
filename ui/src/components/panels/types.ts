@@ -5,7 +5,7 @@
  * than dropped, so a newer runtime never makes a tab vanish.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card"] as const;
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team"] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 export type PanelTabView = Record<string, string | number | boolean | null>;
@@ -23,6 +23,8 @@ export type PanelTab = {
     blocked?: { reason: string; header?: string };
     /** A card tab's card: the id `ui_show` returned (phase 3). */
     uiId?: string;
+    /** A team tab's team, drawn live as its managers and workers. */
+    teamId?: string;
     /** A file tab's highlighted lines, 1-based: what the agent pointed the person at. */
     line?: number;
     lineEnd?: number;

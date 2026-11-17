@@ -74,6 +74,8 @@ import {
   type AssistantMessageUsageAccounting,
 } from "./AssistantMessageFooterMetadata";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { TeamChatSegment } from "@/components/team-view/TeamChatSegment";
+import { readShownTeamId, TEAM_LIST_TOOL } from "@/components/team-view/team-show-result";
 
 type Segment =
   | { kind: "text"; key: string; text: string }
@@ -85,6 +87,8 @@ type Segment =
   | { kind: "user-prompt"; key: string; args: Record<string, unknown>; result: unknown }
   /** An agent card (`ui_show`), drawn by the ui-cards mount (private-repo/1p/plans/ui-cards/details/build-seams.md S7). */
   | { kind: "ui-card"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+  /** A team `team_list` showed in the chat (`show: "chat"`), drawn live under the call. */
+  | { kind: "team-view"; key: string; teamId: string }
   | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
   | { kind: "team-reply"; key: string; sessionKey: string; reply: string }
   /** A link, code or address the connections tool handed the person to copy. */
@@ -148,7 +152,8 @@ function useMessageSegments(message: MessageState) {
   let dividerPending = false;
   const push = (segment: Segment) => {
     if (dividerPending) {
-      if (segments[segments.length - 1]?.kind !== "ui-card") segments.push({ kind: "divider", key: `divider:${dividerIndex}` });
+      const last = segments[segments.length - 1]?.kind;
+      if (last !== "ui-card" && last !== "team-view") segments.push({ kind: "divider", key: `divider:${dividerIndex}` });
       dividerIndex += 1;
       dividerPending = false;
     }
@@ -255,6 +260,12 @@ function useMessageSegments(message: MessageState) {
           result: part.result,
           isRunning: toolRunning,
         });
+      }
+      // A team the agent showed in the chat draws live under its call, once the result says so: a call still running,
+      // a list, a team shown in a tab and a refused call draw nothing extra.
+      if (part.toolName === TEAM_LIST_TOOL) {
+        const teamId = readShownTeamId(part.result);
+        if (teamId) push({ kind: "team-view", key: `team-view:${key}`, teamId });
       }
       if (part.toolName === "oc_sessions_spawn") {
         const spawned = readSpawnedSubagent(args, part.result);
@@ -611,6 +622,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
           createdAt={message.createdAt}
         />
       );
+    }
+    if (seg.kind === "team-view") {
+      return <TeamChatSegment teamId={seg.teamId} />;
     }
     if (seg.kind === "todo") {
       return (

@@ -119,11 +119,3 @@ export function addMemberBlocked(team: Team, roster: TeamRoster, choices: number
   if (choices === 0) return "Every agent that can join is already in this team.";
   return null;
 }
-
-/**
- * An agent-shaped row for a member whose agent is gone, so the "reports to"
- * picker can still show and offer it.
- */
-export function placeholderAgent(agentId: string): AgentEntry {
-  return { id: agentId, name: agentId, isDefault: false, sessions: { count: 0 } };
-}

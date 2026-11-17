@@ -17,6 +17,7 @@ import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
 import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
 import { CardTabBody } from "./CardTabBody";
+import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
@@ -481,6 +482,10 @@ function PanelTabContent({
       ) : (
         <Unsupported tab={tab} />
       );
+    case "team":
+      // A team drawn live as its managers and workers (the runtime opens it for `team_list` with `show: "tab"`): read
+      // only, it redraws on every change to the team, with a link to the team's page.
+      return tab.source.teamId ? <TeamTabBody teamId={tab.source.teamId} /> : <Unsupported tab={tab} />;
     default:
       return <Unsupported tab={tab} />;
   }

@@ -1,0 +1,211 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The org chart (private-repo/1p/plans/teams/PLAN.md, "Showing a team"): a component of its own, fed a plain tree
+ * of nodes, for an arc's divisions later. It keeps what the team chart had: the layout and its tray, the pan, the
+ * 200ms name popups, Full page. It fills its box and has no height handle: Frank (17 November) meant "resizable" as
+ * dragged to bring things into view, in the panel and on Full page. The pan, the wheel and the dialog over Full
+ * page are driven in a browser: `ui/e2e/org-chart-pan.spec.ts`, `ui/e2e/org-chart-full-page.spec.ts`.
+ */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { NAME_POPUP_DELAY_MS } from "@/components/name-popup";
+import { OrgChart } from "@/components/org-chart/OrgChart";
+import type { OrgChartNode } from "@/components/org-chart/types";
+
+const state = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.mobile }));
+
+const node = (id: string, children: OrgChartNode[] = [], fields: Partial<OrgChartNode> = {}): OrgChartNode => ({
+  id,
+  label: id.toUpperCase(),
+  sublabel: `role of ${id}`,
+  children,
+  ...fields,
+});
+
+/** An arc, three divisions, the first with a team under it: a tree that is not a team. */
+const TREE: OrgChartNode[] = [node("arc", [node("research", [node("scout"), node("reader")]), node("build"), node("ship")])];
+const nodeEl = (id: string, root: ParentNode = document) => root.querySelector<HTMLElement>(`[data-org-chart-node="${id}"]`);
+const ids = (root: Element) => [...root.querySelectorAll("[data-org-chart-node]")].map((el) => el.getAttribute("data-org-chart-node"));
+const popups = () => screen.queryAllByRole("tooltip");
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+beforeEach(() => {
+  state.mobile = false;
+});
+
+describe("the chart draws any tree of nodes", () => {
+  it("puts each node's children under it, in order, with the name and the sublabel", () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const chart = screen.getByRole("list", { name: "Divisions" });
+    const under = within(chart).getByRole("list", { name: "Under ARC" });
+    expect(ids(under)).toEqual(["research", "scout", "reader", "build", "ship"]);
+    expect(within(under).getByRole("list", { name: "Under RESEARCH" })).toBeInTheDocument();
+    expect(nodeEl("research")).toHaveTextContent("RESEARCHrole of research");
+  });
+
+  it("wears a node's face, or its icon, or its name's first letter", () => {
+    render(<OrgChart nodes={[node("a", [], { face: <img alt="" src="/a.png" /> }), node("b"), node("c", [], { label: "Zed" })]} title="Mixed" />);
+    expect(nodeEl("a")!.querySelector("img")).toHaveAttribute("src", "/a.png");
+    expect(nodeEl("b")).toHaveTextContent("B");
+    expect(nodeEl("c")).toHaveTextContent("Z");
+  });
+
+  it("gathers many leaves into a tray that wraps, and keeps a branch with nodes of their own as a row", () => {
+    const leaves = ["l1", "l2", "l3", "l4"].map((id) => node(id));
+    render(<OrgChart nodes={[node("top", leaves)]} title="Tray" />);
+    expect(screen.getByRole("list", { name: "Under TOP" }).className).toMatch(/bg-sidebar/);
+    render(<OrgChart nodes={[node("top", [node("m", [node("x")]), node("n"), node("o"), node("p")])]} title="Row" />);
+    const lists = screen.getAllByRole("list", { name: "Under TOP" });
+    expect(lists[1].className).not.toMatch(/bg-sidebar/);
+  });
+
+  it("draws nothing for an empty tree", () => {
+    const { container } = render(<OrgChart nodes={[]} title="None" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("is indented lines on a phone, each nested list named for whose nodes it holds", () => {
+    state.mobile = true;
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const panel = screen.getByRole("region", { name: "Divisions chart" });
+    expect(panel.querySelector('[data-org-chart="lines"]')).not.toBeNull();
+    expect(panel.querySelector('[data-org-chart="tree"]')).toBeNull();
+    expect(ids(within(panel).getByRole("list", { name: "Under RESEARCH" }))).toEqual(["scout", "reader"]);
+  });
+
+  it("holds no node that is not a button, and one other button, Full page", () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const panel = screen.getByRole("region", { name: "Divisions chart" });
+    const others = within(panel).getAllByRole("button").filter((button) => !button.hasAttribute("data-org-chart-node"));
+    expect(others.map((button) => button.getAttribute("aria-label"))).toEqual(["Full page"]);
+  });
+});
+
+describe("a node's popup and press", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const openOn = (id: string) => {
+    fireEvent.pointerMove(nodeEl(id)!);
+    wait(NAME_POPUP_DELAY_MS);
+    wait(1);
+  };
+
+  it("opens after 200ms of rest with the whole name and the detail, and is the only one open", () => {
+    render(<OrgChart nodes={[node("a", [], { label: "A long division name", detail: "Owns the research" }), node("b")]} title="t" />);
+    fireEvent.pointerMove(nodeEl("a")!);
+    wait(NAME_POPUP_DELAY_MS - 1);
+    expect(popups()).toHaveLength(0);
+    wait(1);
+    expect(popups()[0]).toHaveTextContent("A long division name");
+    expect(popups()[0]).toHaveTextContent("Owns the research");
+    fireEvent.pointerMove(nodeEl("b")!);
+    wait(NAME_POPUP_DELAY_MS);
+    expect(popups()).toHaveLength(1);
+    expect(popups()[0]).toHaveTextContent("B");
+  });
+
+  it("closes when a drag starts on the board, when the chart pans, and on a press anywhere", () => {
+    render(<OrgChart nodes={TREE} title="t" />);
+    const board = document.querySelector<HTMLElement>('[data-org-chart-panel] [data-org-chart="tree"]')!;
+    openOn("research");
+    fireEvent.pointerDown(board);
+    expect(popups()).toHaveLength(0);
+    openOn("research");
+    fireEvent.scroll(board);
+    expect(popups()).toHaveLength(0);
+    openOn("research");
+    fireEvent.pointerDown(document.body);
+    expect(popups()).toHaveLength(0);
+  });
+
+  it("shows the popup on a press when the chart is read only, and runs the caller's action when it has one", () => {
+    const { unmount } = render(<OrgChart nodes={TREE} title="t" />);
+    fireEvent.click(nodeEl("build")!);
+    wait(1);
+    expect(popups()[0]).toHaveTextContent("BUILD");
+    unmount();
+    const onOpenNode = vi.fn();
+    render(<OrgChart nodes={TREE} title="t" onOpenNode={onOpenNode} />);
+    fireEvent.click(nodeEl("build")!);
+    wait(1);
+    expect(onOpenNode).toHaveBeenCalledWith(expect.objectContaining({ id: "build" }));
+    expect(popups()).toHaveLength(0);
+  });
+});
+
+describe("Full page", () => {
+  const button = () => screen.getByRole("button", { name: "Full page" });
+  const open = async () => {
+    fireEvent.click(button());
+    return screen.findByRole("dialog", { name: "Divisions" });
+  };
+
+  it("opens from the card's corner, titled with the chart's name, holding the same tree", async () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const panel = screen.getByRole("region", { name: "Divisions chart" });
+    expect(panel).toContainElement(button());
+    expect(button()).toHaveAttribute("title", "Full page");
+    expect(button()).toHaveAttribute("aria-haspopup", "dialog");
+    const dialog = await open();
+    expect(panel).not.toContainElement(dialog);
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    const tree = within(dialog).getByRole("list", { name: "Divisions" });
+    expect(tree.closest('[data-org-chart="tree"]')).not.toBeNull();
+    expect(ids(within(tree).getByRole("list", { name: "Under RESEARCH" }))).toEqual(["scout", "reader"]);
+  });
+
+  it("closes on Escape and on its close, and each time focus goes back to Full page", async () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    let dialog = await open();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(button()).toHaveFocus());
+    dialog = await open();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(button()).toHaveFocus());
+  });
+
+  it("runs a node's action from a node pressed in it, as the panel does", async () => {
+    const onOpenNode = vi.fn();
+    render(<OrgChart nodes={TREE} title="Divisions" onOpenNode={onOpenNode} />);
+    const dialog = await open();
+    fireEvent.click(nodeEl("reader", dialog)!);
+    expect(onOpenNode).toHaveBeenCalledTimes(1);
+    expect(onOpenNode.mock.calls[0][0]).toMatchObject({ id: "reader" });
+  });
+
+  it("is the tree on a phone too, where the panel draws indented lines", async () => {
+    state.mobile = true;
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const dialog = await open();
+    expect(dialog.querySelector('[data-org-chart="tree"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-org-chart="lines"]')).toBeNull();
+  });
+});
+
+describe("it fills its box and is dragged, never resized", () => {
+  it("fills the height its parent gives it, with no handle to change it", () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const panel = screen.getByRole("region", { name: "Divisions chart" });
+    expect(panel.className).toMatch(/\bh-full\b/);
+    expect(panel.style.height).toBe("");
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+
+  it("is a viewport the pointer grabs and the wheel and the keyboard move, in the panel and on the full page", async () => {
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const board = document.querySelector<HTMLElement>('[data-org-chart-panel] [data-org-chart="tree"]')!;
+    expect(board.className).toMatch(/cursor-grab/);
+    expect(board.className).toMatch(/overflow-auto/);
+    fireEvent.click(screen.getByRole("button", { name: "Full page" }));
+    const dialog = await screen.findByRole("dialog", { name: "Divisions" });
+    const full = dialog.querySelector<HTMLElement>('[data-org-chart="tree"]')!;
+    expect(full.className).toMatch(/cursor-grab/);
+    expect(full.className).toMatch(/overflow-auto/);
+  });
+});

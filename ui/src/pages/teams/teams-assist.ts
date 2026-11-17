@@ -11,8 +11,9 @@ import type { TeamPageTab } from "./team-routes";
 const TEAMS_NOTE =
   "The assistant reads teams with `team_list` and makes, changes, duplicates and deletes them and their members " +
   "with `team_admin`; the page updates live. The main agent changes any team; another agent changes only a team in " +
-  "which its role is manager. Nothing about a team is enforced: a role guides the agent that holds it, and the " +
-  "chart is advice to the system, not a chain of command.";
+  "which its role is manager. A team has no reporting lines: a member is a manager or a worker by its role. " +
+  "Nothing about a team is enforced: a role guides the agent that holds it, and a team is advice, not a chain " +
+  "of command. `team_list` with `show` draws a team for the operator, in the chat or in a tab beside it.";
 
 const PROJECTS_NOTE =
   "The assistant adds a team to a project or takes it out with `project_membership` (entity type team), and the " +
@@ -33,7 +34,7 @@ export const TEAMS_ASSIST_DEF = defineAssist({
     "the team; its ... menu, or a right-click, holds Open, Duplicate team… and Delete team. New team opens a sheet " +
     "for the name, summary and notes for agents (markdown), and is unavailable in All projects. Duplicate team… " +
     "asks for the copy's name (\"Research copy\" to start with) and makes a team with the same agents in the same " +
-    "roles, titles and chart, in the same projects; it keeps no link to the original, so either can change alone.",
+    "roles and titles, in the same projects; it keeps no link to the original, so either can change alone.",
   panel: {
     title: "Teams",
     placeholder: "Ask about your teams…",
@@ -56,19 +57,23 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
     skills: TEAMS_SKILLS,
     summary:
       "One team's own page, first tab, labelled with the team's name. Its Team actions menu (... at the top right) " +
-      "holds Duplicate team…, which makes a copy with the same agents in the same roles, titles and chart and no " +
+      "holds Duplicate team…, which makes a copy with the same agents in the same roles and titles and no " +
       "link back, and Delete team. At the top: the name, the summary and Edit " +
       "team, which opens a sheet for the name, summary and notes for agents (the team's description: markdown, " +
       "with a preview, never shown on the page); under the summary one line, \"Member of 2 projects. Change\", " +
       "whose Change opens the Projects tab. Then Members: a count (\"4 of 6 in Alpha Project\" with " +
-      "a project selected), Add member, and one row a member with its role, who it reports to, its title and " +
-      "summary. Pressing a row, or a member in the chart beside the list, opens the member's sheet: Role (Manager, " +
-      "Worker, Specialist or Other with any word), Title, Reports to (one of the team's managers, or No one), " +
+      "a project selected), Add member, and one row a member with its role, its title and summary. Beside the list " +
+      "(under it on a narrow screen) the team view draws the team: its managers above a dividing line labelled " +
+      "Workers, and its workers stacked in groups by role, Worker first, then Specialist, then any other role " +
+      "alphabetically. A group shows overlapping faces with its role and count, and opens to its members when " +
+      "pressed; a group of one shows the member itself. A member shows its face, name and title, with a popup of " +
+      "the whole name, title and role, and a warning mark when its agent is not in the selected project. " +
+      "Pressing a row, or a member in the team view, opens the member's sheet: Role (Manager, " +
+      "Worker, Specialist or Other with any word), Title, " +
       "Summary and notes for agents in markdown, written on Save; " +
       "Cancel writes nothing, and Remove from team asks first. When members' agents are not in the selected " +
-      "project, a notice names them with one button that adds them all, and each such row has Add. The chart is " +
-      "read only and shows who reports to whom; Full page at its top right opens it over the whole page, titled " +
-      "with the team's name, and its cross or Escape closes it.",
+      "project, a notice names them with one button that adds them all, and each such row has Add. A team has no " +
+      "reporting lines and needs no manager; the managers and workers split is by role alone.",
   }),
   projects: defineAssist({
     id: "team-projects",

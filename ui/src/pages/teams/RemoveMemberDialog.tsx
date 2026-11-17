@@ -33,8 +33,8 @@ export function RemoveMemberDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {name} from {teamName}?</AlertDialogTitle>
           <AlertDialogDescription>
-            What {name} is for in this team goes with it: its role, title, summary and description. Anyone who
-            reports to it will report to no one. The agent itself stays.
+            What {name} is for in this team goes with it: its role, title, summary and description. The agent itself
+            stays.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeamRefusalError, type Team } from "@/gateway/teamsApi";
-import { makeTeam, member, nodeOf, openPicker, openerOf, renderTeamRoutes, rowOf } from "./helpers/team-page-fixtures";
+import { makeTeam, member, openPicker, openerOf, renderTeamRoutes, rowOf, viewMemberOf } from "./helpers/team-page-fixtures";
 
 const state = vi.hoisted(() => ({
   mobile: false,
@@ -151,36 +151,26 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("a member is a row", () => {
-  it("with its role, who it reports to, its title and its summary", async () => {
+  it("with its role, its title and its summary, and no reporting line", async () => {
     renderAt();
     await waitFor(() => rowOf("helper"));
     const helper = within(rowOf("helper"));
     expect(helper.getByText("Helper Agent")).toBeInTheDocument();
     expect(helper.getByText("Worker")).toBeInTheDocument();
-    expect(helper.getByText("Reports to Lead Agent")).toBeInTheDocument();
     expect(helper.getByText("Fact checker · Checks each claim")).toBeInTheDocument();
     expect(within(rowOf("lead")).getByText("Manager")).toBeInTheDocument();
-    expect(within(rowOf("lead")).queryByText(/Reports to/)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Reports to/);
     expect(state.getTeam).toHaveBeenCalledWith(gateway, "t1", "project-a");
   });
 
-  it("names who a member reports to only when that one is in the team, as the chart draws it", async () => {
-    // Older data: helper reports to an agent outside the team, which the chart puts on the top row.
-    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => (m.agentId === "helper" ? { ...m, reportsTo: "beta" } : m)) };
-    renderAt();
-    await waitFor(() => rowOf("helper"));
-    expect(within(rowOf("helper")).queryByText(/Reports to/)).not.toBeInTheDocument();
-    expect(within(rowOf("gone")).getByText("Reports to Lead Agent")).toBeInTheDocument();
-  });
-
-  it("opens the member's sheet, and the same member in the chart opens the same sheet", async () => {
+  it("opens the member's sheet, and the same member in the team view opens the same sheet", async () => {
     renderAt();
     let sheet = await openMember("helper");
     expect(sheet.getByText("Helper Agent")).toBeInTheDocument();
     expect(sheet.getByLabelText("Title")).toHaveValue("Fact checker");
     fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
-    fireEvent.click(nodeOf("helper"));
+    fireEvent.click(viewMemberOf("helper"));
     sheet = within(await screen.findByRole("dialog", { name: "Edit member" }));
     expect(sheet.getByText("Helper Agent")).toBeInTheDocument();
     expect(sheet.getByLabelText("Title")).toHaveValue("Fact checker");
@@ -239,41 +229,56 @@ describe("the team's header", () => {
   });
 });
 
-describe("the chart", () => {
-  it("draws each member under whoever it reports to, and holds no project action", async () => {
+describe("the team view", () => {
+  it("draws the managers above a dividing line and the workers below it, and holds no project action", async () => {
     renderAt();
-    const chart = await screen.findByRole("list", { name: "Research chart" });
-    const reports = within(chart).getByRole("list", { name: "Reports to Lead Agent" });
-    expect([...reports.querySelectorAll("[data-team-chart-node]")].map((el) => el.getAttribute("data-team-chart-node"))).toEqual(["helper", "gone"]);
-    const panel = chart.closest<HTMLElement>("[data-team-chart-panel]")!;
-    // Its one button that is not a member is Full page.
-    const others = within(panel).getAllByRole("button").filter((button) => !button.hasAttribute("data-team-chart-node"));
-    expect(others.map((button) => button.getAttribute("aria-label"))).toEqual(["Full page"]);
-    expect(within(panel).queryByText(/Not in/)).not.toBeInTheDocument();
+    const view = await screen.findByRole("region", { name: "Research team" });
+    const managers = within(view).getByRole("list", { name: "Managers" });
+    expect([...managers.querySelectorAll("[data-team-view-member]")].map((el) => el.getAttribute("data-team-view-member"))).toEqual(["lead"]);
+    expect(within(view).getByRole("separator", { name: "Workers" })).toBeInTheDocument();
+    // A group of one shows its member: helper is the only Worker and gone the only Specialist.
+    const workers = within(view).getByRole("list", { name: "Workers" });
+    expect([...workers.querySelectorAll("[data-team-view-member]")].map((el) => el.getAttribute("data-team-view-member"))).toEqual(["helper", "gone"]);
+    const panel = view.closest<HTMLElement>("[data-team-view-panel]")!;
+    // Its buttons are the members and nothing else: no Full page, no menu.
+    expect(within(panel).getAllByRole("button").every((button) => button.hasAttribute("data-team-view-member"))).toBe(true);
     // The panel carries no heading on screen; a screen reader still hears its name.
-    expect(screen.getByRole("region", { name: "Reporting chart" })).toBe(panel);
+    expect(screen.getByRole("region", { name: "Team view" })).toBe(panel);
     expect(within(panel).queryByRole("heading")).not.toBeInTheDocument();
   });
 
-  it("says no one reports to anyone yet, rather than repeat the list", async () => {
-    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => ({ ...m, reportsTo: null })) };
+  it("warns on a member whose agent is outside the project on screen, and not on a missing one", async () => {
     renderAt();
-    expect(await screen.findByText("No one reports to anyone yet. Open a member and set Reports to.")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Research chart" })).not.toBeInTheDocument();
+    await screen.findByRole("region", { name: "Research team" });
+    expect(within(viewMemberOf("helper")).getByText("Not in Alpha Project")).toBeInTheDocument();
+    expect(within(viewMemberOf("lead")).queryByText(/Not in/)).not.toBeInTheDocument();
+    expect(within(viewMemberOf("gone")).queryByText(/Not in/)).not.toBeInTheDocument();
+    expect(within(viewMemberOf("gone")).getByText("Missing")).toBeInTheDocument();
+  });
+
+  it("draws a team with no manager as its workers alone, with no line and nothing said", async () => {
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => ({ ...m, role: "worker" })) };
+    renderAt();
+    const view = await screen.findByRole("region", { name: "Research team" });
+    expect(within(view).queryByRole("separator")).not.toBeInTheDocument();
+    expect(within(view).queryByRole("list", { name: "Managers" })).not.toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: /Worker 3 members/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/no manager|add a manager/i);
   });
 
   it("is not there when the team has no members", async () => {
     state.team = { ...makeTeam(), members: [] };
     renderAt();
     expect(await screen.findByText("No members yet")).toBeInTheDocument();
-    expect(document.querySelector("[data-team-chart-panel]")).toBeNull();
+    expect(document.querySelector("[data-team-view-panel]")).toBeNull();
   });
 
-  it("is indented lines on a phone, each nested list named for whose reports it holds", async () => {
-    state.mobile = true;
+  it("redraws a member the team gains, as a change the runtime announces", async () => {
     renderAt();
-    const nested = await screen.findByRole("list", { name: "Reports to Lead Agent" });
-    expect([...nested.querySelectorAll("[data-team-chart-node]")].map((el) => el.getAttribute("data-team-chart-node"))).toEqual(["helper", "gone"]);
+    await screen.findByRole("region", { name: "Research team" });
+    state.team = { ...current(), members: [...current().members, member("beta", { role: "manager", position: 3, inProject: true })] };
+    teamsChanged();
+    await waitFor(() => viewMemberOf("beta"));
   });
 });
 
@@ -509,22 +514,20 @@ describe("the role control", () => {
 });
 
 describe("adding a member", () => {
-  it("writes the agent, its role and who it reports to in one call, and leaves its place to the runtime", async () => {
+  it("writes the agent and its role in one call, and leaves its place to the runtime", async () => {
     renderAt();
     fireEvent.click(await screen.findByRole("button", { name: "Add member" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Add member" }));
     expect(sheet.getByRole("button", { name: "Add member" })).toBeDisabled();
     fireEvent.click(sheet.getByRole("button", { name: "Agent Choose an agent" }));
-    let picker = within(openPicker());
+    const picker = within(openPicker());
     for (const name of ["Public Bot", "Engram", "Passthrough", "Lead Agent", "Helper Agent"]) expect(picker.queryByText(name)).not.toBeInTheDocument();
     fireEvent.click(picker.getByText("Beta Agent"));
-    fireEvent.click(sheet.getByRole("button", { name: "Reports to No one" }));
-    picker = within(openPicker());
-    fireEvent.click(picker.getByText("Lead Agent"));
+    expect(sheet.queryByText("Reports to")).not.toBeInTheDocument();
     expect(sheet.getByRole("radio", { name: "Worker" })).toBeChecked();
     save(sheet, "Add member");
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(1));
-    expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "beta", role: "worker", reportsTo: "lead" });
+    expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "beta", role: "worker" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add member" })).not.toBeInTheDocument());
   });
 
@@ -563,97 +566,24 @@ describe("adding a member", () => {
   });
 });
 
-describe("reports to", () => {
-  it("offers only the team's managers, matched in any case, never the member itself, and No one", async () => {
-    // Beta is a manager in another case; gone is a specialist and helper a worker.
-    state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { role: " Manager ", position: 3, inProject: true })] };
-    renderAt();
-    let sheet = await openMember("helper");
-    fireEvent.click(sheet.getByRole("button", { name: "Reports to Lead Agent" }));
-    let picker = within(openPicker());
-    expect(picker.getByText("No one")).toBeInTheDocument();
-    expect(picker.getByText("Lead Agent")).toBeInTheDocument();
-    expect(picker.getByText("Beta Agent")).toBeInTheDocument();
-    expect(picker.queryByText("gone")).not.toBeInTheDocument();
-    expect(picker.queryByText("Helper Agent")).not.toBeInTheDocument();
-    fireEvent.click(picker.getByText("Beta Agent"));
-    save(sheet);
-    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", reportsTo: "beta" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
-
-    sheet = await openMember("lead");
-    fireEvent.click(sheet.getByRole("button", { name: "Reports to No one" }));
-    picker = within(openPicker());
-    expect(picker.getByText("Beta Agent")).toBeInTheDocument();
-    expect(picker.queryByText("Lead Agent")).not.toBeInTheDocument();
-  });
-
-  it("leaves out a manager below the member, which would close a loop, and No one stays", async () => {
-    state.team = {
-      ...makeTeam(),
-      members: [
-        member("lead", { role: "manager", position: 0, inProject: true }),
-        member("beta", { role: "manager", reportsTo: "lead", position: 1, inProject: true }),
-        member("helper", { reportsTo: "lead", position: 2, inProject: true }),
-      ],
-    };
-    renderAt();
-    let sheet = await openMember("lead");
-    const reports = sheet.getByRole("button", { name: "Reports to No one" });
-    expect(reports).toBeEnabled();
-    fireEvent.click(reports);
-    expect(within(openPicker()).queryByText("Beta Agent")).not.toBeInTheDocument();
-    expect(within(openPicker()).getByText("No one")).toBeInTheDocument();
-    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
-
-    sheet = await openMember("helper");
-    fireEvent.click(sheet.getByRole("button", { name: "Reports to Lead Agent" }));
-    fireEvent.click(within(openPicker()).getByText("No one"));
-    save(sheet);
-    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", reportsTo: null }));
-  });
-
-  it("is greyed out and reads Add a manager when the team has no manager, editing or adding", async () => {
-    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => ({ ...m, role: "worker", reportsTo: null })) };
+describe("the member sheet has no reporting line", () => {
+  it("offers a role and a title, and no Reports to, whatever the team holds", async () => {
     renderAt();
     const sheet = await openMember("helper");
-    expect(sheet.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
-    expect(sheet.getByText("Only a manager can be reported to. Give another member the manager role first.")).toBeInTheDocument();
-    expect(sheet.queryByRole("button", { name: /^Reports to No one/ })).not.toBeInTheDocument();
-    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
-    const adding = within(await screen.findByRole("dialog", { name: "Add member" }));
-    expect(adding.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
+    expect(sheet.getByRole("radio", { name: "Worker" })).toBeChecked();
+    expect(sheet.getByLabelText("Title")).toBeInTheDocument();
+    expect(sheet.queryByText(/Reports to/)).not.toBeInTheDocument();
+    expect(sheet.queryByText(/Add a manager/)).not.toBeInTheDocument();
+    expect(sheet.queryByText(/Not a manager/)).not.toBeInTheDocument();
   });
 
-  it("is greyed out for the team's only manager, which has no one to report to", async () => {
-    renderAt();
-    const sheet = await openMember("lead");
-    expect(sheet.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
-  });
-
-  it("keeps a member who reports to someone who is not a manager, says so, and a save that leaves it writes no reportsTo", async () => {
-    state.team = {
-      ...makeTeam(),
-      members: [
-        member("lead", { role: "manager", position: 0, inProject: true }),
-        member("beta", { role: "worker", position: 1, inProject: true }),
-        member("helper", { title: "Fact checker", reportsTo: "beta", position: 2, inProject: true }),
-      ],
-    };
+  it("writes no reportsTo, in a save or in an add", async () => {
     renderAt();
     const sheet = await openMember("helper");
-    const reports = sheet.getByRole("button", { name: "Reports to Beta Agent" });
-    expect(reports).toBeEnabled();
-    expect(reports).toHaveAccessibleDescription("Not a manager");
-    expect(sheet.getByText("Not a manager")).toBeInTheDocument();
     fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Editor" } });
     save(sheet);
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(1));
-    expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", title: "Editor" });
+    expect(state.setTeamMember.mock.calls[0][2]).not.toHaveProperty("reportsTo");
   });
 });
 

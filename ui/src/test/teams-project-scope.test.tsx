@@ -108,7 +108,7 @@ function team(id: string, name: string): Team {
     description: "",
     createdAt: "",
     updatedAt: "",
-    members: [{ agentId: "lead", role: "manager", title: "Head", summary: "", description: "", reportsTo: null, position: 0, inProject: true }],
+    members: [{ agentId: "lead", role: "manager", title: "Head", summary: "", description: "", position: 0, inProject: true }],
     projectIds: ["project-a"],
   };
 }
@@ -189,14 +189,14 @@ describe("deleting a team from the Teams page", () => {
 });
 
 describe("the Teams list is rows", () => {
-  it("one a team, with its summary, its count and how many members are not in the project, and no chart or member actions", async () => {
+  it("one a team, with its summary, its count and how many members are not in the project, and no team view or member actions", async () => {
     const research: Team = {
       ...team("t-a", "Alpha team"),
       summary: "Finds things out",
       members: [
         ...team("t-a", "Alpha team").members,
-        { agentId: "helper", role: "worker", title: "", summary: "", description: "", reportsTo: null, position: 1, inProject: false },
-        { agentId: "gone", role: "worker", title: "", summary: "", description: "", reportsTo: null, position: 2, inProject: true },
+        { agentId: "helper", role: "worker", title: "", summary: "", description: "", position: 1, inProject: false },
+        { agentId: "gone", role: "worker", title: "", summary: "", description: "", position: 2, inProject: true },
       ],
     };
     state.teamsByScope = { "project-a": [research], "*": [research] };
@@ -206,7 +206,7 @@ describe("the Teams list is rows", () => {
     expect(row).toHaveTextContent("3 members");
     expect(row).toHaveTextContent("1 not in Alpha Project · 1 missing");
     expect(screen.queryByRole("button", { name: "Add member" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: /chart/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /team$/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Add to/)).not.toBeInTheDocument();
   });
 

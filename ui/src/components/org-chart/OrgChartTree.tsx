@@ -1,0 +1,97 @@
+import { cn } from "@/lib/utils";
+import { OrgChartNodeLine, OrgChartNodeView } from "./OrgChartNodeView";
+import type { OrgChartNode } from "./types";
+
+/**
+ * The connector lines. A muted tone at 30% rather than `--border`, which nearly vanishes on the dark page; a line
+ * carries no text, so the alpha is allowed (ui-tokens: no translucent fill under text).
+ */
+const LINE = "bg-muted-foreground/30";
+
+/** More nodes under one than this, none with nodes of their own, gather in a tray that wraps. */
+const ROW_LIMIT = 3;
+
+/** A screen reader's name for the list under a node: whose nodes these are. */
+function underLabel(node: OrgChartNode): string {
+  return `Under ${node.label}`;
+}
+
+function Branch({ node, onOpen }: { node: OrgChartNode; onOpen?: (node: OrgChartNode) => void }) {
+  const below = node.children ?? [];
+  const tray = below.length > ROW_LIMIT && below.every((child) => (child.children?.length ?? 0) === 0);
+  const press = (target: OrgChartNode) => (onOpen ? () => onOpen(target) : undefined);
+  return (
+    <div className="flex flex-col items-center">
+      <OrgChartNodeView node={node} onOpen={press(node)} />
+      {below.length > 0 ? <span aria-hidden className={cn("h-4 w-px", LINE)} /> : null}
+      {tray ? (
+        // A recessed track on the sidebar tone, four nodes across at most: 24px corners around 12px nodes over 8px
+        // of padding (concentric radii).
+        <ul aria-label={underLabel(node)} className="flex max-w-[25rem] flex-wrap justify-center gap-1 rounded-3xl bg-sidebar p-2">
+          {below.map((child) => (
+            <li key={child.id}>
+              <Branch node={child} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
+      ) : below.length > 0 ? (
+        <ul aria-label={underLabel(node)} className="flex">
+          {below.map((child) => (
+            <li
+              key={child.id}
+              className={cn(
+                // The stub up from each node, and the bar joining the row: from the first one's centre to the
+                // last one's.
+                "relative flex flex-col items-center px-1 pt-4",
+                "before:absolute before:left-1/2 before:top-0 before:h-4 before:w-px",
+                "after:absolute after:left-0 after:right-0 after:top-0 after:h-px",
+                "first:after:left-1/2 last:after:right-1/2 only:after:hidden",
+                "before:bg-muted-foreground/30 after:bg-muted-foreground/30",
+              )}
+            >
+              <Branch node={child} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The tree: its top row side by side, wrapping, each node with its children beneath it joined by lines. `safe`
+ * centring keeps a wide row's left end reachable. The popups' group is the chart's (`OrgChart`).
+ */
+export function OrgChartTree({ nodes, title, onOpen }: { nodes: readonly OrgChartNode[]; title: string; onOpen?: (node: OrgChartNode) => void }) {
+  return (
+    <ul aria-label={title} className="flex flex-wrap items-start gap-x-4 gap-y-6 [justify-content:safe_center]">
+      {nodes.map((node) => (
+        <li key={node.id}>
+          <Branch node={node} onOpen={onOpen} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Lines({ nodes, onOpen, label }: { nodes: readonly OrgChartNode[]; onOpen?: (node: OrgChartNode) => void; label?: string }) {
+  return (
+    <ul aria-label={label} className={cn("space-y-1", label && "ml-3 mt-1 border-l-2 border-muted-foreground/20 pl-2")}>
+      {nodes.map((node) => (
+        <li key={node.id}>
+          <OrgChartNodeLine node={node} onOpen={onOpen ? () => onOpen(node) : undefined} />
+          {(node.children?.length ?? 0) > 0 ? <Lines nodes={node.children ?? []} onOpen={onOpen} label={underLabel(node)} /> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The same tree as indented lines, which a phone's narrow panel draws in place of the tree. */
+export function OrgChartLines({ nodes, title, onOpen }: { nodes: readonly OrgChartNode[]; title: string; onOpen?: (node: OrgChartNode) => void }) {
+  return (
+    <div aria-label={title} role="group" data-org-chart="lines">
+      <Lines nodes={nodes} onOpen={onOpen} />
+    </div>
+  );
+}

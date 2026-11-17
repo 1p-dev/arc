@@ -1,0 +1,85 @@
+import { useMemo } from "react";
+
+import { NamePopupGroup } from "@/components/name-popup";
+import { PanViewport } from "@/components/PanViewport";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { OrgChartFullPage } from "./OrgChartFullPage";
+import { OrgChartLines, OrgChartTree } from "./OrgChartTree";
+import { countNodes, defaultFocusId, nodeElement } from "./org-chart-nodes";
+import type { OrgChartNode } from "./types";
+
+/**
+ * The box a chart sits in inline in the chat: a fixed height, about the room of a reply's card, inside which the chart
+ * is moved by dragging (Frank, 17 November). The one place to change it; a page or a tab gives the chart whatever box
+ * it has.
+ */
+export const INLINE_HEIGHT_CLASS = "h-[22rem]";
+
+export type OrgChartProps = {
+  /** The tree: its top row, each node with its children. */
+  nodes: readonly OrgChartNode[];
+  /** The chart's name: for a screen reader, and the full page's title. */
+  title: string;
+  /** The node to open centred on; the first top-row node with anything under it when not given. */
+  focusId?: string | null;
+  /** A press on a node. Without it the chart is read only, and a press shows the node's popup. */
+  onOpenNode?: (node: OrgChartNode) => void;
+  /** What the page's assistant is told the full page is. */
+  assistSurface?: string;
+  className?: string;
+};
+
+/**
+ * An org chart: a tree of nodes drawn in plain layout (no graph library), kept as a component of its own for an
+ * arc's divisions, as the team view took over the teams (private-repo/1p/plans/teams/PLAN.md, "Showing a team").
+ *
+ * - **It fills its box.** The chart takes the height its parent gives it (`INLINE_HEIGHT_CLASS` in the chat), wherever
+ *   it is drawn: a page, the chat, a tab beside it, the full page.
+ * - **It is dragged to bring things into view** (Frank, 17 November: "resizable"), as the helpers map is: a drag on the
+ *   space between the nodes, the wheel, a trackpad or a finger, the keyboard through the nodes; it opens centred on
+ *   `focusId`. A press on a node is the node's own, so a pan never swallows a click.
+ * - **Full page** in its top right corner opens the same tree over the whole window, with the same drag.
+ * - **On a phone** the panel draws the tree as indented lines, with the tree on the full page.
+ * - A node's popup says its whole name after a 200 ms rest, one at a time.
+ */
+export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "Org chart", className }: OrgChartProps) {
+  const isMobile = useIsMobile();
+  const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
+  const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
+  if (countNodes(nodes) === 0) return null;
+
+  return (
+    <section
+      aria-label={`${title} chart`}
+      data-org-chart-panel
+      className={cn("relative flex h-full min-h-0 min-w-0 flex-col rounded-xl bg-card p-4 shadow-surface", className)}
+    >
+      <OrgChartFullPage title={title} focus={onFocus} focusKey={focus} assistSurface={`${assistSurface}, full page`}>
+        {/* Its own popups: the same node is drawn under it too, and one id must not open two. */}
+        <NamePopupGroup>
+          <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
+        </NamePopupGroup>
+      </OrgChartFullPage>
+      <NamePopupGroup>
+        {isMobile ? (
+          <OrgChartLines nodes={nodes} title={title} onOpen={onOpenNode} />
+        ) : (
+          // A chart wider or taller than the panel moves inside it, in the helpers map's viewport without its grid:
+          // dragged by the space between nodes, scrolled by the wheel, a trackpad or a finger (natively, so the
+          // page still scrolls past it). p-1 keeps a keyboard focus ring (2px plus its 1px offset) inside the box.
+          <PanViewport
+            data-org-chart="tree"
+            className="min-h-0 flex-1"
+            viewportClassName="h-full p-1"
+            focus={onFocus}
+            focusKey={focus}
+            nativeTouch
+          >
+            <OrgChartTree nodes={nodes} title={title} onOpen={onOpenNode} />
+          </PanViewport>
+        )}
+      </NamePopupGroup>
+    </section>
+  );
+}
