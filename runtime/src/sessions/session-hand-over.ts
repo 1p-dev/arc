@@ -109,6 +109,7 @@ const FAILURE_WORDS: Record<PinnedFileFailure, string> = {
   missing: "is not in the session's workspace or its project's workspace",
   refused:
     "cannot be pinned: it must be a regular file inside the session's workspace or its project's workspace, not a link, and not a protected file",
+  changing: "changed while it was being read: try again when nothing is writing it",
   "too-large": `is larger than ${MAX_PIN_BYTES} bytes, more than a pin can hold`,
   "not-text": "is not UTF-8 text",
 };

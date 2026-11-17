@@ -4,7 +4,13 @@
 
 import { describe, expect, it } from "vitest";
 import { readPinsChangeAnswer, readPinsListAnswer } from "@/components/chat-settings/pinned/pins-answer";
-import { addedByText, itemName, limitText, totalText } from "@/components/chat-settings/pinned/pinned-words";
+import {
+  addedByText,
+  itemName,
+  limitText,
+  totalText,
+  unreadableText,
+} from "@/components/chat-settings/pinned/pinned-words";
 import { pathFromRoot, suggestionQuery } from "@/components/chat-settings/pinned/useWorkspaceFileSuggestions";
 
 const KEY = "agent:main:thread-1";
@@ -131,5 +137,12 @@ describe("the words", () => {
     expect(itemName({ ...base, kind: "file", value: "notes/brief.md" })).toBe("notes/brief.md");
     expect(itemName({ ...base, kind: "text", value: "Short\nnote" })).toBe("“Short note”");
     expect(itemName({ ...base, kind: "text", value: "A".repeat(60) })).toBe(`“${"A".repeat(40)}…”`);
+  });
+
+  // A file a writer was replacing as the runtime read it is not a link or a protected file.
+  it("says a file that was being written as it was read is not a link", () => {
+    expect(unreadableText("changing")).toContain("it was being written as it was read");
+    expect(unreadableText("changing")).not.toContain("link");
+    expect(unreadableText("refused")).toContain("link or a protected file");
   });
 });

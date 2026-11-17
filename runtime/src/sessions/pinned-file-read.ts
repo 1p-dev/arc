@@ -11,7 +11,8 @@
  *  - `infra/fs-safe.ts` `openFileWithinRoot` opens it with `O_NOFOLLOW` and
  *    refuses a link at the last segment, a link in a folder that leads out of
  *    the workspace (by real path), a hard link, a FIFO, socket or device, and a
- *    file that changed between the checks and the open;
+ *    file that changed between the checks and the open (read again twice, then
+ *    named as changing, since a writer replacing a file is not a link);
  *  - the runtime's own stores (config, auth, device and node stores, the
  *    approvals file, the `.env` files) are refused by real path through the
  *    protected-path policy before a byte is read, even when a workspace is
@@ -34,7 +35,7 @@ import { openFileWithinRoot, type SafeOpenResult, SafeOpenError } from "../infra
 import { isNotFoundPathError } from "../infra/path-guards.js";
 import { MAX_PIN_BYTES, pinnedPathRefusal } from "./pinned-files.js";
 
-export type PinnedFileFailure = "missing" | "refused" | "too-large" | "not-text";
+export type PinnedFileFailure = "missing" | "refused" | "changing" | "too-large" | "not-text";
 
 export type PinnedFileRead =
   | { pin: string; ok: true; text: string; bytes: number }
@@ -45,7 +46,28 @@ export type PinnedFileReadDeps = {
   protectedPathPolicy?: () => AgentProtectedPathPolicy;
   /** The guarded open; fs-safe's own unless a test hands in a file that changes under it. */
   openFileWithinRoot?: typeof openFileWithinRoot;
+  /** The pause before the open is tried again after the file changed under it; a real one unless a test is in a hurry. */
+  pause?: (ms: number) => Promise<void>;
 };
+
+/**
+ * How often, and after how long, the open is tried again when the file changed
+ * under it (a writer replaced it by rename between the guarded open's checks).
+ * A file still changing after these is refused as changing, never as a link or
+ * a protected file; those two stay the answer on the first look.
+ */
+const CHANGED_OPEN_RETRIES = 2;
+const CHANGED_OPEN_PAUSE_MS = 40;
+
+/** True when the guarded open saw the path change under it: another file was at the path by the time it was opened. */
+function changedUnderTheOpen(error: unknown): boolean {
+  if (!(error instanceof SafeOpenError)) {
+    return false;
+  }
+  return (
+    error.code === "path-mismatch" || (error.cause instanceof SafeOpenError && error.cause.code === "path-mismatch")
+  );
+}
 
 export async function readPinnedFile(
   params: { root: string; pin: string },
@@ -55,20 +77,39 @@ export async function readPinnedFile(
   if (pinnedPathRefusal(pin)) {
     return { pin, ok: false, failure: "refused" };
   }
-  let opened: SafeOpenResult;
-  try {
-    opened = await (deps.openFileWithinRoot ?? openFileWithinRoot)({
-      rootDir: root,
-      relativePath: pin,
-      rejectHardlinks: true,
-    });
-  } catch (error) {
-    if (error instanceof SafeOpenError && error.code === "not-found") {
-      return { pin, ok: false, failure: (await missingInsideRoot(root, pin)) ? "missing" : "refused" };
+  let opened: SafeOpenResult | undefined;
+  for (let attempt = 0; opened === undefined; attempt += 1) {
+    try {
+      opened = await (deps.openFileWithinRoot ?? openFileWithinRoot)({
+        rootDir: root,
+        relativePath: pin,
+        rejectHardlinks: true,
+      });
+    } catch (error) {
+      let changed = changedUnderTheOpen(error);
+      if (error instanceof SafeOpenError && error.code === "not-found") {
+        const standing = await walkToPin(root, pin);
+        if (standing !== "present") {
+          return { pin, ok: false, failure: standing === "missing" ? "missing" : "refused" };
+        }
+        // Not there when opened and there now: a writer replaced it, as a rename does.
+        changed = true;
+      }
+      // A file a writer is replacing is read again once it has settled; one
+      // that will not settle is said to be changing, not refused.
+      if (changed) {
+        if (attempt >= CHANGED_OPEN_RETRIES) {
+          return { pin, ok: false, failure: "changing" };
+        }
+        await (deps.pause ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(
+          CHANGED_OPEN_PAUSE_MS * (attempt + 1),
+        );
+        continue;
+      }
+      // Every other guard, and a permission error or filesystem fault: the file
+      // is not for this reader.
+      return { pin, ok: false, failure: "refused" };
     }
-    // Every other guard, and a permission error or filesystem fault: the file
-    // is not for this reader.
-    return { pin, ok: false, failure: "refused" };
   }
   let buffer: Buffer;
   try {
@@ -155,23 +196,25 @@ async function readFromFirstRootWithIt(
 }
 
 /**
- * True when the pin is missing from the workspace itself: every segment that
- * exists on the way is a real folder, and one is absent. A link anywhere on
- * the way answers false, dangling or not, so where a link leads is never told
- * apart by whether its target exists.
+ * Where a pin the open found nothing at stands now: "missing" when every
+ * segment that exists on the way is a real folder and one is absent; "linked"
+ * when a link is anywhere on the way, dangling or not, so where a link leads is
+ * never told apart by whether its target exists; "present" when the whole path
+ * is there after all, a writer having put the file back (an editor that
+ * renames the old one away and writes a new one).
  */
-async function missingInsideRoot(root: string, pin: string): Promise<boolean> {
+async function walkToPin(root: string, pin: string): Promise<"missing" | "linked" | "present"> {
   let cursor = root;
   for (const segment of pin.split("/")) {
     cursor = path.join(cursor, segment);
     try {
       if ((await fs.lstat(cursor)).isSymbolicLink()) {
-        return false;
+        return "linked";
       }
     } catch (error) {
-      return isNotFoundPathError(error);
+      // Anything but "not there" is not for this reader to say.
+      return isNotFoundPathError(error) ? "missing" : "linked";
     }
   }
-  // Present after all: it changed under the read, which is not "missing".
-  return false;
+  return "present";
 }

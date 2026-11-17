@@ -41,6 +41,7 @@ export function addedText(item: PinnedItem, sessionKey: string): string {
 const UNREADABLE: Record<string, string> = {
   missing: "it is not in the workspace now",
   refused: "it is a link or a protected file",
+  changing: "it was being written as it was read, so try again when nothing is writing it",
   "too-large": "it is too large to read",
   "not-text": "it is not text",
 };
