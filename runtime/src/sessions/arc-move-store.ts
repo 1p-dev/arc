@@ -35,6 +35,8 @@ export type ArcMoveRequest = {
   underClosed?: string;
   arcDivision?: string;
   role?: string;
+  /** The session in the caller's arc that leads `arcDivision`, null when none does (`ArcMoveFacts`). */
+  divisionLead?: string | null;
 };
 
 export type ArcMoveDone = {
@@ -79,7 +81,7 @@ export function readArcBranch(sessionKey: string): ArcBranchNode[] {
 /** Decide a move on the store's rows as they are now, and write it when it stands. Run it in the queue. */
 export async function moveArcSession(
   request: ArcMoveRequest,
-): Promise<{ ok: true; done: ArcMoveDone } | ArcMoveRefusal> {
+): Promise<{ ok: true; done: ArcMoveDone; unchanged: boolean } | ArcMoveRefusal> {
   const session = readArcTeamEntryFromStore(request.sessionKey) ?? undefined;
   const under = readArcTeamEntryFromStore(request.underKey) ?? undefined;
   const aboveUnder = resolveLineageChain({
@@ -104,12 +106,17 @@ export async function moveArcSession(
     ...(request.underClosed ? { underClosed: request.underClosed } : {}),
     ...(request.arcDivision ? { arcDivision: request.arcDivision } : {}),
     ...(request.role ? { role: request.role } : {}),
+    ...(request.divisionLead !== undefined ? { divisionLead: request.divisionLead } : {}),
   };
   const decided = decideArcMove(facts);
   if (!decided.ok) {
     return decided;
   }
   const { plan } = decided;
+  if (decided.unchanged) {
+    // Already where the move would put it: nothing to write and nobody to tell.
+    return { ok: true, done: { plan, rootKey: aboveUnder.rootKey, below: [] }, unchanged: true };
+  }
   if (plan.founds) {
     // The moved session will lead it, so any lead already in the arc is another division with that id.
     if (findArcTeamLeadInTree({ sessionKey: request.underKey, team: plan.founds })) {
@@ -128,7 +135,7 @@ export async function moveArcSession(
       error: "The session's place changed while it was being moved. Look at the tree again and move it again.",
     };
   }
-  return { ok: true, done: { plan, rootKey, below: branch.map((node) => node.key) } };
+  return { ok: true, done: { plan, rootKey, below: branch.map((node) => node.key) }, unchanged: false };
 }
 
 /**

@@ -453,6 +453,7 @@ async function createTeamChatSession(params: {
     position: takesOver ? takeover.position : undefined,
     manager: params.deps.arcTeams.read(parentKey) ?? undefined,
     managerInATeam: () => Boolean(readArcTeamPlace(parentKey, params.deps.arcTeams.read)?.team),
+    leadOf: (team) => params.deps.arcTeams.findLead({ sessionKey: parentKey, team }),
   });
   if (!decided.ok) {
     throw new Error(decided.message);

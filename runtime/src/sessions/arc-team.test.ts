@@ -83,13 +83,31 @@ describe("the team and role a new session takes", () => {
     );
   });
 
-  it("refuses to found a division with a session that is not its manager", () => {
-    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-new1", role: "worker" })).toEqual({
+  // Skills run B (2026-11-17): a division that existed was called "a new division".
+  it("refuses to found a division with a session that is not its manager, saying whether the id is one", () => {
+    const worker = { manager: ROWS[UI], team: "team-new1", role: "worker" };
+    expect(decideArcStartTeam({ ...worker, leadOf: () => null })).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^team-new1 is a new division, and a division is led by the session started for it as its manager, .*No session was created\.$/,
+        /^team-new1 is not a division yet: no session in this arc leads it\. A division is founded by the session that will lead it, with role manager, .*No session was created\.$/,
       ),
     });
+    expect(decideArcStartTeam({ ...worker, leadOf: () => "agent:main:subagent:lead-new1" })).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^team-new1 is led by agent:main:subagent:lead-new1, and the session this one goes under is not in it, .*teammate action=move with arcDivision\)\. No session was created\.$/,
+      ),
+    });
+    const unknown = decideArcStartTeam(worker);
+    expect(unknown).toMatchObject({ ok: false, message: expect.stringContaining("naming it founds a division") });
+    expect(unknown).toMatchObject({ message: expect.not.stringContaining("new division") });
+  });
+
+  it("reads every division a manager leads as its own, not only the first", () => {
+    const leadsTwo = { role: "manager", arcTeamsLed: ["team-x", "team-y"] };
+    expect(decideArcStartTeam({ manager: leadsTwo, team: "team-y", role: "worker" })).toEqual(
+      placed({ team: "team-y", role: "worker" }),
+    );
   });
 
   it("gives no role outside an arc, and keeps one a start names there as written", () => {

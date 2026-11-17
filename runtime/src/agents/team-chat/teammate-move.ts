@@ -39,6 +39,14 @@ export type TeammateMoveResult =
       below: number;
       running: boolean;
     }
+  | {
+      /** The session already reports where the move would put it: nothing was written or told. */
+      status: "already_there";
+      sessionKey: string;
+      manager: string;
+      division: string | null;
+      text: string;
+    }
   | { status: string; error: string };
 
 function argument(value: unknown): string | undefined {
@@ -134,32 +142,56 @@ export async function runTeammateMove(
   }
   const session = resolveNamed(callerKey, named);
   const underNamed = argument(input.under);
-  const under: Named = underNamed ? resolveNamed(callerKey, underNamed) : { ok: true, key: callerKey };
+  const under: Named | undefined = underNamed ? resolveNamed(callerKey, underNamed) : undefined;
   if (!session.ok) {
     return { status: session.status, error: session.error };
   }
-  if (!under.ok) {
+  if (under && !under.ok) {
     return { status: under.status, error: under.error };
   }
   const sessionKey = session.key;
-  const underKey = under.key;
+  const namedUnderKey = under?.ok ? under.key : undefined;
   const arcDivision = argument(input.arcDivision);
   const role = argument(input.role);
   return await runArcMoveSerially(async () => {
+    // A division the arc has is where the session goes, under its manager,
+    // when no manager is named (skills run B: the top chat named the writers'
+    // own division and was told it was new). Left out, under is the caller.
+    const divisionLead = arcDivision ? findArcTeamLeadInTree({ sessionKey: callerKey, team: arcDivision }) : null;
+    const underKey = namedUnderKey ?? (divisionLead && divisionLead !== sessionKey ? divisionLead : callerKey);
     const underClosed = closedManager(underKey, options);
     const moved = await moveArcSession({
       callerKey,
       sessionKey,
       underKey,
       ...(underClosed ? { underClosed } : {}),
-      ...(arcDivision ? { arcDivision } : {}),
+      ...(arcDivision ? { arcDivision, divisionLead } : {}),
       ...(role ? { role } : {}),
     });
     if (!moved.ok) {
       return { status: moved.status, error: moved.error };
     }
+    if (moved.unchanged) {
+      return alreadyThere(moved.done.plan);
+    }
     return await followArcMove(moved.done, idempotencyKey);
   });
+}
+
+/** A move to where the session already is, said as such rather than as a move. */
+function alreadyThere(plan: ArcMovePlan): Extract<TeammateMoveResult, { status: "already_there" }> {
+  const label = (key: string) => {
+    const own = loadSessionEntry(key).entry?.label?.trim();
+    return own ? `"${own}"` : key;
+  };
+  const division = plan.to.division ? ` in ${plan.to.division}` : "";
+  return {
+    status: "already_there",
+    sessionKey: plan.sessionKey,
+    manager: plan.to.manager,
+    division: plan.to.division,
+    text: `${label(plan.sessionKey)} already reports to ${label(plan.to.manager)}${division}, so nothing was moved.`,
+  };
 }
 
 /**

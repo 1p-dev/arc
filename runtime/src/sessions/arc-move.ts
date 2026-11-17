@@ -67,6 +67,11 @@ export type ArcMoveFacts = {
   /** The division and role the move names. */
   arcDivision?: string;
   role?: string;
+  /**
+   * The session in the caller's arc that leads `arcDivision`: null when none
+   * does, undefined when it was not looked up.
+   */
+  divisionLead?: string | null;
 };
 
 /** Where the session goes, as the store module writes it. */
@@ -93,7 +98,30 @@ function nameOf(key: string, row: ArcMoveRow | undefined): string {
   return label ? `"${label}"` : key;
 }
 
-export function decideArcMove(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | ArcMoveRefusal {
+/**
+ * A move that leaves the session where it is: the same manager, division and
+ * role. It writes nothing and tells nobody.
+ */
+function staysPut(plan: ArcMovePlan, session: ArcMoveRow): boolean {
+  return (
+    !plan.founds &&
+    plan.from.manager === plan.to.manager &&
+    plan.from.division === plan.to.division &&
+    (plan.role ?? null) === (session.role ?? null)
+  );
+}
+
+export function decideArcMove(
+  facts: ArcMoveFacts,
+): { ok: true; plan: ArcMovePlan; unchanged: boolean } | ArcMoveRefusal {
+  const decided = decidePlace(facts);
+  if (!decided.ok) {
+    return decided;
+  }
+  return { ...decided, unchanged: facts.session ? staysPut(decided.plan, facts.session) : false };
+}
+
+function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | ArcMoveRefusal {
   const { callerKey, caller, sessionKey, session, underKey, under } = facts;
   if (facts.turnRefusal) {
     return refuse("forbidden", facts.turnRefusal);
@@ -162,15 +190,27 @@ export function decideArcMove(facts: ArcMoveFacts): { ok: true; plan: ArcMovePla
       plan: { sessionKey, from, to: { manager: underKey, division: from.division }, ...(role ? { role } : {}), depth },
     };
   }
+  // A division the arc has is joined under its manager, or under a manager in
+  // it; the tool puts the session under its manager when no manager is named.
+  // Skills run B: a move naming the writers' own division was refused as
+  // founding "a new division".
+  const { arcDivision, divisionLead } = facts;
+  if (arcDivision && divisionLead && divisionLead !== underKey && under.arcTeam !== arcDivision) {
+    return refuse(
+      "division_refused",
+      `${arcDivision} is led by ${divisionLead}, and ${nameOf(underKey, under)} is not in it. Leave under out to move ${nameOf(sessionKey, session)} into ${arcDivision} under its manager, or leave arcDivision out to move it under ${nameOf(underKey, under)}. Nothing was moved.`,
+    );
+  }
   // Any other session's division and role follow the start rules, as if it
   // were started under its new manager now: a named division, else the one
   // that manager leads, else its own. A new id founds a division that the
   // moved session leads, as its manager; founding only under a manager or the
   // top chat.
   const placed = decideArcStartTeam({
-    ...(facts.arcDivision ? { team: facts.arcDivision } : {}),
+    ...(arcDivision ? { team: arcDivision } : {}),
     ...((facts.role ?? session.role) ? { role: facts.role ?? session.role } : {}),
     manager: under,
+    ...(divisionLead !== undefined ? { leadOf: () => divisionLead } : {}),
   });
   if (!placed.ok) {
     return refuse("division_refused", placed.message.replace(/ No session was created\.$/, " Nothing was moved."));

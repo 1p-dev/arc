@@ -68,7 +68,38 @@ describe("decideArcMove", () => {
         role: "worker",
         depth: 2,
       },
+      unchanged: false,
     });
+  });
+
+  it("reads a move to the manager, division and role the session has as unchanged", () => {
+    const decided = decideArcMove(facts({ callerKey: TOP, sessionKey: WORKER, underKey: MANAGER_A }));
+    expect(decided).toMatchObject({
+      ok: true,
+      unchanged: true,
+      plan: { to: { manager: MANAGER_A, division: "div-a" } },
+    });
+    const withRole = decideArcMove(facts({ callerKey: TOP, sessionKey: WORKER, underKey: MANAGER_A, role: "tester" }));
+    expect(withRole).toMatchObject({ ok: true, unchanged: false });
+  });
+
+  it("refuses a division that exists under a manager not in it, naming its lead", () => {
+    const decided = decideArcMove(
+      facts({ callerKey: TOP, sessionKey: WORKER, underKey: MANAGER_B, arcDivision: "div-sub", divisionLead: SUB }),
+    );
+    expect(decided).toMatchObject({ ok: false, status: "division_refused" });
+    expect(!decided.ok && decided.error).toMatch(
+      /^div-sub is led by agent:main:subagent:sub-manager, and "b" is not in it\. /,
+    );
+    // Under its lead, the same move stands.
+    const underLead = facts({
+      callerKey: TOP,
+      sessionKey: WORKER,
+      underKey: SUB,
+      arcDivision: "div-sub",
+      divisionLead: SUB,
+    });
+    expect(decideArcMove(underLead)).toMatchObject({ ok: true, plan: { to: { manager: SUB, division: "div-sub" } } });
   });
 
   it("moves under the caller when under is the caller, and into a division it names", () => {

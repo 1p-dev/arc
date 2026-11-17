@@ -241,6 +241,56 @@ describe("teammate action=move", () => {
   // The replacement lane, 2026-11-17: the notice was written in the moved
   // session's lane and awaited, so it queued behind the running turn, and the
   // move tool waited for as long as that turn ran.
+  // Skills run B on mai (2026-11-17): the top chat moved four writers with
+  // arcDivision set to the division they were already in, led by their manager,
+  // and each was refused as founding "a new division".
+  describe("a division named with no manager", () => {
+    it("is where the session already is: it says so and writes and tells nothing", async () => {
+      const result = await move(TOP, { label: "w", arcDivision: "div-a" });
+
+      expect(result).toEqual({
+        status: "already_there",
+        sessionKey: WORKER,
+        manager: A,
+        division: "div-a",
+        text: '"w" already reports to "a" in div-a, so nothing was moved.',
+      });
+      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a" });
+      expect(notices).toEqual([]);
+    });
+
+    it("that exists elsewhere takes the session in under its manager", async () => {
+      const result = await move(TOP, { label: "w", arcDivision: "div-b" });
+
+      expect(result).toMatchObject({
+        status: "moved",
+        from: { manager: A, division: "div-a" },
+        to: { manager: B, division: "div-b" },
+      });
+      expect(row(WORKER)).toMatchObject({ reportsTo: B, arcTeam: "div-b" });
+    });
+
+    it("that exists, with a manager named who is not in it, says who leads it and how to join", async () => {
+      const result = await move(TOP, { label: "w", arcDivision: "div-b", under: "a" });
+
+      expect(result.status).toBe("division_refused");
+      expect(result.error).toBe(
+        `div-b is led by ${B}, and "a" is not in it. Leave under out to move "w" into div-b under its manager, or leave arcDivision out to move it under "a". Nothing was moved.`,
+      );
+      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a" });
+    });
+
+    it("that no session leads is refused for a worker as not a division yet, and says how one is founded", async () => {
+      const result = await move(TOP, { label: "w", arcDivision: "div-new" });
+
+      expect(result.status).toBe("division_refused");
+      expect(result.error).toMatch(/^div-new is not a division yet: no session in this arc leads it\. /);
+      expect(result.error).toContain("with role manager");
+      expect(result.error).toMatch(/Nothing was moved\.$/);
+      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a" });
+    });
+  });
+
   it("returns once the move is written, while the moved session's lane is held by its turn", async () => {
     runsTesting.resetActiveEmbeddedRuns();
     // Its turn runs a tool, so the steer is refused and the notice waits in the lane.

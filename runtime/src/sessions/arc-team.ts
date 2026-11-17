@@ -108,6 +108,23 @@ function isMainChat(
   return !(inATeam?.() ?? false);
 }
 
+/**
+ * Why a session that is not a manager cannot go into `team`: the id names no
+ * division the session it goes under leads or is in. Skills run B (2026-11-17):
+ * a move naming the writers' own division was told it was "a new division",
+ * which it was not, so the refusal says which it is when the arc can tell.
+ */
+function foundingRefused(team: string, role: string, leadOf: ((team: string) => string | null) | undefined): string {
+  const lead = leadOf?.(team);
+  if (lead) {
+    return `${team} is led by ${lead}, and the session this one goes under is not in it, so a ${role} cannot join it here. Leave arcDivision out, then move it into ${team} (teammate action=move with arcDivision). No session was created.`;
+  }
+  if (lead === null) {
+    return `${team} is not a division yet: no session in this arc leads it. A division is founded by the session that will lead it, with role manager, so it cannot be founded with a ${role}. To join a division that exists, name its id. No session was created.`;
+  }
+  return `${team} is neither the division of the session this one goes under nor one it leads, so naming it founds a division, which the session started for it leads as its manager: it cannot be founded with a ${role}. Start its manager with role manager, or name a division that exists. No session was created.`;
+}
+
 /** What a new session is given: its division, its role, and the division it leads. */
 export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
 
@@ -138,6 +155,12 @@ export function decideArcStartTeam(params: {
   manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed" | "reportsTo" | "spawnedBy" | "parentSessionKey">;
   /** Whether the session it goes under is in a division, by its own row or the rows above; asked only when the start founds one or adds a manager. */
   managerInATeam?: () => boolean;
+  /**
+   * The session in this arc that leads `team`, or null when none does; asked
+   * only to say why a founding is refused. Left out, the refusal cannot tell
+   * a division that exists elsewhere from a new id.
+   */
+  leadOf?: (team: string) => string | null;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {
   const { manager, position } = params;
   const led = manager?.arcTeamsLed?.[0];
@@ -146,12 +169,11 @@ export function decideArcStartTeam(params: {
   // its position led: neither is a founding, whoever it now goes under.
   const positions =
     team !== undefined && (team === position?.arcTeam || position?.arcTeamsLed?.includes(team) === true);
-  const founds = team !== undefined && team !== manager?.arcTeam && team !== led && !positions;
+  // Any division the manager leads, not only its first: a replacement can lead several.
+  const leads = team !== undefined && manager?.arcTeamsLed?.includes(team) === true;
+  const founds = team !== undefined && team !== manager?.arcTeam && !leads && !positions;
   if (founds && params.role !== undefined && !isManagerRole(params.role)) {
-    return {
-      ok: false,
-      message: `${team} is a new division, and a division is led by the session started for it as its manager, so it cannot be founded with a ${params.role}. Start its manager with role manager, or name a division that exists. No session was created.`,
-    };
+    return { ok: false, message: foundingRefused(team, params.role, params.leadOf) };
   }
   const role = params.role ?? position?.role ?? (founds ? MANAGER_ROLE : team ? "worker" : undefined);
   // Only a manager or the main chat founds a division or adds a manager: a
