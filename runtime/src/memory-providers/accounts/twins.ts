@@ -1,0 +1,130 @@
+/**
+ * A space is connected once (section 06, "A space is connected once"). Its
+ * identity is its provider and the id the provider gave it, which never
+ * changes: never the address as someone typed it, its name or its slug. A
+ * second way to reach a space is refused both ways, naming the first and the
+ * one step that clears it, and nothing is taken over or merged.
+ *
+ * This module finds what already reaches a space here: a plain Fold source,
+ * a memory connected from an account, or an account whose key reaches it.
+ */
+
+import { listSources, sourceFoldProjectId, type ContextSource } from "../../context-sources/service.js";
+import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { foldSourceRef } from "../../search/sources/refs.js";
+import { addableProvider, providerFor } from "../registry.js";
+import type { MemoryProviderId } from "../types.js";
+import { memoryConnectionOf } from "./connection.js";
+import { listAccountServerSpaces } from "./open.js";
+import { listStoredMemoryAccounts, readStoredMemoryAccount } from "./store.js";
+
+/** Another source that reaches a space, as a refusal and a card name it. */
+export type SpaceTwin = {
+  sourceId: string;
+  name: string;
+  /** What an agent names it by, and what search shows. */
+  ref: string;
+  /** Added by hand or by an agent, rather than found on an endpoint this instance runs. */
+  manual: boolean;
+  /** The memory account it was connected from, when it is a connected memory. */
+  account?: { id: string; name: string };
+};
+
+function twinOf(source: ContextSource, registered: readonly ContextSource[]): SpaceTwin {
+  const connection = memoryConnectionOf(source.config);
+  const account = connection ? readStoredMemoryAccount(connection.account) : null;
+  return {
+    sourceId: source.id,
+    name: source.name,
+    ref: foldSourceRef(source, registered),
+    manual: source.isManual === true,
+    ...(account ? { account: { id: account.id, name: account.name } } : {}),
+  };
+}
+
+/** Every source here that reaches the space: by its provider and its own id there, at whatever address. */
+export function sourcesReachingSpace(
+  provider: MemoryProviderId,
+  spaceId: string,
+  registered: readonly ContextSource[] = listSources(),
+): SpaceTwin[] {
+  return registered
+    .filter((source) => sourceFoldProjectId(source) === spaceId && providerFor(source).id === provider)
+    .map((source) => twinOf(source, registered));
+}
+
+/** The other sources that reach the same space as this one: what a connected memory's card names. */
+export function twinsOf(source: ContextSource, registered: readonly ContextSource[]): SpaceTwin[] {
+  const spaceId = sourceFoldProjectId(source);
+  if (!spaceId) {
+    return [];
+  }
+  return sourcesReachingSpace(providerFor(source).id, spaceId, registered).filter(
+    (twin) => twin.sourceId !== source.id,
+  );
+}
+
+/** The one step that clears a source in the way. */
+export function stepThatRemoves(twin: SpaceTwin): string {
+  if (twin.account) {
+    return `disconnect ${twin.name} (${twin.ref}) from the account ${twin.account.name} on the Memories page`;
+  }
+  if (twin.manual) {
+    return `remove the Fold source ${twin.name} (${twin.ref}), from its projects' Fold sources or with fold_sources action=delete id=${twin.sourceId} confirm=${twin.sourceId}`;
+  }
+  return `${twin.name} (${twin.ref}) is this instance's own and is searched already, so nothing more is needed`;
+}
+
+/** Connecting a space from an account while another source reaches it. */
+export function connectRefusal(twin: SpaceTwin): FoldSourcesError {
+  return new FoldSourcesError(
+    "memory_space_already_connected",
+    `That space is already reached here by ${twin.name} (${twin.ref}). A space is connected once. To connect it from the account, first ${stepThatRemoves(twin)}.`,
+    { twin },
+  );
+}
+
+/** What holds a space a plain Fold source would reach: a connected memory, or an account whose key reaches it. */
+export type SpaceHolder =
+  | { kind: "memory"; twin: SpaceTwin }
+  | { kind: "account"; account: { id: string; name: string } };
+
+/**
+ * Whether a plain Fold source for this space would be a second way to it: a
+ * memory connected from an account reaches it, or an account's key reaches
+ * it and it should be connected from there. An account whose listing fails
+ * is passed over; the plain source's own probe still checks the space.
+ */
+export async function findSpaceHolder(input: { backend: string; foldProjectId: string }): Promise<SpaceHolder | null> {
+  const provider = providerFor({ config: { backend: input.backend } });
+  const memory = sourcesReachingSpace(provider.id, input.foldProjectId).find((twin) => twin.account);
+  if (memory) {
+    return { kind: "memory", twin: memory };
+  }
+  if (!addableProvider(provider.id)) {
+    return null;
+  }
+  for (const account of listStoredMemoryAccounts().filter((entry) => entry.provider === provider.id)) {
+    const spaces = await listAccountServerSpaces(account.id, account).catch(() => []);
+    if (spaces.some((space) => space.id === input.foldProjectId)) {
+      return { kind: "account", account: { id: account.id, name: account.name } };
+    }
+  }
+  return null;
+}
+
+/** Making a plain Fold source for a space something else holds. */
+export function plainSourceRefusal(holder: SpaceHolder): FoldSourcesError {
+  if (holder.kind === "memory") {
+    return new FoldSourcesError(
+      "source_is_connected_memory",
+      `That space is already connected here as the memory ${holder.twin.name} (${holder.twin.ref}), from the account ${holder.twin.account?.name ?? "it came from"}. A space is connected once: search it as ${holder.twin.ref}, and change the projects it is used in on the Memories page.`,
+      { twin: holder.twin },
+    );
+  }
+  return new FoldSourcesError(
+    "source_reached_by_account",
+    `The memory account ${holder.account.name} reaches that space. A space is connected once, from its account: connect it from that account on the Memories page, rather than as a plain Fold source.`,
+    { account: holder.account },
+  );
+}

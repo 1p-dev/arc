@@ -83,6 +83,10 @@ export type FoldSourcesCallContext = {
   currentProjectId?: string;
   callerAgentId?: string;
   requireProjectAccess?: boolean;
+  /** The source is made for a memory connected from this memory account, whose
+   *  connect already checked what else reaches the space. Set only by the
+   *  memory accounts' own code, never from a tool's or a page's input. */
+  connectingMemoryOf?: string;
 };
 
 export class FoldSourcesError extends Error {

@@ -221,6 +221,12 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return new FoldClient(endpointUrl, credential.token).getProject(projectRef);
     },
 
+    async refuseSecondWayToSpace(input) {
+      const { findSpaceHolder, plainSourceRefusal } = await import("../../memory-providers/accounts/twins.js");
+      const holder = await findSpaceHolder(input);
+      return holder ? plainSourceRefusal(holder) : null;
+    },
+
     async probeFoldSpace(input) {
       const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
       const { createFoldSpacesClient } = await import("../fold-spaces/client.js");

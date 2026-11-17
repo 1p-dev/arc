@@ -141,6 +141,7 @@ describe("Fold Sources service", () => {
         updated_at: "2026-07-16T00:00:00.000Z",
       })),
       probeFoldSpace: vi.fn(async (input) => ({ id: input.space, title: "A space" })),
+      refuseSecondWayToSpace: vi.fn(async () => null),
       emitUpdated: vi.fn(async () => undefined),
     };
   });

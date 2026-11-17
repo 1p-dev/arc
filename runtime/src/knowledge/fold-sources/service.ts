@@ -97,6 +97,16 @@ export type FoldSourcesServiceDependencies = {
    * there is nothing to open a foreign one with until a credential is captured.
    */
   resolveInstanceFoldProject(input: { endpointUrl: string; projectRef: string }): Awaitable<FoldProject | null>;
+  /**
+   * The refusal when something already holds the space a plain source would
+   * reach (a memory connected from an account, or an account whose key
+   * reaches it), naming it and the step to take, or null. A space is connected
+   * once (memory-space-providers, section 06). The memory providers own the words.
+   */
+  refuseSecondWayToSpace(input: {
+    backend: FoldSourceBackend;
+    foldProjectId: string;
+  }): Awaitable<FoldSourcesError | null>;
   /** A Fold Space's status, read with the source's own token. */
   probeFoldSpace(input: {
     sourceId: string;
@@ -390,6 +400,21 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
    *  connected (the Accounts and Memories pages), not by an agent's Fold
    *  Sources call: its key is the account's, and an every-project memory has
    *  no project link for the agent check below to hold it to. */
+  /** A plain source is never a second way to a space a memory account holds. */
+  async function requireSpaceNotHeld(
+    backend: FoldSourceBackend,
+    foldProjectId: string,
+    context: FoldSourcesCallContext,
+  ): Promise<void> {
+    if (context.connectingMemoryOf) {
+      return;
+    }
+    const refusal = await deps.refuseSecondWayToSpace({ backend, foldProjectId });
+    if (refusal) {
+      throw refusal;
+    }
+  }
+
   function requireNotAccountMemory(source: ManualFoldSourceRecord, context: FoldSourcesCallContext): void {
     if (source.memory && context.requireProjectAccess) {
       throw new FoldSourcesError(
@@ -480,6 +505,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
     const controlUrl = cleanControlUrl(backend, input.controlUrl);
     const incomingCredentialRef = mutationCredentialRef(input);
+    await requireSpaceNotHeld(backend, foldProjectId, context);
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
     const id = existing?.id ?? `manual-fold:${randomUUID()}`;
     if (existing && (existing.backend ?? "fold") !== backend) {
@@ -588,6 +614,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const credentialRef = incomingCredentialRef ?? current.credentialRef;
     let opened: { slug: string; provider?: string; rootPath?: string } | undefined;
     if (identityChanged) {
+      await requireSpaceNotHeld(backend, foldProjectId, context);
       const collision = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
       if (collision && collision.id !== id) {
         await requireCustomStandaloneSource(collision);

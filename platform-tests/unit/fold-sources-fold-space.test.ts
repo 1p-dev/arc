@@ -68,6 +68,7 @@ describe("connecting a Fold Space as a Fold Source", () => {
         throw new Error("a space id is never resolved as a Fold project slug");
       }),
       probeFoldSpace: vi.fn(async (input) => ({ id: input.space, title: "Docs" })),
+      refuseSecondWayToSpace: vi.fn(async () => null),
       emitUpdated: vi.fn(async () => undefined),
     };
   });
@@ -107,6 +108,36 @@ describe("connecting a Fold Space as a Fold Source", () => {
     // The space id is the slug, so agents read the space as fold:<space id>.
     const stored = [...sources.values()][0];
     expect(stored).toMatchObject({ backend: "fold-spaces", slug: SPACE, credentialRef: TOKEN_REF });
+  });
+
+  it("refuses a plain source for a space a memory account holds, before any grant or call to Fold", async () => {
+    vi.mocked(deps.refuseSecondWayToSpace).mockResolvedValueOnce(
+      new FoldSourcesError("source_is_connected_memory", "That space is already connected here as the memory Docs."),
+    );
+    await expect(connect()).rejects.toMatchObject({ code: "source_is_connected_memory" });
+    expect(deps.refuseSecondWayToSpace).toHaveBeenCalledWith({ backend: "fold-spaces", foldProjectId: SPACE });
+    expect(deps.linkCredential).not.toHaveBeenCalled();
+    expect(deps.probeFoldSpace).not.toHaveBeenCalled();
+    expect(sources.size).toBe(0);
+  });
+
+  it("lets the memory accounts' own connect make its source, having checked the space itself", async () => {
+    vi.mocked(deps.refuseSecondWayToSpace).mockResolvedValue(
+      new FoldSourcesError("source_reached_by_account", "The memory account Fold reaches that space."),
+    );
+    await createFoldSourcesService(deps).create(
+      {
+        project: PROJECT_ID,
+        displayName: "Docs",
+        backend: "fold-spaces",
+        endpointUrl: QUERY_URL,
+        foldProjectId: SPACE,
+        credentialRef: TOKEN_REF,
+      },
+      { actor: "ui", connectingMemoryOf: "fold-cloud:1" },
+    );
+    expect(deps.refuseSecondWayToSpace).not.toHaveBeenCalled();
+    expect(sources.size).toBe(1);
   });
 
   it("needs a token, since there is no instance credential to fall back on", async () => {

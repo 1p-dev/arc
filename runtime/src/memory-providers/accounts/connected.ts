@@ -19,6 +19,7 @@ import {
 } from "../types.js";
 import { memoryConnectionOf, type MemoryConnection } from "./connection.js";
 import type { MemoryAccountPlace } from "./store.js";
+import { stepThatRemoves, twinsOf, type SpaceTwin } from "./twins.js";
 import { requireStoredMemoryAccount } from "./views.js";
 
 /** One connected memory, as the Memories page draws its card. */
@@ -44,6 +45,10 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
    *  people read it too, and who pays. Absent where the provider says neither. */
   held?: SpaceHeld & { levelLabel?: string };
   host: string;
+  /** Other sources here that reach the same space, which a space connected
+   *  once should not have, each with the one step that removes it. Absent
+   *  when there are none. Search still shows each note once. */
+  doubledBy?: Array<SpaceTwin & { step: string }>;
   projectIds: string[];
   everyProject: boolean;
   access: MemoryConnection["access"];
@@ -70,6 +75,7 @@ function viewOf(
       ? (source.config as { slug: string }).slug
       : source.id;
   const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves: facts.takesSaves };
+  const doubledBy = twinsOf(source, registered).map((twin) => ({ ...twin, step: stepThatRemoves(twin) }));
   let host = account.url;
   try {
     host = new URL(account.url).host;
@@ -97,6 +103,7 @@ function viewOf(
         }
       : {}),
     host,
+    ...(doubledBy.length > 0 ? { doubledBy } : {}),
     projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
     everyProject: connection.everyProject,
     access: connection.access,

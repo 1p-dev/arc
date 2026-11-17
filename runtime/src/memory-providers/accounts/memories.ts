@@ -23,6 +23,7 @@ import { listConnectedMemories, requireConnectedMemory, type ConnectedMemoryView
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
 import { listAccountServerSpaces } from "./open.js";
 import type { StoredMemoryAccount } from "./store.js";
+import { connectRefusal, sourcesReachingSpace } from "./twins.js";
 import { requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
 
 export type ConnectMemoryInput = {
@@ -118,8 +119,8 @@ async function linkProjects(sourceId: string, projects: readonly string[]): Prom
 }
 
 /** Connects one of an account's spaces as a memory. Connecting the same space
- *  again from the same account updates its connection; a space connected here
- *  some other way is left as it is. */
+ *  again from the same account updates its connection; a space reached here
+ *  some other way, at any address, is refused with the step that clears it. */
 export async function connectMemory(input: ConnectMemoryInput): Promise<ConnectedMemoryView> {
   const account = requireStoredMemoryAccount(input.account);
   const projects = cleanProjects(input.projects);
@@ -130,15 +131,16 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   if (!space) {
     throw new FoldSourcesError("memory_space_required", "Name the space to connect.");
   }
-  const existing = findFoldSourceByIdentity(account.url, space);
-  if (existing && memoryConnectionOf(existing.config)?.account !== account.id) {
-    throw new FoldSourcesError(
-      "memory_space_already_connected",
-      "That space is already connected here as a Fold Source of its own. Remove it from its projects' Fold Sources first, or change it there.",
-    );
-  }
-  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
   const provider = requireAddableProvider(account.provider);
+  // Connected once: whatever else reaches this space here, at any address, is
+  // named with the step that clears it, and nothing is taken over.
+  const twins = sourcesReachingSpace(provider.id, space);
+  const other = twins.find((twin) => twin.account?.id !== account.id);
+  if (other) {
+    throw connectRefusal(other);
+  }
+  const existing = findFoldSourceByIdentity(account.url, space);
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
   const held = await spaceHeld(account, space);
   const connection: MemoryConnection = held ? { ...checked, held } : checked;
   const service = await foldSources();
@@ -155,7 +157,8 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
       ...(account.credentialRef ? { credentialRef: account.credentialRef } : {}),
       linkToProject: false,
     },
-    UI,
+    // The connect checked what else reaches the space above, so the plain source's own check stands aside.
+    { ...UI, connectingMemoryOf: account.id },
   );
   const sourceId = created.source.id;
   try {
