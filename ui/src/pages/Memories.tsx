@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useSession } from "@/contexts/SessionContext";
+import { useNewMemorySpace } from "@/hooks/useNewMemorySpace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -124,8 +124,6 @@ import {
   type TrashedMemorySystem,
 } from "@/monitors/memory-systems";
 import { Notice, NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
-
-const CREATE_PROMPT = "I'd like to create a new memory system";
 
 const MEMORIES_ASSIST_DEF = defineAssist({
   id: "manage-memories",
@@ -351,7 +349,7 @@ export default function Memories() {
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
   const foldApi = useFoldApi();
-  const { resetChat } = useSession();
+  const startNewSpace = useNewMemorySpace();
   const systems = useMemorySystemList();
   const accounts = useMemoryAccounts();
   const {
@@ -455,23 +453,6 @@ export default function Memories() {
     const names = new Map(projects.map((project) => [project.id, project.name]));
     return (id: string) => names.get(id) ?? id;
   }, [projects]);
-
-  async function openCreateChat() {
-    // Reset to a fresh main chat. Until the create-skill ships with a proper
-    // composer-seed hook, copy the prompt to clipboard so the operator can
-    // paste it. (When the create-skill lands, replace this with a direct
-    // composer.send via route state.)
-    try {
-      await navigator.clipboard.writeText(CREATE_PROMPT);
-      toast.success("Prompt copied — paste it to start", {
-        description: CREATE_PROMPT,
-      });
-    } catch {
-      toast.info("Type this to start", { description: CREATE_PROMPT });
-    }
-    resetChat();
-    navigate("/");
-  }
 
   async function rescan() {
     setRescanning(true);
@@ -581,16 +562,16 @@ export default function Memories() {
             </TabsList>
           </Tabs>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <Button variant="outline" size="sm" onClick={rescan} disabled={rescanning} className="px-2 sm:px-3 h-8 sm:h-9" title="Reconcile from disk">
+            <Button variant="outline" size="sm" onClick={rescan} disabled={rescanning} aria-label="Rescan" className="px-2 sm:px-3 h-8 sm:h-9" title="Reconcile from disk">
               <RefreshCw className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2", rescanning && "animate-spin")} />
               <span className="hidden sm:inline">Rescan</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setTrashOpen(true)} className="px-2 sm:px-3 h-8 sm:h-9">
+            <Button variant="outline" size="sm" onClick={() => setTrashOpen(true)} aria-label="Trash" className="px-2 sm:px-3 h-8 sm:h-9">
               <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="hidden sm:inline">Trash</span>
             </Button>
             {emptyHasNew ? null : (
-              <Button ref={headerNewRef} size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
+              <Button ref={headerNewRef} size="sm" onClick={startNewSpace} className="px-2 sm:px-3 h-8 sm:h-9">
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
                 <span className="text-xs sm:text-sm">New</span>
               </Button>
@@ -606,7 +587,7 @@ export default function Memories() {
             makes
             actions={(
               <>
-                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={openCreateChat}>
+                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={startNewSpace}>
                   <Plus aria-hidden className="h-4 w-4" />
                   New Memory Space
                 </Button>

@@ -16,12 +16,15 @@
  * Space (Recipes), a Workspace (Handbook) and a job (Quarterly report) in the Default Project, and an agent's own
  * Memory Space and Workspace (Scout's) that follow Scout. `project.link` and `context_connections.bulk_update` write
  * the table and send `projects.updated`, as the runtime does, so the pages read again. Under the page,
- * `[data-gallery-scope]` says which project is selected ("all" for All projects), for a test to read.
+ * `[data-gallery-scope]` says which project is selected ("all" for All projects) and `[data-gallery-path]` the route
+ * the memory router is on, for a test to read. A button that starts a chat lands on `/chat/*`, which is
+ * `gallery-kickoff-chat.tsx`: the real chat thread with the kickoff's message in it. The projects such a chat is put
+ * in are on `window.galleryAssigned` (`{ sessionKey, projectId }` each).
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useEffect, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -42,6 +45,7 @@ import JobSelector from "../src/pages/JobSelector";
 import Memories from "../src/pages/Memories";
 import WorkspaceSelector from "../src/pages/WorkspaceSelector";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
+import { KickoffChat } from "./gallery-kickoff-chat";
 import { createShellGateway } from "./gallery-shell-gateway";
 
 const PAGES: Record<string, { route: string; element: ComponentType }> = {
@@ -224,6 +228,12 @@ function answer(method: string, p: Record<string, unknown>): unknown {
         summary: { total: list.length, updated: list.length, unchanged: 0, failed: 0 },
       };
     }
+    case "session_index.assignInitial": {
+      // A chat a button starts is put in its project before it opens: kept on the window for a test to read.
+      const scope = window as unknown as { galleryAssigned?: Array<{ sessionKey: unknown; projectId: unknown }> };
+      (scope.galleryAssigned ??= []).push({ sessionKey: p.sessionKey, projectId: p.projectId });
+      return { ok: true };
+    }
     case "memory_accounts.list":
       return WITH_ACCOUNTS ? MEMORY_ACCOUNTS : undefined;
     case "memory_systems.list":
@@ -272,6 +282,12 @@ function emit(event: string, payload: unknown) {
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
+/** Where the page is, for a test: the route in the memory router, with its query. */
+function PathReadout() {
+  const { pathname, search } = useLocation();
+  return <output data-gallery-path hidden>{pathname + search}</output>;
+}
+
 /** Which project is selected, for a test: the id, or "all". */
 function ScopeReadout() {
   const { ready, allProjects, scopeProjectId } = useProject();
@@ -288,8 +304,11 @@ function Page() {
     <div className="min-h-screen bg-background text-foreground">
       <Routes>
         <Route path={PAGE.route} element={<Element />} />
+        {/* Where a page's "start a chat" button sends the operator (useStartChat): the chat, with its kickoff. */}
+        <Route path="/chat/*" element={<KickoffChat />} />
       </Routes>
       <ScopeReadout />
+      <PathReadout />
     </div>
   );
 }
