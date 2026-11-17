@@ -140,9 +140,11 @@ afterEach(() => {
 });
 
 describe("Arc is experimental", () => {
-  it("ships its router and every protocol skill as hidden children", () => {
+  it("ships its router, every protocol skill and the harness page as hidden children", () => {
     const arc = shippedArcSkills();
-    expect(arc.map((skill) => skill.name)).toEqual(expect.arrayContaining(["arc-router", "arc-manager", "arc-common"]));
+    expect(arc.map((skill) => skill.name)).toEqual(
+      expect.arrayContaining(["arc-router", "arc-manager", "arc-common", "arc-harness"]),
+    );
     expect(arc.filter((skill) => skill.tree !== "skill-data")).toEqual([]);
   });
 

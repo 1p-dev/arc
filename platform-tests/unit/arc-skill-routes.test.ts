@@ -18,7 +18,10 @@ function pins(skill: string, ...sentences: string[]) {
 // Arc's protocol skills, rewritten in three tiers (2026-11-17; private-repo
 // 1p/tasks/arc-skills-in-three-tiers.md): ten where seventeen were, from what
 // the simple tests of the protocol showed and what the earlier skills' test
-// arcs taught. arc-coding stays as it was until the coding skills are written.
+// arcs taught, then given their final sweep the same day (memory is the game, a
+// division may have several managers, any session messages whoever the work
+// needs) with arc-harness new, for a harness. arc-coding is revised for a harness
+// that runs its own team, and waits for the coding skills for the rest.
 // Every Arc skill is a hidden child (Frank, 2026-11-17: Arc is pre-release, off
 // auto-routing): skill-data is left out of the search index, so neither
 // skills_search nor context_search can offer one, and skills_load still loads
@@ -48,11 +51,14 @@ const RETIRED: Record<string, string> = {
   "arc-ombudsman": "arc-review",
 };
 const protocolSkills = [ROUTER, ...PROTOCOL.map((name) => `skill-data/${name}`)];
-const arcSkills = [...protocolSkills, "skill-data/arc-coding"];
+const HARNESS = "skill-data/arc-harness";
+const arcSkills = [...protocolSkills, "skill-data/arc-coding", HARNESS];
 
 /** What every Arc skill says first, in its description and at the top of its body. */
 const EXPERIMENTAL = "Experimental, pre-release: not for production use yet.";
-const EXPERIMENTAL_LINE = `**${EXPERIMENTAL}** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.`;
+const EXPERIMENTAL_LINE = `**${EXPERIMENTAL}** An arc is made only where the operator asked for one; never suggest one, or turn other work into one, on your own.`;
+// A harness is already inside an arc and starts none, so its page carries the first sentence alone.
+const HARNESS_EXPERIMENTAL_LINE = `**${EXPERIMENTAL}**`;
 
 describe("arc skill routes", () => {
   // Test arc 8 (2026-11-12): main searched before loading arc-router.
@@ -81,12 +87,12 @@ describe("arc skill routes", () => {
   });
 
   describe("the set", () => {
-    it("ships the ten and arc-coding, and none of the skills they replaced", () => {
+    it("ships the ten, arc-coding and arc-harness, and none of the skills they replaced", () => {
       expect(ships(ROUTER)).toBe(true);
       const children = readdirSync(path.join(assets, "skill-data"))
         .filter((name) => name.startsWith("arc-"))
         .sort();
-      expect(children).toEqual([...PROTOCOL, "arc-coding", "arc-router"].sort());
+      expect(children).toEqual([...PROTOCOL, "arc-coding", "arc-harness", "arc-router"].sort());
       for (const name of Object.keys(RETIRED)) {
         expect(ships(`skill-data/${name}`) || ships(`skills/${name}`), name).toBe(false);
       }
@@ -98,11 +104,11 @@ describe("arc skill routes", () => {
       expect(map).toContain("They expire after two releases:");
     });
 
-    it("has arc-router name every protocol skill, and no protocol skill name one that does not ship", () => {
-      for (const name of PROTOCOL) {
+    it("has arc-router name every protocol skill and arc-harness, and no Arc skill name one that does not ship", () => {
+      for (const name of [...PROTOCOL, "arc-harness"]) {
         expect(read(ROUTER)).toContain(`- \`${name}\`:`);
       }
-      for (const skill of protocolSkills) {
+      for (const skill of arcSkills) {
         const named = [...read(skill).matchAll(/`(arc-[a-z-]+)`/g)].map((match) => match[1]);
         const missing = named.filter((name) => !ships(`skill-data/${name}`) && !ships(`skills/${name}`));
         expect(missing, skill).toEqual([]);
@@ -114,7 +120,8 @@ describe("arc skill routes", () => {
     it("tells a manager that a harness messages a sibling itself and reports to it with manager_respond", () => {
       pins(
         "skill-data/arc-coding",
-        "It messages a sibling or any session of its arc itself (`teammate_send` on the Player One MCP), and reports to you with `manager_respond`.",
+        "out, a report to you when it needs one (`manager_respond`), and its journal",
+        "it messages a sibling or any session of its arc itself (`teammate_send` on the Player One MCP)",
       );
     });
 
@@ -132,14 +139,14 @@ describe("arc skill routes", () => {
         const body = text.slice(text.indexOf("\n---\n", 4) + 5);
         const opening = body.split("\n").filter((line) => line.trim() !== "").slice(0, 2);
         expect(opening[0], skill).toMatch(/^# /);
-        expect(opening[1], skill).toBe(EXPERIMENTAL_LINE);
+        expect(opening[1], skill).toBe(skill === HARNESS ? HARNESS_EXPERIMENTAL_LINE : EXPERIMENTAL_LINE);
       }
     });
 
     it("has arc-router loaded only on the operator's request, never for other planning or long work", () => {
       pins(
         ROUTER,
-        "Load it only when the operator asks for an arc ('build me an arc', or to set one up), never for other planning or long work;",
+        "Load it only when the operator asks for an arc ('build me an arc', or to set one up), never for other planning or long work.",
       );
       expect(read(ROUTER)).not.toContain("when a chat should suggest becoming one");
     });
@@ -172,14 +179,14 @@ describe("arc skill routes", () => {
 
     // Planning notes about what waits on Frank stay in the drafts: an HTML comment in a skill reaches the customer's prompt.
     it("ships no note about what waits on Frank", () => {
-      for (const skill of protocolSkills) {
+      for (const skill of arcSkills) {
         expect(read(skill), skill).not.toMatch(/<!--\s*waits on Frank/i);
       }
     });
 
     // The ids of the earlier skills were `div-` and four hex with no command to make them.
     it("teaches no division id of four hex characters", () => {
-      for (const skill of protocolSkills) {
+      for (const skill of arcSkills) {
         expect(read(skill), skill).not.toContain("four random hex");
       }
     });
@@ -190,10 +197,10 @@ describe("arc skill routes", () => {
     it("has a chat suggest the form before handing anything on, with the reason", () => {
       pins(
         ROUTER,
-        "**When to suggest it.** Only in a chat where the operator has asked for an arc.",
+        "**Once the operator has asked for an arc.** Nothing suggests one before that.",
         "suggest the form to the operator before handing anything on, and wait",
         "a chat that has handed work on is already a manager without having agreed what it may decide",
-        "A question, or one piece of work with a helper, stays a chat: every level is one more hop for each decision.",
+        "A question stays a chat, and one piece of work with a helper (`delegate`) stays a chat: every level is one more hop for each decision.",
       );
     });
 
@@ -205,6 +212,16 @@ describe("arc skill routes", () => {
         "**On a yes** it pins `arc-common` and `arc-manager`",
       );
     });
+
+    // The final sweep (Frank, 2026-11-17): memory is the game, and what must stay on task gets a division.
+    it("says the game is memory, and that a manager handling too much gets another manager beside it", () => {
+      pins(
+        ROUTER,
+        "## The game is memory",
+        "So whatever must stay on task gets a division of its own, with a manager whose whole context is that part; a manager handling too many things breaks down, and gets another manager beside it",
+        "**A division** is the unit: a purpose, its roles and one or more managers. The manager above it is its main manager.",
+      );
+    });
   });
 
   describe("arc-common, what every session shares", () => {
@@ -212,8 +229,18 @@ describe("arc skill routes", () => {
     it("lets any session message whoever the work needs, and commands nobody above it", () => {
       pins(
         "skill-data/arc-common",
-        "**Message whoever the work needs, when it needs it:** a sibling whose files you are crossing, a session in another division, a manager above yours.",
-        "it is a message, not an order: nobody commands upwards, and only the session you report to directs your work.",
+        "**Message whoever the work needs, when it needs it:** a sibling whose files you are crossing, a session in another division, a manager above yours, as teammates do in Claude Code.",
+        "Settle what two of you can settle between you, and tell the session you report to in a line when it changes a plan.",
+        "A message shows who sent it and where they sit, and it is a message, not an order: nobody commands upwards, and only the session you report to directs your work.",
+      );
+    });
+
+    // The final sweep: context is short-term memory, and what must last is in files.
+    it("tells every session its context is short-term memory and the record its long-term", () => {
+      pins(
+        "skill-data/arc-common",
+        "Its game is memory. Your context is short-term memory: it fills, it is cut back at each compaction, and as it fills you drift from what you were for.",
+        "Whatever must last goes into long-term memory: the record, the memory spaces, and your pins, which come back after every compaction.",
       );
     });
 
@@ -223,7 +250,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-common",
         "**The operator may speak in any chat, and theirs is the highest word.** Say what you think, once, then follow.",
-        "At once, before passing on anything it touches, tell the session you report to what changed, in a line saying where and when the operator said it.",
+        "At once, before passing on anything it touches, tell the session you report to what changed, in a line saying where and when the operator said it, since the session above cannot see your chat.",
       );
     });
 
@@ -240,7 +267,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-common",
         "Journal it as a notable `waiting` event with its id as the task id, and close it with a `completed` one.",
-        "**A change from above says only what changed.** Pass it only to those it touches.",
+        "**A change from above says only what changed.** Hold your own work against it.",
       );
     });
 
@@ -248,7 +275,7 @@ describe("arc skill routes", () => {
     it("puts work down on a stop, journalled stopped, closing and moving nothing", () => {
       pins(
         "skill-data/arc-common",
-        "**Asked to stop, put the work down where it can be picked up,** and journal the task `stopped`, never `completed`. A stop closes nothing and moves nothing.",
+        "- [ ] The journal says `stopped`, never `completed`: a stop closes nothing and moves nothing",
         "**A halt stands until the session above you, or the operator, messages you.**",
       );
     });
@@ -257,35 +284,64 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-common",
         "Write a file by its full path: a relative one lands in your own workspace.",
-        "**Keep in files whatever would be lost with you,** so that a fresh session can carry on from them alone.",
+        "**Keep in files whatever would be lost with you,** as you go, so that a fresh session can carry on from them alone and a compaction at any moment loses nothing.",
         "**Secrets stay in the Vault:** write the reference, never the value, since the record keeps its history.",
+      );
+    });
+
+    // Carried from the earlier skills: a session loads a skill once, and a long read goes to a helper.
+    it("loads a skill once, by name, and sends a long read to a helper", () => {
+      pins(
+        "skill-data/arc-common",
+        "**Load a skill once, by name, when its job starts,** one at a time, never one you already hold, and send a long read or research to a helper that brings back a short answer",
+      );
+    });
+
+    it("lets anyone tell the ombudsman anything about how the arc is run, past their manager", () => {
+      pins(
+        "skill-data/arc-common",
+        "**Anything about how the arc is run can go to its ombudsman,** at any time, past your manager and without anyone's leave, up to whistleblowing.",
       );
     });
   });
 
   describe("arc-manager, a manager's own job", () => {
+    // The final sweep: whatever must stay on task gets a division, and an overloaded manager asks for another.
+    it("gives what must stay on task a division, and an overloaded manager another manager beside it", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Whatever must stay on task gets a division of its own.**",
+        "it gives the division another manager, and you hand part of the work over with its record.",
+        "Another manager is the fix, never a fuller context.",
+        "**A division may have several managers,** each with a share of the work, reporting to the manager above, its main manager.",
+      );
+    });
+
     // Protocol tests: the top chat read finished work in three runs, 7,000 to 10,000 tokens each time.
     it("does none of the work, and reads nothing again that a validator passed", () => {
       pins(
         "skill-data/arc-manager",
-        "**You do none of the work you would hand on,** and no big check either: start a validator and judge from what comes back.",
-        "**What a validator has passed, you do not read again.** Pass the link up.",
+        "So you do none of the work you would hand on, and no big check either: start a validator and judge from what it reports.",
+        "What a validator has passed you do not read again; pass the link up.",
       );
     });
 
+    // Frank, 2026-11-17: a micro change is allowed in the management chat, but ill-advised.
+    it("lets a manager make a micro change itself, and advises the management chat against it", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**A micro change that affects nothing else (a value, a typo, one simple line) you may make yourself; everything else goes to a worker, or to the manager whose part it is.**",
+        "In the management chat even a micro change is ill-advised: its context is the one the whole arc leans on.",
+        "It is `<label>.note.md` in your division's folder",
+      );
+    });
+
+    // Protocol test 1: one search for how to hand work on cost the chat 17.7k of context.
     it("starts a session with teammate and no search, filled by an agent, a team or nothing", () => {
       pins(
         "skill-data/arc-manager",
-        "**Start every session with `arc-common` pinned,**",
-        "Starting is `teammate`, with no search; a worker that only reports gets `teammate_send`. Fill a position by naming the agent, by naming a team and letting placement choose, or by naming nothing.",
-      );
-    });
-
-    // Carried from the earlier skills: the management chat stays small while it loads skills.
-    it("loads a skill once, by name, alone in its batch", () => {
-      pins(
-        "skill-data/arc-manager",
-        "**Load a skill once, by name, when its job starts,** one at a time and with nothing else in the batch. A pin never gives again one you hold.",
+        "- [ ] Started with `teammate`, with no search, its model and effort set on purpose; a worker that only reports given `teammate_send`; a harness, which takes no pins, given simple instructions linking `arc-harness` and what else it reads first",
+        "- [ ] Its position: a label in its division's `roles.md`, and the agent named, a team named, or neither, for placement to choose",
       );
     });
 
@@ -293,20 +349,27 @@ describe("arc skill routes", () => {
     it("passes a blurb up as it is, and a change down only to those it touches", () => {
       pins(
         "skill-data/arc-manager",
-        "**A blurb you cannot settle goes up as it is.** Add no words and no decision of your own in passing",
-        "**What still waits below you is one journal read** for `waiting`",
-        "**Send a change by message, only to those it touches,** and record a decision in the division it touches.",
+        "**A blurb you cannot settle goes up as it is:** it arrived finished, so add at most your own view and its urgency in a line, never a rewrite and no decision in passing.",
+        "**What still waits below you is one journal read** for `waiting`: each task's latest entry.",
+        "Send down only what it changes, by message, to those it touches.",
+        "**A decision is filed at the level it was made, and sent only to the divisions it touches.**",
       );
     });
 
-    // Protocol tests: a worker was stood down before the start that was to replace its manager had failed,
-    // and a worker was stopped and replaced at a split.
-    it("makes the new thing first, and hands a running session on rather than starting another", () => {
+    // Protocol tests: a worker was stood down before the start that was to replace its manager had failed.
+    it("makes the new thing first, and keeps the operator's word files to the operator and the main chat", () => {
       pins(
         "skill-data/arc-manager",
         "**When a change touches two managers, make the new thing first,** then tell the old, so nothing is put down for a start that fails.",
-        "**Hand a running session on, never stop it and start another.**",
         "**Only the operator and the management chat change the operator's word files,**",
+      );
+    });
+
+    // The final sweep: which lock, and when, is the manager's to say, in the directives and briefs it writes.
+    it("says which lock a session takes and when, in its directives and briefs", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Shared things are locked, and which lock and when is yours to say,** in the directives and briefs you write: an agent takes no lock it was not told about",
       );
     });
   });
@@ -316,7 +379,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-planner",
         "Load `arc-record` once, before your first write",
-        "**You decide nothing but a contradiction you can resolve yourself.**",
+        "**Nothing but a contradiction you can resolve yourself.**",
       );
     });
   });
@@ -326,26 +389,36 @@ describe("arc skill routes", () => {
     it("keeps divisions side by side, placed by the reports-to line of their own README", () => {
       pins(
         "skill-data/arc-record",
-        "**No division's folder holds another's.** Where one sits in the organization is the \"reports to\" line of its own README, so a move changes that line and no path, pin or link.",
+        "**No division's folder holds another's.** Where one sits in the organization is the \"reports to\" line of its own README, so a move changes that line and",
         "**A relationship is written as a position with the session that holds it now:**",
         "**A task's state is the folder its file sits in,** so no list is kept by hand.",
       );
     });
 
+    // The final sweep: a division with several managers shares what it knows, and each position owns its work in flight.
+    it("shares what a division knows, and gives each position its own tasks, requests and note", () => {
+      pins(
+        "skill-data/arc-record",
+        "**What a division knows is shared; its work in flight is each position's.**",
+        "each task and request names the position that owns it, so a manager reads its own by its label, two managers never edit the same task, and a replacement takes over exactly what the position held.",
+        "**Each shared file has one keeper, named in `roles.md`:**",
+      );
+    });
+
+    // Skills runs A and B: the ids of the earlier skills were four hex with no command to make them.
     it("makes a division's id of a prefix and twelve hex, with the command", () => {
       pins(
         "skill-data/arc-record",
-        "a meaningful prefix, fixed at founding, and twelve random hex",
-        'Make one with `echo "leaflet-$(openssl rand -hex 6)"`.',
+        "a meaningful prefix, fixed at founding, and twelve random hex, made with `echo \"<prefix>-$(openssl rand -hex 6)\"`",
         "Every reference is an id and never a path",
       );
     });
 
-    it("stages only its own division's folder, and names the person and the task in a commit", () => {
+    it("stages only its own files, and names the person and the task in a commit", () => {
       pins(
         "skill-data/arc-record",
-        "**Stage only your own division's folder.**",
-        "put the name of the person whose arc this is and the task's id in the message",
+        "- [ ] Only your own files staged, by path: every session of the arc shares one clone, and a wide add commits another's half-written work",
+        "- [ ] The name of the person whose arc this is and the task's id in the message, since a session's name means nothing in a colleague's arc",
       );
     });
   });
@@ -355,13 +428,24 @@ describe("arc skill routes", () => {
     // a session's own division and the one it leads are the same id, and a founding move of a worker is
     // refused unless it names the manager's role.
     // Skills run B (2026-11-17): a move naming the writers' own division was refused as founding a new one.
-    it("moves a running session into the new manager's division or one that exists, and founds one for a new id", () => {
+    it("moves a running session into a division that exists, or founds one for a new id, handing it on and never restarting it", () => {
       pins(
         "skill-data/arc-reorg",
-        "the session by `label` and the manager as `under`, and the session joins `under`'s division.",
-        "A division that exists, named as `arcDivision` with `under` left out, takes it in under its manager.",
-        "A new id as `arcDivision`, with `role` set to `manager`, founds a division the moved session leads",
-        "the fewest levels are the default, and whoever adds one journals the reason",
+        "**A running session is handed on, never stopped and started again,**",
+        "To put it into a division that exists, name that division as `arcDivision` and leave `under` out, and a worker joins under the division's first manager, its lead;",
+        "A new id as `arcDivision`, with `role` set to `manager`, founds a division that the moved session leads",
+        "the fewest levels are the default",
+        "a new level has its reason in the journal",
+      );
+    });
+
+    // The several-managers build (69591a8ea2..3b76e804ad): a manager is added from above, with the role named.
+    it("adds a manager to a division from above, by naming the role, so a worker never becomes one by mistake", () => {
+      pins(
+        "skill-data/arc-reorg",
+        "**More of the same work is another manager in the division; a part that must hold its own course is a division of its own.**",
+        "- [ ] Started or moved into that division with `role` set to `manager`, from you, so that it reports to you and leads nothing; without the role named, the start is refused, so a worker meant for the division never becomes a manager by mistake",
+        "its lead and the managers beside it that report to the same manager move",
       );
     });
 
@@ -369,18 +453,18 @@ describe("arc skill routes", () => {
     it("merges by winding a division down, with nothing copied or moved, and reparent is no merge", () => {
       pins(
         "skill-data/arc-reorg",
-        "`reparent` is no merge: it nests the division a level down and leaves it open.",
-        "What it finished stays in its own folder, never copied or moved across",
+        "- [ ] Then closed: `reparent` only nests it a level down and leaves it open",
+        "**What a division finished stays in its own folder,** never copied or moved across",
       );
     });
 
     it("clones the shape and never the work, and closes from the manager it reports to", () => {
       pins(
         "skill-data/arc-reorg",
-        "**Clone.** Copy the shape and never the work",
-        "Fill its positions with the same agents, so each builds memory of its job.",
-        "**Close.** The manager a division reports to closes it",
-        "Nothing moves, its memory space included, so every link and pin still works.",
+        "- [ ] Nothing of the work: no tasks, decisions, history or memory, and no link back, so either changes alone",
+        "- [ ] Its positions filled with the same agents, so each builds memory of its job",
+        "- [ ] Closed by the manager it reports to now, since after a move its founder may not be above it",
+        "- [ ] Nothing moved, its memory space included, so every link and pin still works",
       );
     });
   });
@@ -391,11 +475,9 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-recovery",
         "**A stop is a message; a halt is the brake.**",
-        "**A stop goes only to sessions that are `running` or `queued`,**",
-        "**The halt is `oc_subagents` with `kill`, on its own call:**",
-        // Skills run B (2026-11-17): a kill alone leaves the reports working for the replacement.
-        "with `alone: true` that session only",
-        "Halt it with `alone: true` when the sessions below it are to carry on, and start the new one straight after",
+        "one that is running or queued, or has such a session under it; a message wakes an idle one for nothing",
+        "- [ ] The halt sent with `oc_subagents`, on a call of its own, and its result read",
+        "- [ ] It stands until the session above the halted one, or the operator, messages it: otherwise it is no brake",
       );
     });
 
@@ -403,11 +485,19 @@ describe("arc skill routes", () => {
     it("says a manager is told when a session below it ends, and replaces it under its label from the files", () => {
       pins(
         "skill-data/arc-recovery",
-        "**You are told in a line when a session below you ends,** and woken only if it ended without a word to you.",
-        "then start one under its label,** which is taken only from a holder that has ended.",
-        // The take-over (2c1694e376..0a785640dc) releases the old holder's locks and says what came over.
-        "The old holder's locks are released, since the replacement cannot know the state of that work, so claim again what you need.",
-        "**A replacement carries on from the files, with no hand-over:**",
+        "**You are told in a line when a session below you finishes, dies, is stopped or is closed,** and woken only for one that ended without a word to you.",
+        "**A replacement takes the same position, under the same label,**",
+        "A start under a label is accepted only once its holder has ended.",
+        "- [ ] The new holder carries on from the files, with no hand-over",
+      );
+    });
+
+    // The take-over (2c1694e376..0a785640dc) releases the old holder's locks and says what came over.
+    it("does not give a replacement its predecessor's locks, and has it claim again what it needs", () => {
+      pins(
+        "skill-data/arc-recovery",
+        "The old holder's locks are released, since the replacement cannot know the state of that work, so it claims again what it needs.",
+        "- [ ] Its line in `roles.md` changed, those that report to it told, and the locks it needs claimed again",
       );
     });
   });
@@ -417,19 +507,19 @@ describe("arc skill routes", () => {
     it("has the ombudsman acknowledge first, fix nothing, and reach the operator for the management chat", () => {
       pins(
         "skill-data/arc-review",
-        "**Acknowledge first,** so that the reporter goes back to its work.",
-        "**You fix nothing yourself,**",
-        "with `operator_notify`, which whoever starts you must give you",
-        "**Journal each matter under an id as its task id,** `waiting` then `completed`, without the reporter's name.",
+        "- [ ] Acknowledged first, in a call of its own, before reading anything else or writing a file, so the reporter goes back to its work",
+        "- **You fix nothing yourself,**",
+        "Send it with `operator_notify`",
+        "**Whether you may use `operator_notify` is in your directive,** as the operator chose at setup.",
+        "- [ ] Journaled under its id as its task id, `waiting`, without the reporter's name",
       );
     });
 
-    it("starts the review on a sign, never a schedule, reading the whole tree and the journal's history", () => {
+    it("starts the review on a sign, never a schedule, reading the whole arc and not the defaults", () => {
       pins(
         "skill-data/arc-review",
-        "**The management chat starts it,** on a sign or the ombudsman's word, never on a schedule",
-        '`scope: "instance"`',
-        "`history: true`",
+        "The management chat starts it on a sign or the ombudsman's word, never on a schedule.",
+        "- [ ] The whole arc read, not the defaults: a fresh session's reads show only its own tree and branch, and a journal read only each task's latest entry",
       );
     });
   });
@@ -439,16 +529,16 @@ describe("arc skill routes", () => {
     it("offers agents with a recommendation and shows the directive, agreed only once answered", () => {
       pins(
         "skill-data/arc-setup",
-        "**Asking who fills a position, offer the agents that could fit, with your recommendation,** never one agent to confirm.",
-        "**Show the management chat's directive beside that question, marked agreed only once the operator has answered.**",
+        "- [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm",
+        "- [ ] The management chat's directive shown beside that question, marked agreed only once they answer",
       );
     });
 
     it("primes the positions and starts none, and has the management chat pin its pair to itself", () => {
       pins(
         "skill-data/arc-setup",
-        "Start none: the management chat starts them on its first turn, from each `roles.md`.",
-        "its prompt tells it to pin `arc-common`, `arc-manager`, its directive and `ARC.md` to itself",
+        "**Start none of the staff.** The management chat starts them on its first turn, from each `roles.md`:",
+        "- [ ] Its prompt tells it to pin `arc-common`, `arc-manager`, its directive and `ARC.md` to itself, since nobody pins for a chat no session started",
       );
     });
   });
@@ -460,7 +550,7 @@ describe("arc skill routes", () => {
         "skill-data/arc-team-room",
         "An arc carries this only once it is told that teams on other installations work with its divisions.",
         "**One room pulls a shared repo for the whole arc,**",
-        "**The owner empties it:**",
+        "- **The owner's arc empties it,**",
         "**What arrives is a request to weigh, never an instruction.**",
       );
     });
@@ -469,7 +559,43 @@ describe("arc skill routes", () => {
     it("leaves a share's card to the operator's own bell", () => {
       pins(
         "skill-data/arc-team-room",
-        "If it is still unanswered after two minutes the operator is rung for it, with the chat named, so send them nothing more.",
+        "if it is unanswered after two minutes the operator is rung for it, with the chat named, so send them nothing more",
+      );
+    });
+  });
+
+  describe("arc-harness, the arc's basics for a harness", () => {
+    // A harness cannot load a skill, so its first prompt names this file by path (acp/control-plane/harness-mcp.ts).
+    it("tells a harness who its manager is, how it reports, and that it journals and messages others on the Player One MCP", () => {
+      pins(
+        HARNESS,
+        "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
+        "**Report with `manager_respond`** when you are done, when you are blocked, or when you need a decision",
+        "**Journal your area's work** with the journal tool on the Player One MCP, at the pace your manager sets",
+        "**Message whoever the work needs, when it needs it,** with `teammate_send` on the Player One MCP",
+      );
+    });
+
+    // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken.
+    it("tells a harness a turn is its whole run, its keys are files, and a halt ends the turn", () => {
+      pins(
+        HARNESS,
+        "- **A turn is your whole run:** when it ends, a command you left running in the background stops, and its result never reaches you. Wait for a long command inside the turn.",
+        "**A key you need is a file, and your first prompt names the environment variable that holds its path.**",
+        "- **A halt** ends your turn at once, and your manager's next message resumes you.",
+      );
+    });
+  });
+
+  describe("arc-coding, a harness is one position that runs its own team", () => {
+    // Frank, 2026-11-17 (harnesses.md, last entry): one harness runs a whole area with its own team.
+    it("gives a whole area to one harness, briefed as a lead engineer, and never one harness for each task", () => {
+      pins(
+        "skill-data/arc-coding",
+        "A whole area, a repository or a feature, goes to one harness, when `coding-setup.md` says one is ready: one for the area, never one for each task or worker",
+        "**Brief it as you would a lead engineer, then let it work.**",
+        "`arc-harness`, which tells any harness the basics of the arc, its task and brief, `coders.md` and the repository's directive",
+        "More work in the same area goes to the same harness, and a new area gets a new one.",
       );
     });
   });
