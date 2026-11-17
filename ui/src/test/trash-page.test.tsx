@@ -861,6 +861,12 @@ describe("Trash page", () => {
     expect(bar).toHaveClass("shrink-0");
     expect(bar).not.toHaveClass("flex-wrap");
     expect(row.firstElementChild).toHaveClass("min-w-0", "truncate");
+    // A project's own header keeps its height when its Restore all and Delete all leave for the selection: 44px on a
+    // phone, where those buttons are, else 36px, and never wrapped onto a second line.
+    expect(screen.queryByRole("button", { name: "Restore all" })).not.toBeInTheDocument();
+    const groupHeader = screen.getAllByRole("heading", { level: 2 })[0].parentElement!.parentElement!;
+    expect(groupHeader).toHaveClass("min-h-11", "sm:min-h-9");
+    expect(groupHeader).not.toHaveClass("flex-wrap");
   });
 
   it("disables Delete everything while Trash is empty", async () => {

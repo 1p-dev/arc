@@ -770,8 +770,11 @@ export default function Trash() {
               const projectBusy = busyProjectId === projectId || deletingEverything;
               return (
                 <section key={projectId} aria-labelledby={`trash-project-${projectId}`}>
-                  <div className="mb-1 flex min-h-9 flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-baseline gap-2">
+                  {/* One line whose height is the buttons' own (44px on a phone, which the buttons are, else 36px), so
+                      the buttons leaving while chats are selected never moves the list (Frank, 2026-11-17). The name
+                      ends in an ellipsis rather than pushing them onto a second line. */}
+                  <div className="mb-1 flex min-h-11 items-center justify-between gap-2 sm:min-h-9">
+                    <div className="flex min-w-0 flex-1 items-baseline gap-2">
                       <h2 id={`trash-project-${projectId}`} className="truncate text-sm font-semibold text-foreground">
                         {projectName}
                       </h2>
@@ -779,7 +782,7 @@ export default function Trash() {
                         {projectCount.toLocaleString()}
                       </span>
                     </div>
-                    {selectedChats.length === 0 ? <div className="flex items-center gap-1">
+                    {selectedChats.length === 0 ? <div className="flex shrink-0 items-center gap-1">
                       <Button
                         type="button"
                         size="sm"
