@@ -471,7 +471,8 @@ export function buildTeamChatModelText(
     teamChat.replyId ? `replyId=${teamChat.replyId}` : undefined,
     teamChat.replyTo?.length ? `replyTo=${teamChat.replyTo.join(",")}` : undefined,
     // Where the sender sits, as the runtime read it from the sender's own row.
-    ...(teamChat.fromPlace
+    // A sender on another instance sits nowhere here, whatever its record says.
+    ...(teamChat.fromPlace && !teamChat.remoteAuthor
       ? [
           teamChat.fromPlace.label ? `fromLabel=${JSON.stringify(teamChat.fromPlace.label)}` : undefined,
           teamChat.fromPlace.role ? `fromRole=${JSON.stringify(teamChat.fromPlace.role)}` : undefined,
@@ -641,7 +642,7 @@ export function buildTeamChatInboundSystemContext(
   // sessions): so a worker reading a sibling's or a manager's message knows
   // which it is. Position only, never standing: whether the sender is the
   // receiver's own manager is the receiver's to know from its directive.
-  const sender = describeTeamChatSenderPlace(teamChat.fromPlace);
+  const sender = teamChat.remoteAuthor ? undefined : describeTeamChatSenderPlace(teamChat.fromPlace);
   const route =
     place +
     (sender ? `The sender is ${sender}. ` : "") +

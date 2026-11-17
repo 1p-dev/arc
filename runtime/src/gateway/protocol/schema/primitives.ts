@@ -139,6 +139,20 @@ export const TeamChatRecordSchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    // Where the sender sits, read by the runtime from the sender's own row
+    // (`sessions/team-chat.ts`, `TeamChatSenderPlace`). Declared for the same
+    // reason: an arc sender's every message carries it through the durable
+    // queue's dispatch, which refuses a field this schema lacks.
+    fromPlace: Type.Optional(
+      Type.Object(
+        {
+          label: Type.Optional(NonEmptyString),
+          role: Type.Optional(NonEmptyString),
+          division: Type.Optional(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

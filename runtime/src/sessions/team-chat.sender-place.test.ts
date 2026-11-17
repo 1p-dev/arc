@@ -72,6 +72,15 @@ describe("the sender's place in what the receiver reads", () => {
     expect(text).toContain('[Team chat: message from agent "worker", not the operator]');
   });
 
+  it("is not read for a sender on another instance, which sits nowhere here", () => {
+    const remote: TeamChatRecord = {
+      ...sibling,
+      remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-1" },
+    };
+    expect(buildTeamChatInboundSystemContext(remote)).not.toContain("The sender is");
+    expect(buildTeamChatModelText("Hello", remote)).not.toContain("fromRole");
+  });
+
   it("claims no standing: a sender whose place says manager is not tagged as the receiver's manager", () => {
     const fromManager = { ...incoming, fromPlace: { label: "Division A", role: "manager", division: "div-a" } };
     expect(buildTeamChatModelText("Hello", fromManager)).not.toContain("From your manager");

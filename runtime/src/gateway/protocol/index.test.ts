@@ -190,6 +190,33 @@ describe("validateAgentParams", () => {
     expect(validateAgentParams(delivery({ id: "t-1", name: "Legal", title: "Legal reviewer" }))).toBe(false);
   });
 
+  // Any session of an arc may message any other, and every message from a
+  // session with a role or a division carries where it sits; the durable
+  // queue's dispatch is validated against this schema, so a field it lacked
+  // would refuse every delivery from an arc's sessions.
+  it("accepts where an arc sender sits on a delivery, and nothing beside it", () => {
+    const delivery = (fromPlace: Record<string, unknown>) => ({
+      message: "Hello",
+      sessionKey: "agent:general:subagent:a2a-test",
+      idempotencyKey: "delivery-1",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "worker",
+          fromSessionKey: "agent:worker:subagent:w-a1",
+          toAgentId: "general",
+          deliveryMode: "wake",
+          direction: "incoming",
+          fromPlace,
+        },
+      },
+    });
+    expect(validateAgentParams(delivery({ label: "a-one", role: "worker", division: "div-a" }))).toBe(true);
+    expect(validateAgentParams(delivery({ role: "manager" }))).toBe(true);
+    expect(validateAgentParams(delivery({ role: "worker", reportsTo: "agent:main:main" }))).toBe(false);
+    expect(validateAgentParams(delivery({ role: "" }))).toBe(false);
+  });
+
   // A send from a turn that may not reach the operator's paired devices marks
   // its chain, and every waking delivery carries the chain; undeclared, the
   // delivery was accepted by the tool and refused at dispatch.
