@@ -123,10 +123,7 @@ export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id || id.length > 200) {
-    throw new FoldSourcesError(
-      "invalid_credential_ref",
-      "credentialRef must be a permanent native VaultRef object.",
-    );
+    throw new FoldSourcesError("invalid_credential_ref", "credentialRef must be a permanent native VaultRef object.");
   }
   return { source: "vault", provider: "player-one", id };
 }
