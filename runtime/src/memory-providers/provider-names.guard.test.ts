@@ -16,12 +16,13 @@ import { MEMORY_PROVIDER_IDS } from "./types.js";
 const PROVIDERS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.dirname(PROVIDERS_DIR);
 
-/** Files outside a provider's folder that may spell an id, each with why. */
-const ALLOWED: Readonly<Record<string, string>> = {
-  // The one list of the ids, which the registry and the guard read.
-  "memory-providers/types.ts": "the list of provider ids",
-  // The search source kind of the same name: a source kind's id, not the provider's.
-  "search/sources/kinds/instance-index.ts": "the instance-index source kind's own id",
+/** Files outside a provider's folder that may spell some ids, each with why. */
+const ALLOWED: Readonly<Record<string, { ids: readonly string[]; why: string }>> = {
+  "memory-providers/types.ts": { ids: MEMORY_PROVIDER_IDS, why: "the one list of provider ids" },
+  "search/sources/kinds/instance-index.ts": {
+    ids: ["instance-index"],
+    why: "the search source kind of the same name: its own id, not the provider's",
+  },
 };
 
 /** The file's code without its comments. A `//` inside a string cuts the rest of that line too, which only hides text. */
@@ -48,12 +49,10 @@ describe("memory provider code", () => {
     const found: string[] = [];
     for (const file of files) {
       const relative = path.relative(SRC_DIR, file).split(path.sep).join("/");
-      if (ALLOWED[relative]) {
-        continue;
-      }
+      const allowed = ALLOWED[relative]?.ids ?? [];
       const code = codeOf(fs.readFileSync(file, "utf8"));
       for (const id of MEMORY_PROVIDER_IDS) {
-        if (relative.startsWith(`memory-providers/${id}/`)) {
+        if (relative.startsWith(`memory-providers/${id}/`) || allowed.includes(id)) {
           continue;
         }
         if (new RegExp(`["'\`]${id.replace(/[-.]/g, "\\$&")}["'\`:/]`).test(code)) {

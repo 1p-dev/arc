@@ -73,6 +73,8 @@ export type AddedAccountFacts = MemoryAccountFacts & {
   connect: MemoryAccountConnect;
   /** The server is one the operator runs, not a service: "your server at <host>". */
   selfRun: boolean;
+  /** What key it takes, one sentence, as the refusal for a missing one says it. */
+  keyHint: string;
   /** What the account is called once added, from its server's host. */
   accountName(host: string): string;
 };
@@ -96,6 +98,8 @@ export type AccountAccess = { url: string; controlUrl?: string; key: AccountKey 
 export type SpacesPart = {
   /** What one of its spaces is called, and many: "space", "project". */
   noun: { one: string; many: string };
+  /** Its listing says the level held or who pays, so connecting a space reads it. */
+  reportsHeld: boolean;
   /** Every space the account's key reaches, with the level held and who pays.
    *  Also how adding an account proves its address and key together: a
    *  refusal throws, saying what the provider answered. */

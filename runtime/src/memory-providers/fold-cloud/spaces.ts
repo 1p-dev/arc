@@ -1,11 +1,15 @@
 /**
  * Fold's spaces part: the spaces a token reaches, as `GET /v1/spaces` on the
  * query part lists them, each with the level held and who pays. Fold's own
- * levels are the neutral ones (`read`, `contribute`, `edit`, `admin`). A space
- * listed through the organisation's Owners (`via: owner`) is paid for by the
- * operator's own organisation; one held by a grant to the person or a team is
- * paid for by the organisation that owns it (fold-enterprise docs,
- * agents-and-mcp.md; Fold's sharing plan: "the space's owner pays").
+ * levels are the neutral ones (`read`, `contribute`, `edit`, `admin`).
+ *
+ * Who pays is said only when Fold says it for certain. A space listed through
+ * the organisation's Owners (`via: owner`) is the operator's own
+ * organisation's, which pays for it. A grant to the person or a team (`direct`,
+ * `team`) does not say whose organisation the space is in: an Owner who made a
+ * space also holds it by a direct grant. So who pays is left unsaid there, and
+ * the space waits for the account's yes like any other. Saying "someone else
+ * pays" needs Fold to list the caller's role in each space's organisation.
  */
 
 import { foldSpaceProbeError } from "../../knowledge/fold-sources/fold-space.js";
@@ -22,17 +26,21 @@ export function accountSpaceOf(space: FoldSpacesListedSpace): AccountSpace {
     access: space.access,
     ...(space.organization ? { owner: space.organization } : {}),
     ...(isSpaceLevel(space.access) ? { level: space.access } : {}),
-    // Fold says how the level was given; when it does not, who pays is not guessed.
-    ...(space.via ? { payer: space.via === "owner" ? ("you" as const) : ("other" as const) } : {}),
+    // Only an Owner's listing says for certain who pays; nothing else is guessed.
+    ...(space.via === "owner" ? { payer: "you" as const } : {}),
   };
 }
 
 export const foldCloudSpaces: SpacesPart = {
   noun: { one: "space", many: "spaces" },
+  reportsHeld: true,
   async list(account) {
     try {
       const spaces = await account.key((credential) =>
-        createFoldSpacesClient({ queryUrl: account.url, token: async () => credential }).listSpaces(),
+        createFoldSpacesClient({
+          queryUrl: account.url,
+          token: async () => credential,
+        }).listSpaces(),
       );
       return spaces.map(accountSpaceOf);
     } catch (error) {

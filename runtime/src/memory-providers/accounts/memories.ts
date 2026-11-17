@@ -75,10 +75,22 @@ function cleanConnection(
   return { account: account.id, everyProject, access, ...(held ? { held } : {}) };
 }
 
+/** What a view shows of what is held, as the connection keeps it: the label is the view's own. */
+function heldWithoutLabel(held: ConnectedMemoryView["held"]): SpaceHeld | undefined {
+  if (!held) {
+    return undefined;
+  }
+  const { levelLabel: _label, ...kept } = held;
+  return kept;
+}
+
 /** What the account holds on the space now, from its provider's listing. A
  *  listing that fails leaves it unsaid: the connect's own probe of the space
  *  then refuses with the provider's reason. */
 async function spaceHeld(account: StoredMemoryAccount, space: string): Promise<SpaceHeld | undefined> {
+  if (!requireAddableProvider(account.provider).spaces.reportsHeld) {
+    return undefined;
+  }
   const listed = await listAccountServerSpaces(account.id, account).catch(() => []);
   const found = listed.find((entry) => entry.id === space);
   if (!found) {
@@ -112,11 +124,12 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   const account = requireStoredMemoryAccount(input.account);
   const projects = cleanProjects(input.projects);
   requireKnownProjects(projects);
+  // Checked before anything is asked of the provider.
+  const checked = cleanConnection(account, input, projects, undefined);
   const space = typeof input.space === "string" ? input.space.trim() : "";
   if (!space) {
     throw new FoldSourcesError("memory_space_required", "Name the space to connect.");
   }
-  const connection = cleanConnection(account, input, projects, await spaceHeld(account, space));
   const existing = findFoldSourceByIdentity(account.url, space);
   if (existing && memoryConnectionOf(existing.config)?.account !== account.id) {
     throw new FoldSourcesError(
@@ -126,6 +139,8 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   }
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
   const provider = requireAddableProvider(account.provider);
+  const held = await spaceHeld(account, space);
+  const connection: MemoryConnection = held ? { ...checked, held } : checked;
   const service = await foldSources();
   // Made with no project link, so nothing searches it until it carries the
   // connection that says which account it is from and where that is used.
@@ -182,7 +197,7 @@ export async function updateMemoryConnection(input: {
       access: input.access === undefined ? current.access : input.access,
     },
     projects,
-    current.held,
+    heldWithoutLabel(current.held),
   );
   setFoldSourceMemoryConnection(current.sourceId, connection);
   await linkProjects(current.sourceId, projects);
@@ -207,7 +222,11 @@ export async function disconnectMemory(sourceId: unknown): Promise<{ disconnecte
   const current = requireConnectedMemory(sourceId);
   const service = await foldSources();
   await service.delete(
-    { project: current.projectIds[0] ?? DEFAULT_PROJECT_ID, id: current.sourceId, confirm: current.sourceId },
+    {
+      project: current.projectIds[0] ?? DEFAULT_PROJECT_ID,
+      id: current.sourceId,
+      confirm: current.sourceId,
+    },
     UI,
   );
   return { disconnected: current.sourceId };

@@ -57,7 +57,7 @@ export async function addMemoryAccount(
   if (facts.connect === "token" && !credentialRef) {
     throw new FoldSourcesError(
       "memory_account_token_required",
-      `${addable.name} needs a token: give its reference in the Vault.`,
+      `${addable.name} needs a token. ${addable.added.keyHint}`,
     );
   }
   const existing = findStoredMemoryAccount(provider, url);

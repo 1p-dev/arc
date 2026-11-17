@@ -60,6 +60,7 @@ export const foldCommunityProvider: SpaceProvider & AddableProvider = {
     takesSaves: false,
     connect: "address-and-key",
     selfRun: true,
+    keyHint: "Give the server's API key.",
     accountName: (host) => `Fold Community at ${host}`,
   },
   spaces: foldCommunitySpaces,

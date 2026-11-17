@@ -23,6 +23,7 @@ export const foldCloudProvider: SpaceProvider & AddableProvider = {
     takesSaves: true,
     connect: "token",
     selfRun: false,
+    keyHint: "Paste a personal access token with the fold area.",
     accountName: () => "Fold",
   },
   spaces: foldCloudSpaces,
