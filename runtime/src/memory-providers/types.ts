@@ -144,7 +144,7 @@ export type CopyInPart = {
   ): Promise<string>;
   /** The files already there, by path, with their SHA-256: a copy that stopped picks up from them. */
   present(account: AccountAccess, space: string): Promise<Map<string, string>>;
-  /** Writes one file whole, or says why the provider would not take it. */
+  /** Writes one file whole, or says in a sentence why the provider would not take it: the operator reads it as it is. */
   write(account: AccountAccess, space: string, file: CopyFile): Promise<{ written: true } | { refused: string }>;
 };
 

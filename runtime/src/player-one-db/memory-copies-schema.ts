@@ -15,6 +15,12 @@ import type { DatabaseSync } from "node:sqlite";
  * known state; `running` on a row no live copy holds means a restart cut it
  * off. `refused_json` and `left_json` are the files the provider refused and
  * the files that stay behind, each `[{ path, why }]`.
+ *
+ * `skipped` counts the files a copy found already there with the same bytes
+ * and did not send again, so a copy that picks up reports them beside what it
+ * sent. `report_to` is the chat whose card started the copy: its end, or a
+ * restart that cut it off, is reported there. Both came after the table
+ * first shipped, so a running instance gains them by `ALTER TABLE`.
  */
 export function ensureMemoryCopiesSchema(db: DatabaseSync): void {
   db.exec(`
@@ -27,12 +33,21 @@ export function ensureMemoryCopiesSchema(db: DatabaseSync): void {
       sent          INTEGER NOT NULL DEFAULT 0,
       received      INTEGER NOT NULL DEFAULT 0,
       total         INTEGER NOT NULL DEFAULT 0,
+      skipped       INTEGER NOT NULL DEFAULT 0,
       refused_json  TEXT NOT NULL DEFAULT '[]',
       left_json     TEXT NOT NULL DEFAULT '[]',
       source_id     TEXT,
       error         TEXT,
       started_at    INTEGER NOT NULL,
-      updated_at    INTEGER NOT NULL
+      updated_at    INTEGER NOT NULL,
+      report_to     TEXT
     )
   `);
+  const columns = db.prepare("PRAGMA table_info(memory_copies)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "skipped")) {
+    db.exec("ALTER TABLE memory_copies ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!columns.some((column) => column.name === "report_to")) {
+    db.exec("ALTER TABLE memory_copies ADD COLUMN report_to TEXT");
+  }
 }

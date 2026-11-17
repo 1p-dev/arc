@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * same bytes is not sent again), the files sent and received compared, and
  * the new space connected with the migration's yes. The original is only read.
  * A copy a restart cut off reads as interrupted, and starting it again fills
- * the same space at the provider.
+ * the same space at the provider, counting what was already there as skipped.
+ * A target something else reaches here is refused before anything is claimed.
+ * A copy started on a card reports its end into that chat, and after a
+ * restart that it was cut off.
  */
 
 const state = vi.hoisted(() => ({
@@ -17,7 +20,23 @@ const state = vi.hoisted(() => ({
   written: [] as Array<{ path: string; text: string }>,
   made: 0,
   connected: [] as unknown[],
+  reached: new Set<string>(),
+  delivered: [] as Array<Record<string, unknown>>,
 }));
+
+vi.mock("./accounts/twins.js", async (importOriginal) => {
+  const { FoldSourcesError } = await import("../knowledge/fold-sources/types.js");
+  return {
+    ...(await importOriginal<typeof import("./accounts/twins.js")>()),
+    copyTargetRefusal: (_provider: string, _account: string, target: string) =>
+      state.reached.has(target)
+        ? new FoldSourcesError(
+            "copy_target_already_connected",
+            `That space is already reached here by Docs (fold:docs).`,
+          )
+        : null,
+  };
+});
 
 vi.mock("./fold-community/copy-out.js", () => ({
   foldCommunityCopyOut: {
@@ -63,8 +82,10 @@ vi.mock("./accounts/memories.js", () => ({
   },
 }));
 
-const { runCopy, startCopy, latestCopyOf, resumeTarget } = await import("./copy.js");
+const { runCopy, startCopy, latestCopyOf, resumeTarget, reportInterruptedCopies } = await import("./copy.js");
+const { installCopyReports } = await import("./copy-report.js");
 const { saveCopyRecord, readCopyRecord } = await import("./copy-store.js");
+const { saveStoredMemoryAccount } = await import("./accounts/store.js");
 const { setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { createHash } = await import("node:crypto");
 
@@ -87,6 +108,7 @@ function progress() {
     account: ACCOUNT.id,
     state: "running" as const,
     sent: 0,
+    skipped: 0,
     received: 0,
     total: 0,
     refused: [],
@@ -102,11 +124,17 @@ beforeEach(() => {
   state.written = [];
   state.made = 0;
   state.connected = [];
+  state.reached = new Set();
+  state.delivered = [];
+  installCopyReports(async (params) => {
+    state.delivered.push(params as unknown as Record<string, unknown>);
+  });
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-copy-"));
   setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
 });
 
 afterEach(() => {
+  installCopyReports(undefined);
   setPlayerOneDbPathForTests(null);
   fs.rmSync(scratch, { recursive: true, force: true });
 });
@@ -140,7 +168,8 @@ describe("copying a memory space to a provider", () => {
     );
     expect(state.made).toBe(0);
     expect(state.written.map((file) => file.path)).toEqual(["inbox/venue.md"]);
-    expect(run).toMatchObject({ sent: 1, received: 2, total: 2 });
+    // The file already there is counted, so sent and skipped together account for every file.
+    expect(run).toMatchObject({ sent: 1, skipped: 1, received: 2, total: 2 });
   });
 
   it("keeps the space it fills before a file goes, so a restart leaves it read as interrupted", async () => {
@@ -158,7 +187,14 @@ describe("copying a memory space to a provider", () => {
     expect(target).toBe("launches-x1y2");
     expect(resumeTarget("launches", "fold-cloud:other")).toBeUndefined();
     await startCopy({ space: "launches", account: ACCOUNT, target, projects: [], everyProject: true });
-    expect(await settled("launches")).toMatchObject({ state: "done", target: "launches-x1y2", sent: 1, received: 2 });
+    expect(await settled("launches")).toMatchObject({
+      state: "done",
+      target: "launches-x1y2",
+      sent: 1,
+      skipped: 1,
+      received: 2,
+    });
+    expect(readCopyRecord("launches")).toMatchObject({ sent: 1, skipped: 1 });
     expect(state.made).toBe(0);
     expect(state.written.map((file) => file.path)).toEqual(["reference/library/bakers.md"]);
   });
@@ -178,5 +214,150 @@ describe("copying a memory space to a provider", () => {
     await startCopy({ space: "trips", account: ACCOUNT, projects: [], everyProject: true });
     expect(await settled("trips")).toMatchObject({ state: "done", target: "launches-x1y2" });
     expect(state.made).toBe(1);
+  });
+});
+
+describe("a space to copy into that something else reaches here", () => {
+  it("is refused before the copy is claimed, so nothing is sent and nothing is kept", async () => {
+    state.reached.add("docs-vgeipx2t");
+    // A space no other test here copies: the copies this process ran are kept in memory beside 1p.db.
+    await expect(
+      startCopy({ space: "handbook", account: ACCOUNT, target: "docs-vgeipx2t", projects: [], everyProject: true }),
+    ).rejects.toMatchObject({ code: "copy_target_already_connected" });
+    expect(state.written).toEqual([]);
+    expect(readCopyRecord("handbook")).toBeNull();
+    expect(latestCopyOf("handbook")).toBeUndefined();
+  });
+});
+
+describe("reporting into the chat whose card started the copy", () => {
+  beforeEach(async () => {
+    // The report names the provider from the account kept here.
+    await saveStoredMemoryAccount({
+      id: ACCOUNT.id,
+      provider: ACCOUNT.provider,
+      name: ACCOUNT.name,
+      url: ACCOUNT.url,
+      controlUrl: ACCOUNT.controlUrl,
+      place: ACCOUNT.place,
+      confirmed: true,
+    });
+  });
+
+  it("tells that chat once the copy is done, with what arrived, after its last save", async () => {
+    await startCopy({
+      space: "launches",
+      account: ACCOUNT,
+      projects: [],
+      everyProject: true,
+      reportTo: "agent:main:chat-1",
+    });
+    await vi.waitFor(() => expect(state.delivered).toHaveLength(1));
+    const copy = readCopyRecord("launches");
+    expect(copy).toMatchObject({ state: "done", reportTo: "agent:main:chat-1" });
+    expect(state.delivered[0]).toMatchObject({
+      sessionKey: "agent:main:chat-1",
+      idempotencyKey: `memory-copy:${copy?.id}:done`,
+      input: {
+        kind: "system",
+        type: "memory-copy",
+        severity: "info",
+        data: { state: "done", space: "launches", target: "launches-x1y2", sent: 2, received: 2, total: 2 },
+      },
+    });
+    expect(String((state.delivered[0]?.input as { text?: string } | undefined)?.text)).toMatch(
+      /is done\. All 2 files are at Fold/,
+    );
+  });
+
+  it("says what stopped a copy that failed, and that starting again picks it up", async () => {
+    await startCopy(
+      {
+        space: "trips",
+        account: ACCOUNT,
+        target: "trips-a1",
+        projects: [],
+        everyProject: true,
+        reportTo: "agent:main:chat-2",
+      },
+      async (_input, progress) => {
+        progress.target = "trips-a1";
+        progress.total = 4;
+        progress.sent = 1;
+        throw new Error("Fold answered unavailable (503)");
+      },
+    );
+    await vi.waitFor(() => expect(state.delivered).toHaveLength(1));
+    const text = String((state.delivered[0]?.input as { text?: string } | undefined)?.text);
+    expect(text).toContain("stopped: Fold answered unavailable (503)");
+    expect(text).toContain("copy_start");
+    expect(state.delivered[0]).toMatchObject({ input: { severity: "warn", data: { state: "failed" } } });
+  });
+
+  it("reports nothing for a copy no card started", async () => {
+    await startCopy({ space: "events", account: ACCOUNT, projects: [], everyProject: true });
+    expect(await settled("events")).toMatchObject({ state: "done" });
+    expect(state.delivered).toEqual([]);
+  });
+
+  it("tells the chat after a restart that its copy was cut off, once, and not for one started again since", async () => {
+    await saveCopyRecord({
+      ...progress(),
+      space: "notes",
+      target: "notes-a1",
+      sent: 3,
+      total: 9,
+      reportTo: "agent:main:chat-3",
+    });
+    await saveCopyRecord({ ...progress(), id: "copy-2", space: "quiet", target: "quiet-a1", sent: 1, total: 2 });
+    await saveCopyRecord({
+      ...progress(),
+      id: "copy-3",
+      space: "done-one",
+      state: "done",
+      reportTo: "agent:main:chat-4",
+    });
+    // Cut off by the restart, then started again in this process before the boot's report ran.
+    await saveCopyRecord({
+      ...progress(),
+      id: "copy-old",
+      space: "picked-up",
+      target: "picked-up-a1",
+      reportTo: "agent:main:chat-5",
+    });
+    let release = () => {};
+    await startCopy(
+      {
+        space: "picked-up",
+        account: ACCOUNT,
+        target: "picked-up-a1",
+        projects: [],
+        everyProject: true,
+        reportTo: "agent:main:chat-5",
+      },
+      (_input, run) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            run.state = "done";
+            resolve();
+          };
+        }),
+    );
+    await reportInterruptedCopies();
+    expect(state.delivered).toEqual([
+      expect.objectContaining({
+        sessionKey: "agent:main:chat-3",
+        idempotencyKey: "memory-copy:copy-1:interrupted",
+        input: expect.objectContaining({ data: expect.objectContaining({ state: "interrupted", target: "notes-a1" }) }),
+      }),
+    ]);
+    // Told once: the next boot says nothing more about it.
+    expect(readCopyRecord("notes")?.reportTo).toBeUndefined();
+    await reportInterruptedCopies();
+    expect(state.delivered).toHaveLength(1);
+    release();
+    // The copy started again reports its own end to its own chat.
+    await vi.waitFor(() => expect(state.delivered).toHaveLength(2));
+    expect(state.delivered[1]).toMatchObject({ sessionKey: "agent:main:chat-5", input: { data: { state: "done" } } });
   });
 });

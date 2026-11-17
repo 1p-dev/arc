@@ -193,9 +193,8 @@ describe("the teams tables", () => {
 });
 
 describe("the teams-without-reporting-lines schema version", () => {
-  it("is a named constant chained after memory copies, never a literal, and is the head of the chain", () => {
+  it("is a named constant chained after memory copies, never a literal", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION;/);
   });
 });

@@ -93,6 +93,8 @@ import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
+import { COPY_INTERRUPTED_REPORT_DELAY_MS, installCopyReports } from "../memory-providers/copy-report.js";
+import { reportInterruptedCopies } from "../memory-providers/copy.js";
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
@@ -2325,6 +2327,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       log: log.child("permission-requests"),
     }),
   );
+  // A Memory Space's copy started on a card tells that chat how it ended; the copy holds this function rather
+  // than importing the session stack (memory-providers/copy-report.ts). A copy this boot's restart cut off is
+  // told once, after the boot settles; that swallows its own failures.
+  installCopyReports((params) => deliverSystemSessionInput(params));
+  if (!minimalTestGateway) {
+    bootJobs.start("memory:copy-interrupted", async (signal) => {
+      await sleepWithAbort(COPY_INTERRUPTED_REPORT_DELAY_MS, signal);
+      await reportInterruptedCopies();
+    });
+  }
 
   const execApprovalManager = new ExecApprovalManager();
   const execApprovalForwarder = createExecApprovalForwarder();

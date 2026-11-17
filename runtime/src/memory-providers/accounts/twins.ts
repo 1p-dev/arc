@@ -86,6 +86,33 @@ export function connectRefusal(twin: SpaceTwin): FoldSourcesError {
   return new FoldSourcesError("memory_space_already_connected", message, { twin });
 }
 
+/**
+ * Copying into a space that another source, or another account's memory,
+ * already reaches here. A copy ends by connecting the space it filled from
+ * the account, which that source would refuse after every file had gone, so
+ * the copy is refused before one goes. A space this account already connects
+ * is no obstacle: the copy updates where it is used.
+ */
+export function copyTargetRefusal(
+  provider: MemoryProviderId,
+  accountId: string,
+  target: string,
+): FoldSourcesError | null {
+  const other = sourcesReachingSpace(provider, target).find((twin) => twin.account?.id !== accountId);
+  if (!other) {
+    return null;
+  }
+  const way =
+    other.account || other.manual
+      ? `To copy into it, first ${stepThatRemoves(other)}. Or copy into a new space.`
+      : "Copy into a new space instead.";
+  return new FoldSourcesError(
+    "copy_target_already_connected",
+    `That space is already reached here by ${other.name} (${other.ref}). A copy ends by connecting the space it fills, and a space is connected once, so nothing was sent. ${way}`,
+    { twin: other },
+  );
+}
+
 /** How long a plain create waits for one account's listing before passing it over. */
 const ACCOUNT_LISTING_DEADLINE_MS = 5_000;
 

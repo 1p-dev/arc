@@ -3,8 +3,10 @@
  * identity is its provider and the id the provider gave it, whatever address
  * it was added at. A second way to it is refused both ways, naming the first
  * and the step that clears it. An instance that already holds both is told on
- * the memory's card, and search shows each note once. Through the real Fold
- * sources store (1p.db); only the network and the vault are stood in for.
+ * the memory's card, and search shows each note once. A copy of a Memory
+ * Space into a space something else reaches is refused before it starts,
+ * since its last step is that connect. Through the real Fold sources store
+ * (1p.db); only the network and the vault are stood in for.
  */
 
 import fs from "node:fs";
@@ -64,6 +66,8 @@ const { ensureContextSourceStoreReady, listSources } = await import("../../conte
 const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory } = await import("./memories.js");
+const { copyTargetRefusal } = await import("./twins.js");
+const { copyRequestOf } = await import("../copy-request.js");
 const { listMemoryAccountSpaces } = await import("./service.js");
 const { listConnectedMemories } = await import("./connected.js");
 const { foldSourceTag } = await import("../../search/sources/refs.js");
@@ -225,5 +229,28 @@ describe("an instance that already holds both", () => {
     };
     const shown = deduplicateResults(reaching.map((source) => ({ ...note, provider: foldSourceTag(source) })));
     expect(shown).toHaveLength(1);
+  });
+});
+
+describe("copying a Memory Space into a space something else reaches here", () => {
+  it("is refused as the request comes in, naming the source and its step, before a card is raised or a file sent", async () => {
+    const project = createProject({ name: "Launches" });
+    const { source } = await plainSource(project.id);
+    const account = await foldAccount();
+
+    const refused = copyRequestOf({ space: "launches", account: account.id, target: SPACE, projects: [project.id] });
+    await expect(refused).rejects.toMatchObject({ code: "copy_target_already_connected" });
+    await expect(refused).rejects.toThrow(new RegExp(`fold_sources action=delete id=${source.id}`));
+  });
+
+  it("goes ahead into a space this account already connects, and not from another account", async () => {
+    const project = createProject({ name: "Launches" });
+    const account = await foldAccount();
+    await connectMemory({ account: account.id, space: SPACE, title: "Docs", projects: [project.id] });
+
+    expect(copyTargetRefusal(account.provider, account.id, SPACE)).toBeNull();
+    const other = copyTargetRefusal(account.provider, "fold-cloud:2", SPACE);
+    expect(other).toMatchObject({ code: "copy_target_already_connected" });
+    expect(other?.message).toContain("memory_accounts action=disconnect");
   });
 });

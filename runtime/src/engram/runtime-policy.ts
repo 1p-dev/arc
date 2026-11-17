@@ -49,6 +49,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "connection-setup",
   "job-completion",
   "job-cancelled",
+  // A Memory Space's copy to another provider ended or was cut off
+  // (`memory-providers/copy-report.ts`): the turn reports it and offers to
+  // pick it up or to use the new space in more projects, which needs tools.
+  "memory-copy",
   "exec-event",
   // An approved command finished and the chat that asked for it resumes. The
   // only exec-approval entry that STARTS a turn is that followup -- the

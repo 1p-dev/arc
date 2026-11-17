@@ -270,7 +270,7 @@ export function describeMemoryRequestOutcome(
   if (change.action === "copy") {
     switch (status) {
       case "approved":
-        return `The operator approved the copy of ${change.spaceLabel} to ${change.to}, and it has started. Follow it with memory_accounts action=copy_status space=${change.space}, and tell them when it is done. The original is unchanged. Continue the task.`;
+        return `The operator approved the copy of ${change.spaceLabel} to ${change.to}, and it has started: ${change.files} files. Tell them it is under way. Its end is reported into this chat, so do not poll; memory_accounts action=copy_status space=${change.space} says how far it has got when they ask. The original is unchanged. Continue the task.`;
       case "denied":
         return `The operator said no to copying ${change.spaceLabel} to ${change.to}. Nothing left the instance. Continue the task without it.`;
       case "expired":

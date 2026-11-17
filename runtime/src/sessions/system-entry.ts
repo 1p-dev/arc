@@ -182,6 +182,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
+  // A copy of a Memory Space to another memory provider, started on a card in
+  // this chat, ended (done or failed), or a restart cut it off
+  // (`memory-providers/copy-report.ts`): the counts, the provider's refusals
+  // and what to offer next. A turn with the chat's tools, listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES, so the agent reports in the
+  // operator's words and can pick the copy up or connect the new space. The
+  // chat draws no card for it: the agent's reply is the report.
+  "memory-copy",
   // A job was cancelled and its coordinator and workers must stop. Absent from
   // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES, so a turn STARTED by this entry
   // is tool-free. That is not a guarantee the agent cannot act: cancellation
@@ -610,6 +618,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "connection-status": "keep", // an account connected, or stopped working
   "job-completion": "keep", // a delegated job's outcome and summary
   "job-cancelled": "keep", // a delegated job was cancelled
+  "memory-copy": "keep", // how a migration of a Memory Space to another provider ended
   "timer-callback": "keep", // what a scheduled callback asked for
   lock: "omit", // a lock changed hands; the locks table is the record
   "operator-request": "keep", // the operator's answer, and the chat it went to

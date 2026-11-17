@@ -135,8 +135,12 @@ export function membersOf(account: StoredMemoryAccount): { provider: AddableProv
   return { provider, members: provider.members };
 }
 
-/** Writes what an approved card asked for, as the page writes it, or says why nothing was changed. */
-export async function applyMemoryRequest(change: MemoryRequestChange): Promise<void> {
+/** Writes what an approved card asked for, as the page writes it, or says why nothing was changed. `sessionKey`
+ *  is the chat that raised the card: a copy reports its end there. */
+export async function applyMemoryRequest(
+  change: MemoryRequestChange,
+  asked: { sessionKey?: string } = {},
+): Promise<void> {
   const account = readStoredMemoryAccount(change.account);
   const provider = account ? addableProvider(account.provider) : null;
   if (!account || !provider) {
@@ -144,7 +148,8 @@ export async function applyMemoryRequest(change: MemoryRequestChange): Promise<v
     throw new Error(`Nothing was changed: the memory account ${named} is no longer connected.`);
   }
   if (change.action === "copy") {
-    // Started and kept, not run to the end: the operator's Allow returns while the copy runs, and copy_status follows it.
+    // Started and kept, not run to the end: the operator's Allow returns while the copy runs, copy_status follows
+    // it, and its end is reported into the chat that asked.
     const { startCopy } = await import("../copy.js");
     await startCopy({
       space: change.space,
@@ -152,6 +157,7 @@ export async function applyMemoryRequest(change: MemoryRequestChange): Promise<v
       ...(change.target ? { target: change.target } : {}),
       projects: change.projects,
       everyProject: change.everyProject,
+      ...(asked.sessionKey ? { reportTo: asked.sessionKey } : {}),
     });
     return;
   }

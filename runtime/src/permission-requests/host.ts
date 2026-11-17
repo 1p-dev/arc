@@ -242,9 +242,10 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           return;
         }
         case "memory": {
-          // The memory providers write it as the page would (memory-providers/accounts/requests.ts).
+          // The memory providers write it as the page would (memory-providers/accounts/requests.ts); a copy
+          // reports its end into the chat that asked.
           const { applyMemoryRequest } = await import("../memory-providers/accounts/requests.js");
-          await applyMemoryRequest(change);
+          await applyMemoryRequest(change, record.sessionKey ? { sessionKey: record.sessionKey } : {});
           return;
         }
         case "share":

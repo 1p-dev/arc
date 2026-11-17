@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import type { MemoryCopyChange } from "../canon/permission-requests-memory.js";
 import type { PermissionRequestRecord } from "./registry.js";
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   askOperator: vi.fn(async () => ({})),
   cancelByKey: vi.fn(async () => ({ ok: true })),
   workspaces: new Set<string>(["ws-docs"]),
+  applyMemory: vi.fn(async () => {}),
 }));
 
 vi.mock("../agents/tools/rpc.js", () => ({
@@ -34,6 +36,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workspaces/manager.js")>()),
   workspaceGet: async (id: string) => (mocks.workspaces.has(id) ? { id, localPath: `/w/${id}` } : null),
 }));
+vi.mock("../memory-providers/accounts/requests.js", () => ({ applyMemoryRequest: mocks.applyMemory }));
 vi.mock("../channels/operator/registry.js", () => ({
   askOperator: mocks.askOperator,
   cancelOperatorRequestByDedupeKey: mocks.cancelByKey,
@@ -158,6 +161,24 @@ describe("applying an approved change", () => {
       sharedBy: "main",
     });
     expect(mocks.setAdmin).toHaveBeenCalledWith("website", true);
+  });
+
+  it("hands an approved copy of a Memory Space to the memory providers with the chat that asked, which hears its end", async () => {
+    const change: MemoryCopyChange = {
+      kind: "memory",
+      action: "copy",
+      account: "fold-cloud:1",
+      space: "launches",
+      spaceLabel: "Launches",
+      to: "Fold",
+      files: 2,
+      bytes: 30,
+      sends: "The files leave this instance for Fold.",
+      projects: [],
+      everyProject: true,
+    };
+    await host.apply(record({ targetId: "main", change, sessionKey: "agent:main:chat-copy" }));
+    expect(mocks.applyMemory).toHaveBeenCalledWith(change, { sessionKey: "agent:main:chat-copy" });
   });
 });
 

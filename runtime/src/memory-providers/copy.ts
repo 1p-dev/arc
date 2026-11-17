@@ -7,8 +7,8 @@
  *
  * Every file goes through the secret mask on the way out. A copy that stops
  * is picked up where it stopped: a file already there with the same SHA-256 is
- * counted, not sent again. At the end the files sent and received are
- * compared. The new space is connected here with the migration's yes, since
+ * counted as skipped, not sent again. At the end the files sent and received
+ * are compared. The new space is connected here with the migration's yes, since
  * the card was the yes for it (decision 15). The original is never changed.
  *
  * A live copy's progress is kept here, and written to 1p.db as it goes
@@ -16,15 +16,29 @@
  * starting it again with the space it was filling (`resumeTarget`, which the
  * page's plan and the tool's card offer) picks up where it stopped. A start
  * takes the target it is given and decides nothing itself, so a copy runs into
- * exactly the space the dialog or the card named.
+ * exactly the space the dialog or the card named. A target that another
+ * source or account already reaches here is refused before a file goes, since
+ * the copy's last step, connecting it, would be refused after all of them.
+ *
+ * A copy started on a card names its chat (`reportTo`), which is told how it
+ * ended, and after a restart that it was interrupted (`copy-report.ts`).
  */
 
 import { createHash, randomUUID } from "node:crypto";
 import { FoldSourcesError } from "../knowledge/fold-sources/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { accountAccess } from "./accounts/open.js";
 import type { StoredMemoryAccount } from "./accounts/store.js";
-import { type CopyRecord, readCopyRecord, saveCopyRecord } from "./copy-store.js";
+import { copyTargetRefusal } from "./accounts/twins.js";
+import { reportCopy } from "./copy-report.js";
+import {
+  clearCopyReport,
+  type CopyRecord,
+  listRunningCopyRecords,
+  readCopyRecord,
+  saveCopyRecord,
+} from "./copy-store.js";
 import { addableProvider, instanceSpaceProvider } from "./registry.js";
 import type { AddableProvider, CopyFile, CopyInPart, CopyOutPart } from "./types.js";
 
@@ -44,6 +58,7 @@ export type CopyPlan = {
 
 /**
  * A copy as it stands. `target` is the space at the provider the files go to,
+ * `skipped` the files already there that a copy picking up did not send again,
  * `received` the files the provider holds with the same bytes (counted after
  * the copy), and `sourceId` the connected memory made for the new space.
  * `interrupted`: a restart cut it off; starting it again picks up where it stopped.
@@ -52,9 +67,12 @@ export type CopyProgress = Omit<CopyRecord, "state"> & { state: CopyRecord["stat
 
 const log = createSubsystemLogger("memory-copy");
 
-/** The copies run in this process, by the space's slug, and each one's run to its last save. */
-const live = new Map<string, CopyProgress>();
-const finishing = new Map<string, Promise<void>>();
+/** The copies run in this process, by the space's slug, and each one's run to its last save. On `globalThis`: the
+ *  plugin loader may evaluate this module twice, and a second copy of these maps would read a running copy as cut off. */
+const { live, finishing } = resolveGlobalSingleton(Symbol.for("player-one.memory-copy.live"), () => ({
+  live: new Map<string, CopyProgress>(),
+  finishing: new Map<string, Promise<void>>(),
+}));
 
 /** Written every this many files, so an interrupted copy's counts are close to where it stopped. */
 const SAVE_EVERY = 25;
@@ -144,10 +162,12 @@ export type RunCopyInput = {
   target?: string;
   projects: string[];
   everyProject: boolean;
+  /** The chat whose card started it, told how it ends. */
+  reportTo?: string;
 };
 
 /** Starts a copy into `target`, or a new space without one, and answers once it is kept, with its
- *  progress, which the copy keeps up to date. */
+ *  progress, which the copy keeps up to date. A target something else reaches here is refused first. */
 export async function startCopy(
   input: RunCopyInput,
   run: (input: RunCopyInput, progress: CopyProgress) => Promise<void> = runCopy,
@@ -159,6 +179,12 @@ export async function startCopy(
       `A copy of ${input.space} is already running; its status follows it.`,
     );
   }
+  if (input.target) {
+    const refusal = copyTargetRefusal(input.account.provider, input.account.id, input.target);
+    if (refusal) {
+      throw refusal;
+    }
+  }
   const progress: CopyProgress = {
     id: randomUUID(),
     space: input.space,
@@ -166,11 +192,13 @@ export async function startCopy(
     state: "running",
     ...(input.target ? { target: input.target } : {}),
     sent: 0,
+    skipped: 0,
     received: 0,
     total: 0,
     refused: [],
     left: [],
     startedAt: Date.now(),
+    ...(input.reportTo ? { reportTo: input.reportTo } : {}),
   };
   // Claimed before the first wait, so a second start of the space is refused above.
   live.set(input.space, progress);
@@ -192,9 +220,26 @@ export async function startCopy(
       progress.error = error instanceof Error ? error.message : String(error);
     })
     .then(() => save(progress))
-    .catch((error: unknown) => saveFailed(error));
+    .catch((error: unknown) => saveFailed(error))
+    // After its last save, so the chat told reads the same ending from copy_status.
+    .then(() => reportCopy(progress))
+    // Nothing awaits this chain but the next start of the space: it never rejects.
+    .catch((error: unknown) => log.warn(`evt=memory_copy_end_failed copy=${progress.id} error=${String(error)}`));
   finishing.set(input.space, done);
   return progress;
+}
+
+/** Once after boot: each copy the restart cut off tells the chat that started it, unless it was started again
+ *  since, and is then told no more, so a later boot does not say it again. */
+export async function reportInterruptedCopies(): Promise<void> {
+  for (const kept of listRunningCopyRecords()) {
+    const latest = latestCopyOf(kept.space);
+    if (latest?.state === "interrupted" && latest.id === kept.id && latest.reportTo) {
+      await reportCopy(latest);
+      // Only that copy's row: a copy of the space started meanwhile keeps its own chat.
+      await clearCopyReport(kept.space, kept.id).catch(saveFailed);
+    }
+  }
 }
 
 function saveFailed(error: unknown): void {
@@ -216,6 +261,7 @@ export async function runCopy(input: RunCopyInput, progress: CopyProgress): Prom
   let since = 0;
   for (const file of plan.writes) {
     if (there.get(file.path) === sha256(file.text)) {
+      progress.skipped += 1;
       continue;
     }
     const written = await into.write(access, target, file);

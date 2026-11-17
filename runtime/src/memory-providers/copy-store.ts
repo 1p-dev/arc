@@ -18,6 +18,8 @@ export type CopyRecord = {
   state: "running" | "done" | "failed";
   target?: string;
   sent: number;
+  /** Files already there with the same bytes, which a copy that picks up does not send again. */
+  skipped: number;
   received: number;
   total: number;
   refused: CopyFileNote[];
@@ -25,6 +27,8 @@ export type CopyRecord = {
   sourceId?: string;
   error?: string;
   startedAt: number;
+  /** The chat whose card started the copy, where its end is reported. */
+  reportTo?: string;
 };
 
 type Row = {
@@ -34,6 +38,7 @@ type Row = {
   target: string | null;
   state: string;
   sent: number;
+  skipped: number;
   received: number;
   total: number;
   refused_json: string;
@@ -41,6 +46,7 @@ type Row = {
   source_id: string | null;
   error: string | null;
   started_at: number;
+  report_to: string | null;
 };
 
 function notesOf(raw: string): CopyFileNote[] {
@@ -66,6 +72,7 @@ function recordOf(row: Row): CopyRecord {
     state: row.state === "done" || row.state === "failed" ? row.state : "running",
     ...(row.target ? { target: row.target } : {}),
     sent: row.sent,
+    skipped: row.skipped,
     received: row.received,
     total: row.total,
     refused: notesOf(row.refused_json),
@@ -73,6 +80,7 @@ function recordOf(row: Row): CopyRecord {
     ...(row.source_id ? { sourceId: row.source_id } : {}),
     ...(row.error ? { error: row.error } : {}),
     startedAt: row.started_at,
+    ...(row.report_to ? { reportTo: row.report_to } : {}),
   };
 }
 
@@ -81,19 +89,32 @@ export function readCopyRecord(space: string): CopyRecord | null {
   return row ? recordOf(row) : null;
 }
 
+/** The copies kept as running: after a restart, the ones it cut off. */
+export function listRunningCopyRecords(): CopyRecord[] {
+  const rows = getPlayerOneDb().prepare("SELECT * FROM memory_copies WHERE state = 'running'").all() as Row[];
+  return rows.map(recordOf);
+}
+
+/** Says a copy's chat was told it was cut off, so no later boot tells it again; a newer copy of the space is left alone. */
+export function clearCopyReport(space: string, id: string): Promise<void> {
+  return runPlayerOneDbWrite(() => {
+    getPlayerOneDb().prepare("UPDATE memory_copies SET report_to = NULL WHERE space = ? AND id = ?").run(space, id);
+  });
+}
+
 /** Writes the copy as it stands now; a new copy of the same space replaces the last. */
 export function saveCopyRecord(record: CopyRecord, now = Date.now()): Promise<void> {
   return runPlayerOneDbWrite(() => {
     getPlayerOneDb()
       .prepare(
-        `INSERT INTO memory_copies (space, id, account, target, state, sent, received, total, refused_json, left_json, source_id, error, started_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO memory_copies (space, id, account, target, state, sent, skipped, received, total, refused_json, left_json, source_id, error, started_at, updated_at, report_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(space) DO UPDATE SET
            id = excluded.id, account = excluded.account, target = excluded.target, state = excluded.state,
-           sent = excluded.sent, received = excluded.received, total = excluded.total,
+           sent = excluded.sent, skipped = excluded.skipped, received = excluded.received, total = excluded.total,
            refused_json = excluded.refused_json, left_json = excluded.left_json,
            source_id = excluded.source_id, error = excluded.error,
-           started_at = excluded.started_at, updated_at = excluded.updated_at`,
+           started_at = excluded.started_at, updated_at = excluded.updated_at, report_to = excluded.report_to`,
       )
       .run(
         record.space,
@@ -102,6 +123,7 @@ export function saveCopyRecord(record: CopyRecord, now = Date.now()): Promise<vo
         record.target ?? null,
         record.state,
         record.sent,
+        record.skipped,
         record.received,
         record.total,
         JSON.stringify(record.refused),
@@ -110,6 +132,7 @@ export function saveCopyRecord(record: CopyRecord, now = Date.now()): Promise<vo
         record.error ?? null,
         record.startedAt,
         now,
+        record.reportTo ?? null,
       );
   });
 }

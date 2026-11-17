@@ -2675,6 +2675,7 @@ const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "job-completion",
   "job-cancelled",
   "job-cancelled-stop",
+  "memory-copy",
   "scheduled-task-alert",
   "operator-request",
   "exec-approval",

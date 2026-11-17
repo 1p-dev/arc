@@ -96,6 +96,9 @@ describe("Engram runtime policy", () => {
       "connection-setup",
       "job-completion",
       "job-cancelled",
+      // A Memory Space's copy ended or was cut off: the turn reports it and
+      // offers to pick it up or to use the new space in more projects.
+      "memory-copy",
       "exec-event",
       // The only exec-approval entry that STARTS a turn is the followup an
       // approved command's completion delivers, and it resumes the chat that

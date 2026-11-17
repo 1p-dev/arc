@@ -28,6 +28,41 @@ const LEFT_AT_ROOT: Readonly<Record<string, string>> = {
 /** How long listing a space's files may take: every file, with no paging. */
 const PRESENT_TIMEOUT_MS = 60_000;
 
+/** Fold's refusals of one file, which the copy lists and goes on past, each as a sentence the operator reads. */
+const FILE_REFUSALS: Readonly<Record<string, string>> = {
+  "unsupported-type": "Fold does not take a file of this type.",
+  "too-large": "The file is larger than Fold takes.",
+  "line-too-long": "A line in the file is longer than Fold takes.",
+  "holds-credential": "Fold found what looks like a credential in the file and did not keep it.",
+  "name-taken": "Another file in the space already has this name.",
+  "bad-request": "Fold could not take the file as it was sent.",
+};
+
+/** The most of Fold's own detail a refusal carries after its sentence. */
+const DETAIL_MAX = 200;
+
+/** Why a file was refused, in a sentence, with the detail after it when there is one (Fold's own, said to be
+ *  Fold's); null for an error that stops the copy. */
+export function fileRefusalSentence(error: unknown): string | null {
+  if (!(error instanceof FoldSpacesError)) {
+    return null;
+  }
+  const sentence = FILE_REFUSALS[error.code];
+  if (!sentence) {
+    return null;
+  }
+  const detail = error.detail
+    .trim()
+    .replace(/\s+/gu, " ")
+    .slice(0, DETAIL_MAX)
+    .replace(/[.\s]+$/u, "");
+  if (!detail) {
+    return sentence;
+  }
+  // A refusal the client made itself (a path that is no path) is not put in Fold's mouth.
+  return error.foldAnswered ? `${sentence} Fold said: ${detail}.` : `${sentence.slice(0, -1)}: ${detail}.`;
+}
+
 function isMarkdown(name: string): boolean {
   return name.toLowerCase().endsWith(".md");
 }
@@ -135,20 +170,16 @@ export const foldCloudCopyIn: CopyInPart = {
   },
 
   async write(account, space, file) {
-    // Refuses `.` and `..` segments, which a URL would collapse into another route.
-    const encoded = encodeFoldSpacesPath(file.path);
     try {
+      // Refuses `.` and `..` segments, which a URL would collapse into another route: that file is refused, not the copy.
+      const encoded = encodeFoldSpacesPath(file.path);
       await foldControl(account).call("PUT", `${spacePath(space)}/files/${encoded}`, { text: file.text });
       return { written: true };
     } catch (error) {
-      // A file Fold will not take is listed with Fold's own reason, and the copy goes on.
-      if (
-        error instanceof FoldSpacesError &&
-        ["unsupported-type", "too-large", "line-too-long", "holds-credential", "name-taken", "bad-request"].includes(
-          error.code,
-        )
-      ) {
-        return { refused: error.code };
+      // A file Fold will not take is listed with Fold's reason as a sentence, and the copy goes on.
+      const refused = fileRefusalSentence(error);
+      if (refused) {
+        return { refused };
       }
       throw error;
     }

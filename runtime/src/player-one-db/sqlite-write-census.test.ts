@@ -548,12 +548,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/memory-copies-schema.ts": {
     store: "1p.db",
     route: "sync",
-    note: "schema step for memory copies: creates memory_copies (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+    note: "schema step for memory copies: creates memory_copies (IF NOT EXISTS) and adds its later columns, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
   "memory-providers/copy-store.ts": {
     store: "1p.db",
     route: "slot",
-    note: "copies of a Memory Space to a memory provider (memory_copies): one upsert through the slot when a copy starts, when its space at the provider is made, every 25 files and when it ends. Operator-paced; nothing on a turn writes.",
+    note: "copies of a Memory Space to a memory provider (memory_copies): one upsert through the slot when a copy starts, when its space at the provider is made, every 25 files and when it ends, and once after boot an update that clears the chat a cut-off copy was reported to. Operator-paced; nothing on a turn writes.",
   },
   "memory-providers/accounts/store.ts": {
     store: "1p.db",

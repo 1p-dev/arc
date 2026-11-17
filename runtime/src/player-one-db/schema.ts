@@ -204,7 +204,13 @@ const MEMORY_COPIES_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION + 1;
  * open, keeps the old lines. Chained after memory copies, never a literal.
  */
 export const TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION;
+/**
+ * A memory copy's skipped files and the chat it reports to: the `skipped` and
+ * `report_to` columns of `memory_copies`, added by `ensureMemoryCopiesSchema`.
+ * Columns only. Chained after teams without reporting lines, never a literal.
+ */
+const MEMORY_COPIES_REPORT_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {

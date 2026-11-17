@@ -16,7 +16,7 @@ import type { GatewayRequestHandlers } from "./types.js";
  * `memory-providers/copy.ts` that the tool's card starts too. The page's
  * dialog is the operator's yes, so `copy_start` takes only the operator's own
  * call: an agent reaching it over the loopback is refused, and copies on the
- * card (`memory_accounts action=copy_to_fold`).
+ * card (the `memory_accounts` tool's `copy_start`).
  *
  * Every refusal is logged once with its code (`refusal-log.ts`).
  */
@@ -152,27 +152,8 @@ const handlers: GatewayRequestHandlers = {
 
   "memory_accounts.copy_plan": async ({ params, respond }) => {
     try {
-      const [{ copySpaceAndAccount }, { planCopy, resumeTarget }] = await Promise.all([copyRequest(), copy()]);
-      const { space, account, provider, target } = copySpaceAndAccount(paramsOf(params));
-      const plan = await planCopy(space, account);
-      const resumes = target ? undefined : resumeTarget(space, account.id);
-      respond(true, {
-        plan: {
-          space,
-          title: plan.title,
-          purpose: plan.purpose,
-          account: account.id,
-          to: provider.name,
-          files: plan.files,
-          bytes: plan.bytes,
-          left: plan.left,
-          target: target
-            ? { kind: "existing", space: target }
-            : resumes
-              ? { kind: "resume", space: resumes }
-              : { kind: "new", title: plan.title, purpose: plan.purpose },
-        },
-      });
+      const { copyPlanView } = await copyRequest();
+      respond(true, { plan: await copyPlanView(paramsOf(params)) });
     } catch (error) {
       respond(false, rpcError(error));
     }
@@ -183,7 +164,7 @@ const handlers: GatewayRequestHandlers = {
       respond(false, {
         error: "operator_only",
         message:
-          "Only the operator starts a copy here, from the space's page. An agent asks with memory_accounts action=copy_to_fold, which puts it to the operator on a card.",
+          "Only the operator starts a copy with this call. An agent asks with memory_accounts action=copy_start, which puts it to the operator on a card.",
       });
       return;
     }
