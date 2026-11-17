@@ -713,7 +713,7 @@ export default function Trash() {
   // row keeps only what a long list needs. Its row keeps its height while chats are selected, so choosing a
   // chat never moves the list.
   const deleteEverythingRow = projectsEnabled && allProjects ? (
-    <div className="flex min-h-11 items-center px-[var(--page-gutter)] pt-2 sm:min-h-10">
+    <div className="flex min-h-[3.25rem] items-center px-[var(--page-gutter)] pt-2 sm:min-h-10">
       {selectedChats.length === 0 ? (
         <Button
           type="button"
