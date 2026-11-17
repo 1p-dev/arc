@@ -100,7 +100,8 @@ describe("chat history policy", () => {
       { type: "text", text: "NO_REPLY" },
       { type: "toolCall", id: "call_1", name: "read", arguments: { path: "plan.md" } },
     ]);
-    expect((result[1]?.content as Array<{ type: string }>).map((block) => block.type)).toEqual(["text", "image"]);
+    const shown = (result[1]?.content ?? []) as Array<{ type: string }>;
+    expect(shown.map((block) => block.type)).toEqual(["text", "image"]);
     expect(result[2]?.content).toEqual([{ type: "thinking", thinking: "Still working." }]);
     expect(result[3]?.content).toEqual([
       { type: "thinking", thinking: "Say it." },
