@@ -7,7 +7,7 @@ import { StaticVaultKeyProvider } from "./key-provider.js";
 import { authorizeVaultAction } from "./policy.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
-import type { VaultAccessRequest, VaultAuthorizationContext, VaultGrant } from "./types.js";
+import { isVaultReadAudit, type VaultAccessRequest, type VaultAuthorizationContext, type VaultGrant } from "./types.js";
 
 /**
  * A coding harness is a Vault recipient of its own (Frank, 2026-11-17: "harness
@@ -251,6 +251,88 @@ describe("a harness recipient in the Vault service", () => {
 
     await expect(service.authorizeUseSession(opened.capability, turn)).rejects.toThrow();
     await expect(service.requestUse(turn, { itemId: item.id, policy: { protocol: "command" } })).rejects.toThrow();
+  });
+});
+
+describe("the audit of a harness's key file", () => {
+  let root: string;
+  let store: VaultStore;
+  let service: VaultService;
+  let itemId: string;
+
+  beforeEach(async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-harness-audit-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 8) },
+        protection: "memory",
+      }),
+    });
+    service = new VaultService({ store });
+    await service.initialize();
+    itemId = (
+      await service.createItem(operatorContext(), {
+        metadata: { kind: "api-key", title: "Deploy token", tags: [], aliases: [] },
+        material: Buffer.from("audit-test-material"),
+      })
+    ).id;
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const rows = (action: string) => store.listAudit(1000).filter((row) => row.action === action);
+
+  it("keeps a row for a harness started with the key, naming who started it and the folder, and nothing else", () => {
+    service.recordHarnessKeyFile(harnessContext(), {
+      itemId,
+      folder: "/home/user/work/shop/.worktrees/parser",
+      startedBy: "main",
+    });
+
+    const [row] = rows("harness_key_file_start");
+    expect(row).toMatchObject({
+      itemId,
+      principalType: "harness",
+      principalId: "claude",
+      consumer: "harness-key-file",
+      outcome: "allowed",
+      detailCode: "folder:parser by:main",
+    });
+    // The trim removes reads only: the row of a start stays.
+    expect(isVaultReadAudit(row!.action, row!.outcome)).toBe(false);
+    expect(JSON.stringify(row)).not.toMatch(/audit-test-material|agent:claude:acp|\/home\/user/u);
+  });
+
+  it("keeps a row for each turn that received the file, a read the trim may remove", () => {
+    service.recordHarnessKeyFile(harnessContext(), { itemId, folder: "/work/docs/" });
+
+    const [row] = rows("harness_key_file");
+    expect(row).toMatchObject({ principalType: "harness", principalId: "claude", detailCode: "folder:docs" });
+    expect(isVaultReadAudit(row!.action, row!.outcome)).toBe(true);
+  });
+
+  it("records the folder as one plain token, however odd the path", () => {
+    service.recordHarnessKeyFile(harnessContext(), { itemId, folder: "/work/we ird\nfolder; rm -rf" });
+    service.recordHarnessKeyFile(harnessContext(), { itemId, folder: `/work/${"x".repeat(300)}` });
+    service.recordHarnessKeyFile(harnessContext(), { itemId, folder: "/" });
+
+    const details = rows("harness_key_file").map((row) => row.detailCode ?? "");
+    expect(details).toEqual(expect.arrayContaining(["folder:-"]));
+    for (const detail of details) {
+      expect(detail).toMatch(/^folder:[\p{L}\p{N}._-]{1,60}$/u);
+    }
+  });
+
+  it("writes it for a harness and for nobody else", () => {
+    expect(() => service.recordHarnessKeyFile(workerContext(), { itemId, folder: "/work/docs" })).toThrow(
+      /harness_required/u,
+    );
+    expect(rows("harness_key_file").filter((row) => row.outcome === "allowed")).toEqual([]);
   });
 });
 

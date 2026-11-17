@@ -18,7 +18,12 @@ import { isToolAllowedByPolicyName } from "../tool-policy-match.js";
 import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
 import { readAgentToolAllowlist } from "../tools/policy/allowlist.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
-import { resolveHarnessStartKeys, type HarnessStartKeys } from "./start-harness-keys.js";
+import {
+  recordHarnessKeyStart,
+  resolveHarnessStartKeys,
+  type HarnessKeyStartRecord,
+  type HarnessStartKeys,
+} from "./start-harness-keys.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -70,7 +75,7 @@ export type StartHarnessDeps = {
     write: typeof writeArcTeam;
   };
   /** The `keys` check and the record of them on the new session; the real ones when left out. */
-  harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys };
+  harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys; record?: HarnessKeyStartRecord };
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -158,7 +163,11 @@ export async function startHarnessTeammate(
 
   // The keys it reads as files, checked against the harness's own grants before anything exists.
   let keys: Awaited<ReturnType<HarnessStartKeys>> = { ok: true, keys: [] };
-  const keyDeps = deps.harnessKeys ?? { resolve: resolveHarnessStartKeys, write: writeHarnessKeys };
+  const keyDeps = deps.harnessKeys ?? {
+    resolve: resolveHarnessStartKeys,
+    write: writeHarnessKeys,
+    record: recordHarnessKeyStart,
+  };
   if (args.keys !== undefined) {
     keys = await keyDeps.resolve({ keys: args.keys, harness, starterKey, config: cfg });
     if (!keys.ok) {
@@ -195,6 +204,9 @@ export async function startHarnessTeammate(
           }
           if (harnessKeys.length > 0 && !(await keyDeps.write({ sessionKey, keys: harnessKeys }))) {
             throw new Error("The harness's keys could not be recorded: the session store has no row for it.");
+          }
+          if (harnessKeys.length > 0) {
+            await keyDeps.record?.({ keys: harnessKeys, harness, cwd, starterKey });
           }
         },
       },

@@ -49,6 +49,8 @@ const ACTION_WORDS: Record<string, string> = {
   session_open: "Session started",
   session_release: "Session ended",
   session_revoke: "Session ended",
+  harness_key_file: "Given to a harness as a file",
+  harness_key_file_start: "Harness started with it",
   backup_export: "Backed up",
   backup_import: "Restored from a backup",
 };

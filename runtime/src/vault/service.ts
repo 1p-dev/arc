@@ -239,6 +239,16 @@ function normalizedText(value: string): string {
   return normalizeVaultSearchText(value);
 }
 
+/** The last part of a folder's path, as one plain token for an audit row: letters, digits, dot, dash and underscore. */
+function harnessAuditFolder(path: string): string {
+  const last =
+    path
+      .split(/[\\/]+/u)
+      .filter(Boolean)
+      .pop() ?? "";
+  return last.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(0, 60) || "-";
+}
+
 /** What a grant to a harness may carry: the file is a use, and discover is a use request's first step. */
 const HARNESS_GRANT_ACTIONS: ReadonlySet<VaultAction> = new Set<VaultAction>(["discover", "use"]);
 
@@ -2276,6 +2286,36 @@ export class VaultService {
       match: match ? { score: match.score, fields: [...match.fields] } : undefined,
       materialFingerprint: item.materialFingerprint,
     };
+  }
+
+  /**
+   * One audit row for a key a coding harness is handed as a file, with the
+   * folder it works in: the last part of the path, the one place the folder is
+   * recorded (it is not on the grant or the card, since one grant covers every
+   * folder the harness is started in). With `startedBy` it is the durable row
+   * for a harness started with the key, naming the agent that started it; without,
+   * it is the row for a turn that received the file, a read kept for 72 hours.
+   * Never a value and never a session key.
+   */
+  recordHarnessKeyFile(
+    context: VaultAuthorizationContext,
+    input: { itemId: string; folder: string; startedBy?: string },
+  ): void {
+    if (context.principalType !== "harness") {
+      this.#deny(context, "harness_key_file", input.itemId, "harness_required");
+    }
+    const folder = harnessAuditFolder(input.folder);
+    if (input.startedBy) {
+      this.#audit(
+        context,
+        "harness_key_file_start",
+        "allowed",
+        input.itemId,
+        `folder:${folder} by:${harnessAuditFolder(input.startedBy)}`,
+      );
+      return;
+    }
+    this.#audit(context, "harness_key_file", "allowed", input.itemId, `folder:${folder}`);
   }
 
   #audit(

@@ -428,6 +428,8 @@ export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
   "access_check_use",
   "access_check_read",
   "binding_available",
+  // A harness turn was handed a key file: one row per key per turn, with the working folder.
+  "harness_key_file",
   // Metadata and listings.
   "item_get",
   "item_list",

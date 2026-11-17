@@ -74,3 +74,35 @@ export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness,
   }
   return { ok: true, keys: assignHarnessKeyEnvNames(granted) };
 };
+
+/**
+ * The durable audit row of each key a harness was started with: which harness,
+ * which agent started it, and the folder it works in, the one place that folder
+ * is recorded. Written once the session exists, so a start that failed leaves
+ * none.
+ */
+export type HarnessKeyStartRecord = (params: {
+  keys: readonly HarnessKeyRef[];
+  harness: string;
+  cwd: string;
+  starterKey: string;
+}) => Promise<void>;
+
+export const recordHarnessKeyStart: HarnessKeyStartRecord = async ({ keys, harness, cwd, starterKey }) => {
+  const harnessId = resolveVaultHarnessId(undefined, harness);
+  if (!harnessId) {
+    return;
+  }
+  const context = createVaultHarnessContext({
+    harnessId,
+    sessionKey: starterKey,
+    projectId: getSessionProjectId(starterKey),
+    consumer: "harness-key-file",
+    purpose: "record the keys a harness is started with",
+  });
+  const service = await getVaultService();
+  const startedBy = resolveAgentIdFromSessionKey(starterKey);
+  for (const { itemId } of keys) {
+    service.recordHarnessKeyFile(context, { itemId, folder: cwd, startedBy });
+  }
+};

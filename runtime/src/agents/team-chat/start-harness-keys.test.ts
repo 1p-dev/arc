@@ -14,7 +14,7 @@ vi.mock("../../projects/store.js", () => ({
   getProject: () => ({ name: "Site" }),
 }));
 
-import { resolveHarnessStartKeys } from "./start-harness-keys.js";
+import { recordHarnessKeyStart, resolveHarnessStartKeys } from "./start-harness-keys.js";
 
 const STARTER = "agent:main:subagent:manager";
 const config = { agents: { list: [{ id: "main", default: true }] } };
@@ -138,6 +138,26 @@ describe("the keys a manager starts a harness with", () => {
         config: limited,
       }),
     ).toMatchObject({ ok: false });
+  });
+
+  it("leaves a durable row for each key a started harness holds: who started it and where, never a value", async () => {
+    await grantHarness();
+    await recordHarnessKeyStart({
+      keys: [{ itemId, env: "P1_KEY_FILE_NPM_PUBLISH_TOKEN", label: "npm publish token" }],
+      harness: "claude",
+      cwd: "/work/shop-api/.worktrees/parser",
+      starterKey: STARTER,
+    });
+
+    const rows = store.listAudit(1000).filter((row) => row.action === "harness_key_file_start");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      itemId,
+      principalType: "harness",
+      principalId: "claude",
+      detailCode: "folder:parser by:main",
+    });
+    expect(JSON.stringify(store.listAudit(1000))).not.toContain("start-keys-secret");
   });
 
   it("asks nothing of the Vault for an empty list", async () => {

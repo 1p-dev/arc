@@ -76,6 +76,7 @@ describe("teammate start with harness: keys", () => {
   it("records the keys on the new session, reports each variable and never a value", async () => {
     const written: Array<{ sessionKey: string; keys: unknown }> = [];
     const resolve = vi.fn(async () => ({ ok: true as const, keys: [KEY] }));
+    const record = vi.fn(async () => {});
     const { deps } = setup({
       harnessKeys: {
         resolve,
@@ -83,6 +84,7 @@ describe("teammate start with harness: keys", () => {
           written.push(params);
           return true;
         },
+        record,
       },
     });
 
@@ -92,6 +94,8 @@ describe("teammate start with harness: keys", () => {
       expect.objectContaining({ keys: ["vault:{item-1}"], harness: "claude", starterKey: MANAGER }),
     );
     expect(written).toEqual([{ sessionKey: HARNESS_KEY, keys: [KEY] }]);
+    // The audit row of the start carries the folder, after the session exists.
+    expect(record).toHaveBeenCalledWith({ keys: [KEY], harness: "claude", cwd: START.cwd, starterKey: MANAGER });
     expect(answer).toMatchObject({
       status: "accepted",
       keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
