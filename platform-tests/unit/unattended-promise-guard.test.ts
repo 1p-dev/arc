@@ -130,6 +130,41 @@ describe("unattended promise guard", () => {
     expect(hooks.write(promise)).toBeUndefined();
   });
 
+  // Live, dev host, 2026-11-17: a main chat set a three-minute timer and said
+  // it would look again; the guard put "I have not started a background task
+  // or worker" in its mouth, and the timer then woke it to deliver the report.
+  it("accepts a promise after a timer set to call this chat back, and not after a list, a cancel or a refused set", () => {
+    const hooks = installHooks();
+    const promise = {
+      role: "assistant",
+      content: "I've started a background process that runs both sessions, and I'll keep checking on it while you're away.",
+    };
+    const notWakes = [
+      { toolName: "timer", params: { action: "set", delay_seconds: 180 }, error: "timer requires an originating chat" },
+      { toolName: "timer", params: { action: "list" }, result: toolResult({ status: "ok", timers: [] }) },
+      {
+        toolName: "timer",
+        params: { action: "cancel", timer_id: "timer-1" },
+        result: toolResult({ status: "canceled", isError: false, timerId: "timer-1" }),
+      },
+    ];
+    for (const call of notWakes) {
+      hooks.afterToolCall(call);
+      expect(hooks.write(promise).message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
+    }
+
+    hooks.afterToolCall({
+      toolName: "timer",
+      params: { action: "set", delay_seconds: 180, system_message: "Check the two sessions." },
+      result: toolResult({ status: "scheduled", timerId: "timer-1", recipient: "this chat", survivesRestart: true }),
+    });
+    expect(hooks.write(promise)).toBeUndefined();
+
+    // The next turn the operator opens holds its own promises to its own calls.
+    hooks.write({ role: "user", content: "And now?" });
+    expect(hooks.write(promise).message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
+  });
+
   it("accepts a promise after atomic job creation starts its coordinator", () => {
     const hooks = installHooks();
     hooks.afterToolCall({

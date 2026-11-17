@@ -2,8 +2,15 @@
 //
 // The rule: a reply may say the work continues once the turn is over only when
 // that turn has produced a mechanism that can actually run it -- an accepted
-// `job_create`, or an accepted `teammate` start/send. Nothing else counts. A
-// backgrounded or detached `exec` is explicitly not one of them: the process
+// `job_create`, an accepted `teammate` start/send, or a `timer` set, which
+// calls this chat back. Nothing else counts. The timer counts because it
+// brings the session back: on the dev host (2026-11-17) a main chat set a
+// three-minute timer, said it would look again, and had that sentence replaced
+// with "I have not started a background task or worker"; the timer then woke
+// it and it delivered the report. A false correction is the runtime's own
+// untrue statement (Frank, 2026-11-17).
+//
+// A backgrounded or detached `exec` is explicitly not one of them: the process
 // outlives the turn, but nothing wakes the agent when it exits, so the stages
 // behind it never start (issue #742, three turns on v0.3.238). The one-shot
 // interactive completion callback an interactive `exec` may register is
@@ -66,7 +73,8 @@ type TranscriptMessage = {
 
 type BackgroundEvidence = {
   acceptedAt: number;
-  action: "start" | "send";
+  /** A start or a send the runtime accepted, or a `wake`: a timer that calls this chat back. */
+  action: "start" | "send" | "wake";
 };
 
 /** What the guard reads from the runtime beyond the turn it watches. */
@@ -90,6 +98,10 @@ const DETACHED_EXEC_KEY = "__playerOneUnattendedDetachedExec";
 const REFUSED_START_KEY = "__playerOneUnattendedRefusedStart";
 const WAITING_KEY = "__playerOneUnattendedWaiting";
 const WAITING_STATUS: JournalStatus = "waiting";
+// The timer tool's name, typed here as the journal's is below: importing it
+// from `agents/tools/timer-tool.ts` would bring the config loader and the
+// gateway client into the guard's import graph.
+const TIMER_TOOL_NAME = "timer";
 const EVIDENCE_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export const UNBACKED_BACKGROUND_CORRECTION =
@@ -292,6 +304,19 @@ function isAccepted(event: Record<string, unknown>): boolean {
   return typeof event.error !== "string" && resultStatus(event.result) === "accepted";
 }
 
+/**
+ * A `timer` set: a callback into this chat, the only chat the tool can target,
+ * which the scheduler keeps across a restart. A list, a cancel and a refused
+ * set schedule nothing.
+ */
+function isScheduledWake(event: Record<string, unknown>): boolean {
+  return (
+    typeof event.error !== "string" &&
+    event.toolName === TIMER_TOOL_NAME &&
+    resultStatus(event.result) === "scheduled"
+  );
+}
+
 function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
   if (typeof event.error === "string" || event.toolName !== "exec") {
     return false;
@@ -428,6 +453,10 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
       } else {
         waitingSessions().delete(sessionKey);
       }
+      return;
+    }
+    if (isScheduledWake(call)) {
+      evidence().set(sessionKey, { acceptedAt: Date.now(), action: "wake" });
       return;
     }
     if (isDetachedBackgroundExec(call)) {
