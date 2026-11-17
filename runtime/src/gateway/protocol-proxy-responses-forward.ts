@@ -145,7 +145,7 @@ export async function forwardResponsesToOpenAi(params: {
   if (upstreamBody.dropped.length > 0) {
     res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
   }
-  const isEventStream = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
+  const isEventStream = repliesAsEventStream(upstream.headers.get("content-type"), streaming);
   if (isEventStream) {
     res.setHeader("Cache-Control", "no-cache");
   }
@@ -193,6 +193,18 @@ export async function forwardResponsesToOpenAi(params: {
   }
   out.end();
   record(scanner.ended === "answered" ? "ok" : "error");
+}
+
+/**
+ * Whether a successful reply is an SSE stream: what the upstream's content type
+ * names, and when it names none, what the call asked for. An upstream may stream
+ * without naming a type (the ChatGPT backend does), and read as one JSON
+ * document such a stream has no usage and no end, so an answered call would be
+ * logged as failed with no tokens and its session never pinned to the account.
+ * A type that is named is believed, whatever was asked for.
+ */
+function repliesAsEventStream(contentType: string | null, streaming: boolean): boolean {
+  return contentType ? contentType.includes("text/event-stream") : streaming;
 }
 
 /** The upstream's refusal, cleaned for the caller (`refusalForCaller`) and sent whole. */

@@ -201,6 +201,8 @@ async function respond(
 const sse = (events: Array<{ type: string } & Record<string, unknown>>) =>
   events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
 
+const SSE_HEADERS = { "content-type": "text/event-stream" };
+
 const COMPLETED = {
   type: "response.completed",
   response: {
@@ -211,8 +213,11 @@ const COMPLETED = {
   },
 };
 
-/** A streamed reply cut into `size`-byte chunks, which splits events and multibyte characters wherever it lands. */
-function streamed(text: string, size: number): Response {
+/**
+ * A streamed reply cut into `size`-byte chunks, which splits events and multibyte characters wherever it lands.
+ * `headers` replaces the reply's own: `{}` is a stream whose upstream names no content type.
+ */
+function streamed(text: string, size: number, headers: Record<string, string> = SSE_HEADERS): Response {
   const bytes = Buffer.from(text, "utf8");
   return new Response(
     new ReadableStream({
@@ -223,7 +228,7 @@ function streamed(text: string, size: number): Response {
         controller.close();
       },
     }),
-    { status: 200, headers: { "content-type": "text/event-stream" } },
+    { status: 200, headers },
   );
 }
 
@@ -241,7 +246,7 @@ function brokenAfter(text: string): Response {
         controller.error(new Error("socket hang up"));
       },
     }),
-    { status: 200, headers: { "content-type": "text/event-stream" } },
+    { status: 200, headers: SSE_HEADERS },
   );
 }
 
@@ -428,6 +433,42 @@ describe("a Responses request to a provider that forwards it", () => {
     expect(recorded).toMatchObject({ outcome: "ok", streaming: true });
     // 100 prompt tokens of which 60 were read from the cache: 40 new ones.
     expect(recorded.tokens).toMatchObject({ input: 40, cacheRead: 60, output: 20 });
+  });
+
+  it("reads a streamed reply whose upstream names no content type as the stream it asked for, counts its tokens and pins its session", async () => {
+    const session = `untyped-${Math.random().toString(36).slice(2)}`;
+    inference.resolve.mockResolvedValue({ ...makeRow(), profileId: "acct-untyped" });
+    const upstream = sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]);
+    // The ChatGPT backend streams this way: the events, and no content-type header at all.
+    reply = () => streamed(upstream, 7, {});
+    const request = codexRequest(makeRow().id, { prompt_cache_key: session });
+
+    const res = await respond(KEY_A, request);
+    await respond(KEY_A, request);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.bytes().equals(Buffer.from(upstream, "utf8"))).toBe(true);
+    expect(res.headerMap.get("cache-control")).toBe("no-cache");
+    const recorded = usage.event.mock.calls[0]?.[0];
+    expect(recorded).toMatchObject({ outcome: "ok", streaming: true });
+    expect(recorded.tokens).toMatchObject({ input: 40, cacheRead: 60, output: 20 });
+    // The account that answered keeps the session: the second call asks for it.
+    expect(inference.resolve.mock.calls.map(([params]) => params.preferredProfile)).toEqual([
+      undefined,
+      "acct-untyped",
+    ]);
+  });
+
+  it("believes a content type the upstream names: a JSON answer to a streaming call is read as JSON", async () => {
+    const answer = JSON.stringify({ id: "resp_1", status: "completed", output: [], usage: COMPLETED.response.usage });
+    reply = () => new Response(answer, { status: 200, headers: { "content-type": "application/json" } });
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.text()).toBe(answer);
+    const recorded = usage.event.mock.calls[0]?.[0];
+    expect(recorded).toMatchObject({ outcome: "ok", streaming: true });
+    expect(recorded.tokens).toMatchObject({ input: 40, output: 20 });
   });
 
   it("answers with the upstream's own refusal, status, limit headers and body, and records it as an error", async () => {
@@ -763,6 +804,20 @@ describe("a call that does not stream, to a provider that takes one", () => {
     expect(res.statusCode).toBe(200);
     expect(res.text()).toBe(answer);
     expect(sent[0]?.headers.get("accept")).toBe("application/json");
+    const recorded = usage.event.mock.calls[0]?.[0];
+    expect(recorded).toMatchObject({ outcome: "ok", streaming: false });
+    expect(recorded.tokens).toMatchObject({ input: 40, output: 20 });
+  });
+
+  it("is read as one JSON document when its upstream names no content type, because it did not ask for a stream", async () => {
+    inference.resolve.mockResolvedValue(acmeRow());
+    const answer = JSON.stringify({ id: "resp_1", status: "completed", output: [], usage: COMPLETED.response.usage });
+    reply = () => streamed(answer, 16, {});
+
+    const res = await respond(KEY_A, codexRequest(acmeRow().id, { stream: false }));
+
+    expect(res.text()).toBe(answer);
+    expect(res.headerMap.has("cache-control")).toBe(false);
     const recorded = usage.event.mock.calls[0]?.[0];
     expect(recorded).toMatchObject({ outcome: "ok", streaming: false });
     expect(recorded.tokens).toMatchObject({ input: 40, output: 20 });
